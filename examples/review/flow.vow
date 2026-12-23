@@ -1,0 +1,13 @@
+flow Publication {
+  use Publishing.Review as Editorial finish Signed
+  use Publishing.Review as Legal finish Signed
+
+  link Editorial.Approval.Signed -> Legal.Desk.Submit
+  accept Editorial.Desk.Submit
+  accept Editorial.Reviewer.Sign
+  accept Legal.Reviewer.Sign
+
+  check possible(Legal.Pending)
+  check possible(finished)
+  check always(Legal.Signed implies Editorial.Signed)
+}

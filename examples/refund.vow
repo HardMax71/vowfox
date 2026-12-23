@@ -1,0 +1,75 @@
+module Shop.Returns
+key Claim
+type Cents = Int[1..50000]
+
+source Desk = Open(amount: Cents, limit: Cents)
+source Inspector = Passed | Failed
+source Manager = Approve | Refuse
+sink Refunds = Pay(amount: Cents)
+
+process Refund by Claim {
+  state Pending(amount: Cents, limit: Cents) | Review(amount: Cents) | Requested | Declined
+
+  start Desk.Open(amount, limit) -> Pending(amount, limit)
+  in Pending(amount, limit) {
+    on Inspector.Passed {
+      when amount < limit -> Requested emit Refunds.Pay(amount)
+      else -> Review(amount)
+    }
+    on Inspector.Failed -> Declined
+  }
+  in Review(amount) {
+    on Manager.Approve -> Requested emit Refunds.Pay(amount)
+    on Manager.Refuse -> Declined
+  }
+  otherwise reject OutOfOrder
+}
+
+contracts complete otherwise reject OutOfOrder
+
+contract SaveTerms {
+  in fresh on Desk.Open
+  must commit Pending(amount = event.amount, limit = event.limit) requests exactly []
+}
+
+contract RequireReview {
+  in Pending on Inspector.Passed
+  when state.amount >= state.limit
+  must commit Review(amount = state.amount) requests exactly []
+}
+
+contract AutomaticPayment {
+  in Pending on Inspector.Passed
+  when state.amount < state.limit
+  must commit Requested requests exactly [Refunds.Pay(amount = state.amount)]
+}
+
+contract PayOnceApproved {
+  in Review on Manager.Approve
+  must commit Requested requests exactly [Refunds.Pay(amount = state.amount)]
+}
+
+contract NoPaymentOnFailure {
+  in Pending on Inspector.Failed
+  must commit Declined requests exactly []
+}
+
+contract NoPaymentOnRefusal {
+  in Review on Manager.Refuse
+  must commit Declined requests exactly []
+}
+
+contract OnePayment { per case at most 1 Refunds.Pay }
+
+cover AtLimit {
+  in Pending on Inspector.Passed when state.amount == state.limit
+  yields commit to Review requests exactly []
+}
+
+example RepeatedApproval {
+  Desk.Open(amount = 5000, limit = 5000) -> Pending(amount = 5000, limit = 5000)
+  Manager.Approve -> reject OutOfOrder
+  Inspector.Passed -> Review(amount = 5000)
+  Manager.Approve -> Requested emit Refunds.Pay(amount = 5000)
+  Manager.Approve -> reject OutOfOrder
+}

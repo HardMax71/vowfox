@@ -1,0 +1,4 @@
+*.vow text eol=lf
+*.lean text eol=lf
+*.g4 text eol=lf
+vow text eol=lf

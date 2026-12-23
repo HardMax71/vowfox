@@ -1,0 +1,111 @@
+module Support.Triage
+key Ticket
+key Answer
+
+source Customer = Ask(ticket: Ticket)
+source Agent = Confident(answer: Answer) | Unsure
+source Human = Answered(answer: Answer)
+
+sink AI = Draft(ticket: Ticket)
+sink ReviewQueue = Assign(ticket: Ticket)
+sink Outbox = Reply(ticket: Ticket, answer: Answer)
+
+process Support by Ticket {
+  fixed ticket: Ticket
+  state WaitingForAI | WaitingForHuman | ReplyRequested
+
+  start Customer.Ask(ticket) -> WaitingForAI emit AI.Draft(ticket)
+
+  in WaitingForAI {
+    on Agent.Confident(answer) -> ReplyRequested emit Outbox.Reply(ticket, answer)
+    on Agent.Unsure -> WaitingForHuman emit ReviewQueue.Assign(ticket)
+    after 5min -> WaitingForHuman emit ReviewQueue.Assign(ticket)
+  }
+
+  in WaitingForHuman {
+    on Human.Answered(answer) -> ReplyRequested emit Outbox.Reply(ticket, answer)
+  }
+
+  otherwise reject OutOfOrder
+}
+
+contracts complete otherwise reject OutOfOrder
+
+contract AskAgentFirst {
+  in fresh on Customer.Ask
+  must commit WaitingForAI requests exactly [AI.Draft(ticket = event.ticket)]
+}
+
+contract SendConfidentAnswer {
+  in WaitingForAI on Agent.Confident
+  must commit ReplyRequested
+  requests exactly [Outbox.Reply(ticket = state.ticket, answer = event.answer)]
+}
+
+contract EscalateWithoutReplying {
+  in WaitingForAI on Agent.Unsure
+  must commit WaitingForHuman requests exactly [ReviewQueue.Assign(ticket = state.ticket)]
+}
+
+contract EscalateOnTimeout {
+  in WaitingForAI after 5min
+  must commit WaitingForHuman requests exactly [ReviewQueue.Assign(ticket = state.ticket)]
+}
+
+contract SendHumanAnswer {
+  in WaitingForHuman on Human.Answered
+  must commit ReplyRequested
+  requests exactly [Outbox.Reply(ticket = state.ticket, answer = event.answer)]
+}
+
+contract OneAssignment { per case at most 1 ReviewQueue.Assign }
+contract OneReply { per case at most 1 Outbox.Reply }
+
+progress StopWaitingForAI {
+  from WaitingForAI eventually WaitingForHuman | ReplyRequested assuming timers
+}
+
+progress Resolve {
+  from WaitingForAI eventually ReplyRequested assuming timers, Human.Answered
+}
+
+example DirectAnswer {
+  given ticket: Ticket
+  given answer: Answer
+  Customer.Ask(ticket) -> WaitingForAI(ticket) emit AI.Draft(ticket)
+  at 5min Agent.Confident(answer) -> ReplyRequested(ticket) emit Outbox.Reply(ticket, answer)
+  at 300001ms wake -> idle
+}
+
+example HumanTakesOver {
+  given ticket: Ticket
+  given draft, finalAnswer: Answer
+  Customer.Ask(ticket) -> WaitingForAI(ticket) emit AI.Draft(ticket)
+  Agent.Unsure -> WaitingForHuman(ticket) emit ReviewQueue.Assign(ticket)
+  Agent.Confident(answer = draft) -> reject OutOfOrder
+  Human.Answered(answer = finalAnswer)
+    -> ReplyRequested(ticket) emit Outbox.Reply(ticket, answer = finalAnswer)
+}
+
+example SilentAgent {
+  given ticket: Ticket
+  given draft, finalAnswer: Answer
+  Customer.Ask(ticket) -> WaitingForAI(ticket) emit AI.Draft(ticket)
+  Human.Answered(answer = finalAnswer) -> reject OutOfOrder
+  at 5min wake -> idle
+  at 300001ms wake -> WaitingForHuman(ticket) emit ReviewQueue.Assign(ticket)
+  at 300002ms wake -> idle
+  Agent.Confident(answer = draft) -> reject OutOfOrder
+  Human.Answered(answer = finalAnswer)
+    -> ReplyRequested(ticket) emit Outbox.Reply(ticket, answer = finalAnswer)
+}
+
+example DelayedTimer {
+  given ticket: Ticket
+  given answer: Answer
+  in WaitingForAI(ticket)
+  at 301s Agent.Confident(answer)
+    -> WaitingForHuman(ticket) emit ReviewQueue.Assign(ticket)
+    then reject OutOfOrder
+  at 302s wake -> idle
+}

@@ -1,0 +1,269 @@
+import Fox.Batch
+import Fox.Dispatch
+import Fox.Graph
+
+namespace Fox.Flow
+namespace Host
+
+def schema (m : Model) (ep : Endpoint) : Table Domain :=
+  let p := (m.roles.lookup ep.1).get!.program
+  (p.events.lookup ep.2).get!.map fun (f,t) => (f,(p.types.lookup t).get!)
+
+def message (m : Model) (ep : Endpoint) (row : List Int) : Delivery :=
+  (ep.1,⟨ep.2,(schema m ep).zipWith (fun field x => (field.1,Expr.num x)) row⟩)
+
+-- The host supplies arbitrary key identities in the current case's namespace.
+-- Only accepted inlets have open arguments. Offers are already concrete.
+def Incoming (m : Model) (c : Case) (e : Delivery) : Prop :=
+  e ∈ m.offers ∨ ∃ ep ∈ m.accepts, ∃ raw,
+    Payload.valid (fun _ => true) (schema m ep) raw ∧
+    message m ep (Payload.canonical (fixedKeys m) (liveKeys c) (schema m ep) raw) = e
+
+def lock (m : Model) (pop : Population) :=
+  pop.findIdx? fun c => (firstDue m c).isSome
+
+structure Attempt where
+  index : Nat
+  sampled : Case
+  input : Delivery
+
+-- Any elapsed time can be supplied before a new external input. If there
+-- is a pending expiry the scheduler must drain it first at zero delay.
+def Permitted (m : Model) (pop : Population) (a : Attempt) : Prop :=
+  let c := pop[a.index]!
+  match lock m pop with
+  | some i => a.index = i ∧ a.sampled = c ∧
+    ∃ name, firstDue m c = some name ∧ a.input = (name,⟨"after",[]⟩)
+  | none => a.index < pop.size ∧ ∃ dt, atDelay m c dt = a.sampled ∧
+    match firstDue m (advance m c dt) with
+    | some name => a.input = (name,⟨"after",[]⟩)
+    | none => Incoming m c a.input
+
+def Step (m : Model) (pop next : Population) : Prop :=
+  ∃ a, Permitted m pop a ∧ ∃ b, batch m pop a.index a.sampled a.input = .ok (some b) ∧
+    b.population = next
+
+inductive Reachable (m : Model) (n : Nat) : Population → Prop where
+  | initial : Reachable m n (initial m n)
+  | next {x y} : Reachable m n x → Step m x y → Reachable m n y
+
+end Host
+
+open Host
+
+-- Keep duplicates out of the exploration budget, including an offer
+-- that is also covered by an accept on the same inlet.
+private def inputs (m : Model) (c : Case) : List Delivery :=
+  letI : BEq Delivery := instBEqOfDecidableEq
+  (m.offers ++ m.accepts.flatMap fun ep =>
+    let ds := schema m ep
+    let pool := Key.pool (fixedKeys m) (liveKeys c) ds.length
+    (Payload.rows pool ds).map (message m ep)).eraseDups
+
+private theorem inputs_iff {m c e} : e ∈ inputs m c ↔ Incoming m c e := by
+  have fixed : ∀ x ∈ fixedKeys m, 0 ≤ x :=
+    fun _ hx => of_decide_eq_true (List.mem_filter.mp hx).2
+  have live : ∀ x ∈ liveKeys c, x < 0 :=
+    fun _ hx => of_decide_eq_true (List.mem_filter.mp hx).2
+  simp only [inputs,List.mem_eraseDups,List.mem_append,List.mem_flatMap,List.mem_map,
+    Payload.represented fixed live,Incoming]
+  constructor
+  · rintro (off | ⟨ep,h,_,⟨raw,valid,rfl⟩,eq⟩)
+    · exact .inl off
+    · exact .inr ⟨ep,h,raw,valid,eq⟩
+  · rintro (off | ⟨ep,h,raw,valid,eq⟩)
+    · exact .inl off
+    · exact .inr ⟨ep,h,_,⟨raw,valid,rfl⟩,eq⟩
+
+private def samples (m : Model) (c : Case) :=
+  let ds := deadlines m c
+  (Clock.offsets (singleClock m ds) ds).map (advance m c)
+
+private theorem samples_iff {m c t} : t ∈ samples m c ↔ ∃ dt, atDelay m c dt = t := by
+  rw [samples,List.mem_map]
+  constructor
+  · rintro ⟨d,h,rfl⟩
+    exact ⟨d,by simp [atDelay,Clock.fixed h]⟩
+  · rintro ⟨dt,rfl⟩
+    exact ⟨_,Clock.sampled _ _ dt,rfl⟩
+
+private def forced (name : String) : Delivery := (name,⟨"after",[]⟩)
+
+-- Factor the product by time so the attempt budget can be checked
+-- before expanding a large set of payloads at every sampled instant.
+private structure Window where
+  index : Nat
+  sampled : Case
+  events : List Delivery
+
+private def windows (m : Model) (pop : Population) : List Window :=
+  match lock m pop with
+  | some i =>
+    let c := pop[i]!
+    [⟨i,c,((firstDue m c).map forced).toList⟩]
+  | none =>
+    (List.range pop.size).flatMap fun i =>
+      let c := pop[i]!
+      let ordinary := inputs m c
+      (samples m c).map fun t =>
+        ⟨i,t,match firstDue m t with | some name => [forced name] | none => ordinary⟩
+
+private def attempts (ws : List Window) :=
+  ws.flatMap fun w => w.events.map fun e => Attempt.mk w.index w.sampled e
+
+theorem attempts_iff {m pop a} : a ∈ attempts (windows m pop) ↔ Permitted m pop a := by
+  obtain ⟨i,t,e⟩ := a
+  unfold attempts windows Permitted
+  dsimp only
+  cases h : lock m pop with
+  | some j =>
+    simp only [List.flatMap_cons,List.flatMap_nil,List.append_nil,List.mem_map,Attempt.mk.injEq]
+    by_cases ij : i = j
+    · subst j
+      cases hd : firstDue m pop[i]! <;> simp [forced] <;> grind
+    · grind
+  | none =>
+    simp only [List.mem_flatMap,List.mem_map,List.mem_range,samples_iff,Attempt.mk.injEq]
+    constructor
+    · rintro ⟨_,⟨_,hi,_,dt,rfl⟩,_,mem,rfl,rfl,rfl⟩
+      obtain ⟨d,hd⟩ := dt
+      refine ⟨hi,d,hd,?_⟩
+      rw [firstDue_delay,hd]
+      split <;> rename_i eq <;> simp [eq,inputs_iff,forced] at mem <;> assumption
+    · rintro ⟨hi,d,hd,ev⟩
+      rw [firstDue_delay,hd] at ev
+      refine ⟨_,⟨i,hi,t,⟨d,hd⟩,rfl⟩,e,?_,rfl,rfl,rfl⟩
+      split at ev <;> simp [inputs_iff,forced,ev]
+
+private def limits (m : Model) (pop : Population) : Check Unit := do
+  if (lock m pop).isSome then return
+  for c in pop do
+    let ds := deadlines m c
+    if !singleClock m ds && Clock.horizon ds > 2048 then
+      throw "inconclusive: timed flow sample budget"
+    for ep in m.accepts do
+      let fs := schema m ep
+      let pool := Key.pool (fixedKeys m) (liveKeys c) fs.length
+      let mut width := 1
+      for (f,d) in fs do
+        match d with
+        | .key => width := width * pool.eraseDups.length
+        | .number lo hi =>
+          if hi-lo ≥ 2048 then throw s!"inconclusive: too many values for {ep.1}.{ep.2}.{f}"
+          width := width * (hi+1-lo)
+        | .instant => throw s!"inconclusive: unrestricted instant in {ep.1}.{ep.2}"
+        if width > 2048 then throw s!"inconclusive: too many payloads for {ep.1}.{ep.2}"
+
+private def runAttempt (m : Model) (pop : Population) (a : Attempt) :
+    Check (Option (Population × String)) :=
+  let e := a.input
+  let args := e.2.fields.map fun (k,v) => s!"{k}={v.val []}"
+  let label := s!"[{a.index+1}] {e.1}.{e.2.tag}({String.intercalate "," args})"
+  match batch m pop a.index a.sampled e with
+  | .error msg => .error s!"{msg} at {label}"
+  | .ok r => .ok (r.map (fun b => (b.population,label)))
+
+-- A failing attempt invalidates the whole row. A refusal contributes
+-- no edge. The path labels are only used by the diagnostic search.
+def outgoing (m : Model) (pop : Population) :
+    Check (Nat × List (Population × String)) := do
+  limits m pop
+  let ws := windows m pop
+  let count : Nat := (ws.map fun w => w.events.length).sum
+  if count > 100000 then throw "inconclusive: batch exploration budget"
+  let results ← (attempts ws).mapM (runAttempt m pop)
+  return (count,results.filterMap id)
+
+def successors (m : Model) (pop : Population) : Check (List Population) := do
+  return (← outgoing m pop).2.map Prod.fst
+
+private theorem traversed {α β} {f : α → Check β} {xs : List α} {ys : List β} (ok : xs.mapM f = .ok ys) :
+    (∀ x ∈ xs, ∃ y, f x = .ok y) ∧ (∀ y, y ∈ ys ↔ ∃ x ∈ xs, f x = .ok y) := by
+  induction xs generalizing ys with
+  | nil =>
+    change Except.ok [] = _ at ok
+    cases ok
+    simp
+  | cons a xs ih =>
+    rw [List.mapM_cons] at ok
+    cases ha : f a <;> cases ht : xs.mapM f <;>
+      simp [ha,ht,Bind.bind,Except.bind,Pure.pure,Except.pure] at ok
+    subst ys
+    obtain ⟨total,exactly⟩ := ih ht
+    simp only [List.mem_cons,exactly]
+    grind
+
+def Host.Total (m : Model) (pop : Population) :=
+  ∀ a, Permitted m pop a → ∃ r, batch m pop a.index a.sampled a.input = .ok r
+
+theorem successors_spec {m pop ys} (ok : successors m pop = .ok ys) :
+    Total m pop ∧ ∀ y, y ∈ ys ↔ Step m pop y := by
+  unfold successors outgoing at ok
+  cases lim : limits m pop <;>
+    simp [lim,Bind.bind,Except.bind,Pure.pure,Except.pure] at ok
+  by_cases large : 100000 < ((windows m pop).map fun w => w.events.length).sum
+  · simp [large] at ok
+  cases done : (attempts (windows m pop)).mapM (runAttempt m pop) <;>
+    simp [large,done] at ok
+  subst ys
+  obtain ⟨total,mem⟩ := traversed done
+  constructor
+  · intro a ha
+    obtain ⟨z,hz⟩ := total a (attempts_iff.mpr ha)
+    unfold runAttempt at hz
+    cases hb : batch m pop a.index a.sampled a.input with
+    | error => simp [hb] at hz
+    | ok => exact ⟨_,rfl⟩
+  · intro y
+    simp only [List.mem_map,List.mem_filterMap,mem,attempts_iff,id_eq,Step]
+    constructor
+    · rintro ⟨⟨z,label⟩,⟨_,⟨a,ha,ok⟩,rfl⟩,rfl⟩
+      refine ⟨a,ha,?_⟩
+      unfold runAttempt at ok
+      cases hb : batch m pop a.index a.sampled a.input with
+      | error => simp [hb] at ok
+      | ok b =>
+        cases b <;> simp [hb] at ok
+        exact ⟨_,rfl,ok.1⟩
+    · rintro ⟨a,ha,b,hb,rfl⟩
+      unfold runAttempt
+      exact ⟨_,⟨_,⟨a,ha,by simp only [hb]; rfl⟩,rfl⟩,rfl⟩
+
+namespace Host
+
+structure Exact (m : Model) (n : Nat) (nodes : List Population) (g : CTL.Graph) : Prop where
+  initial : nodes[0]? = some (Flow.initial m n)
+  size : nodes.length = g.length
+  total : ∀ x ∈ nodes, Total m x
+  edges : ∀ i x, nodes[i]? = some x →
+    (∀ j ∈ Graph.row g i, j < nodes.length) ∧
+    ∀ y, Step m x y ↔ ∃ j ∈ Graph.row g i, nodes[j]? = some y
+  reachable : ∀ x, Reachable m n x ↔ x ∈ nodes
+
+theorem exact_of_graph {m n nodes g}
+    (h : Graph.Exact (initial m n) (successors m) nodes g) : Exact m n nodes g := by
+  refine ⟨h.initial,h.size,?_,?_,?_⟩
+  · intro x mem
+    obtain ⟨i,hi⟩ := List.mem_iff_getElem?.mp mem
+    obtain ⟨_,ok,_⟩ := h.edges i x hi
+    exact (successors_spec ok).1
+  · intro i x hi
+    obtain ⟨ys,ok,closed,edges⟩ := h.edges i x hi
+    exact ⟨closed,fun y => ((successors_spec ok).2 y).symm.trans (edges y)⟩
+  · intro x
+    rw [← h.reachable]
+    constructor
+    · intro reach
+      induction reach with
+      | initial => exact .initial
+      | next _ step ih =>
+        obtain ⟨i,hi⟩ := List.mem_iff_getElem?.mp ((h.reachable _).mp ih)
+        obtain ⟨_,ok,_⟩ := h.edges i _ hi
+        exact .next ih ok (((successors_spec ok).2 _).mpr step)
+    · intro reach
+      induction reach with
+      | initial => exact .initial
+      | next _ ok mem ih => exact .next ih (((successors_spec ok).2 _).mp mem)
+
+end Host
+end Fox.Flow

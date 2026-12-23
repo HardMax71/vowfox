@@ -1,0 +1,86 @@
+import Fox.Obligations
+
+namespace Fox
+
+structure Finding where
+  query : Query
+  sat : Bool
+  values : Table Int
+  deriving Inhabited
+
+def Finding.matches (f : Finding) := f.sat == f.query.witness
+
+def Finding.describe (f : Finding) : String :=
+  let assignments := f.values.map fun (k,v) => s!"{k}={v}"
+  let detail := if !f.sat then "no witness"
+                else if assignments.isEmpty then "counterexample"
+                else "counterexample " ++ String.intercalate ", " assignments
+  f.query.label ++ "  " ++ detail
+
+def script (qs : Array Query) (models := false) : String := Id.run do
+  let mut s := "(set-logic QF_LIA)\n(set-option :timeout 5000)\n"
+  for q in qs do
+    s := s ++ "; " ++ q.label ++ (if q.witness then " [expect sat]" else " [expect unsat]") ++ "\n(push 1)\n"
+    let vars := q.formula.names
+    for v in vars do s := s ++ s!"(declare-const {v} Int)\n"
+    s := s ++ s!"(assert {q.formula.smt})\n(check-sat)\n"
+    if models && !vars.isEmpty then
+      s := s ++ "(get-value (" ++ String.intercalate " " vars ++ "))\n"
+    s := s ++ "(pop 1)\n"
+  return s
+
+private def z3 (text : String) : IO (List String) := do
+  let child ← IO.Process.spawn { cmd := "z3", args := #["-in","-smt2"], stdin := .piped, stdout := .piped, stderr := .inherit }
+  let (input, child) ← child.takeStdin
+  let reader ← IO.asTask child.stdout.readToEnd
+  input.putStr (text ++ "(exit)\n")
+  input.flush
+  let code ← child.wait
+  let out ← IO.ofExcept reader.get
+  if code != 0 || (out.contains "(error") then
+    throw <| IO.userError s!"Z3 failed ({code}) {out.take 400}"
+  return (out.splitToList (fun c => c.isWhitespace || c == '(' || c == ')')).filter (· != "")
+
+-- Never infer SAT from a missing response. Re-evaluate every assignment in Lean.
+def replayModel (q : Query) (words : List String) : Check (Table Int × List String) := do
+  let mut rest := words
+  let mut env := []
+  for name in q.formula.names do
+    if rest.head? != some name then throw s!"missing value for {name}"
+    rest := rest.drop 1
+    let negative := rest.head? == some "-"
+    if negative then rest := rest.drop 1
+    let some n := rest.head?.bind String.toNat? | throw "invalid solver integer"
+    env := (name, if negative then -(n:Int) else (n:Int)) :: env
+    rest := rest.drop 1
+  if !q.formula.holds env then throw s!"model replay failed for {q.label}"
+  return (env.reverse, rest)
+
+private def solveBatch (qs : Array Query) : IO (Array Finding) := do
+  let replies ← z3 (script qs)
+  if replies.length != qs.size then throw <| IO.userError "incomplete Z3 response"
+  let mut positive := #[]
+  for q in qs, r in replies do
+    if r == "sat" then positive := positive.push q
+    else if r != "unsat" then throw <| IO.userError s!"{q.label}: {r}"
+  let output ← if positive.isEmpty then pure [] else z3 (script positive true)
+  let mut rest := output
+  let mut results := #[]
+  for q in qs, r in replies do
+    let mut env := []
+    if r == "sat" then
+      if rest.head? != some "sat" then throw <| IO.userError s!"unstable solver response for {q.label}"
+      let (vs, words) ← IO.ofExcept (replayModel q (rest.drop 1))
+      env := vs
+      rest := words
+    results := results.push (Finding.mk q (r == "sat") env)
+  if !rest.isEmpty then throw <| IO.userError "unexpected solver output"
+  return results
+
+def solve (qs : Array Query) : IO (Array Finding) := do
+  if qs.isEmpty then return #[]
+  try solveBatch qs
+  catch e =>
+    throw <| IO.userError s!"inconclusive: solver batch starting at {qs[0]!.label} ({qs.size} queries)\n{e}"
+
+end Fox

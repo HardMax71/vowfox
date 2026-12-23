@@ -1,0 +1,19 @@
+module Support.Heartbeat
+key Ticket
+
+source Desk = Open | Tick | Finish
+sink Outbox = Notify
+
+process Session by Ticket {
+  state Waiting | Closed
+  start Desk.Open -> Waiting
+  in Waiting {
+    on Desk.Tick -> Waiting
+    on Desk.Finish -> Closed emit Outbox.Notify
+  }
+  otherwise reject OutOfOrder
+}
+
+contract OneNotice { per case at most 1 Outbox.Notify }
+cover Repeat { in Waiting on Desk.Tick }
+progress Resolve { from Waiting eventually Closed assuming Desk.Finish }

@@ -1,0 +1,49 @@
+@import "@awesome.me/webawesome/dist/styles/themes/default.css";
+@import "@awesome.me/webawesome/dist/styles/utilities.css";
+
+.workbench {
+  --pane: max(24rem, 100dvh - 19rem);
+  margin: var(--space-2) auto var(--space-8);
+  background: transparent;
+}
+.workbench h1 { margin: 0 }
+.workbench details { margin-top: var(--space-4) }
+.workbench details .md-typeset { font-size: inherit }
+.workbench summary { cursor: pointer; color: var(--link); font-weight: var(--semibold) }
+.workbench .bar { flex-wrap: nowrap }
+.workbench small { color: var(--muted) }
+.workbench wa-button small { color: inherit }
+#filename { flex: 1 }
+#example { width: 12.5rem }
+#file { flex: 1; min-width: 6rem }
+wa-split-panel {
+  --min: 25%;
+  --max: 75%;
+  --divider-width: 3px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  overflow: hidden;
+  background: var(--surface);
+}
+wa-split-panel::part(divider):hover { background: var(--brand) }
+wa-tab-panel[name=messages] { max-height: var(--pane); overflow: auto }
+#result { white-space: pre-wrap; overflow-wrap: anywhere; margin: var(--space-4) 0 }
+#editor .cm-editor { height: var(--pane) }
+#lean .cm-editor { height: calc(var(--pane) - 4rem); margin-top: var(--space-3) }
+.workbench .cm-editor.cm-focused { outline: 2px solid var(--link); outline-offset: -2px }
+.workbench .cm-content { padding-block: var(--space-3) }
+.workbench .cm-gutters { background: transparent; border: 0; color: var(--muted) }
+.workbench .cm-lineNumbers .cm-gutterElement { padding-inline: var(--space-3) }
+.workbench .cm-line { padding-right: var(--space-3) }
+.workbench .cm-activeLine, .workbench .cm-activeLineGutter { background: color-mix(in srgb, var(--brand) 8%, transparent) }
+.workbench .cm-cursor { border-color: currentColor }
+.workbench .cm-tooltip { background: var(--surface) }
+@media (max-width: 48em) {
+  .workbench { --pane: 21rem; margin-top: 0 }
+  wa-split-panel { height: 41rem }
+  wa-split-panel::part(panel) { overflow: auto }
+  .workbench section[slot=start] { display: grid; grid-template-rows: var(--bar-height) minmax(0, 1fr); height: 100% }
+  #editor .cm-editor { height: 100% }
+  .workbench #example { width: min(60vw, 12.5rem) }
+  #check small { display: none }
+}

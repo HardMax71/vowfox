@@ -1,0 +1,4 @@
+migrate Shop.Pricing process Quote {
+  state Priced(lane, price) -> Quoted(service = lane, price)
+  source Cart.Submit(price, tier) -> Cart.Submit(price, tier)
+}

@@ -1,0 +1,55 @@
+module Billing.Credits
+key Claim
+key Account
+type Cents = Int[1..2000000]
+
+source Desk = Approve(account: Account, amount: Cents)
+source Bank = Paid(account: Account, amount: Cents)
+sink Payments = Transfer(account: Account, amount: Cents)
+
+process Credit by Claim {
+  state Due(account: Account, amount: Cents) | Paid(account: Account, amount: Cents)
+
+  start Desk.Approve(account, amount)
+    -> Due(account, amount) emit Payments.Transfer(account, amount)
+
+  in Due(account, amount) {
+    on Bank.Paid {
+      matching account, amount else -> reject WrongPayment
+      -> Paid(account, amount)
+    }
+  }
+  otherwise reject OutOfOrder
+}
+
+contract PayApprovedAmount {
+  in fresh on Desk.Approve
+  must commit Due(account = event.account, amount = event.amount)
+  requests exactly [Payments.Transfer(account = event.account, amount = event.amount)]
+}
+
+contract OneTransferPerCase {
+  in Due | Paid on any
+  must not emit Payments.Transfer
+}
+
+commitment Reimburse {
+  issue on Desk.Approve
+  keep account, amount
+  pending Due
+  settle on Bank.Paid into Paid
+}
+
+cover PaymentCanSettle {
+  in Due on Bank.Paid
+  yields commit to Paid requests exactly []
+}
+
+example PartialReceipt {
+  given account: Account
+  Desk.Approve(account, amount = 2400)
+    -> Due(account, amount = 2400) emit Payments.Transfer(account, amount = 2400)
+  Bank.Paid(account, amount = 1200) -> reject WrongPayment
+  Bank.Paid(account, amount = 2400) -> Paid(account, amount = 2400)
+  Bank.Paid(account, amount = 2400) -> reject OutOfOrder
+}

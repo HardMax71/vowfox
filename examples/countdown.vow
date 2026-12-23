@@ -1,0 +1,24 @@
+module Support.Countdown
+key Case
+type Attempts = Int[0..100000]
+type Signal = Int[3..5]
+
+source Desk = Open(budget: Attempts) | Tick(n: Signal) | Pause
+
+process Countdown by Case {
+  state Running(budget: Attempts) | Done
+
+  start Desk.Open(budget) -> Running(budget)
+  in Running(budget) {
+    on Desk.Pause -> Running(budget)
+    on Desk.Tick(n) {
+      require n > 3 else -> reject WeakSignal
+      when budget > 0 -> Running(budget = budget - 1)
+      else -> Done
+    }
+  }
+  otherwise reject OutOfOrder
+}
+
+cover Retry { in Running on Desk.Tick yields commit to Running requests exactly [] }
+progress Finish { from Running eventually Done assuming Desk.Tick }

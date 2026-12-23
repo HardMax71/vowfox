@@ -1,0 +1,7 @@
+**
+!website/playground.py
+!website/server.py
+!website/pyproject.toml
+!website/uv.lock
+!target/site/**
+!target/runtime/**

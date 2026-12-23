@@ -1,0 +1,78 @@
+module Print.Orders
+key Job
+key Entry
+type Copies = Int[1..100000]
+
+source Desk = Start(job: Job, total: Copies)
+source Press = Count(job: Job, left: Copies) | Complete(job: Job, left: Copies)
+
+process PrintRun by Job {
+  fixed job: Job
+  state Printing(total: Copies, left: Copies) | Done(total: Copies, left: Copies)
+
+  start Desk.Start(job, total) -> Printing(total, left = total)
+
+  in Printing(total, left) {
+    on Press.Count {
+      matching job else -> reject WrongJob
+      when event.left < left -> Printing(total, left = event.left)
+      else -> reject NoProgress
+    }
+    on Press.Complete {
+      matching job, left else -> reject Mismatch
+      -> Done(total, left)
+    }
+  }
+  otherwise reject OutOfOrder
+}
+
+invariant CountedCopies {
+  in Printing | Done
+  always state.left <= state.total
+}
+
+commitment Produce {
+  issue on Desk.Start
+  keep job
+  pending Printing
+  partial on Press.Count remaining left from total
+  settle on Press.Complete into Done
+}
+
+journal Produce by Entry {
+  amend by Desk
+  correct by Press
+  reverse by Press
+}
+
+history Recount {
+  "open" at 0 Desk.Start(job = "A", total = 12) -> Printing(job = "A", total = 12, left = 12)
+  "a" at 1 Press.Count(job = "A", left = 8) -> Printing(job = "A", total = 12, left = 8)
+  "b" at 2 Press.Count(job = "A", left = 5) -> Printing(job = "A", total = 12, left = 5)
+  "fix" at 3 correct "a" by Press to 2 -> Printing(job = "A", total = 12, left = 7)
+  "void" at 4 reverse "b" by Press -> Printing(job = "A", total = 12, left = 10)
+  "void" at 4 reverse "b" by Press -> reject Duplicate
+  "done" at 5 Press.Complete(job = "A", left = 10) -> Done(job = "A", total = 12, left = 10)
+}
+
+history Adjustments {
+  "try" at 0 amend by Press to 15 -> reject Unauthorized
+  "try" at 0 amend by Desk to 15 -> reject NotPending
+  "try" at 0 Desk.Start(job = "B", total = 10) -> Printing(job = "B", total = 10, left = 10)
+  "try" at 0 Desk.Start(job = "B", total = 10) -> reject Duplicate
+  "try" at 1 Desk.Start(job = "B", total = 10) -> reject ConflictingId
+  "count" at 0 Press.Count(job = "B", left = 4) -> reject StaleRevision
+  "count" at 1 Press.Count(job = "C", left = 4) -> reject WrongJob
+  "count" at 1 Press.Count(job = "B", left = 4) -> Printing(job = "B", total = 10, left = 4)
+  "adjust" at 2 correct "try" by Press to 5 -> reject UnknownReceipt
+  "adjust" at 2 correct "count" by Desk to 5 -> reject Unauthorized
+  "adjust" at 2 correct "count" by Press to 6 -> reject Unchanged
+  "adjust" at 2 correct "count" by Press to 0 -> reject InvalidBalance
+  "adjust" at 2 correct "count" by Press to 10 -> reject InvalidBalance
+  "adjust" at 2 amend by Desk to 6 -> reject InvalidBalance
+  "adjust" at 2 amend by Desk to 15 -> Printing(job = "B", total = 15, left = 9)
+  "void" at 3 reverse "count" by Press -> Printing(job = "B", total = 15, left = 15)
+  "redo" at 4 correct "count" by Press to 5 -> reject ReversedReceipt
+  "done" at 4 Press.Complete(job = "B", left = 15) -> Done(job = "B", total = 15, left = 15)
+  "redo" at 5 amend by Desk to 12 -> reject NotPending
+}

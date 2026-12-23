@@ -1,0 +1,6 @@
+{% extends "main.html" %}
+{% block extrahead %}
+  {{ super() }}
+  <link rel="stylesheet" href="{{ 'assets/generated/controls.css' | url }}">
+  <script type="module" src="{{ 'assets/generated/controls.js' | url }}"></script>
+{% endblock %}

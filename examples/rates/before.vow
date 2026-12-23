@@ -1,0 +1,27 @@
+module Shop.Pricing
+key Order
+type Price = decimal[0.01..999.99]
+type Tier = Regular | Express
+type Lane = Standard | Priority
+
+source Cart = Submit(price: Price, tier: Tier)
+
+policy route(tier: Tier, price: Price) -> Lane {
+  when tier == Express or price >= 100.00 -> Priority
+  else -> Standard
+}
+
+process Quote by Order {
+  state Priced(lane: Lane, price: Price)
+  start Cart.Submit(price, tier) -> Priced(lane = route(tier, price), price)
+  otherwise reject AlreadyPriced
+}
+
+contract ExpressPriority {
+  in fresh on Cart.Submit when event.tier == Express
+  must commit Priced(lane = Priority, price = event.price) requests exactly []
+}
+
+example AtThreshold {
+  Cart.Submit(price = 100.00, tier = Regular) -> Priced(lane = Priority, price = 100.00)
+}

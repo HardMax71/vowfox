@@ -1,0 +1,17 @@
+module Shipping.Pack
+import Shipping.Types { Parcel }
+source Warehouse = Prepare(parcel: Parcel) | Packed(parcel: Parcel)
+sink Transport = Collect(parcel: Parcel)
+
+process Pack by Parcel {
+  fixed parcel: Parcel
+  state Waiting | Ready
+  start Warehouse.Prepare(parcel) -> Waiting
+  in Waiting {
+    on Warehouse.Packed {
+      matching parcel else -> reject WrongParcel
+      -> Ready emit Transport.Collect(parcel)
+    }
+  }
+  otherwise reject OutOfOrder
+}

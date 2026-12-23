@@ -1,0 +1,101 @@
+site_name: Vowfox
+site_description: Write a business rule and check it against the outcome you expect.
+site_url: https://vowfox-site.fly.dev/
+repo_url: https://github.com/HardMax71/vowfox
+docs_dir: website/content
+hooks:
+  - website/pages.py
+watch:
+  - docs
+  - examples
+  - website/theme
+not_in_nav: |
+  index.md
+  playground.md
+site_dir: target/site
+strict: true
+theme:
+  name: material
+  custom_dir: website/theme
+  logo: assets/fox.svg
+  favicon: assets/fox.svg
+  icon:
+    search: octicons/search-16
+    repo: octicons/mark-github-16
+  font: false
+  features:
+    - navigation.sections
+    - navigation.footer
+    - content.code.copy
+    - search.highlight
+    - search.suggest
+  palette:
+    - scheme: default
+      primary: white
+      accent: deep orange
+      toggle:
+        icon: octicons/moon-16
+        name: Dark mode
+    - scheme: slate
+      primary: black
+      accent: deep orange
+      toggle:
+        icon: octicons/sun-16
+        name: Light mode
+plugins:
+  - search
+  - redirects:
+      redirect_maps:
+        guides/code-checks.md: docs/verification.md
+        guides/commands.md: docs/verification.md
+        guides/commitments.md: docs/language.md
+        guides/decision-checks.md: docs/verification.md
+        guides/flow-checks.md: docs/verification.md
+        guides/host.md: docs/verification.md
+        guides/inputs.md: docs/language.md
+        guides/migrations.md: docs/language.md
+        guides/preservation.md: docs/verification.md
+        guides/scala.md: docs/verification.md
+        guides/workers.md: docs/language.md
+        FLOWS.md: docs/language.md
+        JOURNAL.md: docs/language.md
+        LANGUAGE.md: docs/language.md
+        VERIFICATION.md: docs/verification.md
+        CONTRIBUTING.md: get-started.md
+        docs/review.md: get-started.md
+        docs/results.md: docs/verification.md
+        docs/handoffs.md: docs/language.md
+        docs/changes.md: docs/language.md
+        docs/agents.md: get-started.md
+        docs/examples.md: get-started.md
+        docs/install.md: get-started.md
+        docs/commands.md: docs/verification.md
+        docs/commitments.md: docs/language.md
+        docs/journal.md: docs/language.md
+        docs/flows.md: docs/language.md
+        docs/startups.md: docs/language.md
+        docs/workers.md: docs/language.md
+        docs/scala.md: docs/verification.md
+        docs/host.md: docs/verification.md
+        docs/migrations.md: docs/language.md
+        docs/decision-checks.md: docs/verification.md
+        docs/code-checks.md: docs/verification.md
+        docs/flow-checks.md: docs/verification.md
+        docs/inputs.md: docs/language.md
+        docs/preservation.md: docs/verification.md
+        docs/agent-evaluation.md: docs/verification.md
+        docs/CONTRIBUTING.md: get-started.md
+        editor/README.md: get-started.md
+nav:
+  - Getting started: get-started.md
+  - Write a process: docs/language.md
+  - What the compiler checks: docs/verification.md
+extra_css:
+  - assets/generated/fonts.css
+  - assets/system.css
+  - assets/site.css
+markdown_extensions:
+  - pymdownx.superfences
+  - pymdownx.highlight
+  - toc:
+      permalink: true

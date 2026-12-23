@@ -1,0 +1,63 @@
+module Factory.Drawing
+key OrderId
+key DrawingId
+type Revision = Int[1..100000]
+
+source Engineer = Issue(drawing: DrawingId, revision: Revision) | Amend(revision: Revision)
+source Supervisor = Release(drawing: DrawingId, revision: Revision)
+sink Machine = Queue(drawing: DrawingId, revision: Revision)
+
+process Order by OrderId {
+  state Awaiting(drawing: DrawingId, revision: Revision) | Queued
+
+  start Engineer.Issue(drawing, revision) -> Awaiting(drawing, revision)
+
+  in Awaiting(drawing, revision) {
+    on Engineer.Amend {
+      when event.revision > state.revision
+        -> Awaiting(drawing, revision = event.revision)
+      else -> reject OutOfOrder
+    }
+
+    on Supervisor.Release {
+      matching drawing, revision else -> reject WrongDrawing
+      -> Queued emit Machine.Queue(drawing, revision)
+    }
+  }
+  otherwise reject OutOfOrder
+}
+
+contract RejectMismatches {
+  in Awaiting on Supervisor.Release
+  when event.revision != state.revision or event.drawing != state.drawing
+  must reject WrongDrawing
+}
+
+contract QueueCurrentDrawing {
+  in Awaiting on Supervisor.Release
+  when event.revision == state.revision and event.drawing == state.drawing
+  must commit Queued
+  requests exactly [Machine.Queue(drawing = state.drawing, revision = state.revision)]
+}
+
+contract NoDuplicateWork {
+  in Queued on any
+  must not emit Machine.Queue
+}
+
+cover ReleaseCurrent {
+  in Awaiting on Supervisor.Release
+  yields commit Queued requests any
+}
+
+example SupersededApproval {
+  Engineer.Issue(drawing = "A12", revision = 2)
+    -> Awaiting(drawing = "A12", revision = 2)
+  Engineer.Amend(revision = 3)
+    -> Awaiting(drawing = "A12", revision = 3)
+  Supervisor.Release(drawing = "A12", revision = 2) -> reject WrongDrawing
+  Supervisor.Release(drawing = "B12", revision = 3) -> reject WrongDrawing
+  Supervisor.Release(drawing = "A12", revision = 3)
+    -> Queued emit Machine.Queue(drawing = "A12", revision = 3)
+  Supervisor.Release(drawing = "A12", revision = 3) -> reject OutOfOrder
+}

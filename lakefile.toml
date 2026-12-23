@@ -1,0 +1,25 @@
+name = "vowfox"
+version = "0.0.1-alpha"
+defaultTargets = ["fox"]
+testDriver = "tests"
+
+[[lean_lib]]
+name = "Fox"
+
+[[lean_exe]]
+name = "fox"
+root = "Main"
+
+[[lean_lib]]
+name = "FoxTests"
+srcDir = "tests"
+roots = ["ReviewTests", "ExtensionTests", "ApplicationTests", "HistoryTests"]
+
+[[lean_exe]]
+name = "tests"
+root = "Tests"
+
+[[lean_exe]]
+name = "playground"
+srcDir = "website"
+root = "Playground"

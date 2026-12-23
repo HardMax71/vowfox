@@ -1,0 +1,174 @@
+module Support.Retry
+key Ticket
+key Answer
+type Attempt = Int[1..3]
+
+source Customer = Ask(ticket: Ticket) | Withdraw
+source Agent = Ready(ticket: Ticket, attempt: Attempt, answer: Answer)
+             | Failed(ticket: Ticket, attempt: Attempt)
+sink AI = Draft(ticket: Ticket, attempt: Attempt) | Cancel(ticket: Ticket, attempt: Attempt)
+sink ReviewQueue = Assign(ticket: Ticket)
+sink Outbox = Reply(ticket: Ticket, answer: Answer)
+
+process DraftReply by Ticket {
+  fixed ticket: Ticket
+  state Trying(attempt: Attempt) | Backoff(upcoming: Attempt)
+      | Queued | ReplyRequested | Withdrawn
+
+  start Customer.Ask(ticket) -> Trying(attempt = 1) emit AI.Draft(ticket, attempt = 1)
+
+  in Trying(attempt) {
+    on Agent.Ready(answer) {
+      matching ticket, attempt else -> reject WrongAttempt
+      -> ReplyRequested emit Outbox.Reply(ticket, answer)
+    }
+    on Agent.Failed {
+      matching ticket, attempt else -> reject WrongAttempt
+      when attempt < 3 -> Backoff(upcoming = attempt + 1)
+      else -> Queued emit ReviewQueue.Assign(ticket)
+    }
+    on Customer.Withdraw -> Withdrawn emit AI.Cancel(ticket, attempt)
+    after 5min -> Queued emit AI.Cancel(ticket, attempt) emit ReviewQueue.Assign(ticket)
+  }
+
+  in Backoff(upcoming) {
+    on Customer.Withdraw -> Withdrawn
+    after 10s -> Trying(attempt = upcoming) emit AI.Draft(ticket, attempt = upcoming)
+  }
+  otherwise reject OutOfOrder
+}
+
+exchange DraftAttempt {
+  send AI.Draft by ticket, attempt
+  pending Trying
+  receive Agent.Ready | Agent.Failed
+  cancel AI.Cancel
+}
+
+contract ThreeAttempts { per case at most 3 AI.Draft }
+contract SingleHandoff { per case at most 1 ReviewQueue.Assign }
+contract SingleReply { per case at most 1 Outbox.Reply }
+
+contracts complete otherwise reject OutOfOrder
+
+contract FirstAttempt {
+  in fresh on Customer.Ask
+  must commit Trying(attempt = 1) requests exactly [AI.Draft(ticket = event.ticket, attempt = 1)]
+}
+
+contract WrongAnswer {
+  in Trying on Agent.Ready
+  when event.ticket != state.ticket or event.attempt != state.attempt
+  must reject WrongAttempt
+}
+
+contract WrongFailure {
+  in Trying on Agent.Failed
+  when event.ticket != state.ticket or event.attempt != state.attempt
+  must reject WrongAttempt
+}
+
+contract UseCurrentAnswer {
+  in Trying on Agent.Ready
+  when event.ticket == state.ticket and event.attempt == state.attempt
+  must commit ReplyRequested
+  requests exactly [Outbox.Reply(ticket = state.ticket, answer = event.answer)]
+}
+
+contract RetryFailure {
+  in Trying on Agent.Failed
+  when event.ticket == state.ticket and event.attempt == state.attempt and state.attempt < 3
+  must commit Backoff(upcoming = state.attempt + 1) requests exactly []
+}
+
+contract LastFailure {
+  in Trying on Agent.Failed
+  when event.ticket == state.ticket and event.attempt == state.attempt and state.attempt == 3
+  must commit Queued requests exactly [ReviewQueue.Assign(ticket = state.ticket)]
+}
+
+contract RetryAfterDelay {
+  in Backoff after 10s
+  must commit Trying(attempt = state.upcoming)
+  requests exactly [AI.Draft(ticket = state.ticket, attempt = state.upcoming)]
+}
+
+contract WithdrawLive {
+  in Trying on Customer.Withdraw
+  must commit Withdrawn requests exactly [AI.Cancel(ticket = state.ticket, attempt = state.attempt)]
+}
+
+contract WithdrawIdle {
+  in Backoff on Customer.Withdraw
+  must commit Withdrawn requests exactly []
+}
+
+contract GiveUpOnSilence {
+  in Trying after 5min
+  must commit Queued
+  requests exactly [AI.Cancel(ticket = state.ticket, attempt = state.attempt),
+                    ReviewQueue.Assign(ticket = state.ticket)]
+}
+
+progress StopRetrying {
+  from Trying eventually Queued | ReplyRequested | Withdrawn assuming timers
+}
+
+example SecondTry {
+  given ticket, other: Ticket
+  given answer: Answer
+  Customer.Ask(ticket) -> Trying(ticket, attempt = 1) emit AI.Draft(ticket, attempt = 1)
+  at 2s Agent.Failed(ticket, attempt = 1) -> Backoff(ticket, upcoming = 2)
+  at 12s wake -> idle
+  at 12001ms wake -> Trying(ticket, attempt = 2) emit AI.Draft(ticket, attempt = 2)
+  Agent.Ready(ticket, attempt = 1, answer) -> reject WrongAttempt
+  Agent.Ready(ticket = other, attempt = 2, answer) -> reject WrongAttempt
+  at 300001ms wake -> idle
+  Agent.Ready(ticket, attempt = 2, answer)
+    -> ReplyRequested(ticket) emit Outbox.Reply(ticket, answer)
+}
+
+example Exhausted {
+  given ticket: Ticket
+  Customer.Ask(ticket) -> Trying(ticket, attempt = 1) emit AI.Draft(ticket, attempt = 1)
+  Agent.Failed(ticket, attempt = 1) -> Backoff(ticket, upcoming = 2)
+  at 11s wake -> Trying(ticket, attempt = 2) emit AI.Draft(ticket, attempt = 2)
+  Agent.Failed(ticket, attempt = 2) -> Backoff(ticket, upcoming = 3)
+  at 22s wake -> Trying(ticket, attempt = 3) emit AI.Draft(ticket, attempt = 3)
+  Agent.Failed(ticket, attempt = 3) -> Queued(ticket) emit ReviewQueue.Assign(ticket)
+}
+
+example WithdrawDuringCall {
+  given ticket: Ticket
+  given draft: Answer
+  Customer.Ask(ticket) -> Trying(ticket, attempt = 1) emit AI.Draft(ticket, attempt = 1)
+  Customer.Withdraw -> Withdrawn(ticket) emit AI.Cancel(ticket, attempt = 1)
+  Agent.Ready(ticket, attempt = 1, answer = draft) -> reject OutOfOrder
+  at 6min wake -> idle
+}
+
+example WithdrawDuringBackoff {
+  given ticket: Ticket
+  Customer.Ask(ticket) -> Trying(ticket, attempt = 1) emit AI.Draft(ticket, attempt = 1)
+  Agent.Failed(ticket, attempt = 1) -> Backoff(ticket, upcoming = 2)
+  Customer.Withdraw -> Withdrawn(ticket)
+  at 11s wake -> idle
+}
+
+// The backoff expired before this command. Both work requests are observable.
+example WithdrawWhenRetryDue {
+  given ticket: Ticket
+  Customer.Ask(ticket) -> Trying(ticket, attempt = 1) emit AI.Draft(ticket, attempt = 1)
+  Agent.Failed(ticket, attempt = 1) -> Backoff(ticket, upcoming = 2)
+  at 11s Customer.Withdraw
+    -> Trying(ticket, attempt = 2) emit AI.Draft(ticket, attempt = 2)
+    then Withdrawn(ticket) emit AI.Cancel(ticket, attempt = 2)
+}
+
+example TimeoutCancelsLiveAttempt {
+  given ticket: Ticket
+  Customer.Ask(ticket) -> Trying(ticket, attempt = 1) emit AI.Draft(ticket, attempt = 1)
+  at 301s Agent.Failed(ticket, attempt = 1)
+    -> Queued(ticket) emit AI.Cancel(ticket, attempt = 1) emit ReviewQueue.Assign(ticket)
+    then reject OutOfOrder
+}

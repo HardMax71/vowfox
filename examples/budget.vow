@@ -1,0 +1,58 @@
+module Project.Allocation
+key Project
+type Units = Int[0..1000]
+
+source Owner = Open(limit: Units) | Reserve(units: Units) | Publish
+sink Planning = Apply(units: Units)
+
+process Budget by Project {
+  state Draft(limit: Units, used: Units) | Published(used: Units)
+
+  start Owner.Open(limit) {
+    require limit > 0 else -> reject EmptyBudget
+    -> Draft(limit, used = 0)
+  }
+  in Draft(limit, used) {
+    on Owner.Reserve {
+      require event.units > 0 else -> reject EmptyReservation
+      when used + event.units <= limit -> Draft(limit, used = used + event.units)
+      else -> reject OverLimit
+    }
+    on Owner.Publish -> Published(used) emit Planning.Apply(units = used)
+  }
+  otherwise reject Closed
+}
+
+invariant WithinLimit {
+  in Draft
+  always state.limit > 0 and state.used <= state.limit
+}
+
+contract ReserveExactly within valid {
+  in Draft on Owner.Reserve
+  when event.units > 0 and event.units <= state.limit - state.used
+  must commit to Draft ensuring next.used == state.used + event.units
+    and next.limit == state.limit
+  requests exactly []
+}
+
+contract RefuseExcess {
+  in Draft on Owner.Reserve
+  when event.units > 0 and event.units > state.limit - state.used
+  must reject OverLimit
+}
+
+undo {
+  reversible in Draft on Owner.Reserve
+}
+
+example RestoreDraft {
+  Owner.Open(limit = 0) -> reject EmptyBudget
+  Owner.Open(limit = 50) -> Draft(limit = 50, used = 0)
+  Owner.Reserve(units = 20) -> Draft(limit = 50, used = 20)
+  Owner.Reserve(units = 31) -> reject OverLimit
+  undo -> Draft(limit = 50, used = 0)
+  Owner.Reserve(units = 30) -> Draft(limit = 50, used = 30)
+  Owner.Publish -> Published(used = 30) emit Planning.Apply(units = 30)
+  undo -> reject NothingToUndo
+}

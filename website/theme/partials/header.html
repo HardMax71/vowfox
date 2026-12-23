@@ -1,0 +1,24 @@
+<header class="md-header" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Main">
+    <label class="md-header__button md-icon" for="__drawer" aria-label="Open navigation">
+      {% include ".icons/material/menu.svg" %}
+    </label>
+    <a class="brand" data-md-component="logo" href="{{ base_url }}/">
+      {% include "partials/logo.html" %}{{ config.site_name }}
+    </a>
+    <div class="md-header__title" data-md-component="header-title">
+      <span data-md-component="header-topic" hidden></span>
+      <a href="{{ 'get-started/' | url }}" {% if page and not page.is_homepage and page.file.src_uri != 'playground.md' %}aria-current="true"{% endif %}>Docs</a>
+      <a href="{{ 'playground/' | url }}" {% if page and page.file.src_uri == 'playground.md' %}aria-current="page"{% endif %}>Playground</a>
+    </div>
+    <label class="md-header__button md-icon" for="__search" aria-label="Search">
+      {% include ".icons/octicons/search-16.svg" %}
+    </label>
+    {% include "partials/search.html" %}
+    {% include "partials/palette.html" %}
+    {% include "partials/javascripts/palette.html" %}
+    <a class="md-header__button md-icon github" href="{{ config.repo_url }}" aria-label="GitHub">
+      {% include ".icons/octicons/mark-github-16.svg" %}
+    </a>
+  </nav>
+</header>

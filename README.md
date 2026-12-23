@@ -1,0 +1,18 @@
+<h1 align="center">
+  <img src="assets/fox.svg" width="88" height="88" alt=""><br>
+  Vowfox
+</h1>
+
+<p align="center">
+  <a href="https://github.com/HardMax71/vowfox/releases/latest"><img src="https://img.shields.io/github/v/release/HardMax71/vowfox?color=e55011" alt="Latest release"></a>
+  <a href="https://github.com/HardMax71/vowfox/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/HardMax71/vowfox/ci.yml?branch=main&amp;label=build" alt="Build status"></a>
+</p>
+
+Vowfox is a language and compiler for business processes. Write your rules and the outcomes you expect in a `.vow` file. If they disagree, the compiler can show you a case where someone would get the wrong answer.
+
+Try it in the [playground](https://vowfox-site.fly.dev/playground/) or run the [latest release](https://github.com/HardMax71/vowfox/releases/latest) on Linux x86-64.
+
+```sh
+curl -fsSL https://github.com/HardMax71/vowfox/releases/latest/download/vow-linux-x86_64.tar.gz | tar xz
+cd vow-linux-x86_64 && ./vow check examples/refund.vow
+```

@@ -1,0 +1,501 @@
+import Fox
+import ReviewTests
+import ExtensionTests
+import ApplicationTests
+import HistoryTests
+
+open Fox
+
+private def expect (ok : Bool) (message : String) : IO Unit :=
+  unless ok do throw <| IO.userError message
+
+private def syntaxTests : IO Unit := do
+  expect (String.intercalate "\n" Parser.grammarLines ++ "\n" ++ Parser.Grammar.lexer ++ "\n" ==
+    (← IO.FS.readFile "spec/Fox.g4")) "compiled grammar does not match Fox.g4"
+  let production := fun s => Parser.Grammar.compile ["grammar Fox;",s]
+  let body := "p: ('(' ID ')' | '|' NAME?)+ ';' ;"
+  let some (rs,_) := production body | throw (IO.userError "quoted punctuation")
+  expect (decide (Parser.Grammar.renderRules rs =
+    Parser.Grammar.bodyTokens ["grammar Fox;",body])) "lost grouping"
+  for bad in ["p: (ID;", "p: ID);", "p: ID+?;", "p: | ID;", "p: ID | ;",
+      "p: ID; p: NAME;", "p: ';", "p: NAME", "p: ID* +;"] do
+    expect (production bad).isNone s!"invalid grammar accepted {bad}"
+  expect ((Parser.Grammar.render (.many (.alt (.sym "ID") (.sym "NAME"))) 0).isNone)
+    "unparenthesized choice under repetition"
+  let mut sources := #[]
+  for file in ← System.FilePath.walkDir "examples" do
+    if file.extension == some "vow" then
+      let src ← IO.FS.readFile file
+      let tree ← IO.ofExcept (Parser.parse src)
+      expect (Parser.accepts (src.splitOn "\n") tree) s!"invalid derivation for {file}"
+      sources := sources.push src
+  let normalize := fun (s : String) => String.join (s.splitToList Char.isWhitespace)
+  let mut snippets := 0
+  for f in (← System.FilePath.walkDir "docs").push "website/content/get-started.md" do
+    if f.extension != some "md" then continue
+    let doc ← IO.FS.readFile f
+    for part in (doc.splitOn "\x60\x60\x60fox\n").drop 1 do
+      let fox := normalize (part.splitOn "\x60\x60\x60").head!
+      expect (sources.any fun s => (normalize s).contains fox) s!"stale example in {f}"
+      snippets := snippets+1
+  let src := "module M key K source S = E process P by K { state A start S.E -> A otherwise reject R } "
+  let tree ← IO.ofExcept (Parser.parse src)
+  expect (!Parser.accepts [src ++ " extra"] tree) "unconsumed token"
+  expect (!Parser.accepts [src.replace "module M" "moduleM"] tree) "split identifier"
+  expect (!Parser.accepts [src.replace "A otherwise" "B otherwise"] tree) "changed state"
+  expect (!Parser.accepts [src] (.mk "library" tree.line tree.parts)) "false grammar production"
+  expect (!Parser.accepts [src] (.mk tree.kind 2 tree.parts)) "incorrect line"
+  let cr := "// note\r" ++ src
+  expect (Parser.accepts [cr] (← IO.ofExcept (Parser.parse cr))) "carriage return swallowed declaration"
+  let timed := fun (rule : String) => src.replace "otherwise" ("in A { " ++ rule ++ " } otherwise")
+  let errors := ["format 9 " ++ src, src.replace "module M" "module M 9", src ++ "expect T { S.E -> A }",
+    src ++ "contract C { in fresh on S.E must commit A }", src.replace "-> A" "-> reject R emit T.X",
+    src.replace "otherwise reject R" "", src ++ "$", src ++ "module M",
+    timed "after 5 -> A", timed "after 0.5min -> A", timed "after 5days -> A",
+    timed "after 5min -> reject R", src ++ "contract C { in fresh after 5s must reject R }",
+    src ++ "example T { wake -> idle }", src ++ "example T { S.E -> idle }",
+    src ++ "contracts complete otherwise commit A", src ++ "contract C { per case at most 1 A }",
+    src ++ "exchange C { send T.X pending A receive S.E }",
+    src ++ "progress C { from A eventually A assuming }"]
+  for s in errors do expect (Parser.parse s).toOption.isNone s!"unexpected parse: {s}"
+  IO.println s!"Syntax OK, {sources.size} files, {snippets} snippets, {errors.length} rejected inputs"
+
+private def fails (message : String) (trial : IO Unit) : IO Unit := do
+  try trial
+  catch err =>
+    expect (err.toString.contains message) s!"expected {message}, got {err}"
+    return
+  throw <| IO.userError s!"missed defect: {message}"
+
+private def mutate (src old newPart message : String) : IO Unit := do
+  let head :: tail := src.splitOn old | throw <| IO.userError "empty input"
+  expect (!tail.isEmpty) s!"stale test for {old}"
+  let changed := head ++ newPart ++ String.intercalate old tail
+  fails message (discard <| analyze changed)
+
+private def read (s : String) := IO.FS.readFile ("examples/" ++ s ++ ".vow")
+
+-- Keep every successful query from the original, but change the normalized
+-- handler independently. The proof of Local must fail on the actual model.
+private def disagree (r : Report) : IO Unit := do
+  let edited := (← read "refund").replace "when amount < limit"
+    "when amount < limit or amount == 37001"
+  let bad ← IO.ofExcept (Parser.parse edited >>= compile)
+  let source := Proof.generate r.snapshot bad r.findings
+  IO.FS.withTempDir fun dir => do
+    let path := dir / "WrongModel.lean"
+    IO.FS.writeFile path source
+    fails "omega could not prove" (kernelCheck path)
+  IO.println "Lean rejected the altered handler despite intact solver evidence"
+
+private def certificateTests : IO Unit := do
+  let src := "module Test key Case type Amount = Int[0..2] source S = Open(x: Amount)
+    process P by Case { state A | B
+      start S.Open(x) { when x == 3 -> A else -> B } otherwise reject Bad }"
+  let snapshot : Snapshot := ⟨src,[]⟩
+  let m ← IO.ofExcept snapshot.compile
+  let checks ← solve (obligations m)
+  let [dead] := (checks.filter (!·.matches)).toList
+    | throw <| IO.userError "expected one failed feasibility check"
+  expect (dead.query.label.contains "feasible branch") "wrong failed obligation"
+  IO.FS.withTempDir fun dir => do
+    let path := dir / "Reduced.lean"
+    let reject := fun (fs : Array Finding) (why : String) => do
+      IO.FS.writeFile path (Proof.generate snapshot m fs)
+      fails why (kernelCheck path)
+    let good := checks.filter Finding.matches
+    reject good "incomplete local evidence"
+    reject (checks.map (fun f => if f.matches then f else good[0]!)) "type mismatch"
+    -- Same label and polarity, but a tautology in place of the dead guard.
+    let forged := {dead with query := {dead.query with formula := Expr.yes}, sat := true}
+    reject (checks.map (fun f => if f.matches then f else forged)) "type mismatch"
+    let r ← analyze (← read "credit")
+    let truncated := r.findings.pop
+    IO.FS.writeFile path (Proof.generate r.snapshot r.program truncated)
+    fails "incomplete path evidence" (kernelCheck path)
+  IO.println "Lean rejected omitted, duplicated, substituted and truncated evidence"
+
+private def mutations : IO Unit := do
+  let support ← read "support"
+  let retry ← read "retry"
+  let refund ← read "refund"
+  let budget ← read "budget"
+  mutate support "after 5min" "after 6min" "timer mismatch"
+  mutate support "after 5min" "after 0s" "invalid timer"
+  mutate support "after 5min" "after 1h -> ReplyRequested after 5min" "duplicate"
+  mutate support "at 301s Agent" "at 5min Agent" "expiry observation"
+  mutate support "at 300002ms" "at 1s" "time went backwards"
+  mutate support "assuming timers, Human.Answered" "assuming timers" "indefinite silence in WaitingForHuman"
+  mutate support "assuming timers" "" "indefinite silence in WaitingForAI"
+  mutate refund "on Inspector.Passed {" "on Manager.Approve -> Requested emit Refunds.Pay(amount) on Inspector.Passed {" "contract fallback"
+  mutate refund "state.amount >= state.limit" "state.amount > state.limit" "contract gap"
+  mutate refund "requests exactly [Refunds.Pay(amount = state.amount)]" "requests any" "contract gap"
+  mutate refund "amount < limit" "amount < limit or amount == 37001" "state_amount=37001"
+  mutate refund "else -> Review" "when amount > limit -> Review" "guard gap"
+  mutate refund "else -> Review" "when amount <= limit -> Review" "guard overlap"
+  mutate refund "amount < limit" "amount < 1" "feasible branch"
+  mutate refund "state.amount >= state.limit" "state.amount > 50000" "applicable RequireReview"
+  mutate retry "after 10s" "after 11s" "timer mismatch"
+  mutate retry "attempt + 1" "attempt" "contract RetryFailure"
+  let monitors := (retry.splitOn "contracts complete").head!
+  mutate monitors "matching ticket, attempt" "matching ticket" "exchange DraftAttempt"
+  mutate monitors "attempt + 1" "attempt" "reused attempt"
+  mutate monitors "-> Withdrawn\n" "-> Withdrawn emit AI.Cancel(ticket, attempt = upcoming)\n" "exchange DraftAttempt"
+  mutate monitors "emit Outbox.Reply(ticket, answer)" "emit Outbox.Reply(ticket, answer) emit Outbox.Reply(ticket, answer)" "SingleReply"
+  mutate budget "used = 0" "used = 2" "invariant WithinLimit"
+  mutate budget "limit > 0 else" "limit > 1000 else" "opening commit"
+  mutate budget "used = used + event.units)" "used = used + event.units) emit Planning.Apply(units = used)" "reversible work"
+  mutate budget "used = used + event.units)" "used = used + event.units + 1)" "output range"
+  mutate budget "always state.limit > 0" "always state.limit < 0" "inhabited Draft"
+  mutate budget "used = 30)" "used = 31)" "example mismatch"
+  mutate (← read "credit") "emit Payments.Transfer(account, amount)"
+    "emit Payments.Transfer(account, amount = 1200)" "contract PayApprovedAmount"
+  mutate (← read "manufacturing") "matching drawing, revision" "matching revision" "RejectMismatches"
+  let hidden := "module Test key K type T = Int[1..3] source S = Open(x: T) | Finish
+    process P by K { state A(x: T) | B start S.Open(x) -> A(x)
+      in A { on S.Finish -> B } otherwise reject Bad }
+    contract Typed { in A on S.Finish when state.x == 3 must commit B requests exactly [] }
+    cover Reach { in A on S.Finish when state.x == 3 }"
+  discard <| analyze hidden
+  mutate hidden "-> A(x)" "-> A(x = 1)" "unreachable cover"
+  expect (replayModel ⟨"bogus", .op ">" (.var "x") (.num 5), true⟩ ["x","2"]).toOption.isNone "forged SAT witness"
+  IO.println "Mutations and witness rejection OK"
+
+private def extensions : IO Unit := do
+  let printing ← read "printing"
+  let good ← IO.ofExcept (Parser.parse printing)
+  let changed ← IO.ofExcept (Parser.parse (printing.replace "left = 7)" "left = 10)"))
+  expect (Source.journalCheck [good] && !Source.journalCheck [changed])
+    "journal certificate missed an altered balance"
+  let (m,j) ← IO.ofExcept (Source.journalPlan [good])
+  let posted ← IO.ofExcept (Journal.replay m j (Source.histories m).head!)
+  expect (posted.accepted.length == 6) "duplicate consumed a revision"
+  let (answer,after) ← IO.ofExcept
+    (Journal.submit m j posted "\"void\"" 4 (.adjust "reverse" "Press" "\"b\"" 0))
+  expect (answer == .reject "Duplicate" && after.accepted == posted.accepted &&
+    after.state == posted.state && after.credits == posted.credits) "retry changed a closed book"
+  let delivery ← read "delivery"
+  mutate (← read "credit") "matching account, amount" "matching account" "commitment Reimburse"
+  mutate delivery "occurred <= due" "occurred < due" "commitment Deliver"
+  mutate delivery "event.now > due" "event.now >= due" "commitment Deliver"
+  mutate delivery "Escalated(due) emit" "Escalated(due = event.now) emit" "commitment Deliver"
+  mutate delivery "-> Refunded(due)" "-> Refunding(due)" "commitment Deliver"
+  mutate printing "event.left < left" "event.left <= left" "commitment Produce"
+  mutate printing "correct by Press" "correct by Desk" "example mismatch"
+  mutate printing "left = 7)" "left = 10)" "example mismatch"
+  mutate printing "reject ConflictingId" "reject StaleRevision" "example mismatch"
+  mutate printing "always state.left <= state.total"
+    "always state.left <= state.total and state.left <= 99999" "journal Produce"
+  mutate printing "journal Produce" "journal Other" "unknown journal"
+  mutate printing "amend by Desk" "amend by Fiction" "unknown authority"
+  let noBook := (printing.splitOn "journal Produce").head!
+  fails "commitment Produce" (discard <| analyze (noBook ++ "undo { reversible in Printing on Press.Count }"))
+  let edit := noBook.replace "source Desk = Start" "source Desk = Refresh | Start"
+    |>.replace "on Press.Count {" "on Desk.Refresh -> Printing(total, left) on Press.Count {"
+  discard <| analyze (edit ++ "undo { reversible in Printing on Desk.Refresh }")
+  let timed := "module Timed key K source Desk = Begin | Leave
+    process P by K { state Waiting | Done start Desk.Begin -> Waiting
+      in Waiting { on Desk.Leave -> Done after 5min -> Done } otherwise reject Bad }
+    undo { reversible in Waiting on Desk.Leave }"
+  fails "reversible timer change" (discard <| analyze timed)
+  IO.println "Commitment, deadline, compensation and journal mutations OK"
+
+-- Changing an unconstrained destination preserves every written contract.
+-- The two separate programs each check, but their pairing must fail.
+private def mistranslation : IO Unit := do
+  let src := "module Free key K source S = Begin process P by K {
+    state Done | Lost start S.Begin -> Done otherwise reject Bad }"
+  let r ← analyze src
+  let bad ← analyze (src.replace "-> Done" "-> Lost")
+  IO.FS.withTempDir fun dir => do
+    r.write dir true
+    let path := dir / "Mismatched.lean"
+    IO.FS.writeFile path (Proof.generate r.snapshot bad.program r.findings)
+    fails "unsolved goals" (kernelCheck path)
+  IO.println "Lean rejected an unconstrained change to a source decision"
+  let ordered ← analyze "module Gates key K type T = Int[0..9]
+    source S = Begin(ref: K, x: T) | Step(ref: K, y: T)
+    process P by K {
+      fixed ref: K
+      state Started(x: T) | A | B | C
+      start S.Begin(ref, x) -> Started(x)
+      in Started(x) {
+        on S.Step(y) {
+          matching ref else -> reject Wrong
+          require y > 0 else -> reject Small
+          when x > 0 implies y == 1 -> A
+          when x > 0 and y == 2 -> B
+          else -> C
+        }
+      }
+      otherwise reject Bad
+    }
+    contract Good {
+      in Started on S.Step
+      when state.ref == event.ref and event.y > 0 and (state.x > 0 implies event.y == 1)
+      must commit A requests exactly []
+    }"
+  IO.FS.withTempDir fun dir => ordered.write dir true
+
+private def temporalTests : IO Unit := do
+  let live := [-3,-7,-3]
+  let payload := [-3,8,8,4,0]
+  let reps := Flow.Key.represent [4] live payload
+  expect (reps (-3) == Flow.Key.normalize live (-3) && reps 4 == 4 &&
+    (payload.map reps).eraseDups.length == 4 && (payload.map reps).all (Flow.Key.pool [4] live payload.length).contains)
+    "fresh key aliasing"
+  expect (Flow.Clock.offsets true [300001] == [0,300001]) "single timer sampling"
+  expect (Flow.Clock.offsets false [2,3] == [0,1,2,3]) "relative timer sampling"
+  let ds := [("n",Domain.number 1 3),("ref",.key),("same",.key),("prior",.key),("fixed",.key)]
+  let args := [3,987654321,987654321,-1,42]
+  let compressed := Flow.Payload.canonical [42] [-1] ds args
+  expect (compressed == [3,-3,-3,-1,42]) "numeric argument, fresh key, prior key or constant changed"
+  expect (Flow.Payload.valid (Flow.Key.pool [42] [-1] ds.length).contains ds compressed)
+    "payload escaped the finite domain"
+  expect (!Flow.Payload.valid (fun _ => true) ds [0,1,1,2,3] &&
+    !Flow.Payload.valid (fun _ => true) ds [1,2,3,4]) "bad numeric value or arity admitted"
+  let loop : CTL.Graph := [[0,1],[]]
+  let untilExit := fun b => CTL.Formula.untilOp b (.atom [0]) (.atom [1])
+  expect (CTL.check [(loop,[untilExit false])]) "exit should be possible"
+  expect (!CTL.check [(loop,[untilExit true])]) "an infinite loop escaped strong until"
+  expect (CTL.check [([[]],[.next true (.atom [0]),.next false (.atom [0])])]) "sink lost stuttering"
+  expect (!CTL.check [([],[])]) "empty graph"
+  expect (!CTL.check [([[1]],[])]) "dangling edge"
+  let chain : Graph.Step Nat := fun n => .ok (if n < 2 then [n+1] else [])
+  let check := Graph.check 0 chain [0,1,2]
+  expect (check [[1],[2],[]]) "complete chain rejected"
+  expect (!check [[1],[],[]]) "missing successor"
+  expect (!check [[1],[2],[2]]) "invented batch at sink"
+  expect (!Graph.check 0 chain [0,1] [[1],[]]) "truncated graph"
+  expect (!Graph.check 0 chain [0,1,2,3] [[1],[2],[],[]]) "unreachable extra node"
+  IO.println "Strong until, sink semantics and exact graph checks OK"
+
+private def historyTests : IO Unit := do
+  let src := "module Fair key K type Amount = Int[3..5]
+    source S = Begin | Confirm(n: Amount)
+    sink Out = Paid(n: Amount)
+    process P by K {
+      state Waiting | Done
+      start S.Begin -> Waiting
+      in Waiting { on S.Confirm(n) -> Done emit Out.Paid(n) }
+      otherwise reject Bad }
+    contract Once { per case at most 1 Out.Paid }
+    progress Finish { from Waiting eventually Done assuming S.Confirm }"
+  let r ← analyze src
+  let pol ← IO.ofExcept (historyPolicy r.program [])
+  let failed := fun rounds msg => do
+    let qs := History.generate r.program pol rounds
+    let fs ← solve qs.toArray
+    fails msg (validate fs)
+  let step : History.Round := ⟨[true],[]⟩
+  let done : History.Round := ⟨[],[]⟩
+  failed [] "missing witness"
+  failed [step] "missing witness"
+  failed [step,step] "unexplored frontier"
+  failed [step,done] "incomplete path evidence"
+  failed [step,⟨[false],[]⟩] "reachable step"
+  failed [step,step,⟨[],[true]⟩] "incomplete path evidence"
+  -- A valid continuation has to choose an in-range payload, even when
+  -- the tape has no value (and would otherwise default to zero).
+  IO.FS.withTempDir fun dir => r.write dir true
+  discard <| analyze (src.replace "-> Done emit Out.Paid(n)"
+    "{ when n > 3 -> Done emit Out.Paid(n) else -> reject Small }")
+  let loop := "module Cycle key K source S = Begin | Tick
+    process P by K { state Running
+      start S.Begin -> Running
+      in Running { on S.Tick -> Running }
+      otherwise reject Bad }
+    cover Loops { in Running on S.Tick }"
+  let cycle ← analyze loop
+  IO.FS.withTempDir fun dir => cycle.write dir true
+  discard <| analyze (loop ++ "
+    progress Active { from Running eventually Running }")
+  let beat ← read "heartbeat"
+  let hb ← analyze beat
+  let policy ← IO.ofExcept (historyPolicy hb.program [])
+  expect (History.inductivePolicy hb.program policy && hb.paths == 2) "did not prove the unbounded loop"
+  mutate beat "Desk.Tick -> Waiting" "Desk.Tick -> Waiting emit Outbox.Notify" "OneNotice"
+  mutate beat "assuming Desk.Finish" "" "indefinite silence"
+  mutate beat "assuming Desk.Finish" "assuming Desk.Tick" "symbolic path budget"
+  let timer := beat.replace "assuming Desk.Finish" "assuming timers"
+    |>.replace "on Desk.Finish -> Closed" "after 5min -> Closed"
+    |>.replace " | Finish" ""
+  let t ← analyze timer
+  expect (t.paths == 2) "timer driver failed on a self loop"
+  let poll ← read "polling"
+  let recurring ← analyze poll
+  let pol ← IO.ofExcept (historyPolicy recurring.program [])
+  expect (History.inductivePolicy recurring.program pol) "multi-state fair response"
+  -- An intermittent Finish can be postponed forever by alternating Tick.
+  let inconsistent := poll.replace "on Desk.Tick -> Waiting
+    on Desk.Finish -> Ready"
+    "on Desk.Tick -> Waiting"
+  let alt ← IO.ofExcept (Parser.parse inconsistent >>= compile)
+  expect (!History.inductivePolicy alt pol) "accepted intermittently enabled driver"
+  let broken := History.certifiedQueries hb.program policy []
+  let fs ← solve broken.toArray
+  fails "missing witness" (validate fs)
+
+  IO.println "History replay rejects truncated searches, wrong arity and false pruning"
+
+private def batchTests : IO Unit := IO.FS.withTempDir fun dir => do
+  let timed := "module Watch key K source S = Begin | Chain sink Out = Chain | Notice
+    process P by K {
+      state Waiting | Done
+      start S.Begin -> Waiting emit Out.Chain
+      start S.Chain -> Waiting
+      in Waiting { after 1ms -> Done }
+      otherwise reject Bad }"
+  let pair := "flow Pair {
+    use Watch as Left finish Done
+    use Watch as Right finish Done
+    link Left.Out.Chain -> Right.S.Chain
+    accept Left.S.Begin
+    check AX(Left.Waiting and Right.Waiting)
+    check AX(AX(Left.Done and Right.Waiting))
+    check AF(finished) }"
+  let run := fun s => discard (Flow.analyze dir s)
+  let write := IO.FS.writeFile (dir / "watch.vow")
+  write timed
+  let timers ← Flow.analyze dir pair
+  let waiting := timers.graphs.head!.nodes[1]![0]!
+  for delay in [0,1,2,1000000000] do
+    let full := Flow.Host.advance timers.model waiting delay
+    let sampled := Flow.Host.atDelay timers.model waiting delay
+    let raw := Flow.firstDue timers.model full
+    expect (raw == Flow.firstDue timers.model sampled &&
+      raw == (if delay ≤ 1 then none else some "Left")) "priority or expiry threshold changed"
+  fails "failed 1 case" (run (pair.replace "Left.Done and Right.Waiting" "Left.Waiting and Right.Done"))
+  write (timed.replace "1ms -> Done" "1ms -> Done emit Out.Notice")
+  fails "overdue participant Right" (run (pair.replace "accept Left.S.Begin"
+    "link Left.Out.Notice -> Right.S.Chain accept Left.S.Begin"))
+  write (timed.replace "Waiting | Done" "Waiting | Holding | Done"
+    |>.replace "1ms -> Done }" "1ms -> Holding } in Holding { after 1ms -> Done }")
+  fails "capacity blocks expiry" (run (pair.replace "accept Left.S.Begin"
+    "capacity Seat 1 when Left.Holding | Right.Holding accept Left.S.Begin"))
+  write (timed.replace "after 1ms -> Done" "on S.Chain -> Waiting emit Out.Chain")
+  fails "infinite internal cascade" (run "flow Loop { use Watch as A finish Done
+    link A.Out.Chain -> A.S.Chain accept A.S.Begin }")
+  let self := "flow Loop { use Watch as A finish Done accept A.S.Begin accept A.S.Chain
+    check EG(not finished) check AG(not deadlock) }"
+  run self
+  fails "failed 1 case" (run (self.replace "EG(not finished)" "AF(finished)"))
+  let typed := timed.replace "Chain sink" "Chain(x: K) sink"
+    |>.replace "Out = Chain" "Out = Chain(x: K)"
+    |>.replace "S.Begin -> Waiting emit Out.Chain" "S.Begin -> Waiting"
+  write typed
+  IO.FS.writeFile (dir / "other.vow") (typed.replace "module Watch" "module Other")
+  fails "nominal types" (run (pair.replace "Watch as Right" "Other as Right"))
+  write (typed.replace "key K" "type T = Int[0..5000] key K" |>.replace "x: K" "x: T")
+  fails "inconclusive" (run self)
+  write "module Watch key K type Count = Int[1..3]
+    source S = Begin(n: Count, keyId: K)
+    process P by K {
+      state Waiting(n: Count) | Done
+      start S.Begin(n) -> Waiting(n)
+      in Waiting(n) { after 5min -> Done }
+      otherwise reject Bad }"
+  let offered := "flow Wait {
+    use Watch as Service finish Done
+    offer Service.S.Begin(n = 2, keyId = \"t-5\")
+    check AX(Service.Waiting) check AF(finished) }"
+  let sample ← Flow.analyze dir offered
+  let active := sample.graphs.head!.nodes[1]![0]!
+  for ms in [299999,300000,300001,1000000000] do
+    let expected := if ms ≤ 300000 then none else some "Service"
+    let raw := Flow.Host.advance sample.model active ms
+    let reduced := Flow.Host.atDelay sample.model active ms
+    expect (Flow.firstDue sample.model raw == expected && Flow.firstDue sample.model reduced == expected)
+      s!"five-minute timer chose the wrong action at {ms} ms"
+  sample.write dir true
+  let openInput ← Flow.analyze dir (offered.replace "offer Service.S.Begin(n = 2, keyId = \"t-5\")"
+    "accept Service.S.Begin")
+  expect (openInput.graphs.head!.nodes.size == 5) "accepted numeric range was not explored"
+  openInput.write dir true
+  fails "out of domain" (run (offered.replace "n = 2" "n = 4"))
+  IO.println "Timer ties, forced delivery, blocked expiry, infinite cascades and budgets OK"
+
+private def flowTests : IO Unit := do
+  let review ← read "review/flow"
+  let dispatch ← read "dispatch/flow"
+  let publication := Flow.analyze "examples/review"
+  let shipping := Flow.analyze "examples/dispatch"
+  let r ← publication review
+  let d ← shipping dispatch
+  expect (r.participants.length == 1 && r.graphs.head!.nodes.size == 4) "shared alias state"
+  expect (d.graphs.map (·.nodes.size) == [3,8]) "wrong capacity graph"
+  IO.FS.withTempDir fun dir => do
+    r.write dir true
+    d.write dir true
+    let path := dir / "Dispatch-Flow.lean"
+    let file ← IO.FS.readFile path
+    for theoremName in ["sourceDerived","schedulerExact","hostExact","hostVerified"] do
+      expect (file.contains ("theorem " ++ theoremName)) s!"missing flow theorem {theoremName}"
+    let edited := file.replace "capacity Bench 1" "capacity Bench 2"
+    IO.FS.writeFile path edited
+    fails "Fox.Embedding.chunks inputLines" (kernelCheck path)
+    -- Replace the independent snapshot too. The graph still has to agree
+    -- with the edited capacity, even with no snapshot mismatch.
+    let deps := (d.participants.flatMap fun (_,r) => r.snapshot.source :: r.snapshot.libraries).eraseDups
+    let changed := dispatch.replace "capacity Bench 1" "capacity Bench 2"
+    IO.FS.writeFile path (edited.replace (Embedding.witness (dispatch :: deps)) (Embedding.witness (changed :: deps)))
+    fails "fromText = evidence" (kernelCheck path)
+  fails "finish hides" (discard <| publication (review.replace "finish Signed" "finish Pending"))
+  fails "linked input" (discard <| publication (review.replace "accept Editorial.Desk" "accept Legal.Desk"))
+  fails "internal refusal" (discard <| publication (review.replace "Legal.Desk.Submit" "Legal.Reviewer.Sign"
+    |>.replace "accept Legal.Reviewer.Sign" "accept Legal.Desk.Submit"))
+  fails "case index required" (discard <| shipping (dispatch.replace "Waiting[2]" "Waiting"))
+  fails "case index outside" (discard <| shipping (dispatch.replace "Waiting[2]" "Waiting[3]"))
+  fails "[2] Sale.Store.Purchase" (discard <| shipping (dispatch.replace "capacity Bench 1" "capacity Bench 2"))
+  fails "forbidden combination" (discard <| shipping (dispatch.replace "capacity Bench 1 when Pack.Waiting"
+    "avoid Sale.Confirmed and Pack.Waiting"))
+  let temporal := dispatch.replace "check possible(Pack.Waiting)" "
+    check AX(Pack.Waiting)
+    check EX(Pack.Waiting)
+    check AU(not finished,finished)
+    check EU(not finished,Pack.Waiting)
+    check EF(EG(finished))
+    check AF(AG(finished))
+    check AG(not deadlock)"
+  discard <| shipping temporal
+  let stuck := (dispatch.splitOn "accept Pack.Warehouse.Packed").head! ++ "
+    check EX(deadlock) check EG(not finished) check AX(AX(deadlock)) }"
+  discard <| shipping stuck
+  fails "failed 1 case" (discard <| shipping (stuck.replace "EX(deadlock)" "AF(finished)"))
+  let concrete := stuck.replace "accept Sale.Store.Purchase"
+    "offer Sale.Store.Purchase(parcel = \"A\") offer Pack.Warehouse.Packed(parcel = \"B\")"
+  discard <| shipping concrete
+  fails "failed 1 case" (discard <| shipping (concrete.replace "\"B\"" "\"A\""))
+  let timeout := "flow Escalation {
+    use Support.Triage as Help finish ReplyRequested
+    accept Help.Customer.Ask
+    accept Help.Human.Answered
+    check AX(AX(Help.WaitingForHuman))
+    check AF(finished) }"
+  discard <| Flow.analyze "examples" timeout
+  IO.println "Flows, alias isolation, capacity, offers, expiry and temporal assertions OK"
+
+def main : IO Unit := do
+  syntaxTests
+  extensionProofTests
+  reviewTests
+  applicationTests
+  temporalTests
+  historyTests
+  historyExtensionTests
+  mutations
+  certificateTests
+  extensions
+  flowTests
+  batchTests
+  mistranslation
+  let mut count := 0
+  let mut traces := 0
+  for name in ["heartbeat","polling","budget","credit","delivery","manufacturing","printing","refund","support","retry"] do
+    let r ← analyze (← read name)
+    count := count + r.findings.size
+    traces := traces + r.examples + r.histories
+    IO.FS.withTempDir fun dir => r.write dir true
+    if name == "refund" then disagree r
+    IO.println s!"Lean checked {r.program.name} ({r.findings.size} formulas)"
+  IO.println s!"{count} standalone formulas, {traces} traces plus both flow proofs OK"

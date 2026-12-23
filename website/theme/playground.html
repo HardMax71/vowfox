@@ -1,0 +1,74 @@
+{% extends "controls.html" %}
+{% block extrahead %}
+  {{ super() }}
+  <script type="module" src="{{ 'assets/generated/playground.js' | url }}"></script>
+{% endblock %}
+{% macro icon(name) -%}
+  <span class="md-icon" aria-hidden="true">{% include ".icons/octicons/" ~ name ~ "-16.svg" %}</span>
+{%- endmacro %}
+{% block container %}
+<div class="md-content workbench wa-brand-orange wa-stack wa-cloak" data-md-component="content">
+  <div class="md-typeset wa-split wa-gap-xs">
+    <h1>Playground</h1>
+    <a class="guide" href="{{ 'docs/verification/#read-the-result' | url }}">Read a result {{ icon('arrow-right') }}</a>
+  </div>
+  <div class="wa-split wa-gap-s">
+    <div class="wa-cluster wa-gap-xs">
+      <wa-select id="example" value="0" aria-label="Example">
+        {% for example in examples %}<wa-option value="{{ loop.index0 }}">{{ example.title }}</wa-option>{% endfor %}
+      </wa-select>
+      <wa-button id="reset" appearance="plain"><span slot="start">{{ icon("sync") }}</span>Reset</wa-button>
+    </div>
+    <div class="wa-cluster wa-gap-xs">
+      <wa-button id="preview" appearance="outlined" disabled><span slot="start">{{ icon("code") }}</span>Preview Lean</wa-button>
+      <wa-button id="check" variant="brand" disabled><span slot="start">{{ icon("play") }}</span>Check <small slot="end">Ctrl + Enter</small></wa-button>
+    </div>
+  </div>
+  <wa-split-panel position="56">
+    <section slot="start">
+      <div class="wa-split wa-gap-s bar">
+        {{ icon('file-code') }} <code id="filename"></code>
+        <wa-copy-button id="copy-source" copy-label="Copy source"></wa-copy-button>
+        <wa-button id="save-source" size="s" appearance="plain" title="Download source" aria-label="Download source">{{ icon('download') }}</wa-button>
+      </div>
+      <div id="editor"></div>
+    </section>
+    <section slot="end">
+      <wa-tab-group active="messages">
+        <wa-tab panel="messages">Check result</wa-tab>
+        <wa-tab panel="files" disabled>Lean preview</wa-tab>
+        <wa-tab-panel name="messages">
+          <div class="wa-split wa-gap-s">
+            <wa-badge id="status" appearance="outlined" role="status">Connecting</wa-badge>
+            <wa-copy-button id="copy-output" copy-label="Copy report" from="result"></wa-copy-button>
+          </div>
+          <pre id="result">Connecting to the compiler...</pre>
+          <wa-button id="jump" appearance="outlined" size="s" hidden></wa-button>
+          <details>
+            <summary>Try the refund example</summary>
+            <div class="md-typeset">
+              {{ page.content }}
+              <a href="{{ 'docs/language/' | url }}">Write your own rule {{ icon('arrow-right') }}</a>
+            </div>
+          </details>
+        </wa-tab-panel>
+        <wa-tab-panel name="files">
+          <div class="wa-cluster wa-gap-xs">
+            <wa-select id="file" size="s" aria-label="Generated file"></wa-select>
+            <wa-copy-button id="copy-lean" copy-label="Copy Lean"></wa-copy-button>
+            <wa-button id="save-lean" appearance="plain" size="s" aria-label="Download Lean" title="Download Lean">{{ icon('download') }}</wa-button>
+          </div>
+          <small>Source recovery passed. <a href="{{ 'docs/verification/' | url }}#generate-and-recover-a-decision">Check the Lean proof locally</a>.</small>
+          <div id="lean"></div>
+        </wa-tab-panel>
+      </wa-tab-group>
+    </section>
+  </wa-split-panel>
+  <div class="wa-split md-typeset">
+    <small id="notice">The compiler runs on this server. Use sample data only.</small>
+    <small>One file up to 32 KiB. Checks stop after 15 seconds.</small>
+  </div>
+  <noscript>Enable JavaScript to edit examples or <a href="{{ 'get-started/#try-it' | url }}">check a file on your computer</a>.</noscript>
+  <script type="application/json" id="examples">{{ examples | tojson }}</script>
+</div>
+{% endblock %}

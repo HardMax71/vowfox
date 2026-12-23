@@ -1,0 +1,86 @@
+import Fox.Compile
+
+namespace Fox
+
+/-- A proof carries the actual input text, including the selected libraries. -/
+structure Snapshot where
+  source : String
+  libraries : List String := []
+
+def resolveTrees (unit : Node) (libs : List Node) : Check (Node × Table String) := do
+  ensure unit (unit.kind == "unit") "expected process module"
+  let mut libraries := []
+  for lib in libs do
+    ensure lib (lib.kind == "library") "expected library"
+    libraries ← insert lib libraries (lib.arg 1).text lib
+  let mut declarations := #[]
+  let mut origins := []
+  let mut imports := []
+  for inc in unit.all "include" do
+    let path := (inc.one "path").text
+    let lib ← lookup inc libraries path
+    for sel in inc.all "selection" do
+      let name := sel.word 0
+      let dest := sel.parts.back!.kind
+      let [d] := (lib.all "declaration").filter (·.word 1 == name)
+        | throw s!"missing or ambiguous {path}.{name}"
+      imports ← insert sel imports (path ++ "." ++ name) (dest,d,path)
+      unless d.has "variant" do origins ← insert sel origins dest (path ++ "." ++ name)
+  for (_,(dest,d,path)) in imports do
+    let mut parts := d.parts.set! 1 (.mk dest d.line #[])
+    if d.has "variant" then
+      for i in [:parts.size] do
+        let v := parts[i]!
+        if v.kind != "variant" || !v.has "fields" then continue
+        let fs := v.one "fields"
+        let mut fields := fs.parts
+        for j in [:fields.size] do
+          let f := fields[j]!
+          if f.kind != "field" then continue
+          let (ty,_,_) ← lookup f imports (path ++ "." ++ f.word 2)
+          fields := fields.set! j (.mk "field" f.line (f.parts.set! 2 (.mk ty f.line #[])))
+        parts := parts.set! i (.mk "variant" v.line (v.parts.set! 2 (.mk "fields" fs.line fields)))
+    declarations := declarations.push (.mk "declaration" d.line parts)
+  for d in unit.all "declaration" do
+    unless d.has "variant" do
+      origins ← insert d origins (d.word 1) ((unit.arg 1).text ++ "." ++ d.word 1)
+  let rest := (unit.parts.extract 2 unit.parts.size).filter (·.kind != "include")
+  return (.mk "unit" unit.line (unit.parts.extract 0 2 ++ declarations ++ rest),origins)
+
+def Snapshot.trees (s : Snapshot) : Check (Node × List Node) := do
+  return (← Parser.parse s.source, ← s.libraries.mapM Parser.parse)
+
+def Snapshot.resolve (snapshot : Snapshot) : Check (Node × Table String) := do
+  let (unit,libs) ← snapshot.trees
+  resolveTrees unit libs
+
+def Snapshot.compile (snapshot : Snapshot) : Check Program := do
+  Fox.compile (← snapshot.resolve).1
+
+def readSource (file : System.FilePath) : IO String := do
+  let bytes ← IO.FS.readBinFile file
+  let some text := String.fromUTF8? bytes | throw <| IO.userError s!"invalid UTF-8 in {file}"
+  return text
+
+-- The build scope for a CLI entry file is its directory, without recursion.
+def dependencies (dir : System.FilePath) (documents : List String) : IO (Table String) := do
+  if documents.isEmpty then return []
+  let mut found := []
+  for entry in ← dir.readDir do
+    if entry.path.extension != some "vow" then continue
+    let src ← readSource entry.path
+    let .ok doc := Parser.parse src | continue
+    if !["unit","library"].contains doc.kind then continue
+    let name := (doc.arg 1).text
+    if documents.contains name then found ← IO.ofExcept (insert doc found name src)
+  for name in documents do
+    unless (found.lookup name).isSome do throw <| IO.userError s!"missing dependency {name} in {dir}"
+  return found
+
+def loadSnapshot (dir : System.FilePath) (src : String) : IO Snapshot := do
+  let doc ← IO.ofExcept (Parser.parse src)
+  let paths := (doc.all "include").map fun n => (n.one "path").text
+  let libs ← dependencies dir paths
+  return ⟨src,libs.map Prod.snd⟩
+
+end Fox

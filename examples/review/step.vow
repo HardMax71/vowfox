@@ -1,0 +1,46 @@
+module Publishing.Review
+key Document
+
+source Desk = Submit(document: Document)
+source Reviewer = Sign(document: Document)
+sink Approval = Signed(document: Document)
+
+process SignOff by Document {
+  fixed document: Document
+  state Pending | Signed
+
+  start Desk.Submit(document) -> Pending
+  in Pending {
+    on Reviewer.Sign {
+      matching document else -> reject WrongDocument
+      -> Signed emit Approval.Signed(document)
+    }
+  }
+  otherwise reject OutOfOrder
+}
+
+contracts complete otherwise reject OutOfOrder
+
+contract WaitForSignature {
+  in fresh on Desk.Submit
+  must commit Pending requests exactly []
+}
+
+contract SignSubmittedDocument {
+  in Pending on Reviewer.Sign when state.document == event.document
+  must commit Signed requests exactly [Approval.Signed(document = state.document)]
+}
+
+contract RejectOtherDocument {
+  in Pending on Reviewer.Sign when state.document != event.document
+  must reject WrongDocument
+}
+
+contract OneSignature { per case at most 1 Approval.Signed }
+
+example CheckDocument {
+  given draft, other: Document
+  Desk.Submit(document = draft) -> Pending(document = draft)
+  Reviewer.Sign(document = other) -> reject WrongDocument
+  Reviewer.Sign(document = draft) -> Signed(document = draft) emit Approval.Signed(document = draft)
+}

@@ -1,0 +1,79 @@
+module Delivery.Order
+key Order
+instant Time
+source Desk = Book(order: Order, due: Time)
+source Clock = Tick(now: Time)
+source Courier = Signed(order: Order, occurred: Time) | Stopped(order: Order)
+source Ledger = Refunded(order: Order)
+sink Support = Investigate(order: Order)
+sink Accounts = Refund(order: Order)
+
+process Delivery by Order {
+  fixed order: Order
+  state Waiting(due: Time) | Escalated(due: Time)
+      | Timely(due: Time, occurred: Time) | Late(due: Time, occurred: Time)
+      | Refunding(due: Time) | Refunded(due: Time)
+
+  start Desk.Book(order, due) -> Waiting(due)
+
+  in Waiting(due) {
+    on Clock.Tick
+      when event.now > due -> Escalated(due) emit Support.Investigate(order)
+      else -> reject NotOverdue
+  }
+  in Waiting(due) | Escalated(due) {
+    on Courier.Signed(occurred) {
+      matching order else -> reject WrongOrder
+      when occurred <= due -> Timely(due, occurred)
+      else -> Late(due, occurred)
+    }
+    on Courier.Stopped {
+      matching order else -> reject WrongOrder
+      -> Refunding(due) emit Accounts.Refund(order)
+    }
+  }
+  in Refunding(due) {
+    on Ledger.Refunded {
+      matching order else -> reject WrongOrder
+      -> Refunded(due)
+    }
+  }
+  otherwise reject OutOfOrder
+}
+
+commitment Deliver {
+  issue on Desk.Book
+  keep order
+  pending Waiting | Escalated
+  settle on Courier.Signed
+  deadline due inclusive {
+    check on Clock.Tick at now
+    overdue Escalated
+    receipt at occurred
+    timely Timely
+    late Late
+  }
+  cancel on Courier.Stopped into Refunding
+    compensate Reimburse on Ledger.Refunded into Refunded
+}
+
+contract RequestRefund {
+  in Waiting | Escalated on Courier.Stopped
+  when state.order == event.order
+  must commit Refunding(due = state.due) requests exactly [Accounts.Refund(order = state.order)]
+}
+
+example TimelyButReportedLater {
+  given order: Order
+  Desk.Book(order, due = 9000ms) -> Waiting(order, due = 9000ms)
+  Clock.Tick(now = 9000ms) -> reject NotOverdue
+  Clock.Tick(now = 9001ms) -> Escalated(order, due = 9000ms) emit Support.Investigate(order)
+  Courier.Signed(order, occurred = 9000ms) -> Timely(order, due = 9000ms, occurred = 9000ms)
+}
+
+example CancelThenRefund {
+  given order: Order
+  Desk.Book(order, due = 9000ms) -> Waiting(order, due = 9000ms)
+  Courier.Stopped(order) -> Refunding(order, due = 9000ms) emit Accounts.Refund(order)
+  Ledger.Refunded(order) -> Refunded(order, due = 9000ms)
+}

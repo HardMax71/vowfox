@@ -1,0 +1,15 @@
+flow Dispatch {
+  use Shipping.Sale as Sale finish Confirmed
+  use Shipping.Pack as Pack finish Ready
+
+  link Sale.Packing.Prepare -> Pack.Warehouse.Prepare
+  capacity Bench 1 when Pack.Waiting
+
+  accept Sale.Store.Purchase
+  accept Pack.Warehouse.Packed
+
+  check possible(Pack.Waiting)
+  check always(Pack.Ready implies Sale.Confirmed)
+  check eventually(finished)
+  check 2 cases always(not (Pack.Waiting[1] and Pack.Waiting[2]))
+}

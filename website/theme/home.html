@@ -1,0 +1,83 @@
+{% extends "main.html" %}
+{% block container %}
+<div class="md-content home" data-md-component="content">
+  <section class="intro md-typeset">
+    <div>
+      <h1>Check your<br>business rules</h1>
+      <p>{{ page.meta.description }}</p>
+      <div class="actions">
+        <a class="md-button md-button--primary" href="{{ 'get-started/' | url }}">Get started</a>
+        <a class="guide" href="{{ 'playground/' | url }}">Open playground <span class="md-icon">{% include ".icons/octicons/arrow-right-16.svg" %}</span></a>
+      </div>
+    </div>
+    <img class="illustration" src="{{ 'assets/leap.svg' | url }}" width="620" height="420" alt="">
+  </section>
+  <article class="md-typeset">{{ page.content }}</article>
+  <section class="demo" aria-label="Refund example">
+    <div>
+      <div class="bar">
+        <span class="md-icon">{% include ".icons/octicons/file-code-16.svg" %}</span>
+        <code>refund.vow</code>
+        <button id="toggle" type="button">Skip review</button>
+      </div>
+      <pre><code><span>15</span><b>on</b> <i>Inspector.Passed</i> {
+<span>16</span>  <b>when</b> amount <mark>&lt;</mark> limit -&gt; <i>Requested</i>
+        <b>emit</b> <i>Refunds.Pay</i>(amount)
+<span>17</span>  <b>else</b> -&gt; <i>Review</i>(amount)
+<span>18</span>}
+
+<span>35</span><b>contract</b> <i>RequireReview</i> {
+<span>36</span>  <b>in</b> <i>Pending</i> <b>on</b> <i>Inspector.Passed</i>
+<span>37</span>  <b>when</b> state.amount &gt;= state.limit
+<span>38</span>  <b>must commit</b> <i>Review</i>(amount = state.amount)
+        <b>requests exactly</b> []
+<span>39</span>}</code></pre>
+    </div>
+    <div>
+      <div class="bar">
+        <span class="md-icon">{% include ".icons/octicons/terminal-16.svg" %}</span>
+        Check result
+        <a href="{{ 'playground/' | url }}">Edit example <span class="md-icon">{% include ".icons/octicons/arrow-up-right-16.svg" %}</span></a>
+      </div>
+      <pre aria-live="polite"><code><b>$</b> ./vow check examples/refund.vow
+
+<samp><strong>Passed</strong>  Shop.Returns
+
+Z3 checked 111 local formulas.
+25/25 routes fully exact, 0 with partial inputs, 0 with missing protection</samp><samp hidden><strong>Failed</strong>  RequireReview on line 16
+
+Amount    1 cent
+Limit     1 cent
+Expected  Review, no payment
+Actual    Requested, Refunds.Pay(amount = 1)
+
+The rule includes the limit.</samp></code></pre>
+    </div>
+  </section>
+  <p class="explanation md-typeset" aria-live="polite">
+    <span id="explanation">A refund at the limit goes to a manager, as the shop requires.</span>
+    <a href="{{ 'docs/verification/' | url }}#read-the-result">How does the compiler check this?</a>
+  </p>
+</div>
+<script>
+  const toggle = document.querySelector('#toggle');
+  const demo = document.querySelector('.demo');
+  const original = document.querySelector('#explanation').textContent;
+  toggle.onclick = () => {
+    const broken = demo.classList.toggle('broken');
+    toggle.textContent = broken ? 'Restore review' : 'Skip review';
+    document.querySelector('#explanation').textContent = broken
+      ? 'With a limit of one cent, the shop would request a one-cent refund without approval.'
+      : original;
+    document.querySelector('.explanation a').textContent = broken
+      ? 'How does the compiler catch this?'
+      : 'How does the compiler check this?';
+    demo.querySelector('mark').textContent = broken ? '<=' : '<';
+    demo.querySelectorAll('samp').forEach(result => result.hidden = !result.hidden);
+    demo.querySelector('a').search = broken ? '?bug=refunds' : '';
+  };
+  if (location.hash && !document.getElementById(location.hash.slice(1))) {
+    location.replace("{{ 'get-started/' | url }}" + location.hash);
+  }
+</script>
+{% endblock %}

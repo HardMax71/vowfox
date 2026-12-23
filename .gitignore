@@ -1,0 +1,7 @@
+/.lake/
+/dist/
+/target/
+/website/node_modules/
+/website/.venv/
+/website/theme/assets/generated/
+__pycache__/
