@@ -3,13 +3,69 @@ import Fox.Decision.Replay
 namespace Fox.History
 open Expr
 
+-- Close an expression only when no future assignment can change it.
+-- This keeps a numeric counter at one node even after thousands of updates.
+def ground : Expr → Bool
+  | .var _ => false
+  | .op _ x y => ground x && ground y
+  | .choose p x y => ground p && ground x && ground y
+  | _ => true
+
+theorem ground_val {x : Expr} (h : ground x) (ρ : Assignment) : x.val ρ = x.val [] := by
+  induction x with
+  | var => contradiction
+  | num | truth => rfl
+  | choose p x y a b c =>
+    simp only [ground,Bool.and_eq_true] at h
+    simp only [val,a h.1.1,b h.1.2,c h.2]
+  | op op x y a b =>
+    simp only [ground,Bool.and_eq_true] at h
+    simp only [val,a h.1,b h.2]
+
+def compact (x : Expr) := if ground x then num (x.val []) else x
+def test (x : Expr) := if ground x then truth (x.holds []) else x
+
+theorem compact_val (x : Expr) (ρ : Assignment) : (compact x).val ρ = x.val ρ := by
+  unfold compact
+  split
+  · exact (ground_val (by assumption) ρ).symm
+  · rfl
+
+theorem test_holds (x : Expr) (ρ : Assignment) : (test x).Holds ρ ↔ x.Holds ρ := by
+  unfold test
+  split
+  · rename_i h
+    simp [Holds,holds,val,ground_val h ρ]
+  · rfl
+
+-- Charge actual expression growth instead of guessing it from the source
+-- or ruling out a witness because it occurs after a fixed number of steps.
+def nodes : Expr → Nat
+  | .op _ x y => 1 + nodes x + nodes y
+  | .choose p x y => 1 + nodes p + nodes x + nodes y
+  | _ => 1
+
 structure Path where
   state : Record := {tag := "fresh"}
   condition : Expr := yes
   work : List Record := []
   tags : List String := []
   events : List String := []
+  ancestors : List Record := []
   deriving Inhabited, Repr
+
+def expressionLimit := 4096
+
+def Path.excess (p : Path) : Option (String × Nat) := Id.run do
+  let size := nodes p.condition
+  if size > expressionLimit then return some ("path condition",size)
+  for (field,x) in p.state.fields do
+    let size := nodes x
+    if size > expressionLimit then return some (p.state.tag ++ "." ++ field,size)
+  return none
+
+def Path.revisited (p : Path) :=
+  p.state.fields.all (fun (_,x) => ground x) && p.ancestors.contains p.state
 
 structure Log where
   state : Record := {tag := "fresh"}
@@ -52,15 +108,15 @@ def bindings (m : Program) (p : Path) (e : String) : Values :=
   p.state.fields.map (fun (k,v) => ("state_" ++ k,v)) ++ payload m e p.events.length
 
 def substitute (env : Values) (r : Record) : Record :=
-  {r with fields := r.fields.map fun (k,v) => (k,v.subst env)}
+  {r with fields := r.fields.map fun (k,v) => (k,compact (v.subst env))}
 
 def advance (m : Program) (p : Path) (r : Route) (b : Rule) : Option Path :=
   match b.result with
   | .reject _ => none
   | .commit t ws =>
     let env := bindings m p r.event
-    some ⟨substitute env t, conj p.condition ((conj r.domain b.enabled).subst env),
-      p.work ++ ws.map (substitute env), p.state.tag :: p.tags,p.events ++ [r.event]⟩
+    some ⟨substitute env t, conj p.condition (test ((conj r.domain b.enabled).subst env)),
+      p.work ++ ws.map (substitute env), p.state.tag :: p.tags,p.events ++ [r.event],p.state :: p.ancestors⟩
 
 def routes (m : Program) (p : Path) := m.routes.filter (·.state == p.state.tag)
 
@@ -74,7 +130,7 @@ theorem binding_correct (m : Program) (ρ : Assignment) (p : Path) (e : String) 
 
 theorem record_correct (m : Program) (ρ : Assignment) (p : Path) (e : String) (r : Record) :
     (substitute (bindings m p e) r).evaluate ρ = r.evaluate (input m ρ (p.read ρ) e) := by
-  simp [substitute,Record.evaluate,subst_preserves_semantics,bindings,input,Path.read,
+  simp [substitute,Record.evaluate,compact_val,subst_preserves_semantics,bindings,input,Path.read,
     Record.assignment,List.map_map,Function.comp_def,val]
 
 theorem child_step {m : Program} {ρ : Assignment} {p q : Path}
@@ -88,7 +144,7 @@ theorem child_step {m : Program} {ρ : Assignment} {p q : Path}
   | commit t ws =>
     simp only [advance,eq,Option.some.injEq] at h
     subst q
-    simp only [conj_holds,binding_correct] at ok
+    simp only [conj_holds,test_holds,binding_correct] at ok
     let env := input m ρ (p.read ρ) r.event
     have answer : r.handler.Answers env (.commit (t.evaluate env) (ws.map (·.evaluate env))) := by
       apply (Core.compilation_preserves_semantics ..).mp
@@ -110,11 +166,11 @@ theorem step_child {m : Program} {ρ : Assignment} {p : Path} {l : Log}
       obtain ⟨rfl,rfl⟩ := eq
       have route : r ∈ routes m p := List.mem_filter.mpr ⟨hr,beq_iff_eq.mpr tag⟩
       let env := bindings m p r.event
-      let q : Path := ⟨substitute env t', conj p.condition ((conj r.domain b.enabled).subst env),
-        p.work ++ ws'.map (substitute env), p.state.tag :: p.tags,p.events ++ [r.event]⟩
+      let q : Path := ⟨substitute env t', conj p.condition (test ((conj r.domain b.enabled).subst env)),
+        p.work ++ ws'.map (substitute env), p.state.tag :: p.tags,p.events ++ [r.event],p.state :: p.ancestors⟩
       refine ⟨q,List.mem_flatMap.mpr ⟨r,route,List.mem_filterMap.mpr ⟨b,hb,?_⟩⟩,?_⟩
       · simp only [advance,he]; rfl
-      · simp only [q,env,conj_holds,binding_correct]
+      · simp only [q,env,conj_holds,test_holds,binding_correct]
         refine ⟨⟨ok,dom,en⟩,?_⟩
         simp [Path.read,List.map_map,Function.comp_def,record_correct]
         rfl

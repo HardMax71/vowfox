@@ -123,7 +123,7 @@ def enabledChecks (m : Program) (p : Path) (c : Response) : List Query :=
 private theorem substitute_val (env : Values) (ρ : Assignment) (r : Record) :
     (substitute env r).evaluate ρ =
       r.evaluate (env.map (fun x => (x.1,x.2.val ρ)) ++ ρ) := by
-  simp [substitute,Record.evaluate,subst_preserves_semantics,List.map_map,Function.comp_def]
+  simp [substitute,Record.evaluate,compact_val,subst_preserves_semantics,List.map_map,Function.comp_def]
 
 theorem continued_ok {m ρ e} {p : Path} (sound : ∀ a, p.condition.Holds a → Reached m a (p.read a))
     (ok : (continued m p e).Holds ρ) : Enabled m (p.read ρ) e := by

@@ -1,5 +1,7 @@
+import Fox.Decision.Scalar
+import Fox.Decision.Boolean
 import Fox.Decision.Compile
-import Fox.Decision.Sets
+import Fox.Decision.Collections
 
 namespace Fox
 
@@ -8,7 +10,7 @@ structure Snapshot where
   source : String
   libraries : List String := []
 
-def resolveTrees (unit : Node) (libs : List Node) : Check (Node × Table String) := do
+def surfaceTrees (unit : Node) (libs : List Node) : Check (Node × Table String) := do
   ensure unit (unit.kind == "unit") "expected process module"
   let mut libraries := []
   for lib in libs do
@@ -30,7 +32,7 @@ def resolveTrees (unit : Node) (libs : List Node) : Check (Node × Table String)
   for (_,(dest,d,path)) in imports do
     let mut parts := d.parts.set! 1 (.mk dest d.line #[])
     if let some dom := d.find? "domain" then
-      if dom.word 0 == "set" then
+      if ["set","optional","sequence"].contains (dom.word 0) && dom.word 2 != "Bool" then
         let (key,_,_) ← lookup dom imports (path ++ "." ++ dom.word 2)
         parts := parts.set! 3 (.mk "domain" dom.line (dom.parts.set! 2 (.mk key dom.line #[])))
     if d.has "variant" then
@@ -41,7 +43,7 @@ def resolveTrees (unit : Node) (libs : List Node) : Check (Node × Table String)
         let mut fields := fs.parts
         for j in [:fields.size] do
           let f := fields[j]!
-          if f.kind != "field" then continue
+          if f.kind != "field" || f.word 2 == "Bool" then continue
           let (ty,_,_) ← lookup f imports (path ++ "." ++ f.word 2)
           fields := fields.set! j (.mk "field" f.line (f.parts.set! 2 (.mk ty f.line #[])))
         parts := parts.set! i (.mk "variant" v.line (v.parts.set! 2 (.mk "fields" fs.line fields)))
@@ -51,10 +53,21 @@ def resolveTrees (unit : Node) (libs : List Node) : Check (Node × Table String)
       origins ← insert d origins (d.word 1) ((unit.arg 1).text ++ "." ++ d.word 1)
   let rest := (unit.parts.extract 2 unit.parts.size).filter (·.kind != "include")
   let resolved := Node.mk "unit" unit.line (unit.parts.extract 0 2 ++ declarations ++ rest)
-  return (← Sets.expand resolved,origins)
+  return (resolved,origins)
+
+def resolveTrees (unit : Node) (libs : List Node) : Check (Node × Table String) := do
+  let (resolved,origins) ← surfaceTrees unit libs
+  let mut origins := origins
+  let expanded ← Collections.expand resolved
+  if Boolean.present expanded then origins ← insert unit origins Boolean.storage "Bool"
+  return (← Scalar.expand (← Boolean.expand expanded),origins)
 
 def Snapshot.trees (s : Snapshot) : Check (Node × List Node) := do
   return (← Parser.parse s.source, ← s.libraries.mapM Parser.parse)
+
+def Snapshot.surface (snapshot : Snapshot) : Check Node := do
+  let (unit,libs) ← snapshot.trees
+  return (← surfaceTrees unit libs).1
 
 def Snapshot.resolve (snapshot : Snapshot) : Check (Node × Table String) := do
   let (unit,libs) ← snapshot.trees
@@ -81,7 +94,7 @@ def dependencies (dir : System.FilePath) (documents : List String) : IO (Table (
     if documents.contains name then found ← IO.ofExcept (insert doc found name (entry.path,src))
   for name in documents do
     unless (found.lookup name).isSome do throw <| IO.userError s!"missing dependency {name} in {dir}"
-  return found
+  return found.mergeSort (fun a b => a.1 ≤ b.1)
 
 def loadSnapshot (dir : System.FilePath) (src : String) : IO Snapshot := do
   let doc ← IO.ofExcept (Parser.parse src)

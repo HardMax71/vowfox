@@ -439,6 +439,35 @@ private def batchTests : IO Unit := IO.FS.withTempDir fun dir => do
   expect (openInput.graphs.head!.nodes.size == 5) "accepted numeric range was not explored"
   openInput.write dir true
   fails "out of domain" (run (offered.replace "n = 2" "n = 4"))
+  -- A finished role must not consume the attempt budget while its peer
+  -- is still open. The host can still receive and refuse its inputs.
+  let saved := "module Watch key K type Amount = Int[1..316]
+    source S = Begin(n: Amount)
+    process P by K { state Done(n: Amount)
+      start S.Begin(n) -> Done(n)
+      otherwise reject Bad }"
+  let independent := "flow Pair {
+    use Watch as Left finish Done
+    use Watch as Right finish Done
+    accept Left.S.Begin
+    offer Right.S.Begin(n = 1)
+    check AF(finished) }"
+  write saved
+  let wide ← Flow.analyze dir independent
+  let nodes := wide.graphs.head!.nodes
+  expect (nodes.size == 634) "lost states while skipping refused inputs"
+  let some active := nodes.find? (fun pop =>
+      (pop[0]!.lookup "Left").get!.state.tag == "Done" &&
+      (pop[0]!.lookup "Right").get!.state.tag == "fresh")
+    | throw <| IO.userError "missing active peer"
+  let (count,next) ← IO.ofExcept (Flow.outgoing wide.model active)
+  expect (count == 1 && next.length == 1) "explored refused inputs on finished role"
+  let some refused := (Flow.Host.available wide.model active).find? (·.input.1 == "Left")
+    | throw <| IO.userError "lost permitted refusal"
+  expect ((← IO.ofExcept (Flow.Host.dispatch wide.model active refused)).isNone) "accepted closed input"
+  write (saved.replace "316" "3")
+  let small ← Flow.analyze dir independent
+  small.write dir true
   IO.println "Timer ties, forced delivery, blocked expiry, infinite cascades and budgets OK"
 
 private def flowTests : IO Unit := do

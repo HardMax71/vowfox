@@ -12,6 +12,29 @@ private def problem (x : Check α) (word : String) : IO Unit := do
   let .error e := x | throw <| IO.userError s!"expected {word}"
   expectField (e.contains word) s!"expected {word}, got {e}"
 
+private def booleanTests : IO Unit := do
+  let src := "module Checks.Consent key Ticket
+    source Desk = Open(allowed: Bool) | Confirm
+    sink Audit = Saved(allowed: Bool)
+    process Consent by Ticket {
+      state Pending(allowed: Bool) | Accepted
+      start Desk.Open(allowed as ok) -> Pending(allowed = ok) emit Audit.Saved(allowed = not ok)
+      in Pending { on Desk.Confirm { when state.allowed == true -> Accepted else -> reject NoConsent } }
+      otherwise reject OutOfOrder }
+    contract Yes { in Pending on Desk.Confirm when state.allowed must commit Accepted requests exactly [] }
+    example No {
+      Desk.Open(allowed = false) -> Pending(allowed = false) emit Audit.Saved(allowed = true)
+      Desk.Confirm -> reject NoConsent }"
+  let r ← analyze src
+  expectField (r.examples == 1 && r.reachability.warnings.isEmpty) "lost Boolean branch"
+  let (_,app) ← IO.ofExcept (Application.emit src)
+  discard <| IO.ofExcept (Application.extract app (some src))
+  problem (Snapshot.compile ⟨src.replace "allowed = ok" "allowed = 2",[]⟩) "conditional"
+  problem (Snapshot.compile ⟨src.replace "allowed == true" "allowed + 1 > 0",[]⟩) "type mismatch"
+  let cfg : Recorded.Config := ⟨"ordered","exclude",#[⟨"open","Desk.Open","commit"⟩],none⟩
+  let e : Recorded.Entry := ⟨0,"open",Lean.Json.mkObj [("allowed",.bool false)],none⟩
+  discard <| IO.ofExcept (Recorded.observe r.program cfg ⟨"K",#[e],1⟩)
+
 private def recordedTests : IO Unit := do
   for (name,matchesCount,deviations,groups,retries) in
       [("loans",2932,843,1,0),("invoices",168163,17,2,0),("orders",1,1,1,1)] do
@@ -186,7 +209,102 @@ private def searchTests : IO Unit := do
     return
   throw <| IO.userError "ignored a competing timer"
 
+private def scalarTests : IO Unit := do
+  let before ← readSource "examples/rates/before.vow"
+  let after ← readSource "examples/rates/after.vow"
+  let mapping ← readSource "examples/rates/upgrade.vow"
+  let parse := fun s => IO.ofExcept (Parser.parse s)
+  let a ← parse before
+  let b ← parse after
+  let map ← parse mapping
+  let layout ← IO.ofExcept (Migration.plan a map b)
+  let r := Record.mk "Priced" [("lane",.num 1),("price",.num 10000)]
+  let s := layout.apply ⟨{state := r},[r],45,[],["sent"]⟩
+  let expected := Record.mk "Quoted" [("service",.num 1),("price",.num 10000)]
+  expectField (s.book.state == expected && s.undo == [expected] && s.enteredAtMs == 45 &&
+    s.deliveries == ["sent"]) "payload transport lost values"
+  problem (Migration.plan a (← parse (mapping.replace "service = lane" "service = price")) b) "copy lane"
+  problem (Migration.plan a map (← parse (after.replace "100.00" "101.00"))) "beyond a state rename"
+  problem (Migration.plan a (← parse (mapping.replace "source Cart" "sink Cart")) b) "unknown Cart"
+  let compile := fun src => Snapshot.compile ⟨src,[]⟩
+  problem (compile (before.replace "100.00" "100.0")) "type mismatch"
+  problem (compile (before.replace "0.01" "0.001")) "inconsistent scale"
+  problem (compile (before.replace "else -> Standard" "")) "else result"
+  problem (compile (before.replace "else -> Standard" "else -> route(tier, price)")) "unknown route"
+  problem (compile (before.replace "price >= 100.00" "tier >= Express")) "ordered comparison"
+  problem (compile (before.replace "route(tier, price)" "route(price, tier)")) "expected Tier"
+  problem (compile (before.replace "else -> Standard" "else -> Express")) "expected Lane"
+  problem (compile (before.replace "tier == Express or price" "state is fresh or price")) "cannot inspect"
+  let flags := "module Allow key Person
+    source Desk = Open(allowed: Bool)
+    policy invert(allowed: Bool) -> Bool { when allowed == true -> false else -> true }
+    process Consent by Person { state Saved(allowed: Bool)
+      start Desk.Open(allowed) -> Saved(allowed = invert(allowed)) otherwise reject Done }
+    example No { Desk.Open(allowed = true) -> Saved(allowed = false) }"
+  discard <| analyze flags
+  let price ← analyze before
+  let cfg : Recorded.Config := ⟨"ordered","error",#[⟨"quote","Cart.Submit","Priced"⟩],none⟩
+  let replay := fun text => do
+    let fields ← Lean.Json.parse text
+    Recorded.observe price.program cfg ⟨"K",#[⟨0,"quote",fields,none⟩],1⟩ (Scalar.literalTypes a)
+  let observed ← IO.ofExcept (replay "{\"price\":100.00,\"tier\":\"Regular\"}")
+  expectField (observed.steps.head!.contains "Priced(lane = 1, price = 10000)") "lost decimal threshold"
+  problem (replay "{\"price\":100,\"tier\":\"Regular\"}") "wrong decimal scale"
+  let (_,app) ← IO.ofExcept (Application.emit before)
+  problem (Application.extract app (some (before.replace "Regular" "Saver"))) "differ"
+  let tags ← readSource "examples/membership.vow"
+  discard <| analyze tags
+  problem (compile (tags.replace "Paid -> Plus" "")) "incomplete match"
+  problem (compile (tags.replace "Paid -> Plus" "Free -> Plus")) "repeated"
+  problem (compile (tags.replace "event is Desk.Leave" "event is Desk.Other")) "unknown Desk.Other"
+  let exact := "module Totals key Order
+    type USD = decimal[0.00..1.00] type EUR = decimal[0.00..1.00]
+    source Desk = Add
+    process P by Order { state Closed(total: USD)
+      start Desk.Add -> Closed(total = 0.10 + 0.20)
+      otherwise reject Finished }
+    example Addition { Desk.Add -> Closed(total = 0.30) }"
+  discard <| analyze exact
+  problem (compile (exact.replace "0.10 + 0.20" "10")) "expected USD"
+  problem (compile (exact.replace "Desk = Add" "Desk = Add(x: EUR)"
+    |>.replace "0.10 + 0.20" "event.x")) "expected USD"
+  IO.FS.withTempDir fun dir => do
+    for src in [before,tags,exact] do discard <| Application.write dir src
+
+private def collectionTests : IO Unit := do
+  let queue ← readSource "examples/queue.vow"
+  let compile := fun src => Snapshot.compile ⟨src,[]⟩
+  problem (compile (queue.replace "Score,2" "Score,17")) "capacity"
+  problem (compile (queue.replace "atOr(state.queue, 0" "atOr(state.queue, 2")) "index"
+  problem (compile (queue.replace "optional[Score]" "optional[Entries]")) "scalar element"
+  problem (compile (queue.replace "present(next.selected)" "present(next.queue)")) "expected an optional"
+  for bad in [queue.replace "size(state.queue) < 2" "size(state.queue) <= 2",
+      queue.replace "size(state.queue) > 0" "size(state.queue) >= 0"] do
+    let findings ← solve (obligations (← IO.ofExcept (compile bad)))
+    expectField (findings.any fun f => !f.matches && f.query.label.contains "output range")
+      "missed collection overflow or underflow"
+  let copy := "module Receive key K type Score = Int[0..9]
+    type Entries = sequence[Score,3]
+    source Desk = Open(queue: Entries)
+    process P by K { state Done(queue: Entries)
+      start Desk.Open -> Done(queue = event.queue)
+      otherwise reject Closed }
+    example Copy { Desk.Open(queue = items(7, 7)) -> Done(queue = items(7, 7)) }"
+  discard <| analyze copy
+  let newer := copy.replace "Done(queue" "Done(pendingList"
+  let map ← IO.ofExcept (Parser.parse "migrate Receive process P {
+    state Done(queue) -> Done(pendingList = queue) }")
+  let layout ← IO.ofExcept (Migration.plan (← IO.ofExcept (Parser.parse copy)) map
+    (← IO.ofExcept (Parser.parse newer)))
+  let renamed := layout.record ⟨"Done",[("queueCount",.num 0),("queueItem3",.num 7)]⟩
+  expectField (renamed.fields == [("pendingListCount",.num 0),("pendingListItem3",.num 7)])
+    "migration missed expanded storage"
+  IO.FS.withTempDir fun dir => discard <| Application.write dir queue
+
 def fieldTests : IO Unit := do
+  scalarTests
+  collectionTests
+  booleanTests
   recordedTests
   approvalTests
   migrationTests

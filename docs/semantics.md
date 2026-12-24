@@ -45,6 +45,16 @@ This time Z3 returns `sat`. Any pair with \(a=L\) in the allowed range works. Th
 
 To see the original query, [save the output](verification.md#run-a-check) and find `Pending / Inspector.Passed line 16 contract RequireReview` in Shop_Returns.smt2. The script declares integer constants for the fields. Z3 tries to assign values to them.
 
+## Why a decimal threshold is exact
+
+The [pricing rule](../examples/rates/before.vow) compares a price with `100.00`. Lean's `JsonNumber` stores a mantissa and a decimal exponent. At scale \(s\), the integer \(u\) denotes the rational number \(u / 10^s\). The threshold therefore becomes \(10000\) in the solver query.
+
+$$
+\frac{u}{10^s} < \frac{v}{10^s} \iff u < v
+$$
+
+The [decimal lemmas](../Fox/Decision/Decimal.lean) use Lean's `Rat` library to prove this equivalence and the corresponding equations for addition, subtraction and multiplication by a whole number. The [type checker](../Fox/Decision/Scalar.lean) checks the declared scale and the names of the types before lowering the rule. Z3 and the generated code use integers throughout.
+
 ## What one decision must satisfy
 
 A route pairs a prior stage with an event. The refund file has four saved stages plus the fresh case. Five possible inputs give 25 routes. A refusal counts as an answer.
@@ -96,6 +106,25 @@ Add the inequalities along any history. The intermediate allowances cancel, so t
 
 Vowfox can also [explore histories](../Fox/History/Paths.lean) directly and [check the request count](../Fox/History/Checks.lean) along each path. [Undo and journal edits](../Fox/History/Cycle/Projection.lean) need a separate argument because restoring a record can increase a counter without retracting any work already sent.
 
+## Delivery after a crash
+
+For one sender and case, let \(W\) be the ordered requests obtained by replaying the commands. A request includes its revision, position within that revision and payload. The sender has acknowledged \(d\) requests. A receiver can save a request just before the sender crashes. On restart, the receiver may have one extra receipt.
+
+Given \(r\) receipts from the same point in time, [`Delivery.reconcile`](../Fox/Application/Delivery.lean) checks
+
+$$
+r \in \{d,d+1\},\qquad r \le |W|,\qquad
+\operatorname{requests}(\mathrm{receipts}) = W[0:r].
+$$
+
+For a deterministic receiver update \(f\) and initial state \(s_0\), [`Delivery.reconcile_sound`](../Fox/Application/Delivery.lean) gives the checked state
+
+$$
+s_r = \operatorname{foldl}(f,s_0,W[0:r]).
+$$
+
+The checker compares each intermediate state with the corresponding saved snapshot. Two identical payloads at different positions both count. A retry of the same ID and payload counts once while the receiver retains its receipt. The theorem `Delivery.retry` allows any number of intervening accepted deliveries. These results concern the recorded updates. Eventual delivery depends on the workers and the receiving service.
+
 ## Time and progress
 
 The [support process](../examples/support.vow) waits five minutes for an AI answer. Let \(a\) be the time since stage entry and \(d\) the delay, both in milliseconds. The [timer](../Fox/Timed.lean) expires when \(a > d\).
@@ -125,10 +154,17 @@ $$
 \operatorname{extract}(\operatorname{generate}(p)) = \operatorname{normalize}(p)
 $$
 
-The [driver](../Fox/Application.lean) checks this equality for each generated file. To establish what the code does, Lean compares the emitted function with the source decision on every typed record \(s\) and event \(e\).
+The [roundtrip theorem](../Fox/Application.lean) proves this equality for every successful process generation. Both recovery and normalization must succeed. To establish what the code does, Lean compares the emitted function with the source decision on every typed record \(s\) and event \(e\).
 
 $$
 \operatorname{runCase}(s,e) = \operatorname{some}(\operatorname{decide}_p(s,e))
+$$
+
+The generated theorem `runEncoded` compares the executable constructors with the records used for verification. Write \(C\) for the corresponding encoding of a state, event or answer.
+
+$$
+\operatorname{decideStep}(p,C(s),C(e))=\operatorname{ok}(a)
+\iff \exists d.\ \operatorname{runCase}(s,e)=\operatorname{some}(d)\land C(d)=a
 $$
 
 The answers must agree down to the refusal reason or the saved fields and ordered requests. For timed processes Lean also checks the results of a whole turn. The host still has to authenticate messages and store the decision with its requests. Delivery remains the host's responsibility.

@@ -183,6 +183,20 @@ def atDelay (m : Model) (c : Case) (dt : Nat) :=
   let ds := deadlines m c
   advance m c (Clock.representative (singleClock m ds) ds dt)
 
+-- Sampling can change ages, but it never reopens a finished role.
+theorem closedPort_delay (m : Model) (c : Case) (dt : Nat) (ep : Endpoint) :
+    closedPort m (atDelay m c dt) ep = closedPort m c ep := by
+  suffices ∀ d, closedPort m (advance m c d) ep = closedPort m c ep from this _
+  intro d
+  induction c with
+  | nil => rfl
+  | cons p rest ih =>
+    obtain ⟨name,slot⟩ := p
+    simp only [advance,List.map_cons,closedPort] at ih ⊢
+    rw [tick]
+    dsimp only
+    split <;> simp only [List.lookup_cons] <;> split <;> first | rfl | exact ih
+
 -- Raw lags are obtained from sampled lags by adding the same constant
 -- to every positive value. A zero lag is still zero.
 private def shift (k x : Nat) := if x = 0 then 0 else x+k

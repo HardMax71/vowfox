@@ -1,4 +1,6 @@
 import Fox.Application
+import Fox.Application.Audit
+import Fox.Flow
 import Fox.ExtensionProof
 
 open Fox
@@ -49,7 +51,7 @@ private def profileTests : IO Unit := do
   rejects "inconsistent bindings" (check (shared.replace "in A | B" "in A(n) | B(n)" |>.replace "state.n" "n"))
   discard <| IO.ofExcept (check (shared.replace "B(n: Y)" "B(n: X)"))
   for name in ["budget","printing"] do
-    rejects "unsupported application" (Application.emit (← readSource s!"examples/{name}.vow"))
+    discard <| IO.ofExcept (Application.emit (← readSource s!"examples/{name}.vow"))
 
 private def snapshotTests : IO Unit := IO.FS.withTempDir fun dir => do
   let input := ["// Проверка 🦊\r\n\n", "x\r", ""]
@@ -102,8 +104,17 @@ private def executeTests : IO Unit := IO.FS.withTempDir fun dir => do
   let lib ← Application.write dir tinySource
   let file := dir / lib
   let text ← readSource file
+  let cert := dir / "App_Tiny.proof.lean"
   let use := dir / "Use.lean"
-  IO.FS.writeFile use (text ++ "
+  IO.FS.writeFile use ((← readSource cert) ++ "
+namespace Generated
+example {commands last batches}
+    (ok : Runtime.replay machine initial commands = .ok (last,batches)) :
+    Reachable model last.frame ∧ Valid model last.frame ∧ last.processed.Nodup := by
+  obtain ⟨reached,valid,_,ids,unique⟩ := replayVerified ok
+  exact ⟨reached,valid,by rw [ids]; exact (List.reverse_perm _).symm.nodup unique⟩
+end Generated
+
 open App_Tiny
 example : runCase .S_fresh (.E_Desk_Put (-1)) = none := by rfl
 example : runCase .S_fresh (.E_Desk_Put 4) = none := by rfl
@@ -113,7 +124,6 @@ example : runCase .S_fresh (.E_Desk_Put 2) = some (.commit .S_B []) := by rfl
 example : runCase .S_A (.E_Desk_Put 2) = some (.reject \"Already\") := by rfl
 ")
   kernelCheck use
-  let cert := dir / "App_Tiny.proof.lean"
   let bad := text.replace "event_n < (2 : Int)" "event_n ≤ (2 : Int)"
   IO.FS.writeFile file bad
   negativeProof cert "application file changed"
@@ -123,9 +133,99 @@ example : runCase .S_A (.E_Desk_Put 2) = some (.reject \"Already\") := by rfl
   IO.FS.writeFile cert (Proof.generate r.snapshot r.program r.findings (some ("App_Tiny",bad)))
   negativeProof cert "omega"
 
+private def adapterTests : IO Unit := IO.FS.withTempDir fun dir => do
+  let check := fun name (extra : String) => do
+    let src ← readSource s!"examples/{name}.vow"
+    let (moduleName,app) ← IO.ofExcept (Application.emit src)
+    let use := dir / (moduleName ++ ".lean")
+    IO.FS.writeFile use (app ++ "\nopen " ++ moduleName ++ "\n" ++ extra)
+    kernelCheck use
+  check "budget" "
+def reserveThenUndo : Except String (Runtime.Store S W) := do
+  let (_,a) ← post initial \"open\" 0 0 (.event (.E_Owner_Open 50))
+  let (_,b) ← post a \"reserve\" 1 1 (.event (.E_Owner_Reserve 20))
+  let (_,c) ← post b \"undo\" 2 2 .undo
+  pure c
+example : (reserveThenUndo.toOption.map (·.frame.current)) = some (.S_Draft 50 0) := by rfl
+"
+  check "support" "
+def ask : Runtime.Command E := ⟨\"open\",0,42,.event (.E_Customer_Ask 1)⟩
+def wake : Runtime.Command E := ⟨\"wake\",1,300043,.wake⟩
+example : (Runtime.replay machine initial [ask]).toOption.bind
+    (fun p => Runtime.nextWake machine p.1) = some 300043 := by rfl
+example : (Runtime.replay machine initial [ask,wake]).toOption.map Prod.snd =
+    some [[.W_AI_Draft 1],[.W_ReviewQueue_Assign 1]] := by rfl
+example : Runtime.replay machine initial [ask,ask] = .error \"Duplicate\" := by rfl
+example : Runtime.replay machine initial [ask,{wake with revision := 0}] =
+    .error \"StaleRevision\" := by rfl
+def late : Except String (Runtime.Store S W) := do
+  let (_,a) ← post initial \"open\" 0 0 (.event (.E_Customer_Ask 1))
+  let (_,b) ← post a \"late\" 1 300001 (.event (.E_Agent_Confident 2))
+  pure b
+example : late.toOption.map (·.outbox) =
+    some [.W_AI_Draft 1,.W_ReviewQueue_Assign 1] := by rfl
+example : (late.bind fun b => post b \"late\" 2 300002 .wake) =
+    .error \"Duplicate\" := by rfl
+"
+  check "printing" "
+example : postJournal {} \"bad\" 0 (.ordinary ⟨\"Desk.Start\",[]⟩) =
+    .error \"InvalidInput\" := by rfl
+example : (postJournal {} \"open\" 0 (.ordinary ⟨\"Desk.Start\",[(\"job\",.num 7),(\"total\",.num 12)]⟩)).toOption.map
+    (fun p => p.2.state.tag) = some \"Printing\" := by rfl
+"
+  let src ← readSource "examples/dispatch/sale.vow"
+  let snap ← loadSnapshot "examples/dispatch" src
+  let (_,app) ← IO.ofExcept (Application.emitSnapshot snap)
+  let recovered ← IO.ofExcept (Application.extractSnapshot app (some snap))
+  requireTest (recovered.contains "key Parcel" && !recovered.contains "import ") "missing imported type"
+  rejects "inconsistent" (Application.extract (app.replace "Runtime.post machine" "Runtime.post evil"))
+
+private def replayTests : IO Unit := IO.FS.withTempDir fun dir => do
+  let m ← IO.ofExcept (Snapshot.compile ⟨← readSource "examples/printing.vow",[]⟩)
+  let some j := (← IO.ofExcept (plan m)).journal | throw <| IO.userError "no journal"
+  let entry : String × Nat × Journal.Command :=
+    ("open",0,.ordinary ⟨"Desk.Start",[("job",.num 7),("total",.num 12)]⟩)
+  let (book,_) ← IO.ofExcept (Audit.replayJournal m j [entry])
+  requireTest (book.accepted == [entry] && book.state.tag == "Printing") "journal replay"
+  rejects "invalid journal entry" (Audit.replayJournal m j [entry,entry])
+
+  IO.FS.writeFile (dir / "job.vow") "module Test.Flow key Job type Amount = Int[1..316]
+    source Desk = Finish(n: Amount)
+    process Work by Job { state Done(n: Amount) start Desk.Finish(n) -> Done(n) otherwise reject Closed }"
+  let v ← Flow.analyze dir "flow Workers { use Test.Flow as Worker finish Done
+    accept Worker.Desk.Finish check always(possible(finished)) }"
+  requireTest (v.graphs.head!.nodes.size == 317) "lost payloads in terminal-state reduction"
+  let pop := Flow.initial v.model 1
+  let input :: _ := Flow.Host.available v.model pop | throw <| IO.userError "no dispatch"
+  let some batch ← IO.ofExcept (Flow.Host.dispatch v.model pop input)
+    | throw <| IO.userError "dispatch refused"
+  let first := ("done",0,input)
+  let (last,work) ← IO.ofExcept (Audit.replayFlow v.model pop [first])
+  requireTest (last.population == batch.population && work == [batch.work]) "flow replay"
+  rejects "repeated ID" (Audit.replayFlow v.model pop [first,("done",1,input)])
+
+private def deliveryTests : IO Unit := do
+  let id : Delivery.Id := ⟨"Support","case",1,0⟩
+  let apply := fun (n : Nat) => Except.ok (ε := String) (n+1)
+  let first ← IO.ofExcept (Delivery.accept ⟨0,fun _ => none⟩ id "draft" apply)
+  let other ← IO.ofExcept (Delivery.accept first {id with position := 1} "draft" apply)
+  let retry ← IO.ofExcept (Delivery.accept other id "draft" apply)
+  requireTest (retry.state == 2) "retry applied twice or identical requests merged"
+  rejects "ConflictingDelivery" (Delivery.accept retry id "review" apply)
+  let work := [(1,0,"draft"),(1,1,"draft")]
+  let receipts := [(1,1,0,"draft","1"),(2,1,1,"draft","2")]
+  let check := Delivery.reconcile toString (fun n _ => apply n) 0 work
+  requireTest ((← IO.ofExcept (check 1 receipts)) == 2) "lost acknowledgement"
+  rejects "receipt count" (check 0 receipts)
+  rejects "receipt mismatch" (check 1 [(1,1,1,"draft","1")])
+  rejects "receiver state mismatch" (check 1 [(1,1,0,"draft","0")])
+
 def applicationTests : IO Unit := do
+  deliveryTests
+  replayTests
   profileTests
   snapshotTests
   recoverTests
   executeTests
+  adapterTests
   IO.println "Profile checks, UTF-8 snapshots, independent extraction and certified applications OK"

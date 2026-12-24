@@ -1,3 +1,4 @@
+import Fox.Extension.Journal
 import Fox.Decision.Resolve
 
 /- One application target: a pure Lean decision library. The marked comments
@@ -38,6 +39,10 @@ private partial def expr (code : Bool) (env : Table String) (n : Node) : Check S
     if n.parts.size == 1 && s.endsWith "ms" && (numeral (s.dropEnd 2).toString).isSome then
       return if code then s!"(Int.ofNat {s.dropEnd 2})" else s
     return refName code ((env.lookup s).getD s)
+  if n.parts.size == 3 && n.word 1 == "is" then
+    let target := (n.arg 2).text
+    let some tag := env.lookup ("@" ++ n.word 0) | return s!"{n.word 0} is {target}"
+    return if code then (if tag == target then "True" else "False") else toString (tag == target)
   if n.word 0 == "not" then
     return "(" ++ (if code then "¬ " else "not ") ++ (← expr code env (n.arg 1)) ++ ")"
   let mut lhs ← expr code env (n.arg 0)
@@ -114,6 +119,7 @@ private def handler (m : Program) (code : Bool) (pat src : Node) : Check String 
   let timed := src.has "duration"
   let e := if timed then "after" else (input.one "port").text
   let mut env := if opening then [] else m.fixed.map fun (f,_) => (f,"state." ++ f)
+  env := ("@state",s) :: ("@event",e) :: env
   for (name,node) in [("state",pat),("event",input)] do
     for b in (node.one "bindings").all "binding" do
       env := (b.parts.back!.kind,name ++ "." ++ b.word 0) :: env
@@ -189,16 +195,53 @@ def runTimed (s : S) (ageMs : Nat) (input : Option E) : Option (List (Result S W
 
 def moduleName (m : Program) := "App_" ++ m.name.replace "." "_"
 
-private def render (unit : Node) (m : Program) (code : Bool) : Check String := do
+-- Machine plumbing follows the independent reader's decision section.
+-- The driver checks this entire suffix by regenerating it from recovery.
+private def runtime (m : Program) : Check String := do
+  let mut code := "-- fox runtime\n"
+  if let some j ← Journal.resolve m (← Duty.collect m) then
+    code := code ++ "set_option maxRecDepth 32768\n" ++
+      "def journalModel : Program := " ++ (repr (Journal.executable m)).pretty 10000000 ++ "\n" ++
+      "def journalSpec : Journal.Spec := " ++ (repr j).pretty 10000000 ++ "\n"
+    return code ++ "def postJournal := Journal.submitChecked journalModel journalSpec\n"
+  code := code ++ "deriving instance Lean.ToJson, Lean.FromJson for S, E, W\n"
+  code := code ++ "def stage : S → String\n"
+  for (s,fs) in m.states do
+    code := code ++ s!"  | {pattern "S" s "state" fs} => {reprStr s}\n"
+  code := code ++ "def canReverse : S → E → Bool\n"
+  for r in m.routes.filter (·.reversible) do
+    let s := pattern "S" r.state "state" (m.states.lookup r.state).get!
+    let e := pattern "E" r.event "event" (m.events.lookup r.event).get!
+    code := code ++ s!"  | {s}, {e} => true\n"
+  code := code ++ "  | _, _ => false\n"
+  let canUndo := m.annotations.any (·.kind == "undo")
+  let clock := if m.timers.isEmpty then "" else
+    "  delay := delayMs\n  internal := internalEvent\n  expiry := some .E_after\n"
+  return code ++ "def machine : Runtime.Machine S E W where
+  run := runCase
+  reversible := canReverse
+  sameStage s t := stage s == stage t
+  canUndo := " ++ toString canUndo ++ "\n" ++ clock ++
+    "def initial : Runtime.Store S W := {frame := ⟨.S_fresh,[]⟩}\ndef post := Runtime.post machine\n"
+
+-- Keep the source names, scale, label order and policy signatures beside
+-- their lowered representation. These notes never supply executable code.
+def notes (input : Snapshot) : Check (List String) := do
+  let tree ← input.surface
+  let ds := (tree.all "declaration").filter fun n => n.has "domain" && (n.one "domain").word 0 != "Int"
+  let extra := ds ++ tree.all "policy"
+  if extra.isEmpty then
+    return (input.source.splitOn "\n").filter (·.startsWith "// fox ")
+  return extra.map fun d => "// fox " ++ words d
+
+private def render (unit : Node) (m : Program) (code : Bool) (details : List String) : Check String := do
   ensure unit (unit.kind == "unit" && !unit.has "include") "application target requires a self-contained process"
   let timed := !m.timers.isEmpty
   let events := if timed then m.events ++ [("after",[])] else m.events
-  ensure unit (!m.annotations.any (fun n => ["undo","journal","history"].contains n.kind))
-    "unsupported application target feature, undo or journal commands"
   let p := unit.one "process"
   let defaultReason := p.word (p.parts.size-2)
   let head := declarations unit
-  let props ← (unit.all "annotation").mapM (annotation m)
+  let props := (← (unit.all "annotation").mapM (annotation m)) ++ details
   let mut rows := head
   if code then
     let sinks := if m.sinks.isEmpty then [("empty",[])] else m.sinks
@@ -219,13 +262,14 @@ private def render (unit : Node) (m : Program) (code : Bool) : Check String := d
   else rows := rows ++ ["  otherwise reject " ++ defaultReason,"}"] ++ props
   return String.intercalate "\n" rows ++ "\n"
 
-def normalize (unit : Node) (m : Program) := render unit m false
+def normalize (unit : Node) (m : Program) (details : List String := []) := render unit m false details
 
-def body (unit : Node) (m : Program) := render unit m true
+def body (unit : Node) (m : Program) (details : List String := []) : Check String := do
+  return (← render unit m true details) ++ (← runtime m)
 
 def application (m : Program) (body : String) :=
   let name := moduleName m
-  (if m.timers.isEmpty then "import Fox.Semantics" else "import Fox.Timed") ++ "\nopen Fox\nnamespace " ++ name ++
+  (if m.annotations.any (·.kind == "journal") then "import Fox.Extension.Journal" else "import Fox.Application.Runtime") ++ "\nopen Fox\nnamespace " ++ name ++
     "\nset_option linter.unusedVariables false\n" ++ body ++ "end " ++ name ++ "\n"
 
 end Fox.Generate

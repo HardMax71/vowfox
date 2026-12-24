@@ -9,6 +9,9 @@ SITE_PAGES = {"index.md": "Home", "playground.md": "Playground"}
 EXAMPLES = {
     "Refund approval": "refund.vow",
     "AI and human review": "support.vow",
+    "Pricing policy": "rates/before.vow",
+    "Membership plans": "membership.vow",
+    "Bounded queue": "queue.vow",
     "Human intervention": "intervention.vow",
     "Two eligible reviewers": "approvals.vow",
     "Duplicate invoices": "billing.vow",

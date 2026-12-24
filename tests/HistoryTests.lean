@@ -22,6 +22,53 @@ private def checkInduction (src : String) (edits : Bool) : IO Report := do
   return r
 
 def historyExtensionTests : IO Unit := do
+  let stages := (List.range 20).map fun i => s!"Task{i}"
+  let chain := (List.range 19).map fun i =>
+    "in Task" ++ toString i ++ " { on S.Advance -> Task" ++ toString (i+1) ++ " }"
+  let long ← analyze ("module Chain key K source S = Advance process P by K { state " ++
+    String.intercalate " | " stages ++ " start S.Advance -> Task0 " ++ String.intercalate " " chain ++
+    " otherwise reject Done } cover End { in Task19 on S.Advance }")
+  requireHistory (long.reachability.warnings.isEmpty && long.paths > 16 && !long.covers.isEmpty)
+    "lost deep witness in a stage-only process"
+  let counter ← analyze "module Queue key File type Count = Int[0..85]
+    source Desk = Open | Step | Close
+    process P by File { state Work(n: Count) | Done
+      start Desk.Open -> Work(n = 0)
+      in Work(n) {
+        on Desk.Step when n < 85 -> Work(n = n + 1) else -> reject Full
+        on Desk.Close when n == 85 -> Done else -> reject Early
+      }
+      otherwise reject End }
+    cover Last { in Work on Desk.Close yields commit to Done requests exactly [] }"
+  requireHistory (!counter.covers.isEmpty && counter.paths > 64 && counter.reachability.warnings.isEmpty)
+    "lost a deep witness with a linear counter"
+  IO.FS.withTempDir fun dir => counter.write dir true
+  historyFails "module Self key Case type N = Int[0..9]
+    source S = Open | Tick | Finish
+    process P by Case { state Wait(n: N) | Done
+      start S.Open -> Wait(n = 0)
+      in Wait(n) {
+        on S.Tick -> Wait(n)
+        on S.Finish when n > 0 -> Done else -> reject Early
+      }
+      otherwise reject Bad }
+    cover Late { in Wait on S.Finish yields commit to Done requests exactly [] }"
+    "unreachable cover Late"
+  historyFails "module Growth key Case type N = Int[0..128]
+    source S = Open(n: N) | Step | Finish
+    process P by Case {
+      state Wait(n: N) | Done
+      start S.Open(n) {
+        require n <= 1 else -> reject Bad
+        -> Wait(n)
+      }
+      in Wait(n) {
+        on S.Step when n <= 64 -> Wait(n = n + n) else -> reject Full
+        on S.Finish when n == 65 -> Done else -> reject Early
+      }
+      otherwise reject Bad }
+    cover Late { in Wait on S.Finish yields commit to Done requests exactly [] }"
+    "symbolic expression budget exceeded"
   let finite := "module Fair key K type Amount = Int[3..5]
     source S = Begin | Confirm(n: Amount)
     sink Out = Paid(n: Amount)

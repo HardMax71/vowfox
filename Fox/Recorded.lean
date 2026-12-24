@@ -89,7 +89,19 @@ def validate (m : Program) (cfg : Config) : Check Unit := do
 
 private abbrev Keys := List (Int × String)
 
-private def message (m : Program) (keys : Keys) (rule : Mapping) (raw : Json) :
+-- Use the JSON library's exact mantissa and exponent. A value with the
+-- wrong scale must never be silently interpreted as a count of minor units.
+private def decode (field : String) (dom : Node) (x : Json) : Check Int := do
+  if dom.has "|" then
+    let label ← x.getStr?
+    let some i := dom.names.idxOf? label | throw s!"unknown choice {label} for {field}"
+    return i
+  let some bound := Decimal.literal (dom.word 2) | throw "invalid decimal bound"
+  let n ← x.getNum?
+  unless n.exponent == bound.exponent do throw s!"wrong decimal scale for {field}"
+  return n.mantissa
+
+private def message (types : Table Node) (m : Program) (keys : Keys) (rule : Mapping) (raw : Json) :
     Check (Record × Keys) := do
   let fields := (m.events.lookup rule.port).getD []
   let obj ← raw.getObj?
@@ -99,7 +111,7 @@ private def message (m : Program) (keys : Keys) (rule : Mapping) (raw : Json) :
   for (field,ty) in fields do
     let x ← raw.getObjVal? field
     let d := (m.types.lookup ty).get!
-    let v ← match d with
+    let v ← if let some dom := types.lookup ty then decode field dom x else match d with
       | .key => do
         let text ← x.getStr?
         unless !text.isEmpty && text.toList.all (fun c => c.isAlphanum || "_@.-".toList.contains c) do
@@ -108,6 +120,10 @@ private def message (m : Program) (keys : Keys) (rule : Mapping) (raw : Json) :
         let id := keyValue quoted
         seen := (id,quoted) :: seen
         pure id
+      | .number 0 1 =>
+        if ty == Boolean.storage && x.getBool?.isOk then
+          pure (if ← x.getBool? then 1 else 0)
+        else Int.ofNat <$> x.getNat?
       | _ => Int.ofNat <$> x.getNat?
     unless (d.bounds (.num v)).holds [] do throw s!"out of domain {rule.port}.{field}"
     args := args ++ [(field,Expr.num v)]
@@ -139,7 +155,7 @@ structure Observation where
   retries : Nat := 0
   deriving Inhabited
 
-def observe (m : Program) (cfg : Config) (trace : Trace) : Check Observation := do
+def observe (m : Program) (cfg : Config) (trace : Trace) (types : Table Node := []) : Check Observation := do
   if trace.events.isEmpty then throw "missing events"
   let mut prev := none
   let mut fields := []
@@ -153,7 +169,7 @@ def observe (m : Program) (cfg : Config) (trace : Trace) : Check Observation := 
       if cfg.ties == "exclude" && row.atMs == time then throw "tied timestamps"
     prev := some row.atMs
     let some rule := cfg.events.find? (·.label == row.name) | throw s!"unmapped event {row.name}"
-    let (e,seen) ← message m keys rule row.fields
+    let (e,seen) ← message types m keys rule row.fields
     keys := seen
     if let some id := row.delivery then
       if id == "" || rule.port == "wake" then throw "invalid delivery ID"
@@ -214,7 +230,7 @@ private def count (s : Summary) (label : String) (weight : Nat) (path : List Str
   let shortest := if path.length < witness.length then path else witness
   {s with reasons := (label,n+weight,shortest) :: s.reasons.filter (·.1 != label)}
 
-def collect (m : Program) (cfg : Config) (file : System.FilePath) : IO Summary := do
+def collect (m : Program) (cfg : Config) (file : System.FilePath) (types : Table Node := []) : IO Summary := do
   IO.ofExcept (validate m cfg)
   let mut totals : Summary := {}
   let mut seen : Std.HashSet String := {}
@@ -230,7 +246,7 @@ def collect (m : Program) (cfg : Config) (file : System.FilePath) : IO Summary :
       throw <| IO.userError s!"log line {n}: duplicate or empty case key, or zero weight"
     seen := seen.insert trace.key
     let weight := trace.weight
-    match observe m cfg trace with
+    match observe m cfg trace types with
     | .error msg =>
       if cfg.missing == "error" && msg != "tied timestamps" then
         throw <| IO.userError s!"log line {n}: {msg}"
@@ -253,7 +269,7 @@ def run (file config log : System.FilePath) (dir : Option System.FilePath) : IO 
     let snapshot ← loadSnapshot (file.parent.getD ".") src
     return (snapshot, ← analyzeSnapshot snapshot file.toString)
   let cfg ← IO.ofExcept (Json.parse (← readSource config) >>= fromJson?)
-  let s ← collect checked.program cfg log
+  let s ← collect checked.program cfg log (Scalar.literalTypes (← IO.ofExcept snapshot.surface))
   IO.println s!"{s.matched} matched, {s.deviations} disagreed, {s.skipped} excluded, {s.retries} duplicate deliveries"
   for (reason,n,steps) in s.reasons do
     IO.println s!"{n} × {reason}"
@@ -262,11 +278,10 @@ def run (file config log : System.FilePath) (dir : Option System.FilePath) : IO 
     let fixtures := s.examples.mapIdx fun i lines =>
       "example Recorded" ++ toString (i+1) ++ " {\n" ++ lines ++ "\n}\n"
     let (raw,libs) ← IO.ofExcept snapshot.trees
-    let containsSets := (raw :: libs).any fun tree => (tree.all "declaration").any fun d =>
-      d.has "domain" && (d.one "domain").word 0 == "set"
-    let base ← if containsSets then do
+    let notes ← IO.ofExcept (Generate.notes snapshot)
+    let base ← if !notes.isEmpty || (raw :: libs).any Boolean.present then do
         let (tree,_) ← IO.ofExcept snapshot.resolve
-        IO.ofExcept (Generate.normalize tree checked.program)
+        IO.ofExcept (Generate.normalize tree checked.program notes)
       else pure src
     let text := base ++ "\n" ++ String.intercalate "\n" fixtures.toList
     let compiled ← IO.ofExcept (Snapshot.compile {snapshot with source := text})

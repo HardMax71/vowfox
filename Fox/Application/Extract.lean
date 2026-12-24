@@ -336,8 +336,9 @@ private def decisions (timed : Bool) (name : String) (domains : Domains) (shapes
 def recover (text : String) : Except String String := do
   let header :: "open Fox" :: ns :: "set_option linter.unusedVariables false" :: rest :=
     text.splitOn "\n" | throw "unrecognized application header"
-  let timed := header == "import Fox.Timed"
-  unless timed || header == "import Fox.Semantics" do throw "unknown application import"
+  unless ["import Fox.Application.Runtime","import Fox.Extension.Journal"].contains header do
+    throw "unknown application import"
+  let timed := rest.contains "def delayMs : S → Option Nat"
   let metadata := (rest.takeWhile (·.startsWith "-- fox ")).map fun line => (line.drop 7).toString
   let some mod := metadata.head? | throw "missing Fox module"
   unless mod.startsWith "module " do throw "invalid Fox module"
@@ -346,7 +347,11 @@ def recover (text : String) : Except String String := do
   let pre := metadata.takeWhile (!·.startsWith "process ")
   let proc :: post := metadata.drop pre.length | throw "missing Fox process"
   let (types,shapes,fixed) ← schema (pre.drop 1) proc
-  let body := tokens (String.intercalate "\n" (rest.drop metadata.length))
+  let code := rest.drop metadata.length
+  let sectionLines := code.takeWhile (· != "-- fox runtime")
+  unless sectionLines.length < code.length && code.drop (code.length - 2) == ["end " ++ name,""] do
+    throw "unexpected code after application"
+  let body := tokens (String.intercalate "\n" (sectionLines ++ ["end " ++ name]))
   let (lines,_) ← (decisions timed name types shapes fixed).run body
   return String.intercalate "\n" (pre ++ [proc] ++ lines ++ post) ++ "\n"
 

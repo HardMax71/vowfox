@@ -82,7 +82,7 @@ private def explore (m : Model) (size : Nat) : Check Reach := do
   let mut count := 0
   while edges.size < nodes.size do
     let j := edges.size
-    let (attempts,results) ← (outgoing m nodes[j]!).mapError fun msg => s!"{msg}\n  {paths[j]!}"
+    let (attempts,results) ← (exploreRow m nodes[j]!).mapError fun msg => s!"{msg}\n  {paths[j]!}"
     count := count + attempts
     if count > 100000 then throw s!"inconclusive: batch exploration budget, {count} attempts (limit 100000), {nodes.size} configurations\n  {paths[j]!}"
     let mut succ := []
@@ -285,14 +285,19 @@ def reconstruct (source : String) (files : List String) : Check Analysis := do
   let (m,as) ← bindTrees (← (source :: files).mapM Parser.parse)
   discover m as
 
-def Verification.write (v : Verification) (dir : System.FilePath) (prove : Bool) : IO Unit := do
-  for (_,r) in v.participants do r.write dir prove
-  if !prove then return
-  let files := v.participants.flatMap fun (_,r) => r.snapshot.source :: r.snapshot.libraries
-  let input := String.intercalate " " ((v.source :: files.eraseDups).map reprStr)
-  let lines := ["import Fox.Flow", "set_option maxHeartbeats 4000000", "set_option maxRecDepth 32768",
-    "set_option synthInstance.maxSize 65536",
-    "fox_flow " ++ input,
+def Verification.files (v : Verification) :=
+  (v.participants.flatMap fun (_,r) => r.snapshot.source :: r.snapshot.libraries).eraseDups
+
+def options := "set_option maxHeartbeats 4000000\nset_option maxRecDepth 32768\nset_option synthInstance.maxSize 65536"
+
+/-- A library can supply the same elaborated flow model used by the proof. -/
+def Verification.certificate (v : Verification) (application : Option (String × String) := none) : String :=
+  let files := v.files
+  let input := String.intercalate " " ((v.source :: files).map reprStr)
+  let header := match application with
+    | none => "import Fox.Flow\n" ++ options ++ "\nfox_flow " ++ input
+    | some (name,text) => Proof.includeApplication name text
+  let lines := [header,
     Embedding.witness (v.source :: files.eraseDups),
     s!"def evidence : List (Fox.CTL.Graph × List Fox.CTL.Formula) := {repr v.data}",
     Proof.sourceDerivation,
@@ -311,10 +316,19 @@ def Verification.write (v : Verification) (dir : System.FilePath) (prove : Bool)
     "theorem flowVerified : Fox.CTL.Verified fromText := Fox.CTL.check_sound flowChecked",
     "theorem assertionsVerified : Fox.Flow.Verified boundModel indexed claims := Fox.Flow.assertions_sound populations (translated.symm ▸ flowVerified)",
     "theorem hostVerified : Fox.Flow.HostVerified boundModel claims := Fox.Flow.host_sound hostExact assertionsVerified"]
-  let path := dir / (v.name ++ "-Flow.lean")
-  IO.FS.writeFile path (String.intercalate "\n\n" lines ++ "\n")
-  kernelCheck path
+  String.intercalate "\n\n" lines ++ "\n"
 
+def Verification.write (v : Verification) (dir : System.FilePath) (prove : Bool) : IO Unit := do
+  let path := dir / (v.name ++ "-Flow.lean")
+  if ← path.pathExists then IO.FS.removeFile path
+  for (_,r) in v.participants do r.write dir prove
+  if !prove then return
+  let cert := v.certificate
+  IO.FS.withTempDir fun tmp => do
+    let candidate := tmp / (v.name ++ "-Flow.lean")
+    IO.FS.writeFile candidate cert
+    kernelCheck candidate
+  IO.FS.writeFile path cert
 
 def checkGraphs (m : Model) (xs : Indexed) :=
   xs.all fun (size,nodes,g) => Graph.check (initial m size) (successors m) nodes g

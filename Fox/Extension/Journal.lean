@@ -9,6 +9,7 @@ structure Spec where
   qty : Balance
   high : Nat
   roles : Table String
+  deriving Repr, DecidableEq
 
 def resolve (m : Program) (duties : List Duty) : Check (Option Spec) := do
   let journals := m.annotations.filter (·.kind == "journal")
@@ -389,5 +390,75 @@ theorem obligations_iff (m j) : AllSatisfied (obligations m j).toList ↔ Safe m
     false_implies,implies_true,and_true,query_correct]
   exact ⟨fun h mode => by cases mode; exact h.1; exact h.2.1; exact h.2.2,
     fun h => ⟨h .amend,h .correct,h .reverse⟩⟩
+
+-- Location numbers and annotations are immaterial to execution. Removing
+-- them makes the executable model stable across canonical formatting.
+private def clear : Core.Decision → Core.Decision
+  | .gate _ g r rest => .gate 0 g r (clear rest)
+  | .choose bs d => .choose (bs.map fun b => {b with line := 0}) (d.map fun x => (0,x.2))
+
+def executable (m : Program) : Program :=
+  {m with annotations := [],routes := m.routes.map fun r => {r with handler := clear r.handler}}
+
+-- Erasing source locations cannot change execution, including the unique
+-- enabled branch test. Equal answers on two arms must remain two answers.
+private def clearRule (b : Rule) := {b with line := 0}
+private def clearRoute (r : Route) := {r with handler := clear r.handler}
+
+private theorem clear_compile (d : Core.Decision) (p : Expr) :
+    (clear d).compile p = (d.compile p).map clearRule := by
+  induction d generalizing p with
+  | gate _ _ _ _ ih => simp [clear,Core.Decision.compile,clearRule,ih]
+  | choose bs d =>
+    cases d <;> simp [clear,Core.Decision.compile,clearRule,List.map_map,Function.comp_def]
+
+private theorem clear_route (m : Program) (s e : String) :
+    (executable m).route s e = (m.route s e).map clearRoute := by
+  simp only [Program.route,executable,List.find?_map,Function.comp_def]
+  cases found : m.routes.find? (fun r => r.state == s && r.event == e) <;> rfl
+
+theorem decide_executable (m : Program) (s e : Record) :
+    decideStep (executable m) s e = decideStep m s e := by
+  simp only [decideStep,clear_route]
+  cases h : m.route s.tag e.tag with
+  | error => rfl
+  | ok r =>
+    simp only [Except.map,Bind.bind,Except.bind,clearRoute,Route.rules,clear_compile,
+      List.filter_map,Function.comp_def,clearRule]
+    split
+    · generalize List.filter (fun x : Rule => x.enabled.holds (s.assignment "state" ++ e.assignment "event"))
+        (r.handler.compile Expr.yes) = bs
+      cases bs with
+      | nil => rfl
+      | cons a bs => cases bs <;> rfl
+    · rfl
+
+theorem submit_executable (m : Program) (j : Spec) (b : Book) (id : String) (rev : Nat) (cmd : Command) :
+    submit (executable m) j b id rev cmd = submit m j b id rev cmd := by
+  have act : execute (executable m) j b id cmd = execute m j b id cmd := by
+    cases cmd <;> simp only [execute,decide_executable]
+  simp only [submit,act]
+  rfl
+
+-- External records must supply every declared field in order, as a value.
+def wellFormed (m : Program) : Command → Bool
+  | .adjust .. => true
+  | .ordinary e =>
+    match m.events.lookup e.tag with
+    | none => false
+    | some fs => fs.map Prod.fst == e.fields.map Prod.fst &&
+      e.fields.all (fun (_,x) => match x with | .num _ => true | _ => false) &&
+      (m.bounds fs e.fields).holds []
+
+def submitChecked (m : Program) (j : Spec) (b : Book) (id : String) (rev : Nat) (cmd : Command) :=
+  if wellFormed m cmd then submit m j b id rev cmd else .error "InvalidInput"
+
+theorem checked_sound {m j b id rev cmd d next}
+    (prior : Consistent m j b) (ok : submitChecked m j b id rev cmd = .ok (d,next)) :
+    Consistent m j next ∧ submit m j b id rev cmd = .ok (d,next) := by
+  unfold submitChecked at ok
+  split at ok
+  · exact ⟨(submit_sound prior ok).1,ok⟩
+  · contradiction
 
 end Fox.Journal

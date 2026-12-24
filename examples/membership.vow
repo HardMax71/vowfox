@@ -1,0 +1,57 @@
+module Accounts.Membership
+key Id
+type Plan = Free | Paid
+type Target = Basic | Plus
+
+source Desk = Open(plan: Plan) | Leave
+sink Billing = Start
+
+policy access(plan: Plan) -> Target {
+  match plan {
+    Free -> Basic
+    Paid -> Plus
+  }
+}
+
+process Member by Id {
+  state Account(level: Target) | Done
+
+  start Desk.Open(plan) {
+    match plan {
+      Free -> Account(level = Basic)
+      Paid -> Account(level = Plus) emit Billing.Start
+    }
+  }
+  in Account { on Desk.Leave -> Done }
+  otherwise reject Closed
+}
+
+contracts complete
+
+contract FreeAccess {
+  in fresh on Desk.Open when event.plan == Free
+  must commit Account(level = access(event.plan)) requests exactly []
+}
+
+contract PaidAccess {
+  in fresh on Desk.Open when event.plan == Paid
+  must commit Account(level = access(event.plan)) requests exactly [Billing.Start]
+}
+
+contract End {
+  in any on any when state is Account and event is Desk.Leave
+  must commit Done requests exactly []
+}
+
+contract ClosedCase {
+  in any on any
+  when not ((state is fresh and event is Desk.Open) or (state is Account and event is Desk.Leave))
+  must reject Closed
+}
+
+cover Leave { in any on any when state is Account and event is Desk.Leave }
+
+example PaidPlan {
+  Desk.Open(plan = Paid) -> Account(level = Plus) emit Billing.Start
+  Desk.Leave -> Done
+}

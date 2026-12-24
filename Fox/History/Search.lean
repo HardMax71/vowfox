@@ -100,12 +100,13 @@ structure Round where
 def edge (p : Path) : Query := ⟨"reachable step",p.condition,true⟩
 
 -- A cover only needs one concrete history per identical symbolic situation.
--- All paths in a round use the same event index. Never merge histories
--- when closure is needed for an invariant, a bound or a progress claim.
+-- A return to a concrete ancestor cannot unlock a new witness. Its
+-- future inputs can be supplied on the earlier visit. Universal checks
+-- keep every history, including loops that repeat work.
 def candidates (m : Program) (pol : Policy) (ps : List Path) :=
   let all := ps.flatMap (children m)
   if pol.exhaust then all else
-    all.eraseDupsBy (fun a b => a.state == b.state && a.condition == b.condition)
+    (all.filter (!·.revisited)).eraseDupsBy (fun a b => a.state == b.state && a.condition == b.condition)
 
 private theorem subsetDups {α} (r : α → α → Bool) (xs : List α) :
     ∀ x ∈ xs.eraseDupsBy r, x ∈ xs := by
@@ -125,7 +126,7 @@ theorem candidate_mem {m pol ps q} (h : q ∈ candidates m pol ps) :
   unfold candidates at h
   split at h
   · exact h
-  · exact subsetDups _ _ q h
+  · exact (List.mem_filter.mp (subsetDups _ _ q h)).1
 
 def frontier (m : Program) (pol : Policy) (ps : List Path) (b : Round) :=
   select (candidates m pol ps) b.edges

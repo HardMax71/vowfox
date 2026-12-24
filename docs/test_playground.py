@@ -65,10 +65,18 @@ class PlaygroundTest(TestCase):
                 self.assertIn("contract: example.vow:35", output)
                 self.assertEqual(response.json["files"], {})
 
-    def test_syntax_error_and_unsupported_input(self):
+    def test_pricing_preview_preserves_scale_and_choices(self):
+        source = (ROOT / "examples/rates/before.vow").read_text()
+        response = self.client.post("/api/compile", json={"action": "preview", "source": source})
+        self.assertEqual(response.status_code, 200, response.json)
+        app = response.json["files"]["App_Shop_Pricing.lean"]
+        self.assertIn("decimal[0.01..999.99]", app)
+        self.assertIn("Regular|Express", app)
+
+    def test_syntax_error_and_decimal_scale(self):
         for source, expected in [
             (SOURCE.replace("amount < limit", "amount : limit"), "error[syntax]"),
-            ((ROOT / "examples/rates/before.vow").read_text(), "inconclusive["),
+            ((ROOT / "examples/rates/before.vow").read_text().replace("100.00", "100.0"), "error[input]"),
         ]:
             with self.subTest(expected=expected):
                 response = self.client.post("/api/compile", json={"action": "check", "source": source})

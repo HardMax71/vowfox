@@ -95,16 +95,23 @@ def sample (m : Program) (env : Env) (schema : Schema) (n : Node) : Check Record
   ensure n ((m.bounds fs v.fields).holds []) "out of domain example"
   return v
 
-def concreteRecord (r : Record) : String :=
-  let fields := r.fields.map fun (name,value) => s!"{name} = {value.val []}"
+structure Display where
+  field : String → String → Int → String := fun _ _ n => toString n
+
+def Display.record (format : Display) (r : Record) : String :=
+  let fields := r.fields.map fun (name,value) => s!"{name} = {format.field r.tag name (value.val [])}"
   if fields.isEmpty then r.tag else r.tag ++ "(" ++ String.intercalate ", " fields ++ ")"
 
-def concreteWork (ws : List Record) : String :=
-  if ws.isEmpty then "no requests" else "request " ++ String.intercalate ", " (ws.map concreteRecord)
+def Display.work (format : Display) (ws : List Record) : String :=
+  if ws.isEmpty then "no requests" else "request " ++ String.intercalate ", " (ws.map format.record)
 
-def concreteAnswer : Answer → String
+def Display.answer (format : Display) : Answer → String
   | .reject reason => "reject " ++ reason
-  | .commit state ws => concreteRecord state ++ ", " ++ concreteWork ws
+  | .commit state ws => format.record state ++ ", " ++ format.work ws
+
+def concreteRecord := Display.record {}
+def concreteWork := Display.work {}
+def concreteAnswer := Display.answer {}
 
 def expectResult (m : Program) (env : Env) (n : Node) (d : Answer) : Check Unit := do
   let t := if n.kind == "result" then n.arg 0 else n

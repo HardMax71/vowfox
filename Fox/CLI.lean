@@ -1,8 +1,10 @@
-import Fox.Application
+import Fox.Check.Artifacts
+import Fox.Application.Flow
 import Fox.Flow.Review
 import Fox.Migration
 import Fox.Recorded
 -- The certificates and generated libraries import these modules directly.
+import Fox.Application.Audit
 import Fox.ExtensionProof
 import Fox.Timed
 
@@ -12,31 +14,26 @@ private def version := "Vowfox v0.0.1-alpha"
 
 private def usage := "./vow parse FILE.vow ...
 ./vow (check|prove) [--verbose] [--out DIR] FILE.vow ...
+./vow verify FILE.vow CERTIFICATE.lean
 ./vow migrate BEFORE.vow MAP.vow AFTER.vow
 ./vow replay [--out DIR] FILE.vow MAP.json LOG.jsonl
 ./vow generate --out DIR FILE.vow
 ./vow extract [--against FILE.vow] FILE.lean"
 
 private def runFile (mode file source : String) (out : Option System.FilePath)
-    (verbose : Bool) : IO UInt32 := do
+    (verbose : Bool) : IO String := do
   if mode == "generate" then
     let some dest := out | throw (IO.userError "generate requires --out DIR")
-    let name ← Application.write dest source file
-    IO.println s!"ok  {file}  (generated {dest / name}, verified recovery and decision proof)"
-    return 0
+    let name ← Application.generate dest source file
+    return s!"ok  {file}  (generated {name}, verified recovery and proof)"
   if mode == "parse" then
     let n ← IO.ofExcept (Parser.parse source)
-    IO.println s!"ok  {file}  ({n.kind} syntax)"
-    return 0
+    return s!"ok  {file}  ({n.kind} syntax)"
   let dir := (System.FilePath.mk file).parent.getD "."
   let prove := mode == "prove"
   let doc ← IO.ofExcept (Parser.parse source)
   if doc.kind == "migration" then throw <| IO.userError "unsupported standalone migration, use ./vow migrate BEFORE.vow MAP.vow AFTER.vow"
   if doc.kind == "library" then throw <| IO.userError "check a process that imports this library"
-  if let some dest := out then
-    let stem := if doc.kind == "flow" then doc.word 1 ++ "-Flow" else (doc.arg 1).text.replace "." "_"
-    let report := dest / (stem ++ ".review.md")
-    if ← report.pathExists then IO.FS.removeFile report
   if doc.kind == "flow" then
     let v ← Flow.analyzeFile dir source file
     if let some dest := out then v.writeReviewed dest prove
@@ -45,24 +42,42 @@ private def runFile (mode file source : String) (out : Option System.FilePath)
     let counts := v.graphs.map fun g =>
       let n := v.checks.countP (·.1 == g.size)
       s!"{Diagnostic.quantity n "assertion"} for {Diagnostic.quantity g.size "case"}"
-    IO.println s!"{status}  {file}  ({String.intercalate ", " counts})"
-    if v.checks.isEmpty then IO.println "warning: no flow assertions were written"
-    IO.println "  Only successful batches count. No fairness assumed."
+    let mut lines := #[s!"{status}  {file}  ({String.intercalate ", " counts})"]
+    if v.checks.isEmpty then lines := lines.push "warning: no flow assertions were written"
+    lines := lines.push "  Only successful batches count. No fairness assumed."
     if verbose then
-      IO.println s!"  {String.intercalate ", " v.inlets}"
+      lines := lines.push s!"  {String.intercalate ", " v.inlets}"
       for g in v.graphs do
-        IO.println s!"  {Diagnostic.quantity g.size "case"}, {Diagnostic.quantity g.nodes.size "reachable configuration"}"
-    return 0
+        lines := lines.push s!"  {Diagnostic.quantity g.size "case"}, {Diagnostic.quantity g.nodes.size "reachable configuration"}"
+    return String.intercalate "\n" lines.toList
   let r ← analyzeSnapshot (← loadSnapshot dir source) file
   if let some dir := out then r.write dir prove
   else if prove then IO.FS.withTempDir (fun dir => r.write dir true)
-  IO.println (r.result file prove verbose)
-  return 0
+  return r.result file prove verbose
 
 def main (args : List String) : IO UInt32 := do
   if args == ["--version"] then IO.println version; return 0
   if args == ["--help"] then IO.println usage; return 0
   let mode :: rest := args | IO.eprintln usage; return 2
+  if mode == "verify" then
+    let [file,cert] := rest | IO.eprintln usage; return 2
+    try
+      let source ← readSource file
+      let dir := (System.FilePath.mk file).parent.getD "."
+      Artifacts.verify cert fun tmp => do
+        if cert.endsWith ".proof.lean" then
+          let library ← Application.generate tmp source file
+          return (library.dropEnd 5).toString ++ ".proof.lean"
+        if (← IO.ofExcept (Parser.parse source)).kind == "flow" then
+          let v ← Flow.analyzeFile dir source file
+          v.write tmp true
+          return v.name ++ "-Flow.lean"
+        let r ← analyzeSnapshot (← loadSnapshot dir source) file
+        r.write tmp true
+        return r.program.name.replace "." "_" ++ ".lean"
+      IO.println s!"verified  {cert}  (current source and dependencies)"
+      return 0
+    catch e => return ← Diagnostic.failure file e
   if mode == "migrate" then
     let [oldFile,mapFile,newFile] := rest | IO.eprintln usage; return 2
     try
@@ -76,8 +91,7 @@ def main (args : List String) : IO UInt32 := do
       | _ => (none, [])
     let [file] := files | IO.eprintln usage; return 2
     try
-      let src ← against.mapM (fun s => readSource s)
-      IO.print (← IO.ofExcept (Application.extract (← readSource file) src))
+      IO.print (← Application.extractFile (← readSource file) against)
       return 0
     catch e => return ← Diagnostic.failure file e
   let verbose := rest.contains "--verbose"
@@ -94,12 +108,16 @@ def main (args : List String) : IO UInt32 := do
       (mode == "parse" && out.isSome) || (mode == "generate" && (out.isNone || files.length != 1)) then
     IO.eprintln usage
     return 2
-  let mut exitCode := 0
+  let mut exitCode : UInt32 := 0
   for file in files do
     try
-      let source ← readSource file
-      let code ← Diagnostic.withSource file source (runFile mode file source out verbose)
-      exitCode := max exitCode code
+      let run := fun dest => do
+        let source ← readSource file
+        Diagnostic.withSource file source (runFile mode file source dest verbose)
+      let result ← match out with
+        | none => run none
+        | some dir => Artifacts.update dir file (mode == "generate") (fun tmp => run (some tmp))
+      IO.println result
     catch e =>
       exitCode := max exitCode (← Diagnostic.failure file e)
   return exitCode
