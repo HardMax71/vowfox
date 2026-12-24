@@ -29,6 +29,14 @@ private def booleanTests : IO Unit := do
   expectField (r.examples == 1 && r.reachability.warnings.isEmpty) "lost Boolean branch"
   let (_,app) ← IO.ofExcept (Application.emit src)
   discard <| IO.ofExcept (Application.extract app (some src))
+  let conditional := (src.replace "allowed = ok" "allowed = (if ok then true else false)").replace
+    "allowed = not ok" "allowed = (if ok then false else true)"
+  for process in [conditional,conditional.replace "source Desk" "type Level = Low | High source Desk"] do
+    discard <| analyze (process ++ "
+      example Yes {
+        Desk.Open(allowed = true) -> Pending(allowed = true) emit Audit.Saved(allowed = false)
+        Desk.Confirm -> Accepted }")
+  problem (Snapshot.compile ⟨conditional.replace "then true else false" "then 1 else false",[]⟩) "conditional"
   problem (Snapshot.compile ⟨src.replace "allowed = ok" "allowed = 2",[]⟩) "conditional"
   problem (Snapshot.compile ⟨src.replace "allowed == true" "allowed + 1 > 0",[]⟩) "type mismatch"
   let cfg : Recorded.Config := ⟨"ordered","exclude",#[⟨"open","Desk.Open","commit"⟩],none⟩

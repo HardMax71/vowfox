@@ -19,11 +19,47 @@ def Incoming (m : Model) (c : Case) (e : Delivery) : Prop :=
     Payload.valid (fun _ => true) (schema m ep) raw ∧
     message m ep (Payload.canonical (fixedKeys m) (liveKeys c) (schema m ep) raw) = e
 
+def PayloadCoverage (m : Model) :=
+  ∀ c ep raw, let ds := schema m ep
+              let fixed := fixedKeys m
+              let live := liveKeys c
+              let values := fixed ++ live ++ Payload.keys ds raw
+              Payload.valid (fun _ => true) ds raw →
+              ∃ f, Payload.rename f ds raw ∈ Payload.rows fixed live [] ds ∧
+                (∀ x ∈ fixed, f x = x) ∧ ∀ x ∈ values, ∀ y ∈ values, f x = f y ↔ x = y
+
+theorem payloadCoverage (m : Model) : PayloadCoverage m := by
+  intro c ep raw ds fixed live values valid
+  obtain ⟨f,eq,constants,aliases⟩ := Payload.canonical_keys
+    (fixed := fixed) (live := live)
+    (fun _ h => of_decide_eq_true (List.mem_filter.mp h).2)
+    (fun _ h => of_decide_eq_true (List.mem_filter.mp h).2) valid
+  exact ⟨f,Payload.represented.mpr ⟨raw,valid,eq⟩,constants,aliases⟩
+
 theorem driven_of_incoming {m c e} (h : Incoming m c e) : driven m e.1 := by
   simp only [driven,Bool.or_eq_true,List.any_eq_true,beq_iff_eq]
   rcases h with mem | ⟨ep,mem,_,_,rfl⟩
   · exact .inl (.inr ⟨e,mem,rfl⟩)
   · exact .inl (.inl ⟨ep,mem,rfl⟩)
+
+-- The clock reduction must keep every possible committing inlet. The
+-- proof uses the checked decision itself, including its enabled rule.
+theorem ordinaryMayCommit_of_commit {m : Model} {c : Case} {e : Delivery} {t ws}
+    (incoming : Incoming m c e)
+    (correct : Correct (m.roles.lookup e.1).get!.program)
+    (step : decideStep (m.roles.lookup e.1).get!.program (c.lookup e.1).get!.state e.2 =
+      .ok (.commit t ws)) : ordinaryMayCommit m c := by
+  obtain ⟨r,route,_,answer⟩ := (decideStep_correct _ correct ..).mp step
+  obtain ⟨_,mem,_,eq⟩ := (Core.compilation_preserves_semantics ..).mpr answer
+  obtain ⟨b,hb,rfl⟩ := List.mem_map.mp mem
+  have candidate : portMayCommit m c (e.1,e.2.tag) := by
+    simp only [portMayCommit,route,List.any_eq_true]
+    refine ⟨b,hb,?_⟩
+    cases h : b.result <;> simp [h,VC.commits] <;> simp [Rule.denote,h,evaluateAnswer] at eq
+  simp only [ordinaryMayCommit,Bool.or_eq_true,List.any_eq_true]
+  rcases incoming with off | ⟨ep,ha,_,_,rfl⟩
+  · exact .inr ⟨e,off,candidate⟩
+  · exact .inl ⟨ep,ha,candidate⟩
 
 theorem driven_of_link {m : Model} {key : String} {ep : Endpoint}
     (h : m.links.lookup key = some ep) : driven m ep.1 := by
@@ -72,20 +108,15 @@ private def inputs (m : Model) (c : Case) (keep : Endpoint → Bool) : List Deli
   let accepts := m.accepts.filter keep
   let xs := (offers ++ accepts.flatMap fun ep =>
     let ds := schema m ep
-    let pool := Key.pool (fixedKeys m) (liveKeys c) ds.length
-    (Payload.rows pool ds).map (message m ep))
+    (Payload.rows (fixedKeys m) (liveKeys c) [] ds).map (message m ep))
   -- A single well-formed schema enumerates each payload just once.
   if offers.isEmpty && accepts.length == 1 then xs else xs.eraseDups
 
 private theorem inputs_iff {m c e keep} :
     e ∈ inputs m c keep ↔ Incoming m c e ∧ keep (e.1,e.2.tag) := by
-  have fixed : ∀ x ∈ fixedKeys m, 0 ≤ x :=
-    fun _ hx => of_decide_eq_true (List.mem_filter.mp hx).2
-  have live : ∀ x ∈ liveKeys c, x < 0 :=
-    fun _ hx => of_decide_eq_true (List.mem_filter.mp hx).2
   unfold inputs
   simp only [apply_ite (fun xs => e ∈ xs),List.mem_eraseDups,ite_self,List.mem_append,List.mem_flatMap,List.mem_map,
-    Payload.represented fixed live,Incoming,List.mem_filter]
+    Payload.represented,Incoming,List.mem_filter]
   constructor
   · rintro (⟨off,k⟩ | ⟨ep,⟨h,k⟩,_,⟨raw,valid,rfl⟩,rfl⟩)
     · exact ⟨.inl off,k⟩
@@ -96,7 +127,7 @@ private theorem inputs_iff {m c e keep} :
 
 private def samples (m : Model) (c : Case) :=
   let ds := deadlines m c
-  (Clock.offsets (singleClock m ds) ds).map (advance m c)
+  (Clock.offsets (singleClock m c ds) ds).map (advance m c)
 
 private theorem samples_iff {m c t} : t ∈ samples m c ↔ ∃ dt, atDelay m c dt = t := by
   rw [samples,List.mem_map]
@@ -199,20 +230,26 @@ private def limits (m : Model) (pop : Population) : Check Unit := do
   if (lock m pop).isSome then return
   for c in pop do
     let ds := deadlines m c
-    if !singleClock m ds && Clock.horizon ds > 2048 then
+    if !singleClock m c ds && Clock.horizon ds > 2048 then
       throw s!"inconclusive: timed flow sample budget, horizon {Clock.horizon ds} ms (limit 2048), timer roles {(timedRoles m).map Prod.fst}"
     for ep in m.accepts do
       if closedPort m c ep then continue
       let fs := schema m ep
-      let pool := Key.pool (fixedKeys m) (liveKeys c) fs.length
-      let mut width := 1
+      let known := (Key.pool (fixedKeys m) (liveKeys c) 0).eraseDups.length
+      let mut numbers := 1
+      let mut patterns := [1]
       for (f,d) in fs do
         match d with
-        | .key => width := width * pool.eraseDups.length
+        | .key =>
+          -- Entry i counts prefixes with i distinct new keys. Reusing
+          -- one keeps i unchanged. A fresh key increments it once.
+          let reuse := patterns.mapIdx fun i n => (known + i) * n
+          patterns := List.zipWith (· + ·) (reuse ++ [0]) (0 :: patterns)
         | .number lo hi =>
           if hi-lo ≥ 2048 then throw s!"inconclusive: too many values for {ep.1}.{ep.2}.{f}, {hi+1-lo} (limit 2048)"
-          width := width * (hi+1-lo)
+          numbers := numbers * (hi+1-lo)
         | .instant => throw s!"inconclusive: unrestricted instant in {ep.1}.{ep.2}"
+        let width := numbers * patterns.sum
         if width > 2048 then throw s!"inconclusive: too many payloads for {ep.1}.{ep.2}, {width} (limit 2048)"
 
 private def runAttempt (m : Model) (pop : Population) (a : Attempt) :

@@ -74,12 +74,11 @@ private def selectDue (m : Model) (top : Option String × Nat) (p : String × Sl
 def firstDue (m : Model) (c : Case) : Option String :=
   (c.foldl (selectDue m) (none,0)).1
 
--- With only one timer-capable alias, all ages up to and including the
--- deadline permit exactly the same choices. Two clocks require their
--- relative ages. After the last deadline all overdue orders are fixed.
+-- One offset per distinct expiry. Keep every alias in the case itself:
+-- firstDue still breaks ties in declaration order.
 def deadlines (m : Model) (c : Case) : List Nat :=
-  c.filterMap fun (a,s) =>
-    ((m.roles.lookup a).get!.program.timers.lookup s.state.tag).map (fun d => d+1-s.age)
+  (c.filterMap fun (a,s) =>
+    ((m.roles.lookup a).get!.program.timers.lookup s.state.tag).map (fun d => d+1-s.age)).eraseDups
 
 -- A role starts fresh (which cannot have a timer). Only an external
 -- inlet or a link into the role can deliver its first event.
@@ -89,12 +88,24 @@ def driven (m : Model) (a : String) : Bool :=
 def timedRoles (m : Model) :=
   m.roles.filter fun (a,r) => !r.program.timers.isEmpty && driven m a
 
-def singleClock (m : Model) (ds : List Nat) :=
-  (timedRoles m).length == 1 && ds.length == 1
+def portMayCommit (m : Model) (c : Case) (ep : Endpoint) : Bool :=
+  let p := (m.roles.lookup ep.1).get!.program
+  match p.route (c.lookup ep.1).get!.state.tag ep.2 with
+  | .ok r => r.rules.any VC.commits
+  | .error _ => true
+
+def ordinaryMayCommit (m : Model) (c : Case) :=
+  m.accepts.any (portMayCommit m c) ||
+  m.offers.any (fun e => portMayCommit m c (e.1,e.2.tag))
+
+-- Before a shared expiry a refusal leaves the whole case unchanged.
+-- Retain all ages when another input could start or reset a clock.
+def singleClock (m : Model) (c : Case) (ds : List Nat) :=
+  ((timedRoles m).length == 1 || !ordinaryMayCommit m c) && ds.length == 1
 
 def ClockCoverage (m : Model) :=
   ∀ c dt, let ds := deadlines m c
-          let single := singleClock m ds
+          let single := singleClock m c ds
           ∃ t ∈ Clock.offsets single ds,
             (∀ d ∈ ds, (d ≤ t ↔ d ≤ dt) ∧ (single = false → dt < d → t = dt)) ∧
             (∀ a ∈ ds, ∀ b ∈ ds, (t+1-a < t+1-b ↔ dt+1-a < dt+1-b) ∧
@@ -102,7 +113,7 @@ def ClockCoverage (m : Model) :=
 
 theorem clockCoverage (m : Model) : ClockCoverage m := by
   intro c dt
-  have one : singleClock m (deadlines m c) → (deadlines m c).length ≤ 1 := by
+  have one : singleClock m c (deadlines m c) → (deadlines m c).length ≤ 1 := by
     simp only [singleClock,Bool.and_eq_true,beq_iff_eq]
     exact fun h => Nat.le_of_eq h.2
   exact ⟨_,Clock.sampled _ _ dt,fun _ hd => Clock.status one dt hd,
@@ -181,7 +192,7 @@ def advance (m : Model) (c : Case) (dt : Nat) : Case := c.map (tick m dt)
 
 def atDelay (m : Model) (c : Case) (dt : Nat) :=
   let ds := deadlines m c
-  advance m c (Clock.representative (singleClock m ds) ds dt)
+  advance m c (Clock.representative (singleClock m c ds) ds dt)
 
 -- Sampling can change ages, but it never reopens a finished role.
 theorem closedPort_delay (m : Model) (c : Case) (dt : Nat) (ep : Endpoint) :
@@ -203,19 +214,19 @@ private def shift (k x : Nat) := if x = 0 then 0 else x+k
 
 private theorem lag (m : Model) (c : Case) (dt : Nat) (p : String × Slot) (hp : p ∈ c) :
     let ds := deadlines m c
-    let t := Clock.representative (singleClock m ds) ds dt
+    let t := Clock.representative (singleClock m c ds) ds dt
     overdue m p.1 (tick m dt p).2 = shift (dt-t) (overdue m p.1 (tick m t p).2) := by
   let ds := deadlines m c
-  let t := Clock.representative (singleClock m ds) ds dt
+  let t := Clock.representative (singleClock m c ds) ds dt
   have le : t ≤ dt := by unfold t Clock.representative; split <;> omega
-  have one : singleClock m ds → ds.length ≤ 1 := by
+  have one : singleClock m c ds → ds.length ≤ 1 := by
     simp only [singleClock,Bool.and_eq_true,beq_iff_eq]
     exact fun h => Nat.le_of_eq h.2
   cases timer : (m.roles.lookup p.1).get!.program.timers.lookup p.2.state.tag with
   | none => simp [overdue,tick,timer,shift]
   | some d =>
     have mem : d+1-p.2.age ∈ ds :=
-      List.mem_filterMap.mpr ⟨p,hp,by simp [timer]⟩
+      List.mem_eraseDups.mpr (List.mem_filterMap.mpr ⟨p,hp,by simp [timer]⟩)
     have status : d+1-p.2.age ≤ t ↔ d+1-p.2.age ≤ dt := (Clock.status one dt mem).1
     change overdue m p.1 (tick m dt p).2 = shift (dt-t) (overdue m p.1 (tick m t p).2)
     simp [overdue,tick,timer,shift]
@@ -223,7 +234,7 @@ private theorem lag (m : Model) (c : Case) (dt : Nat) (p : String × Slot) (hp :
 
 theorem firstDue_delay (m : Model) (c : Case) (dt : Nat) :
     firstDue m (advance m c dt) = firstDue m (atDelay m c dt) := by
-  let t := Clock.representative (singleClock m (deadlines m c)) (deadlines m c) dt
+  let t := Clock.representative (singleClock m c (deadlines m c)) (deadlines m c) dt
   let bump (top : Option String × Nat) := (top.1,shift (dt-t) top.2)
   have update (top) (p : String × Slot) (hp : p ∈ c) :
       selectDue m (bump top) (tick m dt p) = bump (selectDue m top (tick m t p)) := by

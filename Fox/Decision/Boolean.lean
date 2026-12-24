@@ -35,6 +35,10 @@ private def lower (flags names : List String) (k : String) (l : Nat)
   let parts := (xs.map Prod.fst).toArray
   let n := Node.mk k l parts
   let t := leaf l
+  let negate := fun x => Node.mk "negation" l #[t "not",x]
+  let both := fun x y => Node.mk "conjunction" l #[x,t "and",y]
+  let select := fun p x y =>
+    Node.mk "disjunction" l #[both p x,t "or",both (negate p) y]
   if xs.isEmpty then return (n,false)
   if k == "field" && n.word 2 == "Bool" then
     return (.mk k l (parts.set! 2 (t storage)),false)
@@ -43,16 +47,15 @@ private def lower (flags names : List String) (k : String) (l : Nat)
         (parts.size == 3 && n.word 1 == "." && flags.contains (n.word 2)) then
       return (.mk "expr" l #[n,t "==",literal l true],true)
     if n.word 0 == "(" && parts.size == 3 then return (n,xs[1]!.2)
+    if n.word 0 == "(" && parts.size == 8 && xs[4]!.2 && xs[6]!.2 then
+      return (select (n.arg 2) (n.arg 4) (n.arg 6),true)
     return (n,n.text == "true" || n.text == "false")
   if k == "argument" && parts.size == 3 && flags.contains (n.word 0) then
     return (.mk k l #[n.arg 0,t "=",.mk "expr" l #[write (n.arg 2)]],false)
   if k == "comparison" && parts.size == 3 && ["==","!="].contains (n.word 1) &&
       xs[0]!.2 && xs[2]!.2 then
-    let negate := fun x => Node.mk "negation" l #[t "not",x]
-    let a := n.arg 0
     let b := if n.word 1 == "==" then n.arg 2 else negate (n.arg 2)
-    let both := fun x y => Node.mk "conjunction" l #[x,t "and",y]
-    return (.mk "disjunction" l #[both a b,t "or",both (negate a) (negate b)],true)
+    return (select (n.arg 0) b (negate b),true)
   if xs.length == 1 then return (n,xs.head!.2)
   return (n,["comparison","negation","conjunction","disjunction","expr"].contains k)
 

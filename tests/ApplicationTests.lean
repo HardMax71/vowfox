@@ -212,12 +212,15 @@ private def deliveryTests : IO Unit := do
   let retry ← IO.ofExcept (Delivery.accept other id "draft" apply)
   requireTest (retry.state == 2) "retry applied twice or identical requests merged"
   rejects "ConflictingDelivery" (Delivery.accept retry id "review" apply)
-  let work := [(1,0,"draft"),(1,1,"draft")]
+  let work := Delivery.requests (fun x => x) [["draft","draft"]]
+  requireTest (Delivery.requests (fun x => x) [["a"],[],["b","c"]] ==
+    [(1,0,"a"),(3,0,"b"),(3,1,"c")]) "lost empty turn or changed request positions"
   let receipts := [(1,1,0,"draft","1"),(2,1,1,"draft","2")]
   let check := Delivery.reconcile toString (fun n _ => apply n) 0 work
   requireTest ((← IO.ofExcept (check 1 receipts)) == 2) "lost acknowledgement"
   rejects "receipt count" (check 0 receipts)
   rejects "receipt mismatch" (check 1 [(1,1,1,"draft","1")])
+  rejects "receipt mismatch" (check 1 [(1,1,0,"different","1")])
   rejects "receiver state mismatch" (check 1 [(1,1,0,"draft","0")])
 
 def applicationTests : IO Unit := do

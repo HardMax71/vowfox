@@ -108,7 +108,9 @@ Vowfox can also [explore histories](../Fox/History/Paths.lean) directly and [che
 
 ## Delivery after a crash
 
-For one sender and case, let \(W\) be the ordered requests obtained by replaying the commands. A request includes its revision, position within that revision and payload. The sender has acknowledged \(d\) requests. A receiver can save a request just before the sender crashes. On restart, the receiver may have one extra receipt.
+For one sender and case, replay the commands from the initial store. Let \(W\) be the ordered requests that [`Delivery.requests`](../Fox/Application/Delivery.lean) builds from the resulting batches. Each request carries the revision, its position in that turn and the encoded payload. Revisions start at one and advance even on a turn with no requests. Positions start at zero in each turn.
+
+The sender has recorded acknowledgements for \(d\) requests. A receiver can save a request just before the sender crashes. On restart, the receiver may have one extra receipt.
 
 Given \(r\) receipts from the same point in time, [`Delivery.reconcile`](../Fox/Application/Delivery.lean) checks
 
@@ -123,7 +125,9 @@ $$
 s_r = \operatorname{foldl}(f,s_0,W[0:r]).
 $$
 
-The checker compares each intermediate state with the corresponding saved snapshot. Two identical payloads at different positions both count. A retry of the same ID and payload counts once while the receiver retains its receipt. The theorem `Delivery.retry` allows any number of intervening accepted deliveries. These results concern the recorded updates. Eventual delivery depends on the workers and the receiving service.
+The generated theorem `deliveryVerified` relates this result to the first \(r\) requests in the replayed outbox. The checker compares the encoding of each intermediate state with its saved snapshot. Use encodings that distinguish every payload and state the receiver needs to tell apart.
+
+Two identical payloads at different positions both count. A retry of the same ID and payload counts once while the receiver retains its receipt. The theorem `Delivery.retry` allows any number of intervening accepted deliveries. These results concern the recorded updates. Eventual delivery depends on the workers and the receiving service.
 
 ## Time and progress
 

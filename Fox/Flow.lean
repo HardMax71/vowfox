@@ -306,6 +306,7 @@ def Verification.certificate (v : Verification) (application : Option (String ×
     "theorem translated : Fox.Flow.suite boundModel indexed claims = fromText := by decide +kernel",
     "theorem sameGraphs : indexed.map (fun x => x.2.2) = fromText.map Prod.fst := rfl",
     "theorem keyCoverage : Fox.Flow.Representatives boundModel := Fox.Flow.representatives boundModel",
+    "theorem payloadCoverage : Fox.Flow.Host.PayloadCoverage boundModel := Fox.Flow.Host.payloadCoverage boundModel",
     "theorem clockCoverage : Fox.Flow.ClockCoverage boundModel := Fox.Flow.clockCoverage boundModel",
     "theorem schedulerExact (c : Fox.Flow.Case) (dt : Nat) : Fox.Flow.firstDue boundModel (Fox.Flow.Host.advance boundModel c dt) = Fox.Flow.firstDue boundModel (Fox.Flow.Host.atDelay boundModel c dt) := Fox.Flow.Host.firstDue_delay boundModel c dt",
     "theorem graphChecked : Fox.Flow.checkGraphs boundModel indexed = true := by decide +kernel",

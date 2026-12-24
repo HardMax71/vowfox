@@ -336,6 +336,16 @@ theorem replayVerified {commands last batches}
   obtain ⟨reached,work,ids,unique⟩ := Runtime.replay_sound machineRefines
     (show Reachable model initial.frame from .initial) ok
   exact ⟨reached,allHistories reached,work,by simpa [initial] using ids,unique⟩
+
+theorem deliveryVerified {R : Type} {encode : W → String} {save update}
+    {start receiver : R} {commands last batches delivered rows}
+    (replayed : Runtime.replay machine initial commands = .ok (last,batches))
+    (checked : Delivery.reconcile save update start (Delivery.requests encode batches)
+      delivered rows = .ok receiver) :
+    (rows.length = delivered ∨ rows.length = delivered + 1) ∧ rows.length ≤ last.outbox.length ∧
+    rows.map Delivery.request = (Delivery.requests encode batches).take rows.length ∧
+    (last.outbox.take rows.length).foldlM (fun s w => update s (encode w)) start = .ok receiver :=
+  Delivery.reconcile_outbox (replayVerified replayed).2.2.1 checked
 "
 
 private def timedProof := "

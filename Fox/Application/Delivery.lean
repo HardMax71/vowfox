@@ -142,4 +142,37 @@ theorem reconcile_sound {encode update} {initial final : S} {work delivered rows
   simp only [List.length_map,List.length_take] at len
   exact ⟨by omega,by omega,eq,eq ▸ restore_sound ok⟩
 
+-- Revision one is the first accepted turn. A turn with no requests
+-- still advances the revision. Positions restart at zero for each turn.
+def requests {W : Type} (encode : W → String) (batches : List (List W)) : List Request :=
+  (batches.zipIdx 1).flatMap fun (ws,n) =>
+    ws.zipIdx.map fun (w,i) => (n,i,encode w)
+
+theorem payloads {W : Type} (encode : W → String) (batches : List (List W)) :
+    (requests encode batches).map (·.2.2) = batches.flatten.map encode := by
+  have one (ws : List W) (n : Nat) :
+      (ws.zipIdx.map (fun (w,i) => (n,i,encode w))).map (·.2.2) = ws.map encode := by
+    simpa only [List.map_map,Function.comp_def] using
+      congrArg (List.map encode) (List.zipIdx_map_fst 0 ws)
+  simp only [requests,List.map_flatMap,one]
+  simpa only [List.map_map,Function.comp_def,List.flatMap_def,List.map_flatten] using
+    congrArg (fun x => (x.map (List.map encode)).flatten) (List.zipIdx_map_fst 1 batches)
+
+/-- The caller compares receipts against replayed work, never a separately
+    supplied request list. The conclusion covers only the observed prefix. -/
+theorem reconcile_outbox {W : Type} {encode : W → String} {save update}
+    {initial final : S} {outbox batches delivered rows}
+    (ordered : outbox = List.flatten batches)
+    (ok : reconcile save update initial (requests encode batches) delivered rows = .ok final) :
+    (rows.length = delivered ∨ rows.length = delivered + 1) ∧ rows.length ≤ outbox.length ∧
+    rows.map request = (requests encode batches).take rows.length ∧
+    (outbox.take rows.length).foldlM (fun s w => update s (encode w)) initial = .ok final := by
+  obtain ⟨count,bound,same,folded⟩ := reconcile_sound ok
+  have len := congrArg List.length (payloads encode batches)
+  simp only [List.length_map] at len
+  refine ⟨count,by rw [ordered,← len]; exact bound,same,?_⟩
+  rw [ordered,← List.foldlM_map (f := encode) (g := update),List.map_take,
+    ← payloads,← List.map_take,List.foldlM_map]
+  exact folded
+
 end Fox.Delivery

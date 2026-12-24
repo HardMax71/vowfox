@@ -257,7 +257,11 @@ A refused external event, a blocked attempt and an idle wake-up add no step. A s
 
 Use `Pack.Waiting[2]` to select the second case. `finished` covers the population and `finished[2]` covers one case. A participant can finish only where no ordinary commit, timer, commitment or exchange remains pending.
 
-The search has limits of 64 cases, 2,000 configurations, 100,000 batch attempts per graph, 256 deliveries per batch, 2,048 payload combinations per accepted endpoint and a 2,048 ms sampling horizon for multiple clocks. A single five-minute timer needs only the current and expiry samples. A timed role with no input, offer or incoming link cannot start and does not count towards this limit. Two independently driven clocks still require sampling their relative ages. An unrestricted instant input exceeds the payload budget. An `offer` fixes a payload and narrows the claim. Participants with private undo stacks or journals cannot yet join a flow.
+The search allows 64 cases, 2,000 configurations, 100,000 batch attempts per graph and 256 deliveries per batch. Participants with private undo stacks or journals cannot yet join a flow.
+
+Each accepted endpoint has a budget of 2,048 distinct payloads per configuration. For keys, what matters is which values are equal. With no saved keys or fixed offers, five key fields have 52 possible equality patterns. Eight have 4,140 and exceed the budget. The checker keeps every numeric value in range. An unrestricted instant also exceeds the budget. An `offer` fixes a payload and narrows the claim.
+
+A single five-minute timer needs two samples, now and the first millisecond after the deadline. The same applies when all active timers expire together and every ordinary input must be refused until then. A timed role with no input, offer or incoming link cannot start. When one input can start a second clock while the first is running, the checker samples their relative ages up to a limit of 2,048 ms. Going over a search limit gives an inconclusive result.
 
 Consider two participants. The first can save any amount from 1 through 316 and finish. The second can accept one fixed offer and finish. Either can go first. There are 634 configurations, including the fresh case. Once the first participant finishes, the [successor check](../Fox/Flow/Host.lean) rules out all 316 further inputs to it together, even while the second participant is still active. The host can still receive and refuse those inputs.
 
@@ -307,7 +311,9 @@ On success the result contains the answers and the next store. Save the whole st
 
 [Printing](../examples/printing.vow) uses `postJournal book id revision command`. Begin with an empty `Journal.Book`. An ordinary command carries a record with its fields in declaration order. Adjustments supply the operation, actor, receipt and amount. Authenticate the actor before submission. Only accepted journal entries advance the revision. Save the returned book and any work together.
 
-To replay a process, pass the ordered list of `Runtime.Command` values to `Runtime.replay machine initial`. The result includes the final store and the requests from each turn. `Runtime.nextWake machine store` gives the first millisecond when the timer is overdue. For journals and flows, [`Audit.replayJournal` and `Audit.replayFlow`](../Fox/Application/Audit.lean) check the commands supplied by the host.
+To replay a process, pass the ordered list of `Runtime.Command` values to `Runtime.replay machine initial`. The result includes the final store and the requests from each turn. Use `Delivery.requests encode batches` to number those requests and [compare the receiver's receipts](semantics.md#delivery-after-a-crash) with the replay. Use the same payload encoding as the sender.
+
+`Runtime.nextWake machine store` gives the first millisecond when the timer is overdue. For journals and flows, [`Audit.replayJournal` and `Audit.replayFlow`](../Fox/Application/Audit.lean) check the commands supplied by the host.
 
 ### Generate a flow
 
@@ -341,11 +347,13 @@ Open the saved certificate and look for the theorem you want to check. Process t
 | `extensionsVerified`, `journalVerified` | [Extension checks](../Fox/ExtensionProof.lean) cover [exchanges](../Fox/Extension/Exchange.lean), [commitments](../Fox/Extension/Commitment.lean) and [journal adjustments](../Fox/Extension/JournalProof.lean). For a journal, replay checks the supplied histories, entry IDs, revisions and accounting. |
 | `historyVerified`, `editsVerified` | [Search](../Fox/History/Soundness.lean) and [induction](../Fox/History/Cycle/Induction.lean) establish covers, request limits, attempt key uniqueness and progress under the stated assumptions. [Edit proofs](../Fox/History/Cycle/Projection.lean) relate accepted posts and restorations to that history model. |
 | `graphExact`, `assertionsVerified`, `hostVerified` | The [flow graph](../Fox/Flow.lean) covers the specified successful batches. The [transfer proof](../Fox/Flow/Transfer.lean) carries the assertions over to the host model for the declared populations. |
+| `payloadCoverage` | Every valid input has a [representative](../Fox/Flow/Dispatch.lean) that preserves numeric values, fixed keys and all key comparisons with other fields and saved keys. |
 | `delayAgrees`, `timedAgrees`, `storedTimer` | The timer table matches the source and a [timed turn](../Fox/Timed.lean) processes expiry before a late message. |
 | `examplesVerified` | Lean replays every declared example from its specified starting record. |
 | `runEncoded` | Encoding the generated answer gives exactly the result of `decideStep` on the bound program. |
 | `postVerified`, `postJournalVerified` | Process turns preserve reachability, invariants and outbox order. Journal submissions preserve consistency from a consistent book. |
 | `replayVerified` | Replaying an accepted command log from the initial store yields a reachable, valid record, the exact ordered requests and distinct processed IDs. |
+| `deliveryVerified` | After a successful replay and receipt check, the receiver state follows from applying the recorded prefix of the outbox in order. The last acknowledgement may still be in flight. |
 | `dispatchStep` | A successful call to the flow adapter is a permitted host step. |
 | `acceptsExactly`, `runAgrees` | The emitted library accepts precisely the typed inputs. On every such input its answer agrees with the source, including fields, reasons and ordered work. |
 
