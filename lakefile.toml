@@ -17,6 +17,7 @@ roots = ["ReviewTests", "ExtensionTests", "ApplicationTests", "HistoryTests"]
 
 [[lean_exe]]
 name = "tests"
+srcDir = "tests"
 root = "Tests"
 
 [[lean_exe]]
