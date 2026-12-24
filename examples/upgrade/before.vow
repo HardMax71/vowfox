@@ -1,0 +1,26 @@
+module Orders.Pending
+key Order
+key Job
+source Desk = Start(job: Job)
+source Agent = Done(job: Job)
+sink Queue = Send(job: Job) | Cancel(job: Job)
+
+process Fulfillment by Order {
+  state Waiting(job: Job) | Closed
+  start Desk.Start(job) -> Waiting(job) emit Queue.Send(job)
+  in Waiting {
+    on Agent.Done {
+      matching job else -> reject OldAttempt
+      -> Closed
+    }
+    after 5min -> Closed emit Queue.Cancel(job = state.job)
+  }
+  otherwise reject OutOfOrder
+}
+
+exchange Attempt {
+  send Queue.Send by job
+  pending Waiting
+  receive Agent.Done
+  cancel Queue.Cancel
+}

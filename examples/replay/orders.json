@@ -1,0 +1,6 @@
+{
+  "caseField": "order",
+  "ties": "ordered",
+  "missing": "error",
+  "events": [{"label": "paid", "port": "Store.Paid"}]
+}

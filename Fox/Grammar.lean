@@ -132,6 +132,7 @@ def TerminalTable (body : List String) : List String :=
     else none).reverse.eraseDups
 
 
+-- The embedded grammar is also compared to the file by syntaxTests.
 def source := include_str "../spec/Fox.g4"
 
 -- Changes to token classes must be reflected in the two lexers.

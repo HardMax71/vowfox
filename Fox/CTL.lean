@@ -154,7 +154,9 @@ def iterate (f : Nodes → Nodes) : Nat → Nodes → Nodes
 
 def eval (g : Graph) : Formula → Nodes
   | .atom ns => ns
-  | .neg p => (List.range g.length).filter (!(eval g p).contains ·)
+  | .neg p =>
+    let xs := eval g p
+    (List.range g.length).filter (!xs.contains ·)
   | .meet p q => (eval g p).filter (eval g q).contains
   | .next all p => pre g all (eval g p)
   | .untilOp all p q => iterate (step g all (eval g p) (eval g q)) g.length []

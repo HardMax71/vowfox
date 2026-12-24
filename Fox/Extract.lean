@@ -71,6 +71,13 @@ private partial def expression : Reader String := do
     if x.startsWith (side ++ "_") then return side ++ "." ++ (← suffixOf (side ++ "_") x)
   unless x == "(" do throw s!"unrecognized expression '{x}'"
   let value ← (do
+    if (← peek) == "if" then
+      expect "if"
+      let guard ← expression
+      expect "then"
+      let x ← expression
+      expect "else"
+      return "(if " ++ guard ++ " then " ++ x ++ " else " ++ (← expression) ++ ")"
     if (← peek) == "¬" then
       expect "¬"
       return "(not " ++ (← expression) ++ ")"
@@ -150,11 +157,15 @@ private def matching : Reader String := do
   for t in [")","=","false","then"] do expect t
   return "    matching " ++ String.intercalate ", " names ++ " else -> reject " ++ (← rejection)
 
-private def handler (rows : Layout) (fixed : List String) : Reader String := do
+private def handler (rows : Layout) (fixed : List String) (timers : List (String × String)) : Reader String := do
   let state ← pattern rows "S" "state"
   expect ","
   let event ← pattern rows "E" "event"
   expect "=>"
+  if event == "after" then
+    let some ms := timers.lookup state | throw s!"unscheduled expiry in {state}"
+    let next ← answer rows fixed "state"
+    return "  in " ++ state ++ " { after " ++ ms ++ "ms -> " ++ next ++ " }"
   let opening := state == "fresh"
   let side := if opening then "event" else "state"
   let mut lines := [if opening then "  start " ++ event ++ " {" else "  in " ++ state ++ " { on " ++ event ++ " {"]
@@ -253,13 +264,30 @@ private def admission (domains : Domains) (fs : Fields) (side : String) : Reader
       condition := if condition == "true" then interval else s!"({interval} and {condition})"
   unless (← expression) == condition do throw "inconsistent input admission bounds"
 
-private def decisions (name : String) (domains : Domains) (shapes : List (String × Fields))
+private def schedule (rows : Layout) : Reader (List (String × String)) := do
+  for x in tokens "def delayMs : S → Option Nat" do expect x
+  let mut result := []
+  for (ctor,_) in rows.reverse do
+    if !ctor.startsWith "S." then continue
+    expect "|"
+    let tag ← pattern rows "S" "state"
+    unless ctor == "S.S_" ++ tag do throw "unexpected timer arm"
+    expect "=>"
+    if (← peek) == "none" then expect "none"
+    else
+      expect "some"
+      result := (tag,← decimal) :: result
+  return result
+
+private def decisions (timed : Bool) (name : String) (domains : Domains) (shapes : List (String × Fields))
     (fixed : List String) : Reader (List String) := do
   let rows := (← layout "S") ++ (← layout "E") ++ (← layout "W")
+  let shapes := if timed then ("E.E_after",[]) :: shapes else shapes
   unless shapes.length == rows.length do throw "inconsistent constructor count"
   for (ctor,fs) in rows do
     let some shape := shapes.lookup ctor | throw s!"undeclared constructor {ctor}"
     unless shape.map Prod.fst == fs do throw s!"inconsistent field layout for {ctor}"
+  let timers ← if timed then schedule rows else pure []
   for x in tokens "def unreachableAnswer : Result S W := Result.reject \"Unreachable\" def decideCase : S → E → Result S W" do expect x
   let mut lines := []
   repeat
@@ -270,10 +298,16 @@ private def decisions (name : String) (domains : Domains) (shapes : List (String
       break
     expect "|"
     if (← peek) == "_" then
-      for x in ["_", ",", "_", "=>"] do expect x
+      expect "_"
+      expect ","
+      if timed && (← peek) == "(" then
+        for x in ["(","E.E_after",")","=>","unreachableAnswer"] do expect x
+        continue
+      expect "_"
+      expect "=>"
       lines := lines ++ ["  otherwise reject " ++ (← rejection)]
       break
-    lines := lines ++ [← handler rows fixed]
+    lines := lines ++ [← handler rows fixed timers]
   for (k,side) in [("S","state"),("E","event")] do
     for x in ["def","valid" ++ k,":",k,"→","Bool"] do expect x
     for (ctor,_) in rows.reverse do
@@ -284,16 +318,26 @@ private def decisions (name : String) (domains : Domains) (shapes : List (String
       expect "=>"
       expect "decide"
       admission domains (shapes.lookup ctor).get! side
-  for x in tokens "def runCase (s : S) (e : E) : Option (Result S W) :=
-    if validS s && validE e then some (decideCase s e) else none" do expect x
+  let entry := if timed then
+    "private def internalEvent : E → Bool | E.E_after => true | _ => false
+     private def runCase (s : S) (e : E) : Option (Result S W) :=
+       if validS s && validE e && (!internalEvent e || (delayMs s).isSome)
+       then some (decideCase s e) else none
+     def runTimed (s : S) (ageMs : Nat) (input : Option E) : Option (List (Result S W)) :=
+       Timed.run delayMs validS internalEvent E.E_after runCase s ageMs input"
+    else "def runCase (s : S) (e : E) : Option (Result S W) :=
+       if validS s && validE e then some (decideCase s e) else none"
+  for x in tokens entry do expect x
   expect "end"
   expect name
   unless (← get).isEmpty do throw "unexpected code after application"
   return lines ++ ["}"]
 
 def recover (text : String) : Except String String := do
-  let "import Fox.Semantics" :: "open Fox" :: ns :: "set_option linter.unusedVariables false" :: rest :=
+  let header :: "open Fox" :: ns :: "set_option linter.unusedVariables false" :: rest :=
     text.splitOn "\n" | throw "unrecognized application header"
+  let timed := header == "import Fox.Timed"
+  unless timed || header == "import Fox.Semantics" do throw "unknown application import"
   let metadata := (rest.takeWhile (·.startsWith "-- fox ")).map fun line => (line.drop 7).toString
   let some mod := metadata.head? | throw "missing Fox module"
   unless mod.startsWith "module " do throw "invalid Fox module"
@@ -303,7 +347,7 @@ def recover (text : String) : Except String String := do
   let proc :: post := metadata.drop pre.length | throw "missing Fox process"
   let (types,shapes,fixed) ← schema (pre.drop 1) proc
   let body := tokens (String.intercalate "\n" (rest.drop metadata.length))
-  let (lines,_) ← (decisions name types shapes fixed).run body
+  let (lines,_) ← (decisions timed name types shapes fixed).run body
   return String.intercalate "\n" (pre ++ [proc] ++ lines ++ post) ++ "\n"
 
 end Fox.Extract

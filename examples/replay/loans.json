@@ -1,0 +1,18 @@
+{
+  "ties": "exclude",
+  "missing": "error",
+  "events": [
+    {
+      "label": "O_Created",
+      "port": "Office.Add"
+    },
+    {
+      "label": "O_Accepted",
+      "port": "Customer.Accept"
+    },
+    {
+      "label": "O_Cancelled",
+      "port": "Office.Cancel"
+    }
+  ]
+}

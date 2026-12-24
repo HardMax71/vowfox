@@ -27,6 +27,9 @@ private def operator (code : Bool) (op : String) :=
 -- Keep operation trees, including implication and the exact literal kind.
 private partial def expr (code : Bool) (env : Table String) (n : Node) : Check String := do
   if n.kind == "atom" then
+    if n.word 0 == "(" && n.parts.size == 8 then
+      return "(if " ++ (← expr code env (n.arg 2)) ++ " then " ++ (← expr code env (n.arg 4)) ++
+        " else " ++ (← expr code env (n.arg 6)) ++ ")"
     if n.word 0 == "(" then return ← expr code env (n.arg 1)
     let s := n.text
     if s == "true" || s == "false" then
@@ -108,11 +111,17 @@ private def handler (m : Program) (code : Bool) (pat src : Node) : Check String 
   let opening := src.kind == "start"
   let s := if opening then "fresh" else pat.word 0
   let input := src.one "input"
-  let e := (input.one "port").text
+  let timed := src.has "duration"
+  let e := if timed then "after" else (input.one "port").text
   let mut env := if opening then [] else m.fixed.map fun (f,_) => (f,"state." ++ f)
   for (name,node) in [("state",pat),("event",input)] do
     for b in (node.one "bindings").all "binding" do
       env := (b.parts.back!.kind,name ++ "." ++ b.word 0) :: env
+  if timed then
+    let out ← result m code env false (src.one "move")
+    if !code then return s!"  in {s} " ++ "{ after " ++ toString (duration (src.one "duration")) ++ "ms -> " ++ out ++ " }"
+    let a := pattern "S" s "state" (← lookup src m.states s)
+    return s!"  | {a}, (E.E_after) => {out}"
   let lhs ← if code then do
       let a := pattern "S" s "state" (← lookup src m.states s)
       let b := pattern "E" e "event" (← lookup src m.events e)
@@ -160,11 +169,30 @@ private def admission (m : Program) (k side : String) (schema : Schema) : List S
 private def entryPoint := "def runCase (s : S) (e : E) : Option (Result S W) :=
   if validS s && validE e then some (decideCase s e) else none"
 
+private def schedule (m : Program) : List String :=
+  ["def delayMs : S → Option Nat"] ++ m.states.map fun (tag,fs) =>
+    let value := match m.timers.lookup tag with
+      | none => "none"
+      | some d => s!"some {d}"
+    "  | " ++ pattern "S" tag "state" fs ++ " => " ++ value
+
+private def timedEntry := "private def internalEvent : E → Bool
+  | E.E_after => true
+  | _ => false
+
+private def runCase (s : S) (e : E) : Option (Result S W) :=
+  if validS s && validE e && (!internalEvent e || (delayMs s).isSome)
+  then some (decideCase s e) else none
+
+def runTimed (s : S) (ageMs : Nat) (input : Option E) : Option (List (Result S W)) :=
+  Timed.run delayMs validS internalEvent E.E_after runCase s ageMs input"
+
 def moduleName (m : Program) := "App_" ++ m.name.replace "." "_"
 
 private def render (unit : Node) (m : Program) (code : Bool) : Check String := do
   ensure unit (unit.kind == "unit" && !unit.has "include") "application target requires a self-contained process"
-  ensure unit m.timers.isEmpty "unsupported application target feature, host timers"
+  let timed := !m.timers.isEmpty
+  let events := if timed then m.events ++ [("after",[])] else m.events
   ensure unit (!m.annotations.any (fun n => ["undo","journal","history"].contains n.kind))
     "unsupported application target feature, undo or journal commands"
   let p := unit.one "process"
@@ -175,7 +203,7 @@ private def render (unit : Node) (m : Program) (code : Bool) : Check String := d
   if code then
     let sinks := if m.sinks.isEmpty then [("empty",[])] else m.sinks
     rows := ((head ++ props).map ("-- fox " ++ ·)) ++
-      data "S" m.states ++ data "E" m.events ++ data "W" sinks ++
+      data "S" m.states ++ data "E" events ++ data "W" sinks ++ (if timed then schedule m else []) ++
       ["def unreachableAnswer : Result S W := Result.reject \"Unreachable\"",
        "def decideCase : S → E → Result S W"]
   for n in p.all "start" do rows := rows ++ [← handler m code default n]
@@ -183,10 +211,11 @@ private def render (unit : Node) (m : Program) (code : Bool) : Check String := d
     for pat in block.all "pattern" do
       for n in block.all "route" do rows := rows ++ [← handler m code pat n]
   if code then
+    if timed then rows := rows ++ ["  | _, (E.E_after) => unreachableAnswer"]
     if m.routes.any (!·.explicit) then
       rows := rows ++ ["  | _, _ => " ++ refuse true defaultReason]
     else rows := rows ++ ["-- otherwise " ++ defaultReason]
-    rows := rows ++ admission m "S" "state" m.states ++ admission m "E" "event" m.events ++ [entryPoint]
+    rows := rows ++ admission m "S" "state" m.states ++ admission m "E" "event" events ++ [if timed then timedEntry else entryPoint]
   else rows := rows ++ ["  otherwise reject " ++ defaultReason,"}"] ++ props
   return String.intercalate "\n" rows ++ "\n"
 
@@ -196,7 +225,7 @@ def body (unit : Node) (m : Program) := render unit m true
 
 def application (m : Program) (body : String) :=
   let name := moduleName m
-  "import Fox.Semantics\nopen Fox\nnamespace " ++ name ++
+  (if m.timers.isEmpty then "import Fox.Semantics" else "import Fox.Timed") ++ "\nopen Fox\nnamespace " ++ name ++
     "\nset_option linter.unusedVariables false\n" ++ body ++ "end " ++ name ++ "\n"
 
 end Fox.Generate

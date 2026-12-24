@@ -3,6 +3,7 @@ import ReviewTests
 import ExtensionTests
 import ApplicationTests
 import HistoryTests
+import FieldTests
 
 open Fox
 
@@ -478,6 +479,7 @@ private def flowTests : IO Unit := do
 
 def main : IO Unit := do
   syntaxTests
+  fieldTests
   extensionProofTests
   reviewTests
   applicationTests

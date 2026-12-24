@@ -74,6 +74,9 @@ theorem execution_meets {m : Program} (ok : Correct m) {s e : Record} {a : Answe
   obtain ⟨r,h,dom,answer⟩ := (decideStep_correct m ok s e a).mp returned
   exact ⟨r,h,(ok.routes r (route_mem h)).meets dom answer⟩
 
+def keyValue (quoted : String) : Int :=
+  Int.ofNat (quoted.toList.foldl (fun x c => 128*x + c.toNat) 1)
+
 def sample (m : Program) (env : Env) (schema : Schema) (n : Node) : Check Record := do
   let tag := (n.arg 0).text
   let fs ← lookup n schema tag
@@ -83,7 +86,7 @@ def sample (m : Program) (env : Env) (schema : Schema) (n : Node) : Check Record
     if text.startsWith "\"" && text.endsWith "\"" then
       let t ← lookup a fs (a.word 0)
       ensure a (m.types.lookup t == some .key) "expected key type"
-      let i : Nat := text.toList.foldl (fun x c => 128*x + c.toNat) 1
+      let i := keyValue text
       args := (text, (.num i,t)) :: args
     else
       ensure a (text == "" || (numeral text).isSome || (args.lookup text).isSome ||

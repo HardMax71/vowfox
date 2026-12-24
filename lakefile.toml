@@ -13,7 +13,7 @@ root = "Main"
 [[lean_lib]]
 name = "FoxTests"
 srcDir = "tests"
-roots = ["ReviewTests", "ExtensionTests", "ApplicationTests", "HistoryTests"]
+roots = ["ReviewTests", "ExtensionTests", "ApplicationTests", "HistoryTests", "FieldTests"]
 
 [[lean_exe]]
 name = "tests"

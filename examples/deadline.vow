@@ -1,0 +1,46 @@
+module Support.Deadline
+key Ticket
+type Attempt = Int[1..2]
+
+source Desk = Ask | Retry
+source Agent = Ready(attempt: Attempt)
+sink AI = Draft(attempt: Attempt) | Cancel(attempt: Attempt)
+sink People = Assign
+
+process Reply by Ticket {
+  state Waiting(attempt: Attempt) | Queued | Answered
+
+  start Desk.Ask -> Waiting(attempt = 1) emit AI.Draft(attempt = 1)
+
+  in Waiting(attempt) {
+    on Desk.Retry {
+      when attempt == 1 -> Waiting(attempt = 2) emit AI.Cancel(attempt) emit AI.Draft(attempt = 2)
+      else -> reject RetryLimit
+    }
+    on Agent.Ready {
+      matching attempt else -> reject Superseded
+      -> Answered
+    }
+    after 5min -> Queued emit AI.Cancel(attempt) emit People.Assign
+  }
+  otherwise reject Closed
+}
+
+contract OneHandoff { per case at most 1 People.Assign }
+contract LatestAttemptOnly {
+  in Waiting on Agent.Ready when event.attempt != state.attempt
+  must reject Superseded
+}
+contract CancelActiveAttempt {
+  in Waiting after 5min
+  must commit Queued requests exactly [AI.Cancel(attempt = state.attempt), People.Assign]
+}
+progress StopWaiting { from Waiting eventually Queued | Answered assuming timers }
+
+example KeepFirstDeadline {
+  Desk.Ask -> Waiting(attempt = 1) emit AI.Draft(attempt = 1)
+  at 4min Desk.Retry -> Waiting(attempt = 2) emit AI.Cancel(attempt = 1) emit AI.Draft(attempt = 2)
+  at 5min Agent.Ready(attempt = 1) -> reject Superseded
+  at 300001ms Agent.Ready(attempt = 2)
+    -> Queued emit AI.Cancel(attempt = 2) emit People.Assign then reject Closed
+}

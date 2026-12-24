@@ -9,6 +9,10 @@ SITE_PAGES = {"index.md": "Home", "playground.md": "Playground"}
 EXAMPLES = {
     "Refund approval": "refund.vow",
     "AI and human review": "support.vow",
+    "Human intervention": "intervention.vow",
+    "Two eligible reviewers": "approvals.vow",
+    "Duplicate invoices": "billing.vow",
+    "One deadline across retries": "deadline.vow",
     "Retries and cancellation": "retry.vow",
     "Drawing revisions": "manufacturing.vow",
     "Bank transfer": "credit.vow",
@@ -19,7 +23,11 @@ EXAMPLES = {
 
 @event_priority(100)
 def on_files(files, config):
-    for pattern in ("docs/*.md", "examples/**/*.vow", "spec/Fox.g4", "Fox/*.lean", "assets/fox.svg"):
+    patterns = (
+        "docs/*.md", "examples/**/*.vow", "examples/replay/*.json",
+        "examples/replay/*.jsonl", "spec/Fox.g4", "Fox/*.lean", "assets/fox.svg",
+    )
+    for pattern in patterns:
         for path in ROOT.glob(pattern):
             if path.is_file() and not path.is_symlink() and path.resolve().is_relative_to(ROOT):
                 files.append(File(path.relative_to(ROOT).as_posix(), str(ROOT),

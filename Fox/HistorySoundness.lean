@@ -33,9 +33,9 @@ theorem search_sound {m pol ps bs} (paths : Sound m ps) (live : Live ps)
     have edges := classify_ok steps
     have probesOk : Selected (probes m pol ps) id b.hits :=
       classify_ok (by simpa using targets)
-    have nextSound : Sound m (frontier m ps b) := by
+    have nextSound : Sound m (frontier m pol ps b) := by
       intro q hq ρ ok
-      obtain ⟨p,hp,member⟩ := List.mem_flatMap.mp (edges.live q hq).1
+      obtain ⟨p,hp,member⟩ := List.mem_flatMap.mp (candidate_mem (edges.live q hq).1)
       obtain ⟨prev,step⟩ := child_step member ok
       exact .next (paths p hp ρ prev) step
     have tail := ih nextSound (fun q hq => (edges.live q hq).2) rest
@@ -59,7 +59,8 @@ theorem search_sound {m pol ps bs} (paths : Sound m ps) (live : Live ps)
     · intro ex p hp q hq ρ ok
       apply List.mem_append_right
       rcases List.mem_append.mp hp with mem | mem
-      · exact tail.start ex q (edges.full q (List.mem_flatMap.mpr ⟨p,mem,hq⟩) ρ ok)
+      · exact tail.start ex q (edges.full q (by simpa only [candidates,ex,↓reduceIte] using
+          (List.mem_flatMap.mpr ⟨p,mem,hq⟩ : q ∈ ps.flatMap (children m))) ρ ok)
       · exact tail.closed ex p mem q hq ρ ok
 
 theorem Certified.represents {m pol s ρ l} (cert : Certified m pol [{}] s)

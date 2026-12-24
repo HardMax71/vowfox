@@ -15,6 +15,9 @@ private def wrap (op a b : String) := "(" ++ a ++ " " ++ op ++ " " ++ b ++ ")"
 -- does not go through Expr.subst, the SMT renderer or flattened guards.
 private partial def expr (env : Table String) (n : Node) : Check String := do
   if n.kind == "atom" then
+    if n.word 0 == "(" && n.parts.size == 8 then
+      return "(if " ++ (← expr env (n.arg 2)) ++ " then " ++ (← expr env (n.arg 4)) ++
+        " else " ++ (← expr env (n.arg 6)) ++ ")"
     if n.word 0 == "(" && n.parts.size == 3 then return ← expr env (n.arg 1)
     let s := n.text
     if s == "true" || s == "false" then return if s == "true" then "True" else "False"

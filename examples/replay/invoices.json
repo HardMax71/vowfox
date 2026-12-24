@@ -1,0 +1,18 @@
+{
+  "ties": "exclude",
+  "missing": "error",
+  "events": [
+    {
+      "label": "Record Goods Receipt",
+      "port": "Goods.Record"
+    },
+    {
+      "label": "Record Invoice Receipt",
+      "port": "Invoice.Enter"
+    },
+    {
+      "label": "Clear Invoice",
+      "port": "Invoice.Clear"
+    }
+  ]
+}

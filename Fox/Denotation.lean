@@ -72,6 +72,7 @@ inductive Term where
   | field (name : String)
   | add (a b : Term)
   | sub (a b : Term)
+  | select (test : Expr) (x y : Term)
   | scale (a : Term) (factor : Nat)
   deriving Inhabited, Repr, DecidableEq
 
@@ -92,6 +93,7 @@ def Term.denote (ρ : Assignment) : Term → Int
   | .field name => (ρ.lookup name).getD 0
   | .add a b => a.denote ρ + b.denote ρ
   | .sub a b => a.denote ρ - b.denote ρ
+  | .select p x y => if p.val ρ == 1 then x.denote ρ else y.denote ρ
   | .scale a n => a.denote ρ * n
 
 def Term.compile : Term → Expr
@@ -99,6 +101,7 @@ def Term.compile : Term → Expr
   | .field name => .var name
   | .add a b => .op "+" a.compile b.compile
   | .sub a b => .op "-" a.compile b.compile
+  | .select p x y => .choose p x.compile y.compile
   | .scale a n => .op "*" a.compile (.num n)
 
 theorem Term.correct (t : Term) (ρ : Assignment) :
@@ -217,6 +220,7 @@ theorem compilation_preserves_semantics (d : Decision) (ρ : Assignment) (a : An
 def Term.read : Expr → Check Term
   | .num i => return .literal i
   | .var k => return .field k
+  | .choose p x y => return .select p (← read x) (← read y)
   | .op "+" x y => return .add (← read x) (← read y)
   | .op "-" x y => return .sub (← read x) (← read y)
   | .op "*" x (.num (.ofNat n)) => return .scale (← read x) n

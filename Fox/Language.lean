@@ -30,8 +30,9 @@ inductive Expr where
   | num (i : Int)
   | var (name : String)
   | truth (b : Bool)
+  | choose (test left right : Expr)
   | op (symbol : String) (a b : Expr)
-  deriving Inhabited, BEq, DecidableEq, Repr
+  deriving Inhabited, BEq, DecidableEq, Repr, Hashable
 
 namespace Expr
 def yes := truth true
@@ -43,16 +44,19 @@ def every (xs : List Expr) := xs.foldr conj yes
 def someOf (xs : List Expr) := xs.foldr disj no
 def names : Expr → List String
   | .var x => [x]
+  | .choose p x y => (p.names ++ x.names ++ y.names).eraseDups
   | .op _ x y => (x.names ++ y.names).eraseDups
   | _ => []
 def subst (env : Table Expr) : Expr → Expr
   | .var x => (env.lookup x).getD (.var x)
+  | .choose p x y => .choose (subst env p) (subst env x) (subst env y)
   | .op o x y => .op o (subst env x) (subst env y)
   | x => x
 def val (env : Table Int) : Expr → Int
   | .var x => (env.lookup x).getD 0
   | .num x => x
   | .truth b => if b then 1 else 0
+  | .choose p x y => if val env p == 1 then val env x else val env y
   | .op o x y =>
     let a := val env x
     let b := val env y
@@ -74,6 +78,7 @@ def smt : Expr → String
   | .var x => x
   | .num i => if i < 0 then s!"(- {i.natAbs})" else toString i
   | .truth b => toString b
+  | .choose p x y => s!"(ite {p.smt} {x.smt} {y.smt})"
   | .op "not" x _ => s!"(not {x.smt})"
   | .op o x y =>
     let op := if o == "==" then "=" else if o == "!=" then "distinct" else o
@@ -82,6 +87,7 @@ def lean : Expr → String
   | .var x => x
   | .num i => s!"({i} : Int)"
   | .truth b => if b then "True" else "False"
+  | .choose p x y => s!"(if {p.lean} then {x.lean} else {y.lean})"
   | .op "not" x _ => s!"(¬ {x.lean})"
   | .op o x y =>
     let op := match o with
@@ -202,6 +208,13 @@ private def expressionAt : Nat → SchemaSet → Env → Node → Check (Expr ×
   if n.kind == "atom" then
     let s := n.text
     if n.word 0 == "(" && n.parts.size == 3 then return ← expression m env (n.arg 1)
+    if n.word 0 == "(" && n.parts.size == 8 && n.word 1 == "if" then
+      let (p,pt) ← expression m env (n.arg 2)
+      let (x,a) ← expression m env (n.arg 4)
+      let (y,b) ← expression m env (n.arg 6)
+      ensure n (pt == "Bool" && a != "Bool" && (compatible m a b || compatible m b a))
+        "conditional needs a predicate and two values of the same type"
+      return (.choose p x y, if a == "" || a == "ms" then b else a)
     if let some i := numeral s then return (.num i, "")
     if s.endsWith "ms" then
       if let some i := numeral (String.ofList (s.toList.dropLast.dropLast)) then return (.num i, "ms")

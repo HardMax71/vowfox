@@ -75,7 +75,7 @@ structure Reach where
 
 private def explore (m : Model) (size : Nat) : Check Reach := do
   if size == 0 then throw "empty population"
-  if size > 64 then throw "inconclusive: population budget"
+  if size > 64 then throw s!"inconclusive: population budget, {size} cases (limit 64)"
   let mut nodes := #[initial m size]
   let mut paths := #["fresh"]
   let mut edges := #[]
@@ -84,12 +84,12 @@ private def explore (m : Model) (size : Nat) : Check Reach := do
     let j := edges.size
     let (attempts,results) ← (outgoing m nodes[j]!).mapError fun msg => s!"{msg}\n  {paths[j]!}"
     count := count + attempts
-    if count > 100000 then throw "inconclusive: batch exploration budget"
+    if count > 100000 then throw s!"inconclusive: batch exploration budget, {count} attempts (limit 100000), {nodes.size} configurations\n  {paths[j]!}"
     let mut succ := []
     for (pop,label) in results do
       let dest := nodes.idxOf pop
       if dest == nodes.size then
-        if nodes.size ≥ 2000 then throw "inconclusive: reachable population budget"
+        if nodes.size ≥ 2000 then throw s!"inconclusive: reachable population budget, {nodes.size+1} configurations (limit 2000)\n  {paths[j]!} -> {label}"
         nodes := nodes.push pop
         paths := paths.push s!"{paths[j]!} -> {label}"
       unless succ.contains dest do succ := dest :: succ
@@ -202,7 +202,9 @@ private def discover (m : Model) (as : Claims) : Check Analysis := do
 def analyzeGraphs (doc : Node) (sources : Table Snapshot) : Check Analysis := do
   let trees ← sources.mapM fun (key,s) => do return (key,← s.trees)
   let (m,as) ← bindFlow doc trees
-  discover m as
+  (discover m as).mapError fun msg =>
+    let lines := (doc.all "inlet" ++ doc.all "assertion").map (fun n => toString n.line)
+    msg ++ "\n  flow " ++ doc.word 1 ++ ", input and assertion lines " ++ String.intercalate ", " lines
 
 structure Verification extends Analysis where
   name : String

@@ -56,13 +56,35 @@ def replayModel (q : Query) (words : List String) : Check (Table Int × List Str
   if !q.formula.holds env then throw s!"model replay failed for {q.label}"
   return (env.reverse, rest)
 
-private def solveBatch (qs : Array Query) : IO (Array Finding) := do
+-- Only the solver work is shared. Every occurrence retains its label,
+-- expected polarity and position in the independently checked proof tape.
+def groupQueries (qs : Array Query) : Array Query × Array Nat := Id.run do
+  let mut seen : Std.HashMap Expr Nat := {}
+  let mut unique := #[]
+  let mut slots := #[]
+  for q in qs do
+    if let some i := seen[q.formula]? then
+      slots := slots.push i
+    else
+      seen := seen.insert q.formula unique.size
+      slots := slots.push unique.size
+      unique := unique.push q
+  return (unique,slots)
+
+private def solveBatch (all : Array Query) : IO (Array Finding) := do
+  let (qs,slots) := groupQueries all
   let replies ← z3 (script qs)
   if replies.length != qs.size then throw <| IO.userError "incomplete Z3 response"
   let mut positive := #[]
-  for q in qs, r in replies do
+  let mut errors := #[]
+  for q in qs, r in replies, i in [:qs.size] do
     if r == "sat" then positive := positive.push q
-    else if r != "unsat" then throw <| IO.userError s!"{q.label}: {r}"
+    else if r != "unsat" then
+      for original in all, j in slots do
+        if j == i then errors := errors.push s!"query {i+1}, {original.label}: {r}"
+  if !errors.isEmpty then
+    throw <| IO.userError (s!"Z3 reported no decision ({qs.size} distinct queries, 5000 ms limit each)\n" ++
+      String.intercalate "\n" errors.toList)
   let output ← if positive.isEmpty then pure [] else z3 (script positive true)
   let mut rest := output
   let mut results := #[]
@@ -75,7 +97,7 @@ private def solveBatch (qs : Array Query) : IO (Array Finding) := do
       rest := words
     results := results.push (Finding.mk q (r == "sat") env)
   if !rest.isEmpty then throw <| IO.userError "unexpected solver output"
-  return results
+  return all.zipWith (fun q i => {results[i]! with query := q}) slots
 
 def solve (qs : Array Query) : IO (Array Finding) := do
   if qs.isEmpty then return #[]

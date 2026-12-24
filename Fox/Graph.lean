@@ -19,14 +19,16 @@ def checkRow {α} [DecidableEq α] (step : Step α) (nodes : List α)
     | .error _ => false
     | .ok ys =>
       let actual := targets nodes g i
-      ys.all (fun y => decide (y ∈ actual)) && actual.all (fun y => decide (y ∈ ys))
+      -- The explorer preserves order on rows without duplicate targets.
+      decide (ys = actual) ||
+        (ys.all (fun y => decide (y ∈ actual)) && actual.all (fun y => decide (y ∈ ys)))
 
 def check {α} [DecidableEq α] (start : α) (step : Step α) (nodes : List α)
     (g : CTL.Graph) : Bool :=
   decide (nodes[0]? = some start) && nodes.length == g.length &&
     (List.range nodes.length).all (fun i =>
       checkRow step nodes g i && (row g i).all (· < nodes.length) &&
-        (i == 0 || (List.range i).any (fun j => (row g j).contains i)))
+        (i == 0 || (g.take i).any (fun js => js.contains i)))
 
 inductive Reached {α} (start : α) (step : Step α) : α → Prop where
   | initial : Reached start step start
@@ -54,9 +56,12 @@ theorem check_sound {α} [DecidableEq α] {start : α} {step nodes g}
     cases eq : step x with
     | error => simp [checkRow,hx,eq] at ok
     | ok ys =>
-      simp only [checkRow,hx,eq,Bool.and_eq_true,List.all_eq_true,decide_eq_true_eq,
-        targets,List.mem_filterMap] at ok
-      exact ⟨ys,rfl,r.1.2,fun y => ⟨ok.1 y,ok.2 y⟩⟩
+      simp only [checkRow,hx,eq,Bool.or_eq_true,Bool.and_eq_true,List.all_eq_true,
+        decide_eq_true_eq,targets,List.mem_filterMap] at ok
+      refine ⟨ys,rfl,r.1.2,?_⟩
+      rcases ok with same | both
+      · simp only [same,List.mem_filterMap,implies_true]
+      · exact fun y => ⟨both.1 y,both.2 y⟩
   refine ⟨init,size,edges,?_⟩
   intro x
   constructor
@@ -74,13 +79,17 @@ theorem check_sound {α} [DecidableEq α] {start : α} {step nodes g}
     obtain ⟨i,hi⟩ := List.mem_iff_getElem?.mp hx
     induction i using Nat.strongRecOn generalizing x with
     | ind i ih =>
-      rcases (rows i (List.getElem?_eq_some_iff.mp hi).choose).2 with rfl | ⟨j,hj,edge⟩
+      rcases (rows i (List.getElem?_eq_some_iff.mp hi).choose).2 with rfl | ⟨js,hj,edge⟩
       · rw [init] at hi
         cases hi
         exact .initial
-      · have lt := Nat.lt_trans hj (List.getElem?_eq_some_iff.mp hi).choose
+      · obtain ⟨j,lt',rfl⟩ := List.mem_take_iff_getElem.mp hj
+        have hj := (Nat.lt_min.mp lt').1
+        have edge' : i ∈ row g j := by
+          simpa [row,List.getElem?_eq_getElem (Nat.lt_min.mp lt').2] using edge
+        have lt := Nat.lt_trans hj (List.getElem?_eq_some_iff.mp hi).choose
         have prev := List.getElem?_eq_getElem (l := nodes) lt
         obtain ⟨ys,ok,_,same⟩ := edges j _ prev
-        exact .next (ih j hj _ (List.mem_of_getElem? prev) prev) ok ((same x).mpr ⟨i,edge,hi⟩)
+        exact .next (ih j hj _ (List.mem_of_getElem? prev) prev) ok ((same x).mpr ⟨i,edge',hi⟩)
 
 end Fox.Graph

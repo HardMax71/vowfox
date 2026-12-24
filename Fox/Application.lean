@@ -8,7 +8,7 @@ import Fox.Extract
 namespace Fox.Application
 
 private def process (text : String) : Check (Node × Program) := do
-  let tree ← Parser.parse text
+  let tree ← Sets.expand (← Parser.parse text)
   ensure tree (tree.kind == "unit" && !tree.has "include")
     "unsupported application target, expected a self-contained process"
   return (tree, ← compile tree)

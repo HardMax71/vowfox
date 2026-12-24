@@ -22,6 +22,7 @@ theorem subst_preserves_semantics (e : Expr) (ρ : Assignment) (env : Values) :
     (e.subst env).val ρ = e.val (env.map (fun x : String × Expr => (x.1, x.2.val ρ)) ++ ρ) := by
   induction e with
   | var k => exact lookup_subst ρ env k
+  | choose p x y ip ix iy => simp only [subst,val,ip,ix,iy]
   | op op a b ih il => simp only [subst,val,ih,il]
   | _ => rfl
 

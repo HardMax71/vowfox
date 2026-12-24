@@ -19,6 +19,18 @@ def Incoming (m : Model) (c : Case) (e : Delivery) : Prop :=
     Payload.valid (fun _ => true) (schema m ep) raw ∧
     message m ep (Payload.canonical (fixedKeys m) (liveKeys c) (schema m ep) raw) = e
 
+theorem driven_of_incoming {m c e} (h : Incoming m c e) : driven m e.1 := by
+  simp only [driven,Bool.or_eq_true,List.any_eq_true,beq_iff_eq]
+  rcases h with mem | ⟨ep,mem,_,_,rfl⟩
+  · exact .inl (.inr ⟨e,mem,rfl⟩)
+  · exact .inl (.inl ⟨ep,mem,rfl⟩)
+
+theorem driven_of_link {m : Model} {key : String} {ep : Endpoint}
+    (h : m.links.lookup key = some ep) : driven m ep.1 := by
+  simp only [driven,Bool.or_eq_true,List.any_eq_true,beq_iff_eq]
+  obtain ⟨l,r,eq,_⟩ := List.lookup_eq_some_iff.mp h
+  exact .inr ⟨(key,ep),by simp [eq],rfl⟩
+
 def lock (m : Model) (pop : Population) :=
   pop.findIdx? fun c => (firstDue m c).isSome
 
@@ -55,17 +67,20 @@ open Host
 -- that is also covered by an accept on the same inlet.
 private def inputs (m : Model) (c : Case) : List Delivery :=
   letI : BEq Delivery := instBEqOfDecidableEq
-  (m.offers ++ m.accepts.flatMap fun ep =>
+  let xs := (m.offers ++ m.accepts.flatMap fun ep =>
     let ds := schema m ep
     let pool := Key.pool (fixedKeys m) (liveKeys c) ds.length
-    (Payload.rows pool ds).map (message m ep)).eraseDups
+    (Payload.rows pool ds).map (message m ep))
+  -- A single well-formed schema enumerates each payload just once.
+  if m.offers.isEmpty && m.accepts.length == 1 then xs else xs.eraseDups
 
 private theorem inputs_iff {m c e} : e ∈ inputs m c ↔ Incoming m c e := by
   have fixed : ∀ x ∈ fixedKeys m, 0 ≤ x :=
     fun _ hx => of_decide_eq_true (List.mem_filter.mp hx).2
   have live : ∀ x ∈ liveKeys c, x < 0 :=
     fun _ hx => of_decide_eq_true (List.mem_filter.mp hx).2
-  simp only [inputs,List.mem_eraseDups,List.mem_append,List.mem_flatMap,List.mem_map,
+  unfold inputs
+  simp only [apply_ite (fun xs => e ∈ xs),List.mem_eraseDups,ite_self,List.mem_append,List.mem_flatMap,List.mem_map,
     Payload.represented fixed live,Incoming]
   constructor
   · rintro (off | ⟨ep,h,_,⟨raw,valid,rfl⟩,eq⟩)
@@ -140,7 +155,7 @@ private def limits (m : Model) (pop : Population) : Check Unit := do
   for c in pop do
     let ds := deadlines m c
     if !singleClock m ds && Clock.horizon ds > 2048 then
-      throw "inconclusive: timed flow sample budget"
+      throw s!"inconclusive: timed flow sample budget, horizon {Clock.horizon ds} ms (limit 2048), timer roles {(timedRoles m).map Prod.fst}"
     for ep in m.accepts do
       let fs := schema m ep
       let pool := Key.pool (fixedKeys m) (liveKeys c) fs.length
@@ -149,10 +164,10 @@ private def limits (m : Model) (pop : Population) : Check Unit := do
         match d with
         | .key => width := width * pool.eraseDups.length
         | .number lo hi =>
-          if hi-lo ≥ 2048 then throw s!"inconclusive: too many values for {ep.1}.{ep.2}.{f}"
+          if hi-lo ≥ 2048 then throw s!"inconclusive: too many values for {ep.1}.{ep.2}.{f}, {hi+1-lo} (limit 2048)"
           width := width * (hi+1-lo)
         | .instant => throw s!"inconclusive: unrestricted instant in {ep.1}.{ep.2}"
-        if width > 2048 then throw s!"inconclusive: too many payloads for {ep.1}.{ep.2}"
+        if width > 2048 then throw s!"inconclusive: too many payloads for {ep.1}.{ep.2}, {width} (limit 2048)"
 
 private def runAttempt (m : Model) (pop : Population) (a : Attempt) :
     Check (Option (Population × String)) :=
@@ -170,12 +185,34 @@ def outgoing (m : Model) (pop : Population) :
   limits m pop
   let ws := windows m pop
   let count : Nat := (ws.map fun w => w.events.length).sum
-  if count > 100000 then throw "inconclusive: batch exploration budget"
+  if count > 100000 then throw s!"inconclusive: batch exploration budget, {count} attempts in one row (limit 100000)"
   let results ← (attempts ws).mapM (runAttempt m pop)
   return (count,results.filterMap id)
 
-def successors (m : Model) (pop : Population) : Check (List Population) := do
-  return (← outgoing m pop).2.map Prod.fst
+-- Check each endpoint once on a terminal row. In particular, do not
+-- replay thousands of provably refused payloads inside the kernel.
+private def closed (m : Model) (pop : Population) :=
+  (lock m pop).isNone && (List.range pop.size).all fun i =>
+    (samples m pop[i]!).all fun t =>
+      (firstDue m t).isNone && m.accepts.all (closedPort m t) &&
+        m.offers.all (fun e => closedPort m t (e.1,e.2.tag))
+
+private theorem closed_refuses {m pop a} (done : closed m pop) (ha : Permitted m pop a) :
+    batch m pop a.index a.sampled a.input = .ok none := by
+  simp only [closed,Bool.and_eq_true,Option.isNone_iff_eq_none,List.all_eq_true,List.mem_range] at done
+  simp only [Permitted,done.1] at ha
+  obtain ⟨hi,dt,ht,ev⟩ := ha
+  have h := done.2 a.index hi a.sampled (samples_iff.mpr ⟨dt,ht⟩)
+  rw [firstDue_delay,ht,h.1.1] at ev
+  have refused : closedPort m a.sampled (a.input.1,a.input.2.tag) := by
+    change Incoming m pop[a.index]! a.input at ev
+    rcases ev with mem | ⟨ep,mem,raw,_,eq⟩
+    · exact h.2 _ mem
+    · rw [← eq]; exact h.1.2 ep mem
+  simp [batch,refused]
+
+def successors (m : Model) (pop : Population) : Check (List Population) :=
+  if closed m pop then .ok [] else do return (← outgoing m pop).2.map Prod.fst
 
 private theorem traversed {α β} {f : α → Check β} {xs : List α} {ys : List β} (ok : xs.mapM f = .ok ys) :
     (∀ x ∈ xs, ∃ y, f x = .ok y) ∧ (∀ y, y ∈ ys ↔ ∃ x ∈ xs, f x = .ok y) := by
@@ -198,7 +235,15 @@ def Host.Total (m : Model) (pop : Population) :=
 
 theorem successors_spec {m pop ys} (ok : successors m pop = .ok ys) :
     Total m pop ∧ ∀ y, y ∈ ys ↔ Step m pop y := by
-  unfold successors outgoing at ok
+  unfold successors at ok
+  split at ok
+  · rename_i done
+    cases ok
+    refine ⟨fun a ha => ⟨none,closed_refuses done ha⟩,fun y => ⟨by simp,?_⟩⟩
+    rintro ⟨a,ha,_,hb,_⟩
+    rw [closed_refuses done ha] at hb
+    cases hb
+  unfold outgoing at ok
   cases lim : limits m pop <;>
     simp [lim,Bind.bind,Except.bind,Pure.pure,Except.pure] at ok
   by_cases large : 100000 < ((windows m pop).map fun w => w.events.length).sum

@@ -1,0 +1,13 @@
+module Orders.Shipping
+key Order
+source Store = Paid(order: Order)
+sink Warehouse = Ship(order: Order)
+
+process Shipping by Order {
+  fixed order: Order
+  state Requested
+  start Store.Paid(order) -> Requested emit Warehouse.Ship(order)
+  otherwise reject AlreadyRequested
+}
+
+contract OneShipment { per case at most 1 Warehouse.Ship }

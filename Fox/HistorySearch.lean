@@ -99,9 +99,36 @@ structure Round where
 
 def edge (p : Path) : Query := ⟨"reachable step",p.condition,true⟩
 
-def candidates (m : Program) (ps : List Path) := ps.flatMap (children m)
+-- A cover only needs one concrete history per identical symbolic situation.
+-- All paths in a round use the same event index. Never merge histories
+-- when closure is needed for an invariant, a bound or a progress claim.
+def candidates (m : Program) (pol : Policy) (ps : List Path) :=
+  let all := ps.flatMap (children m)
+  if pol.exhaust then all else
+    all.eraseDupsBy (fun a b => a.state == b.state && a.condition == b.condition)
 
-def frontier (m : Program) (ps : List Path) (b : Round) := select (candidates m ps) b.edges
+private theorem subsetDups {α} (r : α → α → Bool) (xs : List α) :
+    ∀ x ∈ xs.eraseDupsBy r, x ∈ xs := by
+  cases xs with
+  | nil => simp
+  | cons a xs =>
+    rw [List.eraseDupsBy_cons]
+    intro x h
+    rcases List.mem_cons.mp h with eq | tail
+    · exact List.mem_cons.mpr (.inl eq)
+    · exact List.mem_cons_of_mem _ (List.mem_filter.mp (subsetDups r _ x tail)).1
+termination_by xs.length
+decreasing_by exact Nat.lt_succ_of_le (List.length_filter_le ..)
+
+theorem candidate_mem {m pol ps q} (h : q ∈ candidates m pol ps) :
+    q ∈ ps.flatMap (children m) := by
+  unfold candidates at h
+  split at h
+  · exact h
+  · exact subsetDups _ _ q h
+
+def frontier (m : Program) (pol : Policy) (ps : List Path) (b : Round) :=
+  select (candidates m pol ps) b.edges
 
 def winners (m : Program) (pol : Policy) (ps : List Path) (b : Round) :=
   (select (probes m pol ps) b.hits).map Query.label
@@ -115,8 +142,8 @@ def search (m : Program) (pol : Policy) (ps : List Path) : List Round → Search
   | [] => if pol.exhaust && !ps.isEmpty then
       {queries := [impossible "unexplored frontier"]} else {}
   | b :: bs =>
-    let tail := search m pol (frontier m ps b) bs
-    let stage := classify ((candidates m ps).map edge) b.edges ++
+    let tail := search m pol (frontier m pol ps b) bs
+    let stage := classify ((candidates m pol ps).map edge) b.edges ++
       classify (probes m pol ps) b.hits ++ ps.flatMap (safety m pol)
     ⟨stage ++ tail.queries,ps ++ tail.seen,winners m pol ps b ++ tail.hits⟩
 

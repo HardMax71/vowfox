@@ -87,7 +87,14 @@ private def definitions (m : Program) (externalTypes : Bool) : String := Id.run 
     code := code ++ s!"  | {pattern "S" s "state" fs} => {reprStr (m.timers.lookup s)}\n"
   return code
 
-private def proof := "
+-- Expanding a conditional key update into all arithmetic cases is costly.
+-- Let grind share equalities across branches and retain omega for linear goals.
+private def conditional : Expr → Bool
+  | .choose .. => true
+  | .op _ x y => conditional x || conditional y
+  | _ => false
+
+private def proof (tactic : String) := "
 def model : Model S E W where
   initial := .S_fresh
   inv := valid
@@ -121,7 +128,7 @@ theorem checked : Local model := by
   · intro s e
     cases s <;> cases e <;>
       simp [model, admitted, rules, Checks, Missing, Conflict, Bad, Post, Result.after,
-        Result.work, required, promises, reversible, valid, safe, typed, port] <;> omega
+        Result.work, required, promises, reversible, valid, safe, typed, port] <;> " ++ tactic ++ "
 
 theorem allHistories {f : Frame S} (h : Reachable model f) : Valid model f :=
   history checked h
@@ -148,19 +155,19 @@ theorem undoSuffix {base final : Frame S} {n} (h : Edits model base final n) :
     undoN n final = base := restore h
 "
 
-private def obligation (i : Nat) (f : Finding) : String :=
+private def obligation (tactic : String) (i : Nat) (f : Finding) : String :=
   let q := f.query
   let head := s!"-- {q.label}\ntheorem vc{i} : Query.Valid ({(repr q).pretty 10000000} : Query) := by\n"
   if q.witness then
     head ++ s!"  exact Exists.intro ({(repr f.values).pretty 10000000} : Assignment) (by rfl)\n"
   else
-    head ++ "  intro ρ\n  simp [Expr.Holds, Expr.val] <;> omega\n"
+    head ++ "  intro ρ\n  simp [Expr.Holds, Expr.val] <;> " ++ tactic ++ "\n"
 
-private def evidence (fs : Array Finding) : String := Id.run do
+private def evidence (tactic : String) (fs : Array Finding) : String := Id.run do
   let mut out := ""
   let mut term := "AllSatisfied.nil"
   for f in fs, i in [:fs.size] do
-    out := out ++ obligation i f
+    out := out ++ obligation tactic i f
     term := s!"AllSatisfied.cons vc{fs.size-i-1} ({term})"
   return out ++ "
 theorem sourceAccepted : Parser.acceptsFiles inputLines parsed = true := by decide +kernel
@@ -207,7 +214,10 @@ theorem journalChecked : Source.journalCheck parsed = true := by decide +kernel
 theorem journalVerified : Source.JournalVerified parsed := Source.journal_sound journalChecked
 " else ""
 
-private def applicationProof := "
+private def applicationProof (timed : Bool) :=
+  let check := if timed then " && (!internalEvent e || (delayMs s).isSome)" else ""
+  let defs := if timed then "internalEvent, delayMs, " else ""
+  "
 theorem emittedSelected (s : S) (e : E) (adm : originalDomain s e) :
     Selected (model.rules s e) (decideCase s e) := by
   cases s <;> cases e <;>
@@ -221,8 +231,8 @@ theorem applicationAgrees (s : S) (e : E) (adm : originalDomain s e) (d : Result
   exact (unique d).trans (by rw [eq])
 
 theorem acceptsExactly (s : S) (e : E) :
-    (validS s && validE e) = true ↔ originalDomain s e := by
-  cases s <;> cases e <;> simp [validS, validE, originalDomain, and_assoc]
+    (validS s && validE e" ++ check ++ ") = true ↔ originalDomain s e := by
+  cases s <;> cases e <;> simp [validS, validE, " ++ defs ++ "originalDomain, and_assoc]
 
 theorem runAgrees (s : S) (e : E) (d : Result S W) :
     runCase s e = some d ↔ originalDomain s e ∧ (original s e).Answers d := by
@@ -235,6 +245,17 @@ theorem runAgrees (s : S) (e : E) (d : Result S W) :
     simp [mt (acceptsExactly s e).mpr h]
 "
 
+private def timedProof := "
+theorem delayAgrees (s : S) : delayMs s = originalDelay s := by cases s <;> rfl
+
+theorem timedAgrees (s : S) (age : Nat) (input : Option E) (out : List (Result S W)) :
+    runTimed s age input = some out ↔
+      Timed.Turn originalDelay (fun t => validS t) internalEvent E.E_after
+        (fun t e a => originalDomain t e ∧ (original t e).Answers a) s age input out := by
+  rw [← show delayMs = originalDelay from funext delayAgrees]
+  exact Timed.correct runAgrees s age input out
+"
+
 -- Include the exact library definitions in the certificate. Replay also
 -- checks the companion file, so a stale certificate cannot validate an edit.
 private def includeApplication (name text : String) : String :=
@@ -245,6 +266,8 @@ private def includeApplication (name text : String) : String :=
 def generate (snapshot : Snapshot) (m : Program) (findings : Array Finding)
     (application : Option (String × String) := none) : String :=
   let input := String.intercalate " " ((snapshot.source :: snapshot.libraries).map reprStr)
+  let tactic := if findings.any (fun f => conditional f.query.formula) then
+    "(first | grind (splits := 64) | omega)" else "omega"
   let bits := String.ofList (findings.toList.map fun f => if f.sat then '1' else '0')
   "import Fox.ExtensionProof\n" ++ (application.map (fun x => includeApplication x.1 x.2)).getD "" ++
     "open Fox\nnamespace Generated\n" ++
@@ -252,7 +275,7 @@ def generate (snapshot : Snapshot) (m : Program) (findings : Array Finding)
     "set_option maxHeartbeats 4000000\nset_option maxRecDepth 32768\nset_option synthInstance.maxSize 4096\n" ++
     definitions m application.isSome ++ "fox_source " ++ input ++ " using " ++ reprStr bits ++ "\n" ++
     Embedding.witness (snapshot.source :: snapshot.libraries) ++
-    proof ++ evidence findings ++ journalProof m ++
-    (if application.isSome then applicationProof else "") ++ "end Generated\n"
+    proof tactic ++ evidence tactic findings ++ journalProof m ++
+    (if application.isSome then applicationProof (!m.timers.isEmpty) ++ (if m.timers.isEmpty then "" else timedProof) else "") ++ "end Generated\n"
 
 end Fox.Proof

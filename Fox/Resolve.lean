@@ -1,4 +1,5 @@
 import Fox.Compile
+import Fox.Sets
 
 namespace Fox
 
@@ -28,6 +29,10 @@ def resolveTrees (unit : Node) (libs : List Node) : Check (Node × Table String)
       unless d.has "variant" do origins ← insert sel origins dest (path ++ "." ++ name)
   for (_,(dest,d,path)) in imports do
     let mut parts := d.parts.set! 1 (.mk dest d.line #[])
+    if let some dom := d.find? "domain" then
+      if dom.word 0 == "set" then
+        let (key,_,_) ← lookup dom imports (path ++ "." ++ dom.word 2)
+        parts := parts.set! 3 (.mk "domain" dom.line (dom.parts.set! 2 (.mk key dom.line #[])))
     if d.has "variant" then
       for i in [:parts.size] do
         let v := parts[i]!
@@ -45,7 +50,8 @@ def resolveTrees (unit : Node) (libs : List Node) : Check (Node × Table String)
     unless d.has "variant" do
       origins ← insert d origins (d.word 1) ((unit.arg 1).text ++ "." ++ d.word 1)
   let rest := (unit.parts.extract 2 unit.parts.size).filter (·.kind != "include")
-  return (.mk "unit" unit.line (unit.parts.extract 0 2 ++ declarations ++ rest),origins)
+  let resolved := Node.mk "unit" unit.line (unit.parts.extract 0 2 ++ declarations ++ rest)
+  return (← Sets.expand resolved,origins)
 
 def Snapshot.trees (s : Snapshot) : Check (Node × List Node) := do
   return (← Parser.parse s.source, ← s.libraries.mapM Parser.parse)
