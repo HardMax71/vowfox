@@ -25,7 +25,7 @@ EXAMPLES = {
 def on_files(files, config):
     patterns = (
         "docs/*.md", "examples/**/*.vow", "examples/replay/*.json",
-        "examples/replay/*.jsonl", "spec/Fox.g4", "Fox/*.lean", "assets/fox.svg",
+        "examples/replay/*.jsonl", "spec/Fox.g4", "Fox/**/*.lean", "assets/fox.svg",
     )
     for pattern in patterns:
         for path in ROOT.glob(pattern):

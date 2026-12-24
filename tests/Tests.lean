@@ -1,4 +1,4 @@
-import Fox.FlowReview
+import Fox.Flow.Review
 import Fox.Timed
 import ReviewTests
 import ExtensionTests

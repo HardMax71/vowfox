@@ -238,7 +238,7 @@ The search has limits of 64 cases, 2,000 configurations, 100,000 batch attempts 
 
 To distinguish search limits from proof time, consider a single accepted amount that the process saves in its final state. A range of 1 through 315 gives 316 configurations and 99,540 attempts. One more value gives 100,172 attempts, above the search limit. Extending a solver timeout cannot change this result.
 
-The [successor check](../Fox/Host.lean) can rule out all inputs to a finished participant together. Lean still checks each possible opening. The [graph checker](../Fox/Graph.lean) compares destinations in traversal order when possible. If several inputs reach the same destination, it checks membership in both directions.
+The [successor check](../Fox/Flow/Host.lean) can rule out all inputs to a finished participant together. Lean still checks each possible opening. The [graph checker](../Fox/Flow/Graph.lean) compares destinations in traversal order when possible. If several inputs reach the same destination, it checks membership in both directions.
 
 ## Generate and recover a decision
 
@@ -276,7 +276,7 @@ example : runTimed (.S_WaitingForAI 1) 300001 (some (.E_Agent_Confident 2)) =
 
 Persist the ordered results together. A late refusal leaves the earlier escalation in effect. Keep the entry time on a same-stage update. A new stage starts at the time of the turn. An invalid input or an injected expiry returns `none`.
 
-The [reader](../Fox/Extract.lean) imports only Lean's standard library. It reads constructors, range tests, matching, guards, answers and work from the executable code. Comments retain declarations such as contracts and examples. Extraction never executes the input file. The [driver](../Fox/Application.lean) checks that the result regenerates the same library. Arbitrary edits and reformatting can invalidate the target format.
+The [reader](../Fox/Application/Extract.lean) imports only Lean's standard library. It reads constructors, range tests, matching, guards, answers and work from the executable code. Comments retain declarations such as contracts and examples. Extraction never executes the input file. The [driver](../Fox/Application.lean) checks that the result regenerates the same library. Arbitrary edits and reformatting can invalidate the target format.
 
 Try changing the payment comparison in a copy of the library. `extract` prints the changed rule. With `--against`, it reports the difference. Comparison ignores comments, layout, redundant parentheses and local binding names. It expands shared handlers and names arguments in field order. It retains expression structure, clause order, refusal reasons and every request, including duplicates. Generation checks this round trip for each file.
 
@@ -284,18 +284,18 @@ Try changing the payment comparison in a copy of the library. `extract` prints t
 
 The compiler generates the proof. A person still has to decide whether the contracts describe the right policy.
 
-`check` sends integer constraints to [Z3](../Fox/Solver.lean), then evaluates returned assignments against the actual formulas. It relies on Z3 to rule out violations. Identical formulas in one batch share a solver query. A five-second timeout can therefore affect several named claims. The report lists each one. The saved script and certificate retain every obligation. With `prove`, Lean checks the witnesses and proves the exclusions. A saved certificate needs the matching Vowfox library and Lean toolchain. It needs no running solver.
+`check` sends integer constraints to [Z3](../Fox/Check/Solver.lean), then evaluates returned assignments against the actual formulas. It relies on Z3 to rule out violations. Identical formulas in one batch share a solver query. A five-second timeout can therefore affect several named claims. The report lists each one. The saved script and certificate retain every obligation. With `prove`, Lean checks the witnesses and proves the exclusions. A saved certificate needs the matching Vowfox library and Lean toolchain. It needs no running solver.
 
-The table lists the main results to inspect in a certificate. Process results are in the `Generated` namespace.
+Open the saved certificate and look for the theorem you want to check. Process theorems are in the `Generated` namespace. The [certificate generator](../Fox/Certificate/Generate.lean) writes the proof for your file. The links below lead to the general results it uses.
 
 | Result | What it establishes |
 | --- | --- |
-| `exactInput`, `sourceDerived`, `bound` | The embedded UTF-8 lines agree with the byte snapshot. The [parse trees](../Fox/Derivation.lean) consume those tokens under the checked grammar. [Binding](../Fox/Source.lean) reconstructs the process, history policy and extension queries. |
-| `sameQueries`, `evidence`, `verified` | The evidence covers the reconstructed [obligations](../Fox/Obligations.lean). The [soundness theorem](../Fox/Soundness.lean) gives one enabled answer on each admitted input, with field bounds, invariants and step contracts checked. |
-| `sourceDecision`, `execution` | The separately interpreted handlers agree with the checked decisions. The [interpreter](../Fox/Replay.lean) returns the answer of the typed program. |
-| `extensionsVerified`, `journalVerified` | [Extension checks](../Fox/ExtensionProof.lean) cover exchanges, commitments and legal journal adjustments. For a journal, replay checks the supplied histories, entry IDs, revisions and accounting. |
-| `historyVerified`, `editsVerified` | [History proofs](../Fox/Cycles.lean) establish covers, request limits, attempt keys and progress under the stated assumptions. [Edit proofs](../Fox/HistoryProjection.lean) relate accepted posts and restorations to that history model. |
-| `graphExact`, `assertionsVerified`, `hostVerified` | The [flow graph](../Fox/Flow.lean) covers the specified successful batches. The assertions hold for the declared populations under the host model with its key and time representations. |
+| `exactInput`, `sourceDerived`, `bound` | The embedded UTF-8 lines agree with the byte snapshot. The [parse trees](../Fox/Syntax/Derivation.lean) consume those tokens under the checked grammar. [Binding](../Fox/Certificate/Source.lean) reconstructs the process, history policy and extension queries. |
+| `sameQueries`, `evidence`, `verified` | The evidence covers the reconstructed [obligations](../Fox/Decision/Obligations.lean). The [soundness theorem](../Fox/Decision/Soundness.lean) gives one enabled answer on each admitted input, with field bounds, invariants and step contracts checked. |
+| `sourceDecision`, `execution` | The separately interpreted handlers agree with the checked decisions. The [interpreter](../Fox/Decision/Replay.lean) returns the answer of the typed program. |
+| `extensionsVerified`, `journalVerified` | [Extension checks](../Fox/ExtensionProof.lean) cover [exchanges](../Fox/Extension/Exchange.lean), [commitments](../Fox/Extension/Commitment.lean) and [journal adjustments](../Fox/Extension/JournalProof.lean). For a journal, replay checks the supplied histories, entry IDs, revisions and accounting. |
+| `historyVerified`, `editsVerified` | [Search](../Fox/History/Soundness.lean) and [induction](../Fox/History/Cycle/Induction.lean) establish covers, request limits, attempt key uniqueness and progress under the stated assumptions. [Edit proofs](../Fox/History/Cycle/Projection.lean) relate accepted posts and restorations to that history model. |
+| `graphExact`, `assertionsVerified`, `hostVerified` | The [flow graph](../Fox/Flow.lean) covers the specified successful batches. The [transfer proof](../Fox/Flow/Transfer.lean) carries the assertions over to the host model for the declared populations. |
 | `delayAgrees`, `timedAgrees` | The timer table matches the source and a [timed turn](../Fox/Timed.lean) processes expiry before a late message. |
 | `acceptsExactly`, `runAgrees` | The emitted library accepts precisely the typed inputs. On every such input its answer agrees with the source, including fields, reasons and ordered work. |
 

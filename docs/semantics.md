@@ -51,7 +51,7 @@ A route pairs a prior stage with an event. The refund file has four saved stages
 
 For one route, let \(x\) stand for the saved and incoming fields. Write \(D(x)\) for their type constraints. Branch \(i\) has a guard \(G_i(x)\) and an [answer](../Fox/Semantics.lean) \(A_i(x)\). A commit saves a record and requests work in order. A refusal keeps the record and requests nothing.
 
-The [compiler](../Fox/Obligations.lean) generates several queries per route. Each row asks whether some \(x\) satisfies the formula. The table leaves out the argument \(x\) where it's clear.
+The [compiler](../Fox/Decision/Obligations.lean) generates several queries per route. Each row asks whether some \(x\) satisfies the formula. The table leaves out the argument \(x\) where it's clear.
 
 | Query | Formula | Expected |
 | --- | --- | --- |
@@ -94,7 +94,7 @@ $$
 
 Add the inequalities along any history. The intermediate allowances cancel, so the total number of requests plus the final allowance can't exceed one. The final allowance is nonnegative.
 
-The [history checker](../Fox/HistoryChecks.lean) can also search the possible histories directly. [Undo and journal edits](../Fox/HistoryProjection.lean) need a separate argument because restoring a record can increase a counter without retracting any work already sent.
+Vowfox can also [explore histories](../Fox/History/Paths.lean) directly and [check the request count](../Fox/History/Checks.lean) along each path. [Undo and journal edits](../Fox/History/Cycle/Projection.lean) need a separate argument because restoring a record can increase a counter without retracting any work already sent.
 
 ## Time and progress
 
@@ -113,13 +113,13 @@ X_0 = F,\qquad
 X_{n+1} = X_n \cup \{s \mid \operatorname{succ}(s) \subseteq X_n\}
 $$
 
-Stop when the set stops growing. The initial node must belong to it. An unfinished node with a self-loop and an exit to a finished node stays outside forever. One path finishes, so `EF(finished)` holds. Another can loop forever, so `AF(finished)` fails. [Fox.CTL](../Fox/CTL.lean) proves the connection between this computation and paths through the graph.
+Stop when the set stops growing. The initial node must belong to it. An unfinished node with a self-loop and an exit to a finished node stays outside forever. One path finishes, so `EF(finished)` holds. Another can loop forever, so `AF(finished)` fails. [Fox.CTL](../Fox/Flow/CTL.lean) proves the connection between this computation and paths through the graph.
 
 ## What Lean checks
 
-`check` evaluates the assignments [Z3](../Fox/Solver.lean) returns and relies on Z3 to exclude counterexamples. With `prove`, Lean reconstructs the obligations from the embedded source and checks the evidence for each one. The [certificate guide](verification.md#what-does-lean-prove) lists the theorems to inspect.
+`check` evaluates the assignments [Z3](../Fox/Check/Solver.lean) returns and relies on Z3 to exclude counterexamples. With `prove`, Lean reconstructs the obligations from the embedded source and checks the evidence for each one. The [certificate guide](verification.md#what-does-lean-prove) lists the theorems to inspect.
 
-For a supported process \(p\), the [code generator](verification.md#generate-and-recover-a-decision) produces a Lean decision function. The [reader](../Fox/Extract.lean) recovers the canonical rules and declarations. Layout and local binding names can change.
+For a supported process \(p\), the [code generator](verification.md#generate-and-recover-a-decision) produces a Lean decision function. The [reader](../Fox/Application/Extract.lean) recovers the canonical rules and declarations. Layout and local binding names can change.
 
 $$
 \operatorname{extract}(\operatorname{generate}(p)) = \operatorname{normalize}(p)

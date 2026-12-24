@@ -28,7 +28,11 @@ mkdir -p "$runtime/bin" "$lib/Fox" "$app/licenses"
 cp .lake/build/bin/vow "$app/"
 cp "$(command -v z3)" "$prefix/bin/lean" "$runtime/bin/"
 cp "$prefix"/lib/lean/libInit_shared.so "$prefix"/lib/lean/libleanshared*.so "$lib/"
-cp .lake/build/lib/lean/Fox/*.olean "$lib/Fox/"
+# Stage only current modules, preserving their Lean import paths.
+find Fox -type f -name '*.lean' | while IFS= read -r source; do
+  module=${source%.lean}.olean
+  install -Dm644 ".lake/build/lib/lean/$module" "$lib/$module"
+done
 # Lean needs the private and server data and interpreter code for imports.
 # No Lake, headers, sources or static libraries are needed to check proofs.
 (
