@@ -1,5 +1,5 @@
 import Fox.Application
-import Fox.FlowReview
+import Fox.Flow.Review
 import Fox.Migration
 import Fox.Recorded
 -- The certificates and generated libraries import these modules directly.

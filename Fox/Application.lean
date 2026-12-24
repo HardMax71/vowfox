@@ -1,6 +1,6 @@
 import Fox.Check
-import Fox.Generate
-import Fox.Extract
+import Fox.Application.Generate
+import Fox.Application.Extract
 
 /- Driver for two independent translations. Recovery runs first on its own.
    The driver checks canonical form in both directions and certifies the

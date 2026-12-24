@@ -1,5 +1,5 @@
 import Fox.Check
-import Fox.Generate
+import Fox.Application.Generate
 import Lean.Data.Json
 
 /- The importer is diagnostic. Its successful examples are plain Fox and

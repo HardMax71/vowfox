@@ -1,6 +1,6 @@
-import Fox.Source
-import Fox.Plan
-import Fox.Diagnostic
+import Fox.Certificate.Source
+import Fox.Check.Plan
+import Fox.Check.Diagnostic
 
 namespace Fox
 

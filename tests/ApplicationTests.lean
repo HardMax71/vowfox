@@ -55,7 +55,7 @@ private def snapshotTests : IO Unit := IO.FS.withTempDir fun dir => do
   let input := ["// Проверка 🦊\r\n\n", "x\r", ""]
   let path := dir / "Lines.lean"
   let test := fun strings =>
-    "import Fox.Embedding\ndef inputLines : List (List String) := " ++
+    "import Fox.Certificate.Embedding\ndef inputLines : List (List String) := " ++
     reprStr (input.map (·.splitOn "\n")) ++ "\n" ++ Embedding.witness strings
   IO.FS.writeFile path (test input)
   kernelCheck path

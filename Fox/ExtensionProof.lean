@@ -1,5 +1,5 @@
-import Fox.Source
-import Fox.JournalProof
+import Fox.Certificate.Source
+import Fox.Extension.JournalProof
 
 namespace Fox.Plan
 

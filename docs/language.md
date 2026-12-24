@@ -64,7 +64,7 @@ A set holds between zero and its declared capacity, from 1 to 16. Use a key type
 
 Use `contains` to test membership and `size` to count members. Inserting a present key or removing an absent one leaves membership unchanged. Handle a full set before admitting a new key. The [invoice process](../examples/billing.vow) refuses a third invoice and accepts two equal amounts with different IDs. Removing that capacity check gives a counterexample.
 
-The [expansion](../Fox/Sets.lean) gives each set a count, numbered key fields and a uniqueness invariant over the occupied slots. For `votes`, reserve `votesCount`, `votesKey1` and `votesKey2`. Local checks reason about symbolic IDs. Recovery and exact record comparisons use the expanded fields in storage order, including padding. To specify just membership, use `ensuring contains(next.votes, event.who)`.
+The [expansion](../Fox/Decision/Sets.lean) gives each set a count, numbered key fields and a uniqueness invariant over the occupied slots. For `votes`, reserve `votesCount`, `votesKey1` and `votesKey2`. Local checks reason about symbolic IDs. Recovery and exact record comparisons use the expanded fields in storage order, including padding. To specify just membership, use `ensuring contains(next.votes, event.who)`.
 
 ## Decide which rule applies
 

@@ -1,4 +1,4 @@
-import Fox.Transfer
+import Fox.Flow.Transfer
 
 namespace Fox.Flow
 
