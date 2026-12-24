@@ -26,7 +26,22 @@ def Closed (g : Graph) : Prop :=
   ∀ i, i < g.length → ∀ j ∈ succ g i, j < g.length
 
 def wellFormed (g : Graph) : Bool :=
-  !g.isEmpty && (List.range g.length).all (fun i => (succ g i).all (· < g.length))
+  !g.isEmpty && g.all (fun js => js.all (· < g.length))
+
+-- Empty rows acquire a self-loop only in the path semantics. Their index
+-- is already in bounds, so checking stored destinations is sufficient.
+private theorem closed_of_wellFormed {g : Graph} (h : wellFormed g) : Closed g := by
+  intro i hi j hj
+  simp only [wellFormed, Bool.and_eq_true] at h
+  have valid := List.all_eq_true.mp h.2 g[i] (List.getElem_mem hi)
+  rw [succ, List.getElem?_eq_getElem hi] at hj
+  cases eq : g[i] with
+  | nil =>
+    simp [eq] at hj
+    exact hj ▸ hi
+  | cons k ks =>
+    rw [eq] at valid hj
+    exact of_decide_eq_true (List.all_eq_true.mp valid j hj)
 
 def Next (g : Graph) (all : Bool) (p : Nat → Prop) (i : Nat) : Prop :=
   if all then ∀ j ∈ succ g i, p j else ∃ j ∈ succ g i, p j
@@ -138,13 +153,16 @@ def Holds (g : Graph) : Formula → Nat → Prop
   | .next b p, i => Next g b (Holds g p) i
   | .untilOp b p q, i => OnPaths g (Holds g p) (Holds g q) b i
 
-def pre (g : Graph) (all : Bool) (z : Nodes) : Nodes :=
-  (List.range g.length).filter fun i =>
-    if all then (succ g i).all z.contains else (succ g i).any z.contains
+private def testNext (g : Graph) (all : Bool) (z : Nodes) (i : Nat) : Bool :=
+  if all then (succ g i).all z.contains else (succ g i).any z.contains
 
+def pre (g : Graph) (all : Bool) (z : Nodes) : Nodes :=
+  (List.range g.length).filter (testNext g all z)
+
+-- A state satisfying the right operand needs no successor check. Test
+-- the other states directly, without building and searching a second list.
 def step (g : Graph) (all : Bool) (left right z : Nodes) : Nodes :=
-  let before := pre g all z
-  (List.range g.length).filter fun i => right.contains i || (left.contains i && before.contains i)
+  (List.range g.length).filter fun i => right.contains i || (left.contains i && testNext g all z i)
 
 def iterate (f : Nodes → Nodes) : Nat → Nodes → Nodes
   | 0, z => z
@@ -161,9 +179,13 @@ def eval (g : Graph) : Formula → Nodes
   | .next all p => pre g all (eval g p)
   | .untilOp all p q => iterate (step g all (eval g p) (eval g q)) g.length []
 
+private theorem testNext_iff {g : Graph} {b z i} :
+    testNext g b z i ↔ Next g b (· ∈ z) i := by
+  cases b <;> simp [testNext,Next]
+
 theorem pre_iff {g : Graph} {i} (hi : i < g.length) (b : Bool) (z : Nodes) :
     i ∈ pre g b z ↔ Next g b (· ∈ z) i := by
-  cases b <;> simp [pre,hi,Next]
+  simp [pre,hi,testNext_iff]
 
 private theorem filter_mono {p q : Nat → Bool} (xs : Nodes)
     (h : ∀ i ∈ xs, p i = true → q i = true) :
@@ -191,16 +213,13 @@ private theorem next_congr {g b i} {p q : Nat → Prop}
 
 theorem step_iff {g : Graph} {b p q z i} :
     i ∈ step g b p q z ↔ i < g.length ∧ (i ∈ q ∨ (i ∈ p ∧ Next g b (· ∈ z) i)) := by
-  by_cases hi : i < g.length
-  · simp [step,hi,pre_iff hi]
-  · simp [step,hi]
+  simp [step,testNext_iff]
 
 private theorem growing (g : Graph) (b : Bool) (p q : Nodes) {x y : Nodes}
     (sub : x.Sublist y) : (step g b p q x).Sublist (step g b p q y) := by
   apply filter_mono
-  intro i hi h
-  have bound := List.mem_range.mp hi
-  simp only [Bool.or_eq_true, Bool.and_eq_true, List.contains_iff_mem, pre_iff bound] at h ⊢
+  intro i _ h
+  simp only [Bool.or_eq_true, Bool.and_eq_true, List.contains_iff_mem, testNext_iff] at h ⊢
   exact h.imp_right fun h => ⟨h.1,next_mono (fun _ _ h => sub.subset h) h.2⟩
 
 -- There is room for at most |V| strict inclusions. Ordered sublists
@@ -286,9 +305,9 @@ def Verified (gs : Suite) : Prop :=
 theorem check_sound {gs : Suite} (ok : check gs = true) : Verified gs := by
   intro g ps mem
   have h := List.all_eq_true.mp ok (g,ps) mem
-  simp only [wellFormed, Bool.and_eq_true, Bool.not_eq_true', List.all_eq_true,
-    List.contains_iff_mem, List.mem_range, decide_eq_true_eq] at h
-  have size : 0 < g.length := by cases g <;> simp_all
-  exact ⟨size,h.1.2,fun p hp => (eval_correct h.1.2 p 0 size).mp (h.2 p hp)⟩
+  simp only [Bool.and_eq_true, List.all_eq_true, List.contains_iff_mem] at h
+  have closed := closed_of_wellFormed h.1
+  have size : 0 < g.length := by cases g <;> simp_all [wellFormed]
+  exact ⟨size,closed,fun p hp => (eval_correct closed p 0 size).mp (h.2 p hp)⟩
 
 end Fox.CTL

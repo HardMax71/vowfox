@@ -44,6 +44,21 @@ lake env lean /tmp/shop/Shop_Returns.lean
 
 The first command asks Z3 the individual questions again. A satisfying assignment is good news when a rule needs an example and bad news when the question asks whether a contract can fail. The second command rechecks the proof against the source saved in the certificate. Run `prove` again to check an edited source file.
 
+## Where does proof time go?
+
+Run `time ./vow check examples/refund.vow` and compare it with `time ./vow prove --out /tmp/shop examples/refund.vow`. To measure Lean alone, replay the saved certificate from the repository root.
+
+```sh
+lake env lean --profile -j1 -DElab.async=false /tmp/shop/Shop_Returns.lean
+lake env lean -j1 -DElab.async=false -Dtrace.profiler=true \
+  -Dtrace.profiler.output.pp=true -Dtrace.profiler.output=/tmp/shop/profile.json \
+  /tmp/shop/Shop_Returns.lean
+```
+
+The first command reports time spent elaborating definitions, executing tactics and checking proofs. The second saves a trace for [Firefox Profiler](https://profiler.firefox.com/). It can contain source text and example data. Keep private traces local. One thread and sequential elaboration make it easier to attribute costs. Use ordinary `prove` runs for end-to-end comparisons.
+
+For a flow, profile the participant certificates and the file ending in `-Flow.lean` separately. In the latter, `graphChecked` verifies the successors and `flowChecked` checks the temporal assertions. A slow proof of either claim can dominate a run even when Z3 answers quickly.
+
 ## Read the result
 
 Try changing `amount < limit` to `amount <= limit` in a copy of the [refund file](../examples/refund.vow). Leave the contract alone.
@@ -144,7 +159,7 @@ The search has limits of 64 cases, 2,000 configurations, 100,000 batch attempts 
 
 To distinguish search limits from proof time, consider a single accepted amount that the process saves in its final state. A range of 1 through 315 gives 316 configurations and 99,540 attempts. One more value gives 100,172 attempts, above the search limit. Extending a solver timeout cannot change this result.
 
-For the 315-value test, allow several minutes for `prove`. The [successor check](../Fox/Host.lean) can rule out all inputs to a finished participant together, but Lean still checks each possible opening. An eight-minute test budget covered this example and the eight-step cover with two equivalent buttons. This is a measurement on one machine. The CLI has no eight-minute cutoff.
+The [successor check](../Fox/Host.lean) can rule out all inputs to a finished participant together. Lean still checks each possible opening. The [graph checker](../Fox/Graph.lean) compares destinations in traversal order when possible. If several inputs reach the same destination, it checks membership in both directions.
 
 ## Generate and recover a decision
 

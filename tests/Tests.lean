@@ -13,6 +13,8 @@ private def expect (ok : Bool) (message : String) : IO Unit :=
 private def syntaxTests : IO Unit := do
   expect (String.intercalate "\n" Parser.grammarLines ++ "\n" ++ Parser.Grammar.lexer ++ "\n" ==
     (← IO.FS.readFile "spec/Fox.g4")) "compiled grammar does not match Fox.g4"
+  for text in ["","module Shop.Orders","Київ","fox 🦊"] do
+    expect (Parser.Grammar.chars text == text.toList) "grammar character decoding"
   let production := fun s => Parser.Grammar.compile ["grammar Fox;",s]
   let body := "p: ('(' ID ')' | '|' NAME?)+ ';' ;"
   let some (rs,_) := production body | throw (IO.userError "quoted punctuation")
@@ -268,6 +270,15 @@ private def temporalTests : IO Unit := do
   expect (check [[1],[2],[]]) "complete chain rejected"
   expect (!check [[1],[],[]]) "missing successor"
   expect (!check [[1],[2],[2]]) "invented batch at sink"
+  let branch := fun (xs : List Nat) => Graph.check 0
+    (fun n => .ok (if n == 0 then xs else [])) [0,1,2,3]
+  for js in [[1,2,3],[3,2,1],[2,1,3],[1,1,2,3]] do
+    expect (branch [1,2,3] [js,[],[],[]]) "changed successor set under reordering"
+  expect (branch [1,2,1,3] [[3,2,1],[],[],[]]) "duplicate results changed the graph"
+  expect (!branch [1,2,3] [[2,2,1],[],[],[]]) "duplicate hid a missing result"
+  expect (!branch [1,2,3] [[3,2,1,4],[],[],[]]) "out-of-range destination was discarded"
+  expect (!branch [1,2,3] [[3,2,1],[],[]]) "missing row was hidden by zip"
+  expect (!branch [1,2,3] [[3,2,1],[],[],[],[]]) "extra row was hidden by zip"
   expect (!Graph.check 0 chain [0,1] [[1],[]]) "truncated graph"
   expect (!Graph.check 0 chain [0,1,2,3] [[1],[2],[],[]]) "unreachable extra node"
   IO.println "Strong until, sink semantics and exact graph checks OK"
