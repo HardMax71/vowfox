@@ -35,8 +35,10 @@ theorem search_sound {m pol ps bs} (paths : Sound m ps) (live : Live ps)
       classify_ok (by simpa using targets)
     have nextSound : Sound m (frontier m pol ps b) := by
       intro q hq ρ ok
-      obtain ⟨p,hp,member⟩ := List.mem_flatMap.mp (candidate_mem (edges.live q hq).1)
-      obtain ⟨prev,step⟩ := child_step member ok
+      obtain ⟨_,mem,valid,eq⟩ := candidate_mem (edges.live q hq).1 ok
+      obtain ⟨p,hp,member⟩ := List.mem_flatMap.mp mem
+      obtain ⟨prev,step⟩ := child_step member valid
+      rw [eq]
       exact .next (paths p hp ρ prev) step
     have nextLive : Live (frontier m pol ps b) := by
       intro q hq

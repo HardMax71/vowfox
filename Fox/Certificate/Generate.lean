@@ -346,6 +346,18 @@ theorem deliveryVerified {R : Type} {encode : W → String} {save update}
     rows.map Delivery.request = (Delivery.requests encode batches).take rows.length ∧
     (last.outbox.take rows.length).foldlM (fun s w => update s (encode w)) start = .ok receiver :=
   Delivery.reconcile_outbox (replayVerified replayed).2.2.1 checked
+
+theorem resumeVerified {R : Type} {sender key} {encode : W → String} {save update}
+    {start : R} {commands last batches ack sent rows result}
+    (replayed : Runtime.replay machine initial commands = .ok (last,batches))
+    (resumed : Delivery.resume sender key encode save update start batches ack sent rows = .ok result) :
+    ((rows.map Delivery.request ++ result.pending).map (·.2.2) = last.outbox.map encode) ∧
+    (∀ w ∈ rows.map Delivery.request, ∀ retry : R → Except String R,
+      Delivery.accept result.inbox (Delivery.identify sender key w) w.2.2 retry = .ok result.inbox) ∧
+    (∀ w ∈ result.pending, result.inbox.seen (Delivery.identify sender key w) = none) := by
+  obtain ⟨_,splitWork,_,seen,pending⟩ := Delivery.resume_sound resumed
+  refine ⟨?_,fun w h retry => Delivery.duplicate (seen w h) retry,pending⟩
+  rw [splitWork,Delivery.payloads,(replayVerified replayed).2.2.1]
 "
 
 private def timedProof := "

@@ -1,13 +1,7 @@
-import Fox.Check
+import Fox.Flow.Participant
 import Fox.Flow.Reduction
 
 namespace Fox.Flow
-
-structure Role where
-  program : Program
-  origins : Table String
-  finish : List String
-  deriving Inhabited, Repr
 
 abbrev Endpoint := String × String
 abbrev Delivery := String × Record
@@ -16,14 +10,10 @@ structure Model where
   links : Table Endpoint := []
   accepts : List Endpoint := []
   offers : List Delivery := []
+  edits : List Edit := []
   avoid : List (List Endpoint) := []
   capacities : Table (Nat × List Endpoint) := []
   deriving Repr
-
-structure Slot where
-  state : Record := {tag := "fresh"}
-  age : Nat := 0
-  deriving BEq, Inhabited, DecidableEq, Repr
 
 abbrev Case := Table Slot
 abbrev Population := Array Case
@@ -35,17 +25,22 @@ def Model.finished (m : Model) (c : Case) :=
 -- fixed. Negative representatives are scoped to one case, since capacity
 -- and all population assertions only inspect tags.
 def liveKeys (c : Case) : List Int :=
-  (c.flatMap fun (_,s) => s.state.fields.map (fun (_,v) => v.val [])).filter (· < 0)
+  (c.flatMap fun (_,s) => (s.state :: s.stack).flatMap fun r =>
+    r.fields.map (fun (_,v) => v.val [])).filter (· < 0)
 
 def fixedKeys (m : Model) : List Int :=
   (m.offers.flatMap fun (_,e) => e.fields.map fun (_,v) => v.val []).filter (0 ≤ ·)
 
 private def normalize (c : Case) : Case :=
   let keys := liveKeys c
+  let rename := fun (r : Record) =>
+    {r with fields := r.fields.map fun (k,v) => (k,Expr.num (Key.normalize keys (v.val [])))}
   c.map fun (name,s) =>
-    let fields := s.state.fields.map fun (k,v) =>
-      (k,Expr.num (Key.normalize keys (v.val [])))
-    (name,{s with state := {s.state with fields}})
+    (name,{s with state := rename s.state,stack := s.stack.map rename})
+
+def offered (m : Model) (c : Case) :=
+  m.offers ++ (m.edits.flatMap fun e =>
+    (e.inputs (m.roles.lookup e.role).get! (c.lookup e.role).get!).map (e.role,·))
 
 def Representatives (m : Model) :=
   ∀ c arity (payload : List Int), payload.length ≤ arity →
@@ -83,7 +78,8 @@ def deadlines (m : Model) (c : Case) : List Nat :=
 -- A role starts fresh (which cannot have a timer). Only an external
 -- inlet or a link into the role can deliver its first event.
 def driven (m : Model) (a : String) : Bool :=
-  m.accepts.any (·.1 == a) || m.offers.any (·.1 == a) || m.links.any (·.2.1 == a)
+  m.accepts.any (·.1 == a) || m.offers.any (·.1 == a) ||
+    m.edits.any (·.role == a) || m.links.any (·.2.1 == a)
 
 def timedRoles (m : Model) :=
   m.roles.filter fun (a,r) => !r.program.timers.isEmpty && driven m a
@@ -96,28 +92,44 @@ def portMayCommit (m : Model) (c : Case) (ep : Endpoint) : Bool :=
 
 def ordinaryMayCommit (m : Model) (c : Case) :=
   m.accepts.any (portMayCommit m c) ||
-  m.offers.any (fun e => portMayCommit m c (e.1,e.2.tag))
+  m.offers.any (fun e => portMayCommit m c (e.1,e.2.tag)) || !m.edits.isEmpty
 
--- Before a shared expiry a refusal leaves the whole case unchanged.
--- Retain all ages when another input could start or reset a clock.
-def singleClock (m : Model) (c : Case) (ds : List Nat) :=
-  ((timedRoles m).length == 1 || !ordinaryMayCommit m c) && ds.length == 1
+-- A timer can start just once if every entry from a different stage
+-- comes from fresh. Staying in the same stage preserves its age.
+private def startsOnce (r : Role) :=
+  r.program.routes.all fun route => route.state == "fresh" || route.rules.all fun b =>
+    match b.result with
+    | .reject _ => true
+    | .commit t _ => t.tag == route.state || (r.program.timers.lookup t.tag).isNone
+
+def clockPlan (m : Model) (c : Case) : Clock.Plan :=
+  let roles := timedRoles m
+  if roles.length ≤ 1 || (!ordinaryMayCommit m c && (deadlines m c).length ≤ 1) then some []
+  else if roles.length == 2 && roles.all (fun (_,r) => startsOnce r) then
+    -- At most one other clock can start while a clock is running.
+    -- Once both have started, only their expiry order is observable.
+    some ((roles.flatMap fun (a,r) =>
+      if (c.lookup a).get!.state.tag == "fresh"
+      then r.program.timers.map (·.2 + 1) else []).eraseDups)
+  else none
 
 def ClockCoverage (m : Model) :=
   ∀ c dt, let ds := deadlines m c
-          let single := singleClock m c ds
-          ∃ t ∈ Clock.offsets single ds,
-            (∀ d ∈ ds, (d ≤ t ↔ d ≤ dt) ∧ (single = false → dt < d → t = dt)) ∧
+          let plan := clockPlan m c
+          ∃ t ∈ Clock.offsets plan ds,
+            (∀ d ∈ ds, (d ≤ t ↔ d ≤ dt) ∧ (plan = none → dt < d → t = dt)) ∧
             (∀ a ∈ ds, ∀ b ∈ ds, (t+1-a < t+1-b ↔ dt+1-a < dt+1-b) ∧
-              (t+1-a = t+1-b ↔ dt+1-a = dt+1-b))
+              (t+1-a = t+1-b ↔ dt+1-a = dt+1-b)) ∧
+            ∀ ps, plan = some ps → ∀ d ∈ ds, ∀ p ∈ ps,
+              (d < t + p ↔ d < dt + p) ∧ (d = t + p ↔ d = dt + p)
 
 theorem clockCoverage (m : Model) : ClockCoverage m := by
-  intro c dt
-  have one : singleClock m c (deadlines m c) → (deadlines m c).length ≤ 1 := by
-    simp only [singleClock,Bool.and_eq_true,beq_iff_eq]
-    exact fun h => Nat.le_of_eq h.2
-  exact ⟨_,Clock.sampled _ _ dt,fun _ hd => Clock.status one dt hd,
-    fun _ ha _ hb => Clock.priority one dt ha hb⟩
+  intro c dt ds plan
+  refine ⟨_,Clock.sampled plan ds dt,fun _ hd => Clock.status _ dt hd,
+    fun _ ha _ hb => Clock.priority _ dt ha hb,?_⟩
+  intro ps eq d hd p hp
+  rw [eq]
+  exact Clock.crossing dt hd hp
 
 private def allowed (m : Model) (pop : Population) : Bool :=
   m.capacities.all fun (_,limit,members) =>
@@ -148,12 +160,16 @@ private def deliverBatch (m : Model) (pop : Population) (i : Nat) (sampled : Cas
       if external then return none
       throw s!"internal delivery {a}.{e.tag} to finished participant"
     if e.tag != "after" && overdue m a s > 0 then throw s!"delivery to overdue participant {a}"
-    match ← decideStep r.program s.state e with
+    let trackUndo := m.edits.any (fun edit => edit.role == a && edit.kind == "undo")
+    match ← s.turn r trackUndo e with
     | .reject reason =>
       if external then return none
       throw s!"internal refusal {a}.{e.tag} {reason}"
-    | .commit t ws =>
-      let slot : Slot := ⟨t,if t.tag == s.state.tag then s.age else 0⟩
+    | .commit slot ws =>
+      if !slot.stack.isEmpty && r.finish.contains slot.state.tag then
+        throw s!"finish hides an undo in {a}.{slot.state.tag}"
+      if slot.stack.length > 256 then
+        throw s!"inconclusive: undo history for {a} exceeds 256 saved records"
       c := c.map fun (k,v) => (k,if k == a then slot else v)
       for w in ws do
         if let some (dest,tag) := m.links.lookup (a ++ "." ++ w.tag) then
@@ -192,7 +208,7 @@ def advance (m : Model) (c : Case) (dt : Nat) : Case := c.map (tick m dt)
 
 def atDelay (m : Model) (c : Case) (dt : Nat) :=
   let ds := deadlines m c
-  advance m c (Clock.representative (singleClock m c ds) ds dt)
+  advance m c (Clock.representative (clockPlan m c) ds dt)
 
 -- Sampling can change ages, but it never reopens a finished role.
 theorem closedPort_delay (m : Model) (c : Case) (dt : Nat) (ep : Endpoint) :
@@ -214,27 +230,24 @@ private def shift (k x : Nat) := if x = 0 then 0 else x+k
 
 private theorem lag (m : Model) (c : Case) (dt : Nat) (p : String × Slot) (hp : p ∈ c) :
     let ds := deadlines m c
-    let t := Clock.representative (singleClock m c ds) ds dt
+    let t := Clock.representative (clockPlan m c) ds dt
     overdue m p.1 (tick m dt p).2 = shift (dt-t) (overdue m p.1 (tick m t p).2) := by
   let ds := deadlines m c
-  let t := Clock.representative (singleClock m c ds) ds dt
-  have le : t ≤ dt := by unfold t Clock.representative; split <;> omega
-  have one : singleClock m c ds → ds.length ≤ 1 := by
-    simp only [singleClock,Bool.and_eq_true,beq_iff_eq]
-    exact fun h => Nat.le_of_eq h.2
+  let t := Clock.representative (clockPlan m c) ds dt
+  have le : t ≤ dt := Clock.le ..
   cases timer : (m.roles.lookup p.1).get!.program.timers.lookup p.2.state.tag with
   | none => simp [overdue,tick,timer,shift]
   | some d =>
     have mem : d+1-p.2.age ∈ ds :=
       List.mem_eraseDups.mpr (List.mem_filterMap.mpr ⟨p,hp,by simp [timer]⟩)
-    have status : d+1-p.2.age ≤ t ↔ d+1-p.2.age ≤ dt := (Clock.status one dt mem).1
+    have status : d+1-p.2.age ≤ t ↔ d+1-p.2.age ≤ dt := (Clock.status _ dt mem).1
     change overdue m p.1 (tick m dt p).2 = shift (dt-t) (overdue m p.1 (tick m t p).2)
     simp [overdue,tick,timer,shift]
     split <;> omega
 
 theorem firstDue_delay (m : Model) (c : Case) (dt : Nat) :
     firstDue m (advance m c dt) = firstDue m (atDelay m c dt) := by
-  let t := Clock.representative (singleClock m c (deadlines m c)) (deadlines m c) dt
+  let t := Clock.representative (clockPlan m c) (deadlines m c) dt
   let bump (top : Option String × Nat) := (top.1,shift (dt-t) top.2)
   have update (top) (p : String × Slot) (hp : p ∈ c) :
       selectDue m (bump top) (tick m dt p) = bump (selectDue m top (tick m t p)) := by

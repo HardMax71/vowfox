@@ -76,7 +76,13 @@ def historyExtensionTests : IO Unit := do
   requireHistory (!reached.covers.isEmpty && reached.paths ≥ 15 && reached.reachability.warnings.isEmpty)
     "lost a symbolic doubling or failed to close the zero loop"
   IO.FS.withTempDir fun dir => reached.write dir true
-  historyFails (high.replace "n + n" "n + (if n == 0 then 1 else n)") "symbolic expression budget exceeded"
+  let conditional ← analyze (high.replace "n + n" "n + (if n == 0 then 1 else n)")
+  requireHistory (!conditional.covers.isEmpty && conditional.paths ≥ 15) "lost a conditional counter"
+  IO.FS.withTempDir fun dir => conditional.write dir true
+  let large := (List.range 12).foldl (fun x _ => Expr.op "+" x x) (.var "counter")
+  let path : History.Path := {state := ⟨"Wait",[("n",large)]⟩}
+  requireHistory (path.excess.isSome && path.share.excess.isSome)
+    "sharing hid a single oversized equation"
   let unchanged ← analyze (growth.replace "n + n" "n" |>.replace
     "S.Finish yields commit to Done" "S.Step yields commit to Wait")
   let warnings := String.intercalate "\n" unchanged.reachability.warnings

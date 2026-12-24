@@ -6,14 +6,14 @@ private def participant (sources : Table (Node × List Node)) (n : Node) : Check
   let (unit,libs) ← lookup n sources (n.one "path").text
   let (resolved,origins) ← resolveTrees unit libs
   let m ← compile resolved
-  ensure n (!m.annotations.any (fun a => ["journal","undo"].contains a.kind))
-    "participant with private history requires an adapter"
+  let duties ← Duty.collect m
+  let journal ← Journal.resolve m duties
   let tags := (n.one "tags").names
   ensure n (tags == tags.eraseDups) "duplicate finish"
   for tag in tags do
     discard <| lookup n m.states tag
     ensure n ((m.timers.lookup tag).isNone) "finish hides a timer"
-    for d in ← Duty.collect m do
+    for d in duties do
       ensure n (!d.pending.contains tag && !d.cancel.any (fun c => c.into == tag && c.receipt != ""))
         "finish hides a duty"
     for x in m.annotations.filter (·.kind == "exchange") do
@@ -21,7 +21,7 @@ private def participant (sources : Table (Node × List Node)) (n : Node) : Check
     for route in m.routes.filter (·.state == tag) do
       for b in route.rules do
         if let .commit .. := b.result then throw s!"line {n.line}: finish hides a decision in {tag}"
-  return ⟨m,origins,tags⟩
+  return ⟨m,origins,tags,journal⟩
 
 private def portFields (m : Model) (n : Node) (outgoing : Bool) : Check Fields := do
   let r ← lookup n m.roles (n.word 0)
@@ -54,6 +54,19 @@ private def resolve (doc : Node) (sources : Table (Node × List Node)) : Check M
       m := {m with capacities := ← insert n m.capacities (n.word 1) (limit,members)}
     else m := {m with avoid := members :: m.avoid}
   for n in doc.all "inlet" do
+    if !n.has "endpoint" && !n.has "request" then
+      let role := n.word 1
+      let kind := n.word 3
+      let amount := if n.has "offer" then numeral (n.word 5) else none
+      let r ← lookup n m.roles role
+      if kind == "undo" then
+        ensure n (r.program.routes.any (·.reversible)) s!"{role} has no reversible decision"
+      else
+        let some j := r.journal | throw s!"line {n.line}: {role} has no journal"
+        if let some k := amount then
+          ensure n (k > 0 && k ≤ j.high) s!"{role}.{kind} amount outside 1..{j.high}"
+      m := {m with edits := ⟨role,kind,amount⟩ :: m.edits}
+      continue
     let a := if n.has "accept" then n.one "endpoint" else n
     let name := if n.has "accept" then a.word 0 else n.word 1
     let r ← lookup n m.roles name
@@ -64,7 +77,7 @@ private def resolve (doc : Node) (sources : Table (Node × List Node)) : Check M
     else
       let e ← sample r.program [] r.program.events (n.one "request")
       m := {m with offers := (name,e) :: m.offers}
-  return {m with offers := m.offers.eraseDups, accepts := m.accepts.eraseDups}
+  return {m with offers := m.offers.eraseDups, accepts := m.accepts.eraseDups, edits := m.edits.eraseDups}
 
 structure Reach where
   size : Nat
@@ -216,7 +229,9 @@ def populationView (pop : Population) :=
   String.intercalate " / " (pop.toList.zipIdx.map fun (c,i) =>
     let states := c.map fun (alias,slot) =>
       let age := if slot.age == 0 then "" else s!" at {slot.age} ms"
-      alias ++ "." ++ concreteRecord slot.state ++ age
+      let undo := if slot.stack.isEmpty then "" else s!" undo [{String.intercalate ", " (slot.stack.map concreteRecord)}]"
+      let credits := if slot.credits.isEmpty then "" else s!" credits {slot.credits}"
+      alias ++ "." ++ concreteRecord slot.state ++ age ++ undo ++ credits
     s!"[{i+1}] " ++ String.intercalate ", " states)
 
 def assertionText (n : Node) : String := Id.run do
@@ -278,8 +293,8 @@ def bindTrees (trees : List Node) : Check (Model × Claims) := do
   bindFlow doc (units.map fun (k,unit) => (k,⟨unit,libs⟩))
 
 def modelData (m : Model) :=
-  (m.roles.map (fun (k,r) => (k,Source.core r.program,r.origins,r.finish)),
-   m.links,m.accepts,m.offers,m.avoid,m.capacities)
+  (m.roles.map (fun (k,r) => (k,Source.core r.program,r.origins,r.finish,r.journal)),
+   m.links,m.accepts,m.offers,m.edits,m.avoid,m.capacities)
 
 def reconstruct (source : String) (files : List String) : Check Analysis := do
   let (m,as) ← bindTrees (← (source :: files).mapM Parser.parse)

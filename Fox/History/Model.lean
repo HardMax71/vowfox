@@ -135,6 +135,39 @@ def slot : Nat → String → String
   | 0, k => "v_" ++ k
   | n+1, k => "v" ++ slot n k
 
+-- A saved field can appear in the next guard and several times in the
+-- result. Name large values once at the step that produced them. Only
+-- witness searches introduce these variables, never universal checks.
+private def shared (depth : Nat) (k : String) (x : Expr) :=
+  if nodes x ≥ 7 then var ("saved_" ++ slot depth k) else x
+
+private def equation (depth : Nat) (field : String × Expr) :=
+  let y := shared depth field.1 field.2
+  if y = field.2 then yes else op "==" y field.2
+
+def Path.share (p : Path) : Path :=
+  let depth := p.events.length
+  let fields := p.state.fields
+  {p with
+    state := {p.state with fields := fields.map fun (k,x) => (k,shared depth k x)}
+    condition := conj p.condition (every (fields.map (equation depth)))}
+
+theorem Path.share_sound {p : Path} {ρ : Assignment} (ok : p.share.condition.Holds ρ) :
+    p.condition.Holds ρ ∧ p.share.read ρ = p.read ρ := by
+  simp only [share,conj_holds,every_holds,List.forall_mem_map] at ok
+  refine ⟨ok.1,?_⟩
+  simp only [share,read,Record.evaluate,List.map_map,Function.comp_def]
+  congr 2
+  apply List.map_congr_left
+  rintro ⟨k,x⟩ mem
+  have h := ok.2 (k,x) mem
+  simp only [equation] at h
+  split at h
+  · rename_i eq
+    simp [eq]
+  · simp [Holds,val] at h
+    simp [h]
+
 def payload (m : Program) (event : String) (index : Nat) : Values :=
   ((m.events.lookup event).getD []).map (fun (k,_) =>
     ("event_" ++ k, .var (slot index k)))

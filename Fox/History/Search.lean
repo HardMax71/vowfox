@@ -121,7 +121,8 @@ theorem edge_live {pol p ρ} (h : (edge pol p).formula.Holds ρ) : p.condition.H
 def candidates (m : Program) (pol : Policy) (ps : List Path) :=
   let all := ps.flatMap (children m)
   if pol.exhaust then all else
-    (all.filter (!·.revisited)).eraseDupsBy (fun a b => a.state == b.state && a.condition == b.condition)
+    ((all.filter (!·.revisited)).map Path.share).eraseDupsBy
+      (fun a b => a.state == b.state && a.condition == b.condition)
 
 private theorem subsetDups {α} (r : α → α → Bool) (xs : List α) :
     ∀ x ∈ xs.eraseDupsBy r, x ∈ xs := by
@@ -136,12 +137,13 @@ private theorem subsetDups {α} (r : α → α → Bool) (xs : List α) :
 termination_by xs.length
 decreasing_by exact Nat.lt_succ_of_le (List.length_filter_le ..)
 
-theorem candidate_mem {m pol ps q} (h : q ∈ candidates m pol ps) :
-    q ∈ ps.flatMap (children m) := by
+theorem candidate_mem {m pol ps q ρ} (h : q ∈ candidates m pol ps) (ok : q.condition.Holds ρ) :
+    ∃ r ∈ ps.flatMap (children m), r.condition.Holds ρ ∧ q.read ρ = r.read ρ := by
   unfold candidates at h
   split at h
-  · exact h
-  · exact (List.mem_filter.mp (subsetDups _ _ q h)).1
+  · exact ⟨q,h,ok,rfl⟩
+  · obtain ⟨r,hr,rfl⟩ := List.mem_map.mp (subsetDups _ _ q h)
+    exact ⟨r,(List.mem_filter.mp hr).1,Path.share_sound ok⟩
 
 def frontier (m : Program) (pol : Policy) (ps : List Path) (b : Round) :=
   select (candidates m pol ps) b.edges

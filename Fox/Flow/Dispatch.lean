@@ -3,11 +3,6 @@ import Fox.Flow.Reduction
 
 namespace Fox.Flow
 
-theorem Clock.fixed {single ds t} (h : t ∈ offsets single ds) :
-    representative single ds t = t := by
-  cases single <;> simp [offsets] at h <;> simp [representative] <;>
-    split at h <;> simp_all <;> first | omega | split <;> omega
-
 namespace Payload
 
 -- Field order is the declaration order, shared by raw and sampled tuples.

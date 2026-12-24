@@ -1,4 +1,5 @@
 import Fox.Application.Runtime
+import Std.Data.HashMap
 
 /- Acknowledgements may be lost after a successful update. Retaining
    the original receipt lets the receiver recognize a retry. -/
@@ -9,7 +10,7 @@ structure Id where
   key : String
   revision : Nat
   position : Nat
-  deriving BEq, DecidableEq, Repr, Lean.ToJson, Lean.FromJson
+  deriving BEq, DecidableEq, Repr, Hashable, Lean.ToJson, Lean.FromJson
 
 inductive Receipt where
   | applied
@@ -98,12 +99,16 @@ private def restore (encode : S → String) (update : S → String → Except St
       if encode next ≠ r.2.2.2.2 then .error s!"receiver state mismatch at {serial}"
       else restore encode update next (serial+1) rs
 
-def reconcile (encode : S → String) (update : S → String → Except String S)
-    (initial : S) (work : List Request) (delivered : Nat) (rows : List Row) : Except String S :=
-  if rows.length ≠ delivered ∧ rows.length ≠ delivered + 1 then
+private def reconcileWithin (encode : S → String) (update : S → String → Except String S)
+    (initial : S) (work : List Request) (ack sent : Nat) (rows : List Row) : Except String S :=
+  if rows.length < ack ∨ sent < rows.length ∨ work.length < sent then
     .error "receipt count differs from sender"
   else if rows.map request ≠ work.take rows.length then .error "receipt mismatch"
   else restore encode update initial 1 rows
+
+def reconcile (encode : S → String) (update : S → String → Except String S)
+    (initial : S) (work : List Request) (delivered : Nat) (rows : List Row) : Except String S :=
+  reconcileWithin encode update initial work delivered (min (delivered+1) work.length) rows
 
 private theorem restore_sound {encode update} {initial final : S} {serial rows}
     (ok : restore encode update initial serial rows = .ok final) :
@@ -123,24 +128,29 @@ private theorem restore_sound {encode update} {initial final : S} {serial rows}
       simp only [List.map_cons,List.foldlM_cons,h]
       exact ih ok
 
-/-- After a successful comparison the receiver contains exactly one
-    application per request in the sender's prefix, in order. Only the
-    acknowledgement of the last request may still be in flight. -/
-theorem reconcile_sound {encode update} {initial final : S} {work delivered rows}
-    (ok : reconcile encode update initial work delivered rows = .ok final) :
-    (rows.length = delivered ∨ rows.length = delivered + 1) ∧ rows.length ≤ work.length ∧
+private theorem within_sound {encode update} {initial final : S} {work ack sent rows}
+    (ok : reconcileWithin encode update initial work ack sent rows = .ok final) :
+    (ack ≤ rows.length ∧ rows.length ≤ sent ∧ sent ≤ work.length) ∧
     rows.map request = work.take rows.length ∧
     (work.take rows.length).foldlM (fun s w => update s w.2.2) initial = .ok final := by
-  unfold reconcile at ok
+  unfold reconcileWithin at ok
   split at ok
   · contradiction
   split at ok
   · contradiction
   rename_i size same
   have eq := Decidable.of_not_not same
-  have len := congrArg List.length eq
-  simp only [List.length_map,List.length_take] at len
-  exact ⟨by omega,by omega,eq,eq ▸ restore_sound ok⟩
+  exact ⟨by omega,eq,eq ▸ restore_sound ok⟩
+
+/-- In the single-request protocol only the last acknowledgement may
+    still be in flight. -/
+theorem reconcile_sound {encode update} {initial final : S} {work delivered rows}
+    (ok : reconcile encode update initial work delivered rows = .ok final) :
+    (rows.length = delivered ∨ rows.length = delivered + 1) ∧ rows.length ≤ work.length ∧
+    rows.map request = work.take rows.length ∧
+    (work.take rows.length).foldlM (fun s w => update s w.2.2) initial = .ok final := by
+  obtain ⟨bounds,proof⟩ := within_sound ok
+  exact ⟨by omega,by omega,proof⟩
 
 -- Revision one is the first accepted turn. A turn with no requests
 -- still advances the revision. Positions restart at zero for each turn.
@@ -174,5 +184,52 @@ theorem reconcile_outbox {W : Type} {encode : W → String} {save update}
   rw [ordered,← List.foldlM_map (f := encode) (g := update),List.map_take,
     ← payloads,← List.map_take,List.foldlM_map]
   exact folded
+
+def identify (model key : String) (w : Request) : Id := ⟨model,key,w.1,w.2.1⟩
+
+structure Recovery (S : Type) where
+  inbox : Inbox S
+  acknowledged : Nat
+  pending : List Request
+
+-- A sender may have several ordered requests in flight. Rebuild the
+-- receiver's duplicate checks from the same receipts that restored it.
+def resume {W : Type} (model key : String) (encode : W → String) (save : S → String)
+    (update : S → String → Except String S) (start : S) (batches : List (List W))
+    (ack sent : Nat) (rows : List Row) : Except String (Recovery S) := do
+  let work := requests encode batches
+  let state ← reconcileWithin save update start work ack sent rows
+  let prior := rows.map request
+  let pending := work.drop rows.length
+  let index := Std.HashMap.ofList (prior.map fun w => (identify model key w,w.2.2))
+  let seen := fun i => index[i]?
+  unless prior.all (fun w => seen (identify model key w) == some w.2.2) &&
+      pending.all (fun w => (seen (identify model key w)).isNone) do
+    throw "receipt index differs from replay"
+  return ⟨⟨state,seen⟩,rows.length,pending⟩
+
+theorem resume_sound {W : Type} {model key} {encode : W → String} {save update}
+    {start : S} {batches ack sent rows result}
+    (ok : resume model key encode save update start batches ack sent rows = .ok result) :
+    let work := requests encode batches
+    (ack ≤ result.acknowledged ∧ result.acknowledged = rows.length ∧
+      rows.length ≤ sent ∧ sent ≤ work.length) ∧
+    rows.map request ++ result.pending = work ∧
+    (work.take rows.length).foldlM (fun s w => update s w.2.2) start = .ok result.inbox.state ∧
+    (∀ w ∈ rows.map request, result.inbox.seen (identify model key w) = some w.2.2) ∧
+    (∀ w ∈ result.pending, result.inbox.seen (identify model key w) = none) := by
+  unfold resume at ok
+  cases h : reconcileWithin save update start (requests encode batches) ack sent rows with
+  | error => simp [h,Bind.bind,Except.bind] at ok
+  | ok state =>
+    simp only [h,Bind.bind,Except.bind] at ok
+    split at ok
+    · rename_i valid
+      cases ok
+      obtain ⟨bounds,eq,folded⟩ := within_sound h
+      simp only [Bool.and_eq_true,List.all_eq_true,beq_iff_eq,Option.isNone_iff_eq_none] at valid
+      refine ⟨⟨bounds.1,rfl,bounds.2⟩,?_,folded,valid.1,valid.2⟩
+      exact (congrArg (· ++ _) eq).trans (List.take_append_drop _ _)
+    · contradiction
 
 end Fox.Delivery

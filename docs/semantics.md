@@ -127,6 +127,8 @@ $$
 
 The generated theorem `deliveryVerified` relates this result to the first \(r\) requests in the replayed outbox. The checker compares the encoding of each intermediate state with its saved snapshot. Use encodings that distinguish every payload and state the receiver needs to tell apart.
 
+For several requests in flight, let \(s\) be the number sent. [`Delivery.resume`](../Fox/Application/Delivery.lean) checks \(d \le r \le s \le |W|\) and the same prefix and snapshot conditions. It restores the receiver's state and duplicate checks, advances the acknowledgement count to \(r\), and returns \(W[r:]\) for delivery. For example, if the sender sent three requests and recorded no acknowledgements, two valid receipts leave one request to retry. A gap or a reordered receipt fails the check.
+
 Two identical payloads at different positions both count. A retry of the same ID and payload counts once while the receiver retains its receipt. The theorem `Delivery.retry` allows any number of intervening accepted deliveries. These results concern the recorded updates. Eventual delivery depends on the workers and the receiving service.
 
 ## Time and progress

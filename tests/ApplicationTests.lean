@@ -222,6 +222,19 @@ private def deliveryTests : IO Unit := do
   rejects "receipt mismatch" (check 1 [(1,1,1,"draft","1")])
   rejects "receipt mismatch" (check 1 [(1,1,0,"different","1")])
   rejects "receiver state mismatch" (check 1 [(1,1,0,"draft","0")])
+  let recover := Delivery.resume "Support" "case" (fun x => x) toString (fun n _ => apply n)
+    0 [["draft","draft"],[],["next"]]
+  let restored ← IO.ofExcept (recover 0 3 receipts)
+  requireTest (restored.acknowledged == 2 && restored.pending == [(3,0,"next")] &&
+    restored.inbox.state == 2) "lost outstanding work after two missing acknowledgements"
+  let again ← IO.ofExcept (Delivery.accept restored.inbox id "draft" apply)
+  let sent ← IO.ofExcept (Delivery.accept again {id with revision := 3} "next" apply)
+  requireTest (again.state == 2 && sent.state == 3) "retry applied twice after restart"
+  rejects "ConflictingDelivery" (Delivery.accept restored.inbox id "changed" apply)
+  rejects "receipt count" (recover 0 1 receipts)
+  rejects "receipt count" (recover 3 3 receipts)
+  rejects "receipt count" (recover 0 4 receipts)
+  rejects "receipt mismatch" (recover 0 3 receipts.reverse)
 
 def applicationTests : IO Unit := do
   deliveryTests

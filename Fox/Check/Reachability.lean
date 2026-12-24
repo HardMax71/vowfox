@@ -100,7 +100,7 @@ private def search (m : Program) (goals : List String) (limit : Nat) :
         if known.contains s then continue
         known := s :: known
         frontier := frontier.push {state := s}
-      else frontier := frontier.push {next with work := []}
+      else frontier := frontier.push {next.share with work := []}
   return (seen,true)
 
 def inspect (m : Program) (limit := 2000) : IO Review := do

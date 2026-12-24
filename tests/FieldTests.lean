@@ -210,7 +210,13 @@ private def searchTests : IO Unit := do
     accept A.Customer.Ask
     check possible(A.WaitingForHuman) }"
   discard <| Flow.analyze "examples" flow
-  try discard <| Flow.analyze "examples" (flow.replace "check" "accept B.Customer.Ask check")
+  let parallel := flow.replace "check" "accept B.Customer.Ask
+    check possible(A.WaitingForHuman and B.WaitingForAI)
+    check possible(B.WaitingForHuman and A.WaitingForAI) check"
+  discard <| Flow.analyze "examples" parallel
+  let three := parallel.replace "accept A.Customer.Ask" "use Support.Triage as C finish ReplyRequested
+    accept A.Customer.Ask accept C.Customer.Ask"
+  try discard <| Flow.analyze "examples" three
   catch e =>
     expectField (e.toString.contains "limit 2048" && e.toString.contains "timer roles")
       s!"lost independent timer {e}"

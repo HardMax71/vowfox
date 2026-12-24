@@ -15,7 +15,7 @@ def message (m : Model) (ep : Endpoint) (row : List Int) : Delivery :=
 -- The host supplies arbitrary key identities in the current case's namespace.
 -- Only accepted inlets have open arguments. Offers are already concrete.
 def Incoming (m : Model) (c : Case) (e : Delivery) : Prop :=
-  e ∈ m.offers ∨ ∃ ep ∈ m.accepts, ∃ raw,
+  e ∈ offered m c ∨ ∃ ep ∈ m.accepts, ∃ raw,
     Payload.valid (fun _ => true) (schema m ep) raw ∧
     message m ep (Payload.canonical (fixedKeys m) (liveKeys c) (schema m ep) raw) = e
 
@@ -39,8 +39,12 @@ theorem payloadCoverage (m : Model) : PayloadCoverage m := by
 theorem driven_of_incoming {m c e} (h : Incoming m c e) : driven m e.1 := by
   simp only [driven,Bool.or_eq_true,List.any_eq_true,beq_iff_eq]
   rcases h with mem | ⟨ep,mem,_,_,rfl⟩
-  · exact .inl (.inr ⟨e,mem,rfl⟩)
-  · exact .inl (.inl ⟨ep,mem,rfl⟩)
+  · rcases List.mem_append.mp mem with off | edit
+    · exact .inl (.inl (.inr ⟨e,off,rfl⟩))
+    obtain ⟨item,h,inlet⟩ := List.mem_flatMap.mp edit
+    obtain ⟨_,_,rfl⟩ := List.mem_map.mp inlet
+    exact .inl (.inr ⟨item,h,rfl⟩)
+  · exact .inl (.inl (.inl ⟨ep,mem,rfl⟩))
 
 -- The clock reduction must keep every possible committing inlet. The
 -- proof uses the checked decision itself, including its enabled rule.
@@ -57,9 +61,12 @@ theorem ordinaryMayCommit_of_commit {m : Model} {c : Case} {e : Delivery} {t ws}
     refine ⟨b,hb,?_⟩
     cases h : b.result <;> simp [h,VC.commits] <;> simp [Rule.denote,h,evaluateAnswer] at eq
   simp only [ordinaryMayCommit,Bool.or_eq_true,List.any_eq_true]
-  rcases incoming with off | ⟨ep,ha,_,_,rfl⟩
-  · exact .inr ⟨e,off,candidate⟩
-  · exact .inl ⟨ep,ha,candidate⟩
+  by_cases edits : m.edits.isEmpty = true
+  · simp only [Incoming,offered,List.isEmpty_iff.mp edits,List.flatMap_nil,List.append_nil] at incoming
+    rcases incoming with off | ⟨ep,ha,_,_,rfl⟩
+    · exact .inl (.inr ⟨e,off,candidate⟩)
+    · exact .inl (.inl ⟨ep,ha,candidate⟩)
+  · exact .inr (by simp [edits])
 
 theorem driven_of_link {m : Model} {key : String} {ep : Endpoint}
     (h : m.links.lookup key = some ep) : driven m ep.1 := by
@@ -104,7 +111,7 @@ open Host
 -- that is also covered by an accept on the same inlet.
 private def inputs (m : Model) (c : Case) (keep : Endpoint → Bool) : List Delivery :=
   letI : BEq Delivery := instBEqOfDecidableEq
-  let offers := m.offers.filter fun e => keep (e.1,e.2.tag)
+  let offers := (offered m c).filter fun e => keep (e.1,e.2.tag)
   let accepts := m.accepts.filter keep
   let xs := (offers ++ accepts.flatMap fun ep =>
     let ds := schema m ep
@@ -127,7 +134,7 @@ private theorem inputs_iff {m c e keep} :
 
 private def samples (m : Model) (c : Case) :=
   let ds := deadlines m c
-  (Clock.offsets (singleClock m c ds) ds).map (advance m c)
+  (Clock.offsets (clockPlan m c) ds).map (advance m c)
 
 private theorem samples_iff {m c t} : t ∈ samples m c ↔ ∃ dt, atDelay m c dt = t := by
   rw [samples,List.mem_map]
@@ -230,8 +237,13 @@ private def limits (m : Model) (pop : Population) : Check Unit := do
   if (lock m pop).isSome then return
   for c in pop do
     let ds := deadlines m c
-    if !singleClock m c ds && Clock.horizon ds > 2048 then
+    if (clockPlan m c).isNone && Clock.horizon ds > 2048 then
       throw s!"inconclusive: timed flow sample budget, horizon {Clock.horizon ds} ms (limit 2048), timer roles {(timedRoles m).map Prod.fst}"
+    for edit in m.edits do
+      if let some j := (m.roles.lookup edit.role).get!.journal then
+        let count := edit.count j (c.lookup edit.role).get!
+        if count > 2048 then
+          throw s!"inconclusive: too many payloads for {edit.role}.{edit.kind}, {count} (limit 2048)"
     for ep in m.accepts do
       if closedPort m c ep then continue
       let fs := schema m ep
@@ -278,12 +290,12 @@ private def closed (m : Model) (pop : Population) :=
   (lock m pop).isNone && (List.range pop.size).all fun i =>
     (samples m pop[i]!).all fun t =>
       (firstDue m t).isNone && m.accepts.all (closedPort m t) &&
-        m.offers.all (fun e => closedPort m t (e.1,e.2.tag))
+        (offered m pop[i]!).all (fun e => closedPort m t (e.1,e.2.tag))
 
 -- A row with no running timers can be tested for universal refusal
 -- without constructing the payload product or sampling long deadlines.
 def exploreRow (m : Model) (pop : Population) : Check (Nat × List (Population × String)) :=
-  if pop.all (fun c => (deadlines m c).isEmpty) && closed m pop then .ok (0,[])
+  if m.edits.isEmpty && pop.all (fun c => (deadlines m c).isEmpty) && closed m pop then .ok (0,[])
   else outgoing m pop
 
 private theorem closed_refuses {m pop a} (done : closed m pop) (ha : Permitted m pop a) :

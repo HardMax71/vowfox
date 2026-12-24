@@ -233,7 +233,9 @@ A cover needs one witness. If a counter starts at zero and the only way to close
 
 Suppose the opening amount is zero or one and each step doubles it. After thirteen steps the amount is \(8192x\), where \(x\) is the opening amount. The checker stores the multiplier once. A step that can only leave the record unchanged still counts as a witness to that decision. Repeating it opens no new choices, so the search can stop following the zero branch.
 
-Checks that count work across all histories keep repeated visits. The search allows 2,000 prefixes and candidates. A path condition or saved field can grow to 4,096 expression nodes. Running out of either budget gives an inconclusive result. Direct search can compare several actual attempt keys. The inductive uniqueness check currently requires at most one send of the exchange per case.
+For a conditional update such as `n + (if n == 0 then 1 else n)`, copying the previous expression into each occurrence of `n` can triple its size at every step. The witness search gives large saved values a name and adds an equation defining each one. [Lean checks](../Fox/History/Model.lean) that a satisfying assignment reconstructs the same record.
+
+Checks that count work across all histories keep repeated visits. The search allows 2,000 prefixes and candidates. A path condition or saved field can grow to 4,096 expression nodes. The equations count towards this limit. Running out of either budget gives an inconclusive result. Direct search can compare several actual attempt keys. The inductive uniqueness check currently requires at most one send of the exchange per case.
 
 ## What does a flow check cover?
 
@@ -259,11 +261,17 @@ A refused external event, a blocked attempt and an idle wake-up add no step. A s
 
 Use `Pack.Waiting[2]` to select the second case. `finished` covers the population and `finished[2]` covers one case. A participant can finish only where no ordinary commit, timer, commitment or exchange remains pending.
 
-The search allows 64 cases, 2,000 configurations, 100,000 batch attempts per graph and 256 deliveries per batch. Participants with private undo stacks or journals cannot yet join a flow.
+The search allows 64 cases, 2,000 configurations, 100,000 batch attempts per graph and 256 deliveries per batch. Going over a search limit gives an inconclusive result.
 
 Each accepted endpoint has a budget of 2,048 distinct payloads per configuration. For keys, what matters is which values are equal. With no saved keys or fixed offers, five key fields have 52 possible equality patterns. Eight have 4,140 and exceed the budget. The checker keeps every numeric value in range. An unrestricted instant also exceeds the budget. An `offer` fixes a payload and narrows the claim.
 
-A single five-minute timer needs two samples, now and the first millisecond after the deadline. The same applies when all active timers expire together and every ordinary input must be refused until then. A timed role with no input, offer or incoming link cannot start. When one input can start a second clock while the first is running, the checker samples their relative ages up to a limit of 2,048 ms. Going over a search limit gives an inconclusive result.
+A single five-minute timer needs two samples, now and the first millisecond after the deadline. In [Parallel](../examples/parallel.vow), two AI reviews can start independently. Suppose the first timer will expire in \(d\) milliseconds and a new one would run for \(p\) milliseconds. Starting the second timer at \(d-p\) makes them tie. Starting it one millisecond later changes their order. The [clock proof](../Fox/Flow/Reduction.lean) checks that the samples preserve these comparisons for every possible delay.
+
+This reduction covers two participants whose timers start only on leaving the fresh state. Staying in the same stage keeps its age. Timers that can restart and larger groups can require sampling every millisecond, with a 2,048 ms limit. Simultaneous deadlines still need only two samples when no ordinary input can commit.
+
+[Flow edits](language.md#can-someone-change-a-decision) are separate steps. Each participant keeps its own undo stack, up to 256 saved records. A reversible commit saves the previous record and an irreversible commit clears the stack. The checker refuses to mark a stage as finished while an exposed undo is available.
+
+For journals, the [participant](../Fox/Flow/Participant.lean) keeps the amounts on live receipts in order. Receipt 1 is the newest live receipt in that revision. Equal amounts still have separate positions. The graph considers fresh, authorized submissions at the current revision. The host must map positions to actual receipt IDs and authenticate the actor. To check IDs, revisions and retries in an actual log, use `Audit.replayJournal`.
 
 Consider two participants. The first can save any amount from 1 through 316 and finish. The second can accept one fixed offer and finish. Either can go first. There are 634 configurations, including the fresh case. Once the first participant finishes, the [successor check](../Fox/Flow/Host.lean) rules out all 316 further inputs to it together, even while the second participant is still active. The host can still receive and refuse those inputs.
 
@@ -315,6 +323,8 @@ On success the result contains the answers and the next store. Save the whole st
 
 To replay a process, pass the ordered list of `Runtime.Command` values to `Runtime.replay machine initial`. The result includes the final store and the requests from each turn. Use `Delivery.requests encode batches` to number those requests and [compare the receiver's receipts](semantics.md#delivery-after-a-crash) with the replay. Use the same payload encoding as the sender.
 
+If several requests were in flight, call `Delivery.resume model key encode save update start batches ack sent rows`. The sender supplies the numbers acknowledged and sent. The receiver supplies its ordered receipts. On success, persist the restored inbox and acknowledgement count together, then send the pending requests in order. Use `Delivery.identify model key` to recover each request ID.
+
 `Runtime.nextWake machine store` gives the first millisecond when the timer is overdue. For journals and flows, [`Audit.replayJournal` and `Audit.replayFlow`](../Fox/Application/Audit.lean) check the commands supplied by the host.
 
 ### Generate a flow
@@ -356,6 +366,8 @@ Open the saved certificate and look for the theorem you want to check. Process t
 | `postVerified`, `postJournalVerified` | Process turns preserve reachability, invariants and outbox order. Journal submissions preserve consistency from a consistent book. |
 | `replayVerified` | Replaying an accepted command log from the initial store yields a reachable, valid record, the exact ordered requests and distinct processed IDs. |
 | `deliveryVerified` | After a successful replay and receipt check, the receiver state follows from applying the recorded prefix of the outbox in order. The last acknowledgement may still be in flight. |
+| `resumeVerified` | The recovered receipts and pending requests account for the entire replayed outbox. Retrying a recorded delivery leaves the restored inbox unchanged. |
+| `clockCoverage`, `schedulerExact` | The sampled delays preserve expiry and priority, including ties with a second timer that can start during the wait. |
 | `dispatchStep` | A successful call to the flow adapter is a permitted host step. |
 | `acceptsExactly`, `runAgrees` | The emitted library accepts precisely the typed inputs. On every such input its answer agrees with the source, including fields, reasons and ordered work. |
 

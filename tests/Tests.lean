@@ -261,8 +261,14 @@ private def temporalTests : IO Unit := do
   expect (reps (-3) == Flow.Key.normalize live (-3) && reps 4 == 4 &&
     (payload.map reps).eraseDups.length == 4 && (payload.map reps).all (Flow.Key.pool [4] live payload.length).contains)
     "fresh key aliasing"
-  expect (Flow.Clock.offsets true [300001] == [0,300001]) "single timer sampling"
-  expect (Flow.Clock.offsets false [2,3] == [0,1,2,3]) "relative timer sampling"
+  expect (Flow.Clock.offsets (some []) [300001] == [0,300001]) "single timer sampling"
+  expect (Flow.Clock.offsets none [2,3] == [0,1,2,3]) "relative timer sampling"
+  for d in [1:10] do
+    for p in [1:10] do
+      for dt in [0:13] do
+        let t := Flow.Clock.representative (some [p]) [d] dt
+        expect (compare d (t+p) == compare d (dt+p) && decide (d ≤ dt) == decide (d ≤ t))
+          "sampling changed the relative expiry or tie with a newly armed clock"
   let ds := [("n",Domain.number 1 3),("ref",.key),("same",.key),("prior",.key),("fixed",.key)]
   let args := [3,987654321,987654321,-1,42]
   let compressed := Flow.Payload.canonical [42] [-1] ds args
@@ -409,7 +415,7 @@ private def batchTests : IO Unit := IO.FS.withTempDir fun dir => do
       raw == (if delay ≤ 300000 then none else some "Left")) "priority or expiry threshold changed"
   fails "failed 1 case" (run (pair.replace "Left.Done and Right.Waiting" "Left.Waiting and Right.Done"))
   write (timed.replace "1ms" "5min" |>.replace "in Waiting {" "in Waiting { on S.Begin -> Waiting")
-  fails "timed flow sample budget" (run pair)
+  fails "failed 1 case" (run pair)
   write (timed.replace "Waiting emit Out.Chain" "Waiting"
     |>.replace "after 1ms -> Done" "after 5min -> Done emit Out.Chain")
   run (pair.replace "check AX(Left.Waiting and Right.Waiting)" "")
@@ -505,6 +511,51 @@ private def batchTests : IO Unit := IO.FS.withTempDir fun dir => do
   fails "4140 (limit 2048)" (run team)
   IO.println "Timer ties, forced delivery, blocked expiry, infinite cascades and budgets OK"
 
+private def flowHistoryTests : IO Unit := IO.FS.withTempDir fun dir => do
+  let check := fun src => Flow.analyze "examples" src
+  let run := fun src => discard (check src)
+  let reservations ← read "reservations"
+  let budget ← check reservations
+  fails "failed 1 case" (run (reservations.replace "accept Plan.undo" ""))
+  fails "no journal" (run (reservations.replace "Plan.undo" "Plan.reverse"))
+  let pop := budget.graphs.head!.nodes
+  expect (pop.size == 7) "saved budget records"
+  let some twice := pop.toList.find? (fun p => (p[0]!.lookup "Plan").get!.stack.length == 2)
+    | throw <| IO.userError "missing undo stack"
+  let take := fun (m : Flow.Model) (p : Flow.Population) (tag : String) => do
+    let some a := (Flow.Host.available m p).find? (·.input.2.tag == tag)
+      | throw <| IO.userError s!"missing flow action {tag}"
+    let some b ← IO.ofExcept (Flow.Host.dispatch m p a)
+      | throw <| IO.userError s!"refused flow action {tag}"
+    pure b
+  let first ← take budget.model twice "undo"
+  let second ← take budget.model first.population "undo"
+  expect (second.population == pop[1]! && first.work.isEmpty && second.work.isEmpty)
+    "undo did not restore both records"
+  let published ← take budget.model twice "Owner.Publish"
+  expect ((published.population[0]!.lookup "Plan").get!.stack.isEmpty &&
+    published.work.length == 1) "publishing must clear the undo stack"
+  let recount ← read "recount"
+  let orders ← check recount
+  fails "failed 1 case" (run (recount.replace "offer Run.correct(1)" ""))
+  fails "no reversible decision" (run (recount.replace "Run.reverse" "Run.undo"))
+  fails "amount outside" (run (recount.replace "correct(1)" "correct(0)"))
+  fails "limit 2048" (run (recount.replace "offer Run.correct(1)" "accept Run.correct"))
+  let some pair := orders.graphs.head!.nodes.toList.find? (fun p => (p[0]!.lookup "Run").get!.credits == [1,1])
+    | throw <| IO.userError "missing receipt after correction"
+  let moves := (Flow.Host.available orders.model pair).filter (·.input.2.tag == "reverse")
+  expect (moves.length == 2) "identical amounts hid one receipt"
+  let reverse ← take orders.model pair "reverse"
+  let amended ← check (recount.replace "offer Run.correct(1)" "offer Run.amend(5)")
+  expect ((reverse.population[0]!.lookup "Run").get!.credits == [1] &&
+    amended.graphs.head!.nodes.any (·.all amended.model.finished)) "receipt reversal or amendment"
+  let timers ← check (← read "parallel")
+  for v in [budget,orders,timers] do
+    let file := dir / (v.name ++ ".lean")
+    IO.FS.writeFile file v.certificate
+    kernelCheck file
+  IO.println "Independent timers, private undo and journal edits OK"
+
 private def flowTests : IO Unit := do
   let review ← read "review/flow"
   let dispatch ← read "dispatch/flow"
@@ -578,6 +629,7 @@ def main : IO Unit := do
   certificateTests
   extensions
   flowTests
+  flowHistoryTests
   batchTests
   mistranslation
   let mut count := 0
