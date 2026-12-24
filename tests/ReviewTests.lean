@@ -32,8 +32,58 @@ private def viewExample (dir : System.FilePath) (name : String) : IO String := d
   r.write dir false
   IO.FS.readFile (dir / (r.program.name.replace "." "_" ++ ".review.md"))
 
+private def expectDiagnostic (run : IO Unit) (items : List String) : IO Unit := do
+  try run
+  catch err =>
+    let msg := err.toString
+    containsAll msg items
+    assertReview (!msg.contains "state_" && !msg.contains "event_") "raw solver field in diagnostic"
+    return
+  throw <| IO.userError "expected a diagnostic"
+
+private def diagnosticTests (r : Report) : IO Unit := do
+  let short := r.result "demo.vow" false false
+  containsAll short ["ok  demo.vow", "0/2 routes fully covered", "warning:", "on 1 route", "on 2 routes"]
+  assertReview (!short.contains "witnesses") "verbose details in default output"
+  containsAll (r.result "demo.vow" true true) ["proved  demo.vow", "Z3:", "Lean checked"]
+  let check := fun (src : String) => Diagnostic.withSource "demo.vow" src do
+    discard <| analyzeSnapshot ⟨src,[]⟩ "demo.vow"
+  expectDiagnostic (check (mixed ++ "\ncontracts complete"))
+    ["error[coverage]", "no contract covers this input", "part of the decision unspecified"]
+  expectDiagnostic (check (mixed ++ "\nexample WrongScore { Desk.Open(n = 0) -> A(n = 1) }"))
+    ["error[example]", "WrongScore", "expected: A(n = 1)", "found: A(n = 0)"]
+  expectDiagnostic (check (mixed ++ "\nexample Open { // }\n"))
+    ["error[syntax]", "missing `}`", "demo.vow:9:14", "^ opened here"]
+  let shop ← IO.FS.readFile "examples/refund.vow"
+  expectDiagnostic (check (shop.replace "when amount < limit" "when amount <= limit"))
+    ["error[contract]", "RequireReview", "--> demo.vow:16:7", "when amount <= limit",
+     "expected: Review(", "found: Requested, request Refunds.Pay(", "demo.vow:35", "equality"]
+  expectDiagnostic (check (shop.replace "else -> Review" "when amount <= limit -> Review"))
+    ["error[guard]: no rule matches", "more than one rule", "line 16:", "line 17:"]
+  expectDiagnostic (check (shop.replace "when amount < limit" "when lost < limit"))
+    ["error[input]: unknown `lost`", "--> demo.vow:16:12", "^^^^"]
+  let support ← IO.FS.readFile "examples/support.vow"
+  expectDiagnostic (check (support.replace "after 5min -> WaitingForHuman emit ReviewQueue.Assign(ticket)"
+      "after 5min -> WaitingForHuman"))
+    ["error[contract]", "EscalateOnTimeout", "demo.vow:22:5", "after 5min", "emit `ReviewQueue.Assign`"]
+  expectDiagnostic (check (support.replace "assuming timers, Human.Answered" "assuming timers"))
+    ["error[progress]", "wait forever", "progress Resolve", "step 1: fresh", "step 2:", "Agent.Unsure"]
+  let delivery ← IO.FS.readFile "examples/delivery.vow"
+  expectDiagnostic (check (delivery.replace "event.now > due" "event.now >= due"))
+    ["error[commitment]", "Deliver", "event.now > state.due"]
+  let printing ← IO.FS.readFile "examples/printing.vow"
+  expectDiagnostic (check (printing.replace "always state.left <= state.total"
+      "always state.left <= state.total and state.left <= 99998"))
+    ["error[invariant]", "CountedCopies", "error[journal]", "change: reverse", "after: Printing("]
+  let dispatch ← IO.FS.readFile "examples/dispatch/flow.vow"
+  expectDiagnostic (discard <| Flow.analyzeFile "examples/dispatch"
+      (dispatch.replace "capacity Bench 1" "capacity Bench 2") "flow.vow")
+    ["error[flow]", "2 cases", "flow.vow:14:3", "step 1:", "step 2:", "Pack.Waiting"]
+  IO.println "Source diagnostics, contract coverage and reachable paths OK"
+
 def reviewTests : IO Unit := IO.FS.withTempDir fun dir => do
   let r ← analyze mixed
+  diagnosticTests r
   assertReview (r.gaps.length == 3) "conditional gaps"
   assertReview (r.findings.map Finding.query == obligations r.program) "review probes leaked into evidence"
   containsAll r.reviewSummary ["0/2 routes fully exact", "1 with partial", "2 with missing", "counts overlap"]

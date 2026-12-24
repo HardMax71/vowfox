@@ -34,7 +34,6 @@
   }
   .md-nav--primary .md-nav__item--section .md-nav { margin-bottom: 0 }
   .md-nav--primary .md-nav__item--section .md-nav__list { padding-bottom: 0 }
-  .md-nav--primary .md-nav__toggle:not(:checked) ~ .md-nav { grid-template-rows: 0fr }
   .md-nav__item--section :where(.md-nav) .md-nav__link { box-shadow: inset 1px 0 var(--line) }
   .md-nav--primary .md-nav__link {
     margin-top: 0;
@@ -73,7 +72,6 @@
 .home article p, .explanation { max-width: 72ch }
 .home article h2 { margin-top: var(--space-4); margin-bottom: var(--space-2) }
 .home article p { margin-top: 0 }
-.explanation a { white-space: nowrap }
 .explanation { margin: var(--space-4) 0 var(--space-12); color: var(--muted) }
 .guide { font-size: var(--ui); font-weight: var(--semibold) }
 .guide .md-icon { margin-left: var(--space-1) }
@@ -93,21 +91,30 @@
 .demo > div { min-width: 0 }
 .demo > div + div { border-left: 1px solid var(--line) }
 .demo .bar { background: var(--surface) }
-.demo .md-icon, .demo b { color: var(--link); font-weight: var(--semibold) }
-.demo :is(a, button) { margin-left: auto; font: inherit }
-.demo button { color: inherit; border: 1px solid var(--outline); border-radius: var(--radius-control); padding: var(--space-1) var(--space-3); cursor: pointer }
-.demo button code { font: var(--code); font-variant-ligatures: none; color: var(--link) }
-.demo :is(a, button):hover { color: var(--link) }
-.demo pre, .demo pre :is(code, samp) { font: inherit; font-variant-ligatures: none }
-.demo pre { margin: 0; padding: var(--space-4); white-space: pre-wrap; overflow-wrap: anywhere }
-.demo code span { color: var(--muted); margin-right: 2ch }
-.demo i { font-style: normal; color: var(--syntax) }
-.demo strong { font-weight: var(--semibold) }
-.demo strong, .demo mark { color: var(--success) }
-.demo mark { background: color-mix(in srgb, currentColor 16%, transparent); padding: 0 var(--space-1); border-radius: var(--radius-small) }
-.demo.broken strong, .demo.broken mark { color: var(--danger) }
+.demo .bar a { margin-left: auto; color: var(--link) }
+.demo .bar a:hover { text-decoration: underline }
+.demo fieldset { margin: var(--space-4); padding: 0; border: 0; min-width: 0 }
+.demo legend { font-weight: var(--semibold); margin-bottom: var(--space-2) }
+.demo label {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  cursor: pointer;
+}
+.demo label + label { margin-top: var(--space-2) }
+.demo label:has(:checked) { background: var(--subtle); border-color: var(--brand) }
+.demo input { appearance: auto; accent-color: var(--brand); flex-shrink: 0; cursor: pointer }
+.demo table { width: 100%; text-align: left; border-collapse: collapse; font-variant-numeric: tabular-nums }
+.demo :is(th,td) { padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--line) }
+.demo th { font-weight: var(--semibold) }
+.demo thead { color: var(--muted) }
+.demo #at-limit { font-weight: var(--bold); color: var(--success) }
+.demo.broken #at-limit { color: var(--danger) }
 @media (prefers-reduced-motion: no-preference) {
-  .intro, .demo samp, .workbench { animation: fadeIn calc(3 * var(--transition)) ease-out }
+  .intro, .workbench { animation: fadeIn calc(3 * var(--transition)) ease-out }
   .demo { animation: fadeIn calc(4 * var(--transition)) var(--transition) both }
 }
 @media (max-width: 50em) {
@@ -117,17 +124,17 @@
   .actions { gap: var(--space-4); justify-content: center }
   .actions .md-button { padding-inline: var(--space-3) }
   .intro .illustration { width: 85%; max-width: 19rem; margin: var(--space-2) auto 0 }
-  .demo .bar, .demo pre { padding-inline: var(--space-3) }
+  .demo > div + div { border-left: none; border-top: 1px solid var(--line) }
+  .demo .bar, .demo :is(th,td) { padding-inline: var(--space-3) }
   .demo .bar { gap: var(--space-2) }
-  .demo button { padding-inline: var(--space-2) }
   .md-header .md-header__title { margin-left: auto; flex-grow: 0; gap: var(--space-3) }
   .md-header__inner { padding-inline: var(--space-1) }
   .brand { font-size: var(--lead) }
   .brand img { width: var(--space-6) }
   .md-header .github { display: none }
 }
-@media (max-width: 28em) {
-  .md-header__title a:first-of-type { display: none }
+@media (max-width: 35em) {
+  .md-header__title .docs-section { display: none }
   .md-header__button { margin: 0 }
 }
 .swatches {

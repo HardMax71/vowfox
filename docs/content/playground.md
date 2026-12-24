@@ -5,10 +5,12 @@ description: Check a sample rule, try a change and download the result.
 hide: [navigation, toc, footer]
 ---
 
-In **Refund approval**, change `amount < limit` to `amount <= limit` on line 16. Leave the `RequireReview` contract alone. Choose **Check** to see [why the refund fails](../../docs/verification.md#read-the-result).
+In Refund approval, change `amount < limit` to `amount <= limit` on line 16. Leave the contract alone and choose Check.
 
-**Reset** restores the selected example. Switch examples to keep your edits until you leave the page. Try **AI and human review** to see [who answers after five minutes](../../docs/language.md#who-answers-after-five-minutes).
+Compare `expected` with `found`. The contract requires review, but the rule requests payment. Choose Go to line 16 to select the condition. Change `<=` back to `<` and check again. [How to read the result](../../docs/verification.md#read-the-result).
 
-**Preview Lean** generates a decision and checks source recovery for a self-contained process without undo or journals. For timed processes, look for `runTimed`. [Run the compiler locally](../../docs/verification.md#generate-and-recover-a-decision) to check the Lean proof.
+Reset restores the selected example. You can switch examples without losing edits until you leave the page. In AI and human review, [check who answers after five minutes](../../docs/language.md#who-answers-after-five-minutes).
 
-Use sample data only. The first check sends the selected example to Fly.io. After you edit it, **Check** and **Preview Lean** send the current file. [Check private rules on your computer](get-started.md#try-it).
+Preview Lean generates a decision and checks source recovery for a self-contained process without undo or journals. For timed processes, look for `runTimed`. [Run the compiler locally](../../docs/verification.md#generate-and-recover-a-decision) to check the Lean proof.
+
+Use sample data only. The first check sends the selected example to the server. After you edit it, Check and Preview Lean send the current file. [Check private rules on your computer](../../docs/verification.md#install-vowfox).

@@ -57,20 +57,35 @@ export function leanState(doc) {
   ] })
 }
 
-export function showDiagnostic(editor, output, jump) {
-  const match = output.match(/\bline (\d+)\b/)
-  const { state } = editor
-  if (!match || +match[1] < 1 || +match[1] > state.doc.lines) {
-    jump.hidden = true
-    editor.dispatch(setDiagnostics(state, []))
-    return
-  }
+function diagnostic(state, message) {
+  const match = message.match(/^ *--> .+?:(\d+):(\d+)$/m)
+  if (!match || +match[1] < 1 || +match[1] > state.doc.lines) return
   const line = state.doc.line(+match[1])
-  const from = line.from + line.text.length - line.text.trimStart().length
-  const to = line.to
-  editor.dispatch(setDiagnostics(state, [{ from, to, severity: "error", message: output.split("\n")[0] }]))
-  jump.hidden = false
-  jump.textContent = "Go to line " + line.number
+  // The compiler expands a tab to four spaces in the displayed excerpt.
+  const width = message.match(/^ *\| *(\^+)/m)?.[1].length ?? 1
+  function position(column) {
+    let index = 0
+    for (let col = 1; col < column && index < line.length; index++)
+      col += line.text[index] === "\t" ? 4 : 1
+    return line.from + index
+  }
+  return {
+    from: position(+match[2]),
+    to: position(+match[2] + width),
+    severity: message.startsWith("inconclusive[") ? "warning" : "error",
+    message: message.split("\n")[0],
+  }
+}
+
+export function showDiagnostic(editor, output, jump) {
+  const { state } = editor
+  const issues = output.split(/\n\n(?=error\[|inconclusive\[)/)
+    .map(message => diagnostic(state, message)).filter(Boolean)
+  editor.dispatch(setDiagnostics(state, issues))
+  jump.hidden = !issues.length
+  if (!issues.length) return
+  const { from, to } = issues[0]
+  jump.textContent = "Go to line " + state.doc.lineAt(from).number
   jump.onclick = () => {
     editor.dispatch({ selection: { anchor: from, head: to }, effects: EditorView.scrollIntoView(from, { y: "center" }) })
     editor.focus()

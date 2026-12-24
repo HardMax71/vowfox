@@ -8,7 +8,9 @@
     </a>
     <div class="md-header__title" data-md-component="header-title">
       <span data-md-component="header-topic" hidden></span>
-      <a href="{{ 'get-started/' | url }}" {% if page and not page.is_homepage and page.file.src_uri != 'playground.md' %}aria-current="true"{% endif %}>Docs</a>
+      {% for section in nav if section.is_section %}
+        <a class="docs-section" href="{{ section.children[0].url | url }}"{% if section.active %} aria-current="true"{% endif %}>{{ section.title }}</a>
+      {% endfor %}
       <a href="{{ 'playground/' | url }}" {% if page and page.file.src_uri == 'playground.md' %}aria-current="page"{% endif %}>Playground</a>
     </div>
     <label class="md-header__button md-icon" for="__search" aria-label="Search">

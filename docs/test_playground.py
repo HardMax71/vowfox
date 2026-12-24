@@ -46,17 +46,36 @@ class PlaygroundTest(TestCase):
     def test_refund_walkthrough(self):
         response = self.client.post("/api/compile", json={"action": "check", "source": SOURCE})
         self.assertEqual(response.status_code, 200, response.json)
-        self.assertIn("25/25 routes fully exact", response.json["output"])
-        self.assertIn("Z3 checked 111 local formulas", response.json["output"])
+        self.assertEqual(
+            response.json["output"].strip(),
+            "ok  example.vow  (25/25 routes fully covered, 1 example passed)",
+        )
         self.assertEqual(response.json["files"], {})
         broken = SOURCE.replace("amount < limit", "amount <= limit")
         for action in ("check", "preview"):
             with self.subTest(action=action):
                 response = self.client.post("/api/compile", json={"action": action, "source": broken})
                 self.assertEqual(response.status_code, 422, response.json)
-                self.assertIn("line 16 contract RequireReview", response.json["output"])
-                self.assertIn("counterexample", response.json["output"])
+                output = response.json["output"]
+                self.assertTrue(output.startswith("error[contract]: rule violates `RequireReview`"))
+                self.assertIn("--> example.vow:16:7", output)
+                self.assertIn("16 |       when amount <= limit", output)
+                self.assertIn("expected: Review(amount =", output)
+                self.assertIn("found: Requested, request Refunds.Pay(", output)
+                self.assertIn("contract: example.vow:35", output)
                 self.assertEqual(response.json["files"], {})
+
+    def test_syntax_error_and_unsupported_input(self):
+        for source, expected in [
+            (SOURCE.replace("amount < limit", "amount : limit"), "error[syntax]"),
+            ((ROOT / "examples/rates/before.vow").read_text(), "inconclusive["),
+        ]:
+            with self.subTest(expected=expected):
+                response = self.client.post("/api/compile", json={"action": "check", "source": source})
+                self.assertEqual(response.status_code, 422, response.json)
+                self.assertTrue(response.json["output"].startswith(expected))
+                self.assertIn("--> example.vow:", response.json["output"])
+                self.assertNotIn("\x1b", response.json["output"])
 
     def test_preview_includes_timed_entry_point(self):
         source = (ROOT / "examples/support.vow").read_text()

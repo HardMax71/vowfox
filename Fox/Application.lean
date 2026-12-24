@@ -37,9 +37,9 @@ def emit (source : String) : Check (String × String) := do
   discard <| extract app (some source)
   return (Generate.moduleName m,app)
 
-def write (dir : System.FilePath) (source : String) : IO String := do
+def write (dir : System.FilePath) (source : String) (file := "") : IO String := do
   let (name,app) ← IO.ofExcept (emit source)
-  let r ← analyze source
+  let r ← analyzeSnapshot ⟨source,[]⟩ file
   let library := name ++ ".lean"
   let cert := name ++ ".proof.lean"
   let proof := Proof.generate r.snapshot r.program r.findings (some (name,app))

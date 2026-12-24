@@ -21,7 +21,7 @@ def failureStatus (message : String) : String :=
            "capacity blocks expiry"].any (headline.contains ·) then "failed"
   else "rejected"
 
-private def expr : Expr → String
+def expr : Expr → String
   | .truth b => if b then "true" else "false"
   | .num x => toString x
   | .var x => x.replace "_" "."
@@ -42,7 +42,7 @@ private def decision : Answer → String
 private def work (a : Answer) :=
   if a.work.isEmpty then "none" else String.intercalate ", " (a.work.map record)
 
-private def stage (unit : Node) (r : Route) (b : Rule) (index : Nat) : String × Nat := Id.run do
+def stage (unit : Node) (r : Route) (b : Rule) (index : Nat) : String × Nat := Id.run do
   let p := unit.one "process"
   if !r.explicit then return ("process default",(p.one "otherwise").line)
   if r.event == "after" then return ("expiry",b.line)
@@ -57,8 +57,9 @@ private def stage (unit : Node) (r : Route) (b : Rule) (index : Nat) : String ×
     (if body.has "require" then ["require"] else [])
   if let some origin := gates[index]? then return (origin,b.line)
   if body.has "when" then
-    let isElse := index == gates.length + (body.all "when").length
-    return (if isElse then "else" else "when",b.line)
+    if let some start := (body.all "when")[index - gates.length]? then
+      return ("when",start.line)
+    return ("else",b.line)
   return ("handler",b.line)
 
 private def claimName (m : Program) (c : Claim) : String :=
@@ -70,7 +71,7 @@ private def claimName (m : Program) (c : Claim) : String :=
   let line := (loc.map fun a => s!" L{a.line}").getD ""
   name ++ note ++ line
 
-private def protection (cs : List Claim) :=
+def protection (cs : List Claim) :=
   if cs.any Claim.exact then "exact" else if cs.isEmpty then "missing" else "partial"
 
 private def contracts (m : Program) (cs : List Claim) : String :=
@@ -139,8 +140,8 @@ def gaps (m : Program) : IO (List Gap) := do
     if f.sat then found := found.push (Gap.mk r kind f.values)
   return found.toList
 
-def failures (m : Program) (unit : Node) (bad : Array Finding) : IO String := do
-  let mut messages := bad.map (diagnose m unit)
+def failures (m : Program) (bad : Array Finding) (renderIssue : Finding → String) : IO String := do
+  let mut messages := bad.map renderIssue
   -- Completeness has a single exclusion per route. If it fails, one
   -- counterexample can hide the other kind of gap on the same route.
   let mixed := m.routes.filter fun r => r.claims.any (!·.exact) &&
@@ -150,9 +151,9 @@ def failures (m : Program) (unit : Node) (bad : Array Finding) : IO String := do
       let label := hole.route.title ++ " contract gap"
       if bad.any (fun f => f.query.label == label &&
           protection (hole.route.claims.filter (·.condition.holds f.values)) == hole.kind) then continue
-      let details := observed m unit hole.route hole.env
-      messages := messages.push s!"{label}  counterexample\n    typed input, reachability unchecked, {details}"
-  return String.intercalate "\n" messages.toList
+      let query := VC.exclude hole.route "contract gap" (not' hole.route.coverage)
+      messages := messages.push (renderIssue ⟨query, true, hole.env⟩)
+  return String.intercalate "\n\n" messages.toList
 
 def summary (m : Program) (holes : List Gap) : String :=
   let n := m.routes.length

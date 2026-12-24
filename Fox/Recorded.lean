@@ -249,8 +249,9 @@ def collect (m : Program) (cfg : Config) (file : System.FilePath) : IO Summary :
 
 def run (file config log : System.FilePath) (dir : Option System.FilePath) : IO UInt32 := do
   let src ← readSource file
-  let snapshot ← loadSnapshot (file.parent.getD ".") src
-  let checked ← analyzeSnapshot snapshot
+  let (snapshot,checked) ← Diagnostic.withSource file.toString src do
+    let snapshot ← loadSnapshot (file.parent.getD ".") src
+    return (snapshot, ← analyzeSnapshot snapshot file.toString)
   let cfg ← IO.ofExcept (Json.parse (← readSource config) >>= fromJson?)
   let s ← collect checked.program cfg log
   IO.println s!"{s.matched} matched, {s.deviations} disagreed, {s.skipped} excluded, {s.retries} duplicate deliveries"

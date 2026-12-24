@@ -60,7 +60,10 @@ def compile_source(folder, action, name, source):
     if len(data) + sum(path.stat().st_size for path in paths) > MAX_OUTPUT:
         return reply(413, "Output exceeds 1 MiB. Build this file locally.")
     output = data.decode("utf-8", errors="replace").replace(str(folder), ".")
-    if process.returncode and not output.startswith(("failed  ", "inconclusive  ", "rejected  ")):
+    if process.returncode and not (
+        (process.returncode == 1 and output.startswith("error["))
+        or (process.returncode == 3 and output.startswith("inconclusive["))
+    ):
         return reply(500, "The compiler stopped unexpectedly. Try a smaller file or use the CLI.")
     files = {path.name: path.read_text(encoding="utf-8") for path in paths}
     return reply(422 if process.returncode else 200, output, files)

@@ -1,91 +1,42 @@
 # Getting started
 
-Vowfox is a language and compiler for business processes. Write your rules and the outcomes you expect in a `.vow` file. If they disagree, the compiler can show you a case where someone would get the wrong answer.
+The shop's policy says a manager must approve refunds of $50 or more. The returns desk automatically pays refunds up to and including $50. At exactly $50 the desk skips a required approval.
+
+Vowfox finds cases like this before you put a rule into use. You write the rule and the requirement separately in a Fox file. Vowfox checks where they disagree and gives you a case you can take back to the returns desk.
 
 ## Does a $50 refund need approval?
 
-A shop allows automatic refunds below $50 after inspection. What happens when the refund is exactly $50?
+The item passed inspection. Here's what the shop expects and what the desk would actually do.
 
-| Refund | After a successful inspection |
-| --- | --- |
-| $49.99 | Request payment. |
-| $50.00 | Ask a manager to review it. |
-| $50.01 | Ask a manager to review it. |
+| Refund | Shop policy | Returns desk |
+| --- | --- | --- |
+| $49.99 | Request payment | Request payment |
+| $50.00 | Ask a manager | Request payment |
+| $50.01 | Ask a manager | Ask a manager |
 
-In the [refund process](../../examples/refund.vow), amounts are in cents. The shop records the limit when it opens the claim. This rule decides what happens after inspection.
-
-```fox
-on Inspector.Passed {
-  when amount < limit -> Requested emit Refunds.Pay(amount)
-  else -> Review(amount)
-}
-```
-
-The shop states its requirement separately. At or above the limit, the claim must go to review with the original amount. The shop must request no work yet.
-
-```fox
-contract RequireReview {
-  in Pending on Inspector.Passed
-  when state.amount >= state.limit
-  must commit Review(amount = state.amount) requests exactly []
-}
-```
-
-Change `<` to `<=` in the rule and leave the contract alone. The check fails. Even a one-cent refund with a one-cent limit exposes the mistake. **Checking a rule sends no money.**
+Changing "up to and including $50" to "below $50" fixes the rule. The other two refunds get the same treatment either way. You could test both and miss the mistake.
 
 ## Try it
 
-[Open the refund example](playground.md) or download the [latest release](https://github.com/HardMax71/vowfox/releases/latest). The Linux x86-64 archive includes Z3 and the examples. From the extracted directory, run `./vow check examples/refund.vow`.
+[Open the faulty rule in the playground](playground.md?bug=refunds). The check runs as soon as the page opens. It sends no money.
 
-For a standalone command, download the `vow-linux-x86_64` artifact from a [Vowfox build](https://github.com/HardMax71/vowfox/actions/workflows/ci.yml). Extract the ZIP and run the following commands in that directory.
+Read `expected` and `found` together. The shop requires a review. The desk would request payment. Choose **Go to line 16** to see the condition that caused the disagreement.
 
-```sh
-sha256sum --check vow-linux-x86_64.sha256
-mv vow-linux-x86_64 vow
-chmod +x vow
-./vow --version
-```
+Why does the result say one cent? The shop can set a different limit for each claim. Any refund equal to its limit exposes the mistake. One cent is the smallest amount the file allows.
 
-You can move `vow` anywhere. It includes Lean and Z3. On first use it unpacks about 2.2 GB into your local data directory. Later runs reuse those files.
+Choose Reset, then Check. The original rule now sends every refund at or above the limit to a manager. The file also asks whether approving the same claim twice could request a second payment.
 
-If you have the original alpha archive with `bin/fox`, proofs and code generation need [Elan](https://lean-lang.org/install/). Run `elan toolchain install "$(cat lean-toolchain)"` in that archive.
+A passing check covers the requirements in the file. The refund example ends when the shop requests payment. If you also need to know when to close the debt, see [how a bank receipt changes the answer](business-examples.md#receipts-and-corrections).
 
-## Build from source
-
-Install [Lean with Elan](https://lean-lang.org/install/) and [Z3](https://github.com/Z3Prover/z3/releases). Put the `z3` executable on your PATH. From the repository root, run the following commands. Elan reads the [pinned Lean version](https://github.com/HardMax71/vowfox/blob/main/lean-toolchain).
-
-```sh
-lake build
-lake exe vow check --out /tmp/refund examples/refund.vow
-```
-
-Open `/tmp/refund/Shop_Returns.review.md` to see what the shop decided, which work it requested and which contract covers each case. Try the change above, run the check again and restore the rule.
-
-Z3 looks for inputs that exercise or break a rule. To get a proof that Lean can check independently, use `prove`. The second command rechecks the saved proof without running Z3.
-
-```sh
-lake exe vow prove --out /tmp/refund examples/refund.vow
-lake env lean /tmp/refund/Shop_Returns.lean
-```
+Use sample data in the playground. For private rules, [run Vowfox locally](../../docs/verification.md#install-vowfox).
 
 ## What else can I check?
 
-| Question | Example |
-| --- | --- |
-| Who answers if an AI agent is unsure or takes more than five minutes? | [Support ticket](../../examples/support.vow) |
-| May a person take over while the agent is still working? | [Human intervention](../../examples/intervention.vow) |
-| Can one person approve twice? | [Two reviewers](../../examples/approvals.vow) |
-| Are two invoices for the same amount duplicates? | [Invoice IDs](../../examples/billing.vow) |
-| Do recorded decisions follow the rules? | [Replay recorded work](../../docs/verification.md#replay-recorded-work) |
-| How long does a retry have if four minutes have already passed? | [One deadline for two attempts](../../examples/deadline.vow) |
-| Could a reply to the first attempt settle the third? | [Retries and cancellation](../../examples/retry.vow) |
-| Does a partial receipt clear the whole debt? | [Bank transfer](../../examples/credit.vow) |
-| Can I undo a reservation after publishing the budget? | [Budget](../../examples/budget.vow) |
-| What if the printer corrects an earlier count? | [Print order](../../examples/printing.vow) |
-| Can two orders occupy the same packing bench? | [Dispatch](../../examples/dispatch/flow.vow) |
+The [business examples](business-examples.md) cover cases like a late AI answer and a reviewer who votes twice. Each example opens in the playground.
 
-[Write a process](../../docs/language.md) or [read a check result](../../docs/verification.md). The [command guide](../../docs/verification.md#generate-and-recover-a-decision) also shows how to generate a Lean decision library and recover its rules.
+Some questions take more than one file. A warehouse has one packing bench. Checking a single order tells you very little about what happens when two orders arrive together. The [dispatch example](../../docs/verification.md#what-does-a-flow-check-cover) lets both orders compete for the bench.
 
-This alpha generates code for self-contained processes with or without timers. Undo and journals are outside the code generator. You can check and prove processes that use those features. Your application stores each decision, schedules wake-ups and delivers requests.
+You can also compare a proposed rule with past decisions. In the [shipping records](../../docs/verification.md#replay-recorded-work), the store gets two payment notifications for each order. One order has two distinct payment events. The other has a single event delivered twice.
 
-To work on the compiler, run `lake test`. The suite checks the examples, changes rules to reproduce mistakes and asks Lean to reject altered proofs.
+<span id="build-from-source"></span>
+To work on your own process, [write a Fox rule](../../docs/language.md) or [build the compiler from source](../../docs/verification.md#build-from-source). The [technical guide](../../docs/semantics.md) works through the refund check in detail.
