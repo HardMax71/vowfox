@@ -112,8 +112,9 @@ theorem translation (s : S) (e : E) :
     (model.inv s ↔ originalInv s) ∧
     model.reversible s e = originalRev s e ∧ timer s = originalDelay s := by
   cases s <;> cases e <;>
-    simp [model, rules, original, Handler.expand, Missing, admitted, originalDomain,
-      valid, originalInv, reversible, originalRev, timer, originalDelay, and_assoc, ↓guardImp, not_or]
+    dsimp only [model, rules, original, admitted, originalDomain, valid, originalInv,
+      reversible, originalRev, timer, originalDelay] <;>
+    simp [Handler.expand, Missing, and_assoc, ↓guardImp, not_or]
 
 theorem sameAnswers (s : S) (e : E) (d : Result S W) :
     Selected (model.rules s e) d ↔ (original s e).Answers d := by
@@ -127,7 +128,8 @@ theorem checked : Local model := by
   · exact True.intro
   · intro s e
     cases s <;> cases e <;>
-      simp [model, admitted, rules, Checks, Missing, Conflict, Bad, Post, Result.after,
+      simp only [model, admitted, rules, ↓checks_singleton] <;>
+      simp [Checks, Missing, Conflict, Bad, Post, Result.after,
         Result.work, required, promises, reversible, valid, safe, typed, port] <;> " ++ tactic ++ "
 
 theorem allHistories {f : Frame S} (h : Reachable model f) : Valid model f :=
@@ -163,16 +165,21 @@ private def obligation (tactic : String) (i : Nat) (f : Finding) : String :=
   else
     head ++ "  intro ρ\n  simp [Expr.Holds, Expr.val] <;> " ++ tactic ++ "\n"
 
+def sourceDerivation := "
+theorem sourceAccepted : Fox.Parser.acceptsFiles inputLines parsed = true := by
+  rw [Fox.Parser.acceptsFiles, exactInput]
+  decide +kernel
+theorem sourceDerived : Fox.Parser.DerivedFiles inputLines parsed :=
+  Fox.Parser.derives_files sourceAccepted
+"
+
 private def evidence (tactic : String) (fs : Array Finding) : String := Id.run do
   let mut out := ""
   let mut term := "AllSatisfied.nil"
   for f in fs, i in [:fs.size] do
     out := out ++ obligation tactic i f
     term := s!"AllSatisfied.cons vc{fs.size-i-1} ({term})"
-  return out ++ "
-theorem sourceAccepted : Parser.acceptsFiles inputLines parsed = true := by decide +kernel
-theorem sourceDerived : Parser.DerivedFiles inputLines parsed := Parser.derives_files sourceAccepted
-
+  return out ++ sourceDerivation ++ "
 theorem bound : (Source.bindTrees parsed).toOption =
     some (Source.core typedProgram,historyPolicy,localExtra) := by decide +kernel
 

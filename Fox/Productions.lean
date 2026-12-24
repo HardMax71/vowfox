@@ -3,6 +3,15 @@ import Lean.Elab.Command
 
 namespace Fox.Parser
 
+-- Only compare the token with literals that start with the same UTF-8 byte.
+private def initial (s : String) := (s.toUTF8.data.toList.head?.getD 0).toNat
+
+private def buckets (ls : List String) (keys : List Nat) :=
+  keys.map fun k => (k,ls.filter fun s => initial s == k)
+
+private def groupLiterals (ls : List String) :=
+  buckets ls (ls.map initial).eraseDups
+
 -- Precompute the table once. The proof below checks the precomputation
 -- against the parser productions, independent of the command elaborator.
 open Lean Elab Command in
@@ -15,7 +24,8 @@ run_cmd do
   for (decl,v) in [("def grammarLines : List String := ",repr lines),
                    ("private def grammarTokens : List String := ",repr tokens),
                    ("def rules : List (String × Pattern) := ",repr rs),
-                   ("def literals : List String := ",repr ls)] do
+                   ("def literals : List String := ",repr ls),
+                   ("private def literalIndex : List (Nat × List String) := ",repr (groupLiterals ls))] do
     match Lean.Parser.runParserCategory (← getEnv) `command (decl ++ v.pretty 10000000) with
     | .error msg => throwError "{msg}"
     | .ok cmd => elabCommand cmd
@@ -43,4 +53,25 @@ theorem grammarRoundTrip :
   rw [printed,scanned]
   decide +kernel
 
+private theorem indexed : literalIndex = groupLiterals literals := by decide +kernel
+
+def isLiteral (s : String) : Bool :=
+  (literalIndex.lookup (initial s)).any (·.contains s)
+
+private theorem lookup_bucket (s : String) (ls : List String) (keys : List Nat) :
+    ((buckets ls keys).lookup (initial s)).any (·.contains s) ↔
+      initial s ∈ keys ∧ s ∈ ls := by
+  induction keys with
+  | nil => simp [buckets]
+  | cons k ks ih =>
+    by_cases h : k = initial s
+    · subst k; simp [buckets]
+    · have ne : (initial s == k) = false := by simp [Ne.symm h]
+      simp [buckets, List.lookup, ne, Ne.symm h] at ih ⊢
+      exact ih
+
+theorem isLiteral_eq (s : String) : isLiteral s = literals.contains s := by
+  rw [isLiteral, indexed, groupLiterals, Bool.eq_iff_iff, lookup_bucket]
+  simp only [List.mem_eraseDups, List.contains_iff_mem]
+  exact ⟨And.right, fun h => ⟨List.mem_map_of_mem h,h⟩⟩
 end Fox.Parser
