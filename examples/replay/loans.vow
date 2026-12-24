@@ -1,0 +1,60 @@
+module Offers.Latest
+key Application
+key Quote
+source Office = Add(id: Quote) | Cancel(id: Quote)
+source Customer = Accept(id: Quote)
+sink Ledger = Record(id: Quote)
+process Choice by Application {
+  state Empty | One(first: Quote) | Two(first: Quote, second: Quote) | Closing(other: Quote) | Done
+  start Office.Add(id) -> One(first = id)
+  in Empty {
+    on Office.Add(id) -> One(first = id)
+  }
+  in One(first) {
+    on Office.Add(id) {
+      require id != first else -> reject Duplicate
+      -> Two(first, second = id)
+    }
+    on Office.Cancel(id) {
+      require id == first else -> reject Unknown
+      -> Empty
+    }
+    on Customer.Accept(id) {
+      require id == first else -> reject Unknown
+      -> Done emit Ledger.Record(id)
+    }
+  }
+  in Two(first, second) {
+    on Office.Cancel(id) {
+      when id == first -> One(first = second)
+      when id != first and id == second -> One(first)
+      else -> reject Unknown
+    }
+    on Customer.Accept(id) {
+      when id == first -> reject Superseded
+      when id != first and id == second -> Closing(other = first) emit Ledger.Record(id)
+      else -> reject Unknown
+    }
+  }
+  in Closing(other) {
+    on Office.Cancel(id) {
+      require id == other else -> reject Unknown
+      -> Done
+    }
+  }
+  otherwise reject Unavailable
+}
+invariant Unique { in Two always state.first != state.second }
+contract Once { per case at most 1 Ledger.Record }
+contract EarlierStillOpen {
+  in Two on Customer.Accept when event.id == state.first
+  must reject Superseded
+}
+contract LaterStillOpen {
+  in Two on Customer.Accept when event.id != state.first and event.id == state.second
+  must commit Closing(other = state.first) requests exactly [Ledger.Record(id = state.second)]
+}
+contract NoSecondSelection {
+  in Closing | Done on Customer.Accept
+  must reject Unavailable
+}

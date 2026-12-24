@@ -1,5 +1,6 @@
 import Fox.Parser
 import Fox.Pattern
+import Fox.Embedding
 
 /- The search parser is free to use memoization and backtracking. Its output
    must independently match the local grammar at every branch and cover the
@@ -47,9 +48,8 @@ private def scan (line : Nat) : Nat → List Nat → List (List Nat × Nat)
       let x := lexeme c cs
       (x,line) :: scan line f (cs.drop (x.length-1))
 
-private def tokenLines (lines : List String) :=
-  lines.zipIdx.flatMap fun (s,i) =>
-    let cs := bytes s
+private def scanLines (lines : List (List Nat)) :=
+  lines.zipIdx.flatMap fun (cs,i) =>
     if cs.contains 10 then [([],0)] else scan (i+1) cs.length cs
 
 private structure Tree where
@@ -58,8 +58,8 @@ private structure Tree where
   leaves : List (List Nat × Nat)
   valid : Bool
 
-private def symbol (s : String) : String :=
-  if literals.contains s then "'" ++ s ++ "'" else
+private def symbol (s : String) (literal : Bool) : String :=
+  if literal then "'" ++ s ++ "'" else
   let cs := bytes s
   let c := cs.head?.getD 0
   if letter c then (if c <= 90 then "NAME" else "ID")
@@ -71,38 +71,48 @@ private def symbol (s : String) : String :=
 
 private def inspect (kind : String) (line : Nat) (parts : List Tree) : Tree :=
   match parts with
-  | [] => ⟨symbol kind,line,[(bytes kind,line)],!kind.isEmpty && line > 0⟩
+  | [] => ⟨symbol kind (isLiteral kind),line,[(bytes kind,line)],!kind.isEmpty && line > 0⟩
   | first :: _ =>
     let ok := (rules.lookup kind).any fun r =>
       (matchSymbols r (parts.map Tree.symbol)).any List.isEmpty
     ⟨kind,line,parts.flatMap Tree.leaves,line == first.line && parts.all Tree.valid && ok⟩
 
-def accepts (lines : List String) (n : Node) : Bool :=
+private def acceptsBytes (lines : List (List Nat)) (n : Node) : Bool :=
   let t := Node.fold inspect n
   ["library","unit","flow","migration"].contains t.symbol && t.valid &&
-    tokenLines lines == t.leaves
+    scanLines lines == t.leaves
 
-def acceptsFiles : List (List String) → List Node → Bool
+def accepts (lines : List String) (n : Node) : Bool :=
+  acceptsBytes (lines.map bytes) n
+
+-- The certificate has already proved that the snapshot contains exactly
+-- these bytes. Reuse that equality while checking the entire token stream.
+def acceptsChunks : List (List (List Nat)) → List Node → Bool
   | [], [] => true
-  | ls :: rest, t :: ts => accepts ls t && acceptsFiles rest ts
+  | ls :: rest, t :: ts => acceptsBytes ls t && acceptsChunks rest ts
   | _, _ => false
+
+def acceptsFiles (ls : List (List String)) (ts : List Node) : Bool :=
+  acceptsChunks (Embedding.chunks ls) ts
 
 theorem files_valid {ls ts} (ok : acceptsFiles ls ts) :
     ls.length = ts.length ∧ ∀ x ∈ ls.zip ts, accepts x.1 x.2 = true := by
   induction ls generalizing ts with
-  | nil => cases ts <;> simp_all [acceptsFiles]
+  | nil => cases ts <;> simp_all [acceptsFiles, Embedding.chunks, acceptsChunks]
   | cons l ls ih =>
     cases ts with
     | nil => contradiction
     | cons t ts =>
-      rw [acceptsFiles,Bool.and_eq_true] at ok
+      change (accepts l t && acceptsFiles ls ts) = true at ok
+      rw [Bool.and_eq_true] at ok
       obtain ⟨len,tail⟩ := ih ok.2
       simp [len,ok.1]
       exact fun a b => tail (a,b)
 
 -- Declarative derivations use the language of each production. In
 -- particular no search fuel or list of unmatched suffixes occurs here.
-def category (n : Node) := if n.parts.isEmpty then symbol n.kind else n.kind
+def category (n : Node) :=
+  if n.parts.isEmpty then symbol n.kind (literals.contains n.kind) else n.kind
 
 inductive Derived : Node → Prop where
   | leaf {s line} : s ≠ "" → 0 < line → Derived (.mk s line #[])
@@ -116,7 +126,7 @@ def frontier : Node → List (List Nat × Nat) :=
 
 def Derivation (lines : List String) (n : Node) :=
   category n ∈ ["library","unit","flow","migration"] ∧
-  Derived n ∧ tokenLines lines = frontier n
+  Derived n ∧ scanLines (lines.map bytes) = frontier n
 
 private theorem folded {α} (f : String → Nat → List α → α) (ns : List Node) :
     Node.foldList f ns = ns.map (Node.fold f) := by
@@ -135,7 +145,7 @@ private theorem inspected (n : Node) :
     change ∀ n ∈ ns, Good n at ih
     cases ns with
     | nil =>
-      simp [Good,category,frontier,Node.fold,folded,inspect,Node.kind,Node.line,Node.parts]
+      simp [Good,category,frontier,Node.fold,folded,inspect,isLiteral_eq,Node.kind,Node.line,Node.parts]
       exact fun name pos => .leaf (by intro eq; subst k; contradiction) pos
     | cons first rest =>
       have lines := (ih first (by simp)).2.1
@@ -164,7 +174,7 @@ private theorem inspected (n : Node) :
 
 theorem derives {ls n} (ok : accepts ls n) : Derivation ls n := by
   obtain ⟨sym,_,leaves,valid⟩ := inspected n
-  simp only [accepts,Bool.and_eq_true,List.contains_iff_mem,beq_iff_eq,sym,leaves] at ok
+  simp only [accepts,acceptsBytes,Bool.and_eq_true,List.contains_iff_mem,beq_iff_eq,sym,leaves] at ok
   exact ⟨ok.1.1,valid ok.1.2,ok.2⟩
 
 def DerivedFiles (ls : List (List String)) (ts : List Node) :=

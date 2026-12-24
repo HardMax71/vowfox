@@ -4,6 +4,8 @@ open Fox
 private def version := "Vowfox v0.0.1-alpha"
 
 private def usage := "./vow (parse|check|prove) [--out DIR] FILE.vow ...
+./vow migrate BEFORE.vow MAP.vow AFTER.vow
+./vow replay [--out DIR] FILE.vow MAP.json LOG.jsonl
 ./vow generate --out DIR FILE.vow
 ./vow extract [--against FILE.vow] FILE.lean"
 
@@ -24,7 +26,7 @@ private def runFile (mode file : String) (out : Option System.FilePath) : IO UIn
   let dir := (System.FilePath.mk file).parent.getD "."
   let prove := mode == "prove"
   let doc ← IO.ofExcept (Parser.parse source)
-  if doc.kind == "migration" then throw <| IO.userError "unsupported migration verification"
+  if doc.kind == "migration" then throw <| IO.userError "unsupported standalone migration, use ./vow migrate BEFORE.vow MAP.vow AFTER.vow"
   if doc.kind == "library" then throw <| IO.userError "check a process that imports this library"
   if let some dest := out then
     let stem := if doc.kind == "flow" then doc.word 1 ++ "-Flow" else (doc.arg 1).text.replace "." "_"
@@ -58,13 +60,21 @@ private def runFile (mode file : String) (out : Option System.FilePath) : IO UIn
 
 private def failure (file : String) (e : IO.Error) : IO UInt32 := do
   let status := Review.failureStatus e.toString
-  IO.eprintln s!"{file}  {status}  {e}"
+  let detail := if status == "inconclusive" then (e.toString.dropPrefix "inconclusive: ").toString
+                else e.toString
+  IO.eprintln s!"{file}  {status}  {detail}"
   return if status == "inconclusive" then 3 else 1
 
 def main (args : List String) : IO UInt32 := do
   if args == ["--version"] then IO.println version; return 0
   if args == ["--help"] then IO.println usage; return 0
   let mode :: rest := args | IO.eprintln usage; return 2
+  if mode == "migrate" then
+    let [oldFile,mapFile,newFile] := rest | IO.eprintln usage; return 2
+    try
+      Migration.run oldFile mapFile newFile
+      return 0
+    catch e => return ← failure mapFile e
   if mode == "extract" then
     let (against, files) := match rest with
       | ["--against", src, file] => (some src, [file])
@@ -79,6 +89,10 @@ def main (args : List String) : IO UInt32 := do
   let (out, files) := match rest with
     | "--out" :: dir :: files => (some (System.FilePath.mk dir), files)
     | _ => (none, rest)
+  if mode == "replay" then
+    let [file,config,log] := files | IO.eprintln usage; return 2
+    try return ← Recorded.run file config log out
+    catch e => return ← failure file e
   if !["parse","check","prove","generate"].contains mode || files.isEmpty ||
       (mode == "parse" && out.isSome) || (mode == "generate" && (out.isNone || files.length != 1)) then
     IO.eprintln usage

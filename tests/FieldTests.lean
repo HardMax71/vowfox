@@ -1,0 +1,192 @@
+import Fox
+
+open Fox
+
+private def expectField (p : Bool) (why : String) : IO Unit := do
+  unless p do throw <| IO.userError why
+
+private def problem (x : Check α) (word : String) : IO Unit := do
+  let .error e := x | throw <| IO.userError s!"expected {word}"
+  expectField (e.contains word) s!"expected {word}, got {e}"
+
+private def recordedTests : IO Unit := do
+  for (name,matchesCount,deviations,groups,retries) in
+      [("loans",2932,843,1,0),("invoices",168163,17,2,0),("orders",1,1,1,1)] do
+    let path := s!"examples/replay/{name}"
+    let m ← IO.ofExcept (Snapshot.compile ⟨← readSource (path ++ ".vow"),[]⟩)
+    let cfg ← IO.ofExcept (Lean.Json.parse (← readSource (path ++ ".json")) >>= Lean.fromJson?)
+    let r ← Recorded.collect m cfg (path ++ ".jsonl")
+    expectField (r.matched == matchesCount && r.deviations == deviations && r.skipped == 0 &&
+      r.reasons.length == groups && r.retries == retries) s!"misclassified {name}"
+    if name == "orders" then
+      let e : Recorded.Entry := ⟨1,"paid",Lean.Json.mkObj [("order",.str "A")],some "send"⟩
+      let trace : Recorded.Trace := ⟨"A",#[e,e],1⟩
+      problem (Recorded.observe m {cfg with ties := "exclude"} trace) "tied"
+      problem (Recorded.observe m cfg {trace with events := #[{e with name := "unknown"}]}) "unmapped"
+      let wrong ← IO.ofExcept (Recorded.observe m cfg {trace with key := "B"})
+      expectField (wrong.mismatch.any (·.contains "case key")) "case ownership"
+      let conflict ← IO.ofExcept (Recorded.observe m {cfg with caseField := none}
+        {trace with events := #[e,{e with fields := Lean.Json.mkObj [("order",.str "B")]}]})
+      expectField (conflict.mismatch.any (·.contains "reused")) "delivery content changed"
+      IO.FS.withTempDir fun dir => do
+        let code ← Recorded.run (path ++ ".vow") (path ++ ".json") (path ++ ".jsonl") (some dir)
+        let copy ← analyze (← readSource (dir / "Orders_Shipping.replay.vow"))
+        expectField (code == 1 && copy.examples == 1) "replay exported a mismatch or retry"
+
+private def timerTests : IO Unit := do
+  let deadline ← analyze (← readSource "examples/deadline.vow")
+  expectField (deadline.examples == 1) "retry lost original deadline"
+  let src ← readSource "examples/support.vow"
+  let m ← IO.ofExcept (Snapshot.compile ⟨src,[]⟩)
+  let cfg : Recorded.Config := ⟨"ordered","exclude",#[
+    ⟨"open","Customer.Ask","commit"⟩,⟨"wait","wake","idle"⟩,
+    ⟨"answer","Agent.Confident","reject OutOfOrder"⟩],some "ticket"⟩
+  let trace : Recorded.Trace := ⟨"T",#[
+    ⟨0,"open",Lean.Json.mkObj [("ticket",.str "T")],none⟩,
+    ⟨300000,"wait",Lean.Json.mkObj [],none⟩,
+    ⟨300001,"answer",Lean.Json.mkObj [("answer",.str "a")],none⟩],1⟩
+  let r ← IO.ofExcept (Recorded.observe m cfg trace)
+  expectField (r.mismatch.isNone && r.steps.length == 3 &&
+    r.steps.getLast!.contains "then reject OutOfOrder") "lost expiry or required a key on a wake"
+  let (_,app) ← IO.ofExcept (Application.emit src)
+  let changed := app.replace "some 300000" "some 300001"
+  problem (Application.extract changed (some src)) "timer mismatch"
+  IO.FS.withTempDir fun dir => do
+    let file := dir / "Timer.lean"
+    IO.FS.writeFile file (app ++ "
+open App_Support_Triage
+example : runTimed (.S_WaitingForAI 1) 300000 none = some [] := by rfl
+example : runTimed (.S_WaitingForAI 1) 300000 (some (.E_Agent_Confident 2)) =
+    some [.commit (.S_ReplyRequested 1) [.W_Outbox_Reply 1 2]] := by rfl
+example : runTimed (.S_WaitingForAI 1) 300001 (some (.E_Agent_Confident 2)) =
+    some [.commit (.S_WaitingForHuman 1) [.W_ReviewQueue_Assign 1],.reject \"OutOfOrder\"] := by rfl
+example : runTimed (.S_WaitingForAI 1) 300001 (some .E_after) = none := by rfl
+")
+    kernelCheck file
+    let path ← Application.write dir (← readSource "examples/upgrade/before.vow")
+    let timer ← readSource (dir / path)
+    let changed := timer.replace "some 300000" "some 300001"
+    IO.FS.writeFile (dir / path) changed
+    let cert := dir / "App_Orders_Pending.proof.lean"
+    let text ← readSource cert
+    IO.FS.writeFile cert ((text.replace timer changed).replace (reprStr timer) (reprStr changed))
+    try kernelCheck cert
+    catch err =>
+      expectField (err.toString.contains "rfl") s!"wrong timer proof failure {err}"
+      return
+    throw <| IO.userError "altered timer certified"
+
+private def approvalTests : IO Unit := do
+  let src ← readSource "examples/approvals.vow"
+  let shared := src.replace "key Proposal\nkey Person\ntype Roster = set[Person,3]"
+    "import People.Types { User as Person, Group as Roster } key Proposal"
+  discard <| IO.ofExcept (Snapshot.compile ⟨shared,["library People.Types key User type Group = set[User,3]"]⟩)
+  let verified ← analyze src
+  let m := verified.program
+  let vote := fun key => Record.mk "Review.Vote" [("who",.num key)]
+  let step := fun s e => IO.ofExcept (decideStep m s e)
+  let .commit voting _ ← step ⟨"fresh",[]⟩
+      ⟨"Desk.Open",[("first",.num 1),("second",.num 2),("third",.num 3)]⟩
+    | throw <| IO.userError "valid roster refused"
+  let .commit once [] ← step voting (vote 1) | throw <| IO.userError "first vote"
+  expectField ((← step once (vote 1)) == .reject "AlreadyVoted") "counted a duplicate"
+  expectField ((← step once (vote 4)) == .reject "Ineligible") "unlisted voter"
+  let .commit reset [] ← step once ⟨"Review.Withdraw",[("who",.num 1)]⟩
+    | throw <| IO.userError "withdrawal failed"
+  let .commit second [] ← step reset (vote 2) | throw <| IO.userError "withdrawal ignored"
+  let .commit final [request] ← step second (vote 3) | throw <| IO.userError "two votes"
+  expectField (final.tag == "Approved" && request.tag == "Decisions.Approve") "approval"
+  problem (Application.normalize (src.replace "Person,3" "Person,0")) "capacity"
+  problem (Application.normalize (src.replace "Person,3" "Proposal,3")) "wrong type"
+  discard <| IO.ofExcept (Application.emit src)
+  let setOps ← analyze "module People.Panel key Meeting key Person type Team = set[Person,3]
+    source Desk = Add(who: Person) | Remove(who: Person)
+    process Panel by Meeting {
+      state Open(team: Team)
+      start Desk.Add(who) -> Open(team = members(who))
+      in Open {
+        on Desk.Add(who) {
+          require size(state.team) < 3 or contains(state.team, who) else -> reject Full
+          -> Open(team = insert(state.team, who))
+        }
+        on Desk.Remove(who) -> Open(team = remove(state.team, who))
+      }
+      otherwise reject Closed
+    }
+    contract Idempotent {
+      in Open on Desk.Add when contains(state.team, event.who)
+      must commit Open(team = state.team) requests exactly []
+    }
+    contract RemoveMember within valid {
+      in Open on Desk.Remove
+      must commit to Open ensuring not contains(next.team, event.who) requests exactly []
+    }"
+  expectField (setOps.findings.all Finding.matches) "failed set operations"
+  let billing ← readSource "examples/billing.vow"
+  let bills ← analyze billing
+  expectField (bills.examples == 1) "invoice examples"
+  for bad in [billing.replace "members(id)" "members(id,id)",
+      billing.replace "when size(state.seen) == 2 -> reject Full" "when size(state.seen) == 0 -> reject Full"] do
+    let test ← IO.ofExcept (Snapshot.compile ⟨bad,[]⟩)
+    let findings ← solve (obligations test)
+    expectField (findings.any (!·.matches)) "unsafe set update passed"
+
+private def migrationTests : IO Unit := do
+  let load := fun name => readSource s!"examples/upgrade/{name}.vow"
+  let before ← IO.ofExcept (Parser.parse (← load "before"))
+  let map ← IO.ofExcept (Parser.parse (← load "map"))
+  let src ← load "after"
+  let check := fun s => Parser.parse s >>= Migration.check before map
+  discard <| IO.ofExcept (check src)
+  for change in [src.replace "5min" "6min",src.replace " emit Queue.Send(job)" "",
+      src.replace "matching job else -> reject OldAttempt" ""] do
+    problem (check change) "beyond a state rename"
+
+private def searchTests : IO Unit := do
+  let qs := #[Query.mk "first" .yes true, Query.mk "opposite" .yes false, Query.mk "last" .no false]
+  let (unique,slots) := groupQueries qs
+  let findings ← solve qs
+  expectField (unique.size == 2 && slots == #[0,0,1] && findings.map Finding.query == qs &&
+      findings.map Finding.matches == #[true,false,true]) "lost solver obligation"
+  expectField (!Graph.check 0 (fun _ => .ok [0]) [0] [[]]) "missing successor"
+  let buttons ← analyze "module Review.Path
+    key File
+    type Count = Int[0..9]
+    source Desk = Submit | Next | Alternative | Publish
+    process Draft by File {
+      state Working(count: Count) | Done
+      start Desk.Submit -> Working(count = 0)
+      in Working(count) {
+        on Desk.Next when count < 9 -> Working(count = count + 1) else -> reject End
+        on Desk.Alternative when count < 9 -> Working(count = count + 1) else -> reject End
+        on Desk.Publish when count == 9 -> Done else -> reject Early
+      }
+      otherwise reject Closed
+    }
+    cover Published { in Working on Desk.Publish yields commit to Done requests exactly [] }"
+  expectField (buttons.paths == 11 && buttons.covers.length == 1) "duplicate symbolic paths"
+  IO.FS.withTempDir fun dir => do
+    IO.FS.writeFile (dir / "job.vow") "module Desk.Work key Job source Desk = Finish
+      process Work by Job { state Done start Desk.Finish -> Done otherwise reject Closed }"
+    discard <| Flow.analyze dir "flow Workers { use Desk.Work as Worker finish Done
+      accept Worker.Desk.Finish check 8 cases always(possible(finished)) }"
+  let flow := "flow Review {
+    use Support.Triage as A finish ReplyRequested
+    use Support.Triage as B finish ReplyRequested
+    accept A.Customer.Ask
+    check possible(A.WaitingForHuman) }"
+  discard <| Flow.analyze "examples" flow
+  try discard <| Flow.analyze "examples" (flow.replace "check" "accept B.Customer.Ask check")
+  catch e =>
+    expectField (e.toString.contains "limit 2048" && e.toString.contains "timer roles")
+      s!"lost independent timer {e}"
+    return
+  throw <| IO.userError "ignored a competing timer"
+
+def fieldTests : IO Unit := do
+  recordedTests
+  approvalTests
+  migrationTests
+  searchTests
+  timerTests
+  IO.println "Recorded cases, bounded sets, migrations, solver groups and generated timers OK"

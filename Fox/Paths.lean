@@ -87,9 +87,12 @@ def explorePaths {M : Type → Type} [Monad M] [MonadExcept String M]
         throw (msg ++ detail p ((incoming[j]?.map Finding.values).getD []))
       need := need.filter (· != p.state.tag)
     paths := paths + ps.length
-    let steps := (candidates m ps).map edge
+    let steps := (candidates m searchPolicy ps).map edge
     if paths + steps.length > 2000 || ps.head!.events.length ≥ 16 then
-      throw "inconclusive: symbolic path budget exceeded"
+      let p := ps.head!
+      let atLine := ((m.annotations.find? (fun n => n.kind == "cover" && pendingNames.contains (n.word 1))).map Node.line).getD
+        ((m.annotations.head?.map Node.line).getD 1)
+      throw s!"inconclusive: symbolic path budget exceeded at line {atLine}, depth {p.events.length} (must be < 16), {paths} prefixes + {steps.length} candidates (limit 2000)\n  prefix {p.events}"
     let targets := probes m searchPolicy ps
     let checks := ps.flatMap (safety m searchPolicy)
     let queries := (steps ++ targets ++ checks).toArray
@@ -107,7 +110,7 @@ def explorePaths {M : Type → Type} [Monad M] [MonadExcept String M]
     let hits := winners m searchPolicy ps b
     pendingNames := pendingNames.filter (!hits.contains ·)
     incoming := (results.extract 0 steps.length).filter Finding.sat
-    ps := frontier m ps b
+    ps := frontier m searchPolicy ps b
   if pol.edits && (!pendingNames.isEmpty || !need.isEmpty) then
     throw "inconclusive: missing witness without undo or journal adjustments"
   for n in pendingNames do throw s!"unreachable cover {n}"

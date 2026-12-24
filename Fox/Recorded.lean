@@ -1,0 +1,281 @@
+import Fox.Check
+import Fox.Generate
+import Lean.Data.Json
+
+/- The importer is diagnostic. Its successful examples are plain Fox and
+   must pass the ordinary checker before they can be used as evidence. -/
+namespace Fox.Recorded
+open Lean (Json FromJson fromJson?)
+
+structure Mapping where
+  label : String
+  port : String
+  expect : String := "commit"
+  deriving Inhabited
+
+structure Config where
+  ties : String
+  missing : String
+  events : Array Mapping
+  caseField : Option String := none
+
+structure Entry where
+  atMs : Nat
+  name : String
+  fields : Json := Json.mkObj []
+  delivery : Option String := none
+  deriving Inhabited
+
+structure Trace where
+  key : String
+  events : Array Entry
+  weight : Nat := 1
+
+
+private def fieldsOnly (j : Json) (names : List String) : Check Unit := do
+  for (k,_) in (← j.getObj?).toList do
+    unless names.contains k do throw s!"unexpected field {k}"
+
+private def readAs [FromJson α] (j : Json) (k : String) : Check α := do
+  fromJson? (← j.getObjVal? k)
+
+private def fallback [FromJson α] (j : Json) (k : String) (defaultValue : α) : Check α := do
+  if (← j.getObj?).contains k then readAs j k else pure defaultValue
+
+instance : FromJson Mapping where
+  fromJson? j := do
+    fieldsOnly j ["label","port","expect"]
+    return ⟨← readAs j "label", ← readAs j "port", ← fallback j "expect" "commit"⟩
+
+instance : FromJson Config where
+  fromJson? j := do
+    fieldsOnly j ["ties","missing","events","caseField"]
+    return ⟨← readAs j "ties", ← readAs j "missing", ← readAs j "events",
+      ← fallback j "caseField" none⟩
+
+instance : FromJson Entry where
+  fromJson? j := do
+    fieldsOnly j ["atMs","name","fields","delivery"]
+    return ⟨← readAs j "atMs", ← readAs j "name", ← fallback j "fields" (Json.mkObj []),
+      ← fallback j "delivery" none⟩
+
+instance : FromJson Trace where
+  fromJson? j := do
+    fieldsOnly j ["key","events","weight"]
+    return ⟨← readAs j "key", ← readAs j "events", ← fallback j "weight" 1⟩
+
+def validate (m : Program) (cfg : Config) : Check Unit := do
+  unless ["ordered","exclude"].contains cfg.ties do throw "ties must be ordered or exclude"
+  unless ["error","exclude"].contains cfg.missing do throw "missing must be error or exclude"
+  if m.annotations.any (fun n => ["journal","undo"].contains n.kind) then
+    throw "unsupported replay of journals or undo"
+  if let some f := cfg.caseField then
+    unless (m.fixed.lookup f).bind (fun t => m.types.lookup t) == some .key do
+      throw "caseField must name a fixed key"
+  if cfg.events.isEmpty then throw "missing event mappings"
+  let mut labels := []
+  for rule in cfg.events do
+    if rule.label.isEmpty || labels.contains rule.label then throw s!"empty or duplicate label {rule.label}"
+    labels := rule.label :: labels
+    unless (m.events.lookup rule.port).isSome || rule.port == "wake" do
+      throw s!"unknown mapped port {rule.port}"
+    unless rule.expect == "commit" || (rule.port == "wake" && rule.expect == "idle") ||
+        ((m.states.lookup rule.expect).isSome && rule.expect != "fresh") ||
+        (rule.expect.startsWith "reject " && rule.port != "wake" &&
+          m.routes.any (fun r => r.event == rule.port && r.rules.any (fun b =>
+            match b.result with
+            | .reject code => rule.expect == "reject " ++ code
+            | _ => false))) do throw s!"unknown outcome {rule.expect}"
+
+private abbrev Keys := List (Int × String)
+
+private def message (m : Program) (keys : Keys) (rule : Mapping) (raw : Json) :
+    Check (Record × Keys) := do
+  let fields := (m.events.lookup rule.port).getD []
+  let obj ← raw.getObj?
+  unless obj.size == fields.length do throw s!"wrong fields for {rule.port}"
+  let mut args := []
+  let mut seen := keys
+  for (field,ty) in fields do
+    let x ← raw.getObjVal? field
+    let d := (m.types.lookup ty).get!
+    let v ← match d with
+      | .key => do
+        let text ← x.getStr?
+        unless !text.isEmpty && text.toList.all (fun c => c.isAlphanum || "_@.-".toList.contains c) do
+          throw s!"invalid key in {rule.port}.{field}"
+        let quoted := "\"" ++ text ++ "\""
+        let id := keyValue quoted
+        seen := (id,quoted) :: seen
+        pure id
+      | _ => Int.ofNat <$> x.getNat?
+    unless (d.bounds (.num v)).holds [] do throw s!"out of domain {rule.port}.{field}"
+    args := args ++ [(field,Expr.num v)]
+  return (⟨rule.port,args⟩,seen)
+
+private def render (m : Program) (keys : Keys) (schema : Schema) (r : Record) : String := Id.run do
+  let fs := (schema.lookup r.tag).getD []
+  let args := r.fields.map fun (name,x) =>
+    let v := x.val []
+    let value := match (fs.lookup name).bind (fun t => m.types.lookup t) with
+      | some .key => (keys.lookup v).getD "unknownKey"
+      | some .instant => s!"{v}ms"
+      | _ => toString v
+    name ++ " = " ++ value
+  return r.tag ++ if args.isEmpty then "" else "(" ++ String.intercalate ", " args ++ ")"
+
+private def describe (m : Program) (keys : Keys) : Answer → String
+  | .reject reason => "reject " ++ reason
+  | .commit s ws => render m keys m.states s ++
+      String.join (ws.map fun w => " emit " ++ render m keys m.sinks w)
+
+private def outcome : Answer → String
+  | .reject name => "reject " ++ name
+  | .commit s _ => s.tag
+
+structure Observation where
+  steps : List String := []
+  mismatch : Option String := none
+  retries : Nat := 0
+  deriving Inhabited
+
+def observe (m : Program) (cfg : Config) (trace : Trace) : Check Observation := do
+  if trace.events.isEmpty then throw "missing events"
+  let mut prev := none
+  let mut fields := []
+  let mut keys := []
+  let mut deliveries : Table (Record × String) := []
+  let mut retries := 0
+  -- Validate the complete projection before attributing a process deviation.
+  for row in trace.events do
+    if let some time := prev then
+      if row.atMs < time then throw "events out of order"
+      if cfg.ties == "exclude" && row.atMs == time then throw "tied timestamps"
+    prev := some row.atMs
+    let some rule := cfg.events.find? (·.label == row.name) | throw s!"unmapped event {row.name}"
+    let (e,seen) ← message m keys rule row.fields
+    keys := seen
+    if let some id := row.delivery then
+      if id == "" || rule.port == "wake" then throw "invalid delivery ID"
+    fields := (row,rule,e) :: fields
+  let mut state : Record := {tag := "fresh"}
+  let mut entered := 0
+  let mut steps := []
+  for (row,rule,e) in fields.reverse do
+    let now := row.atMs
+    let prefixLine := s!"  at {now}ms {render m keys m.events e}"
+    if let some field := cfg.caseField then
+      if (e.fields.lookup field).isSome then
+        if (← row.fields.getObjVal? field) != .str trace.key then
+          return ⟨(prefixLine :: steps).reverse,
+            some s!"{state.tag} / {rule.port}, {field} disagrees with case key",retries⟩
+    if let some id := row.delivery then
+      if let some old := deliveries.lookup id then
+        if old != (e,rule.expect) then
+          return ⟨(prefixLine :: steps).reverse,
+            some s!"{state.tag} / {rule.port}, delivery ID reused with different content",retries⟩
+        retries := retries + 1
+        continue
+      deliveries := (id,e,rule.expect) :: deliveries
+    let mut before := ""
+    let mut observed := "idle"
+    if (m.timers.lookup state.tag).any (now - entered > ·) then
+      let d ← decideStep m state {tag := "after"}
+      observed := outcome d
+      state := d.after state
+      entered := now
+      before := describe m keys d
+    let stage := state.tag
+    let mut result := if before.isEmpty then "idle" else before
+    if e.tag != "wake" then
+      let d ← decideStep m state e
+      observed := outcome d
+      result := (if before.isEmpty then "" else before ++ " then ") ++ describe m keys d
+      state := d.after state
+      if state.tag != stage then entered := now
+    let line := s!"{prefixLine} -> {result}"
+    steps := line :: steps
+    if rule.expect != observed && !(rule.expect == "commit" && observed != "idle" &&
+        !observed.startsWith "reject ") then
+      return ⟨steps.reverse,some s!"{stage} / {e.tag}, expected {rule.expect}, observed {observed}",retries⟩
+  return ⟨steps.reverse,none,retries⟩
+
+structure Summary where
+  matched : Nat := 0
+  deviations : Nat := 0
+  skipped : Nat := 0
+  retries : Nat := 0
+  reasons : Table (Nat × List String) := []
+  examples : Array String := #[]
+  deriving Inhabited
+
+private def count (s : Summary) (label : String) (weight : Nat) (path : List String) : Summary :=
+  let (n,witness) := (s.reasons.lookup label).getD (0,path)
+  let shortest := if path.length < witness.length then path else witness
+  {s with reasons := (label,n+weight,shortest) :: s.reasons.filter (·.1 != label)}
+
+def collect (m : Program) (cfg : Config) (file : System.FilePath) : IO Summary := do
+  IO.ofExcept (validate m cfg)
+  let mut totals : Summary := {}
+  let mut seen : Std.HashSet String := {}
+  let mut samples : Std.HashSet String := {}
+  let mut n := 0
+  let stream ← IO.FS.Handle.mk file .read
+  repeat
+    let row ← stream.getLine
+    if row.isEmpty then break
+    n := n+1
+    let trace : Trace ← IO.ofExcept ((Json.parse row >>= fromJson?).mapError fun msg => s!"log line {n}: {msg}")
+    if trace.key.isEmpty || seen.contains trace.key || trace.weight == 0 then
+      throw <| IO.userError s!"log line {n}: duplicate or empty case key, or zero weight"
+    seen := seen.insert trace.key
+    let weight := trace.weight
+    match observe m cfg trace with
+    | .error msg =>
+      if cfg.missing == "error" && msg != "tied timestamps" then
+        throw <| IO.userError s!"log line {n}: {msg}"
+      totals := count {totals with skipped := totals.skipped + weight} ("excluded " ++ msg) weight []
+    | .ok r =>
+      totals := {totals with retries := totals.retries + weight * r.retries}
+      if let some reason := r.mismatch then
+        totals := count {totals with deviations := totals.deviations + weight} reason weight r.steps
+      else
+        totals := {totals with matched := totals.matched + weight}
+        let sample := String.intercalate "\n" r.steps
+        if !samples.contains sample then
+          samples := samples.insert sample
+          totals := {totals with examples := totals.examples.push sample}
+  return totals
+
+def run (file config log : System.FilePath) (dir : Option System.FilePath) : IO UInt32 := do
+  let src ← readSource file
+  let snapshot ← loadSnapshot (file.parent.getD ".") src
+  let checked ← analyzeSnapshot snapshot
+  let cfg ← IO.ofExcept (Json.parse (← readSource config) >>= fromJson?)
+  let s ← collect checked.program cfg log
+  IO.println s!"{s.matched} matched, {s.deviations} disagreed, {s.skipped} excluded, {s.retries} duplicate deliveries"
+  for (reason,n,steps) in s.reasons do
+    IO.println s!"{n} × {reason}"
+    for line in steps do IO.println line
+  if let some out := dir.filter (fun _ => !s.examples.isEmpty) then
+    let fixtures := s.examples.mapIdx fun i lines =>
+      "example Recorded" ++ toString (i+1) ++ " {\n" ++ lines ++ "\n}\n"
+    let (raw,libs) ← IO.ofExcept snapshot.trees
+    let containsSets := (raw :: libs).any fun tree => (tree.all "declaration").any fun d =>
+      d.has "domain" && (d.one "domain").word 0 == "set"
+    let base ← if containsSets then do
+        let (tree,_) ← IO.ofExcept snapshot.resolve
+        IO.ofExcept (Generate.normalize tree checked.program)
+      else pure src
+    let text := base ++ "\n" ++ String.intercalate "\n" fixtures.toList
+    let compiled ← IO.ofExcept (Snapshot.compile {snapshot with source := text})
+    discard <| IO.ofExcept (do (← plan compiled).traces compiled)
+    IO.FS.createDirAll out
+    let dest := out / (checked.program.name.replace "." "_" ++ ".replay.vow")
+    if ← dest.pathExists then throw <| IO.userError s!"refusing to overwrite {dest}"
+    IO.FS.writeFile dest text
+    IO.println s!"{fixtures.size} distinct matching examples in {dest}"
+  if s.deviations > 0 then return 1
+  if s.matched == 0 then throw <| IO.userError "inconclusive: no cases compared"
+  return 0
+end Fox.Recorded

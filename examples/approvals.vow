@@ -1,0 +1,49 @@
+module People.Approvals
+key Proposal
+key Person
+type Roster = set[Person,3]
+type Voters = set[Person,2]
+
+source Desk = Open(first: Person, second: Person, third: Person)
+source Review = Vote(who: Person) | Withdraw(who: Person)
+sink Decisions = Approve
+
+process Approvals by Proposal {
+  state Voting(roster: Roster, votes: Voters) | Approved
+
+  start Desk.Open(first, second, third) {
+    require first != second and first != third and second != third else -> reject BadRoster
+    -> Voting(roster = members(first, second, third), votes = empty(first))
+  }
+
+  in Voting {
+    on Review.Vote(who) {
+      require contains(state.roster, who) else -> reject Ineligible
+      when contains(state.votes, who) -> reject AlreadyVoted
+      when size(state.votes) == 0
+        -> Voting(roster = state.roster, votes = insert(state.votes, who))
+      else -> Approved emit Decisions.Approve
+    }
+    on Review.Withdraw(who) ->
+      Voting(roster = state.roster, votes = remove(state.votes, who))
+  }
+  otherwise reject Closed
+}
+
+invariant FullRoster { in Voting always size(state.roster) == 3 }
+invariant AwaitingSecond { in Voting always size(state.votes) <= 1 }
+contract ApproveOnce { per case at most 1 Decisions.Approve }
+contract DistinctVoters {
+  in Voting on Review.Vote when contains(state.votes, event.who)
+    and contains(state.roster, event.who)
+  must reject AlreadyVoted
+}
+contract EligibleOnly {
+  in Voting on Review.Vote when not contains(state.roster, event.who)
+  must reject Ineligible
+}
+contract SecondApproval {
+  in Voting on Review.Vote when size(state.votes) == 1
+    and contains(state.roster, event.who) and not contains(state.votes, event.who)
+  must commit Approved requests exactly [Decisions.Approve]
+}

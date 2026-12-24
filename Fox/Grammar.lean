@@ -18,6 +18,20 @@ namespace Grammar
 
 abbrev Table := List (String × Pattern) × List String
 
+-- Kernel reduction of String.toList decodes UTF-8 one character at a time.
+-- Try the common ASCII case and check the round trip before using it.
+def chars (s : String) : List Char :=
+  let cs := s.toUTF8.data.toList.map (fun b => Char.ofNat b.toNat)
+  if String.ofList cs == s then cs else s.toList
+
+theorem chars_eq (s : String) : chars s = s.toList := by
+  unfold chars
+  dsimp only
+  split
+  · rename_i h
+    simpa using congrArg String.toList (beq_iff_eq.mp h)
+  · rfl
+
 def scan : Nat → List Char → Option (List String)
   | _, [] => some []
   | 0, _ => none
@@ -65,7 +79,7 @@ def readRules (words : List String) : Option Table := do
   let mut literals := []
   for token in words do
     if lhs == "" then
-      if !token.toList.head!.isLower then return ← none
+      if !(chars token).head!.isLower then return ← none
       if (rules.lookup token).isSome then return ← none
       lhs := token
       colon := true
@@ -92,14 +106,16 @@ def readRules (words : List String) : Option Table := do
         lhs := ""
         here := {}
       | name =>
-        if name.toList.head? == some '\'' then
-          literals := String.ofList (name.toList.drop 1).dropLast :: literals
+        if (chars name).head? == some '\'' then
+          literals := String.ofList ((chars name).drop 1).dropLast :: literals
         here := here.term (.sym name)
   if lhs != "" || rules.isEmpty then return ← none
   return (rules.reverse,literals.eraseDups)
 
 def bodyTokens (lines : List String) : Option (List String) := do
-  let chunks ← lines.mapM fun line => scan line.toList.length line.toList
+  let chunks ← lines.mapM fun line =>
+    let cs := chars line
+    scan cs.length cs
   let "grammar" :: "Fox" :: ";" :: body := chunks.flatten | none
   return body
 
@@ -128,10 +144,11 @@ def renderRules (rs : List (String × Pattern)) : Option (List String) := do
 
 def TerminalTable (body : List String) : List String :=
   (body.filterMap fun token =>
-    if token.toList.head? == some '\'' then some (String.ofList (token.toList.drop 1).dropLast)
+    if (chars token).head? == some '\'' then some (String.ofList ((chars token).drop 1).dropLast)
     else none).reverse.eraseDups
 
 
+-- The embedded grammar is also compared to the file by syntaxTests.
 def source := include_str "../spec/Fox.g4"
 
 -- Changes to token classes must be reflected in the two lexers.

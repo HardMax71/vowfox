@@ -35,6 +35,7 @@ Keep names unique within each group of types, ports, states and properties. Cont
 | --- | --- |
 | `key Account` | Copy an identity or test whether two identities are equal. Examples can use a quoted key such as `"customer-42"`. |
 | `type Cents = Int[1..50000]` | Whole amounts from 1 through 50,000 inclusive. Both bounds must be nonnegative and below 2³¹. |
+| `type Voters = set[Person,2]` | Save up to two distinct keys of type `Person` in a state. |
 | `instant Time` | Milliseconds since the Unix epoch, from 0 through 2⁶³ − 1. Copy and compare values such as `9000ms`. |
 
 A price and a count can have the same bounds and still be different types. Give them different names. Two processes that need the same type can import it from a [library](../examples/dispatch/types.vow). An alias keeps the original type's identity. Keep the library and the importing modules in the same directory and import the types used in selected message fields.
@@ -42,6 +43,28 @@ A price and a count can have the same bounds and still be different types. Give 
 Vowfox uses exact integer arithmetic. Use `+`, `-` and multiplication by a nonnegative integer literal. The result must fit the declared range when you save or emit it. An intermediate result can lie outside that range. Write `0` or digits with no leading zero.
 
 Read expressions in this order, starting with the strongest binding. Parentheses and field access come first, then multiplication, addition and subtraction, one comparison, `not`, `and`, `or` and `implies`. Subtraction groups to the left and implication to the right. Comparisons are `==`, `!=`, `<`, `<=`, `>` and `>=`. At least one operand must establish a type. Only numbers and instants have an order.
+
+To choose a value inside a rule, write `(if state.count == 0 then event.first else event.second)`. Both arms must have compatible value types.
+
+## Can one reviewer vote twice?
+
+The [approval process](../examples/approvals.vow) records three eligible people when the proposal opens. It copies that roster on every update. One person can withdraw a vote. Only a different eligible person can supply the second vote.
+
+```fox
+    on Review.Vote(who) {
+      require contains(state.roster, who) else -> reject Ineligible
+      when contains(state.votes, who) -> reject AlreadyVoted
+      when size(state.votes) == 0
+        -> Voting(roster = state.roster, votes = insert(state.votes, who))
+      else -> Approved emit Decisions.Approve
+    }
+```
+
+A set holds between zero and its declared capacity, from 1 to 16. Use a key type for its elements. Declare sets on states and pass individual keys in messages. `members(first, second, third)` requires distinct keys. `empty(first)` uses a key of the right type to fill unused storage. It has size zero.
+
+Use `contains` to test membership and `size` to count members. Inserting a present key or removing an absent one leaves membership unchanged. Handle a full set before admitting a new key. The [invoice process](../examples/billing.vow) refuses a third invoice and accepts two equal amounts with different IDs. Removing that capacity check gives a counterexample.
+
+The [expansion](../Fox/Sets.lean) gives each set a count, numbered key fields and a uniqueness invariant over the occupied slots. For `votes`, reserve `votesCount`, `votesKey1` and `votesKey2`. Local checks reason about symbolic IDs. Recovery and exact record comparisons use the expanded fields in storage order, including padding. To specify just membership, use `ensuring contains(next.votes, event.who)`.
 
 ## Decide which rule applies
 
@@ -170,6 +193,8 @@ example DelayedTimer {
 
 Times in an example are offsets from its start. They can stay the same or increase. An omitted time keeps the previous offset. A wake-up checks the current timer. An early or obsolete wake-up does nothing. The application must persist the entry time and arrange delivery. No rule will wake a silent ticket by itself.
 
+In [Intervention](../examples/intervention.vow), a person can answer during the five minutes as well. The first accepted answer closes the ticket. Later answers are refused. A transition that stays in the same stage keeps its original entry time. Leaving and returning starts a new wait. In [Deadline](../examples/deadline.vow), the second attempt starts four minutes into a five-minute wait. It gets one minute because both attempts use the same stage. For an absolute deadline across several stages, carry an `instant` and compare it with a supplied clock reading. Let the host supply business hours and holidays.
+
 An uncertain reply and a timeout both end the wait. Neither cancels the external job. In [Retry](../examples/retry.vow), the process explicitly asks the agent to stop and checks the attempt number on each reply.
 
 ```fox
@@ -260,6 +285,6 @@ An assertion starts with one fresh case unless you specify a population. `possib
 
 ## What can I use in this alpha?
 
-The [grammar](../spec/Fox.g4) also accepts proposed syntax. You can parse the [pricing files](../examples/rates/before.vow) and [migration](../examples/rates/upgrade.vow). Checking policies, choice matching, tag tests, conditional expressions, Boolean data fields, decimals, optional values, sequences and migrations is outside this alpha. Boolean conditions in rules are supported.
+The [grammar](../spec/Fox.g4) also accepts proposed syntax. You can parse the [pricing files](../examples/rates/before.vow) and [migration](../examples/rates/upgrade.vow). Checking policies, choice matching, tag tests, Boolean data fields, decimals, optional values, sequences and changes to stored payloads is outside this alpha. For a live state rename, use the [migration check](verification.md#rename-a-live-state).
 
 See [what the compiler checks](verification.md) for proof limits and the smaller set of processes that can generate application code.

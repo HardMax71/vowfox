@@ -37,6 +37,12 @@ def Bad (rs : List (Arm A)) (post : A → Prop) : Prop :=
 def Checks (rs : List (Arm A)) (post : A → Prop) :=
   ¬ Missing rs ∧ ¬ Conflict rs ∧ ¬ Bad rs post
 
+-- Most routes have just one arm. Reduce these before unfolding the
+-- postcondition so that it is only ever applied to a concrete answer.
+theorem checks_singleton (r : Arm A) (post : A → Prop) :
+    Checks [r] post ↔ r.enabled ∧ post r.answer := by
+  by_cases h : r.enabled <;> simp [Checks, Missing, Conflict, Bad, h]
+
 -- One enabled occurrence, even if a duplicate would produce the same result.
 inductive Single : List (Arm A) → A → Prop where
   | head {r : Arm A} {rs} : r.enabled → Missing rs → Single (r :: rs) r.answer

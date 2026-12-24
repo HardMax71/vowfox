@@ -58,14 +58,13 @@ class PlaygroundTest(TestCase):
                 self.assertIn("counterexample", response.json["output"])
                 self.assertEqual(response.json["files"], {})
 
-    def test_timer_can_be_checked_but_cannot_be_generated(self):
+    def test_preview_includes_timed_entry_point(self):
         source = (ROOT / "examples/support.vow").read_text()
         check = self.client.post("/api/compile", json={"action": "check", "source": source})
         self.assertEqual(check.status_code, 200, check.json)
         preview = self.client.post("/api/compile", json={"action": "preview", "source": source})
-        self.assertEqual(preview.status_code, 422, preview.json)
-        self.assertIn("unsupported application target", preview.json["output"])
-        self.assertEqual(preview.json["files"], {})
+        self.assertEqual(preview.status_code, 200, preview.json)
+        self.assertIn("def runTimed", preview.json["files"]["App_Support_Triage.lean"])
 
     def test_bounds_and_command_allowlist(self):
         for change, expected in [

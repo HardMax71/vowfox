@@ -48,7 +48,7 @@ private def profileTests : IO Unit := do
   rejects "inconsistent type" (check shared)
   rejects "inconsistent bindings" (check (shared.replace "in A | B" "in A(n) | B(n)" |>.replace "state.n" "n"))
   discard <| IO.ofExcept (check (shared.replace "B(n: Y)" "B(n: X)"))
-  for name in ["budget","printing","support","retry"] do
+  for name in ["budget","printing"] do
     rejects "unsupported application" (Application.emit (← readSource s!"examples/{name}.vow"))
 
 private def snapshotTests : IO Unit := IO.FS.withTempDir fun dir => do
@@ -67,7 +67,7 @@ private def snapshotTests : IO Unit := IO.FS.withTempDir fun dir => do
   requireTest bad "accepted invalid UTF-8"
 
 private def recoverTests : IO Unit := do
-  for name in ["credit","delivery","heartbeat","polling","manufacturing","refund"] do
+  for name in ["credit","delivery","heartbeat","polling","manufacturing","refund","support","retry","intervention"] do
     let s ← readSource s!"examples/{name}.vow"
     let (_,app) ← IO.ofExcept (Application.emit s)
     let recovered ← IO.ofExcept (Extract.recover app)

@@ -1,0 +1,3 @@
+migrate Orders.Pending process Fulfillment {
+  state Waiting -> Submitted
+}

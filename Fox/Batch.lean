@@ -81,8 +81,16 @@ def deadlines (m : Model) (c : Case) : List Nat :=
   c.filterMap fun (a,s) =>
     ((m.roles.lookup a).get!.program.timers.lookup s.state.tag).map (fun d => d+1-s.age)
 
+-- A role starts fresh (which cannot have a timer). Only an external
+-- inlet or a link into the role can deliver its first event.
+def driven (m : Model) (a : String) : Bool :=
+  m.accepts.any (·.1 == a) || m.offers.any (·.1 == a) || m.links.any (·.2.1 == a)
+
+def timedRoles (m : Model) :=
+  m.roles.filter fun (a,r) => !r.program.timers.isEmpty && driven m a
+
 def singleClock (m : Model) (ds : List Nat) :=
-  (m.roles.filter (!·.2.program.timers.isEmpty)).length == 1 && ds.length == 1
+  (timedRoles m).length == 1 && ds.length == 1
 
 def ClockCoverage (m : Model) :=
   ∀ c dt, let ds := deadlines m c
@@ -109,7 +117,7 @@ structure Batch where
   work : List Delivery
   deriving BEq, Inhabited
 
-def batch (m : Model) (pop : Population) (i : Nat) (sampled : Case) (input : Delivery) :
+private def deliverBatch (m : Model) (pop : Population) (i : Nat) (sampled : Case) (input : Delivery) :
     Check (Option Batch) := do
   let expiry := input.2.tag == "after"
   let mut c := sampled
@@ -140,7 +148,7 @@ def batch (m : Model) (pop : Population) (i : Nat) (sampled : Case) (input : Del
         if let some (dest,tag) := m.links.lookup (a ++ "." ++ w.tag) then
           queue := queue ++ [(dest,{w with tag})]
         else work := work ++ [(a,w)]
-  unless queue.isEmpty do throw "inconclusive: internal batch budget"
+  unless queue.isEmpty do throw s!"inconclusive: internal batch budget, 256 deliveries, {queue.length} still pending"
   for forbidden in m.avoid do
     if forbidden.all (fun (a,tag) => (c.lookup a).get!.state.tag == tag) then
       throw s!"forbidden combination {repr forbidden}"
@@ -149,6 +157,16 @@ def batch (m : Model) (pop : Population) (i : Nat) (sampled : Case) (input : Del
     if expiry then throw "capacity blocks expiry"
     return none
   return some ⟨next,work⟩
+
+-- The initial queue item is external unless it is an expiry. A finish
+-- refuses that input independently of the payload. Linked work still goes
+-- through deliverBatch, where delivery to a finish is an error.
+def closedPort (m : Model) (c : Case) (ep : Endpoint) : Bool :=
+  ep.2 != "after" && (m.roles.lookup ep.1).get!.finish.contains (c.lookup ep.1).get!.state.tag
+
+def batch (m : Model) (pop : Population) (i : Nat) (c : Case) (e : Delivery) :
+    Check (Option Batch) :=
+  if closedPort m c (e.1,e.2.tag) then .ok none else deliverBatch m pop i c e
 
 def initial (m : Model) (size : Nat) : Population :=
   Array.replicate size (m.roles.map fun (a,_) => (a,{}))

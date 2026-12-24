@@ -1,0 +1,33 @@
+module Billing.Invoices
+key Account
+key Invoice
+type Bills = set[Invoice,2]
+type Price = Int[1..50000]
+
+source Supplier = Bill(id: Invoice, amount: Price)
+sink Ledger = Post(id: Invoice, amount: Price)
+
+process Invoices by Account {
+  state Open(seen: Bills)
+  start Supplier.Bill(id, amount) -> Open(seen = members(id)) emit Ledger.Post(id, amount)
+  in Open {
+    on Supplier.Bill(id, amount) {
+      require not contains(state.seen, id) else -> reject Duplicate
+      when size(state.seen) == 2 -> reject Full
+      else -> Open(seen = insert(state.seen, id)) emit Ledger.Post(id, amount)
+    }
+  }
+  otherwise reject Closed
+}
+
+contract OneEntryPerInvoice {
+  in Open on Supplier.Bill when contains(state.seen, event.id)
+  must reject Duplicate
+}
+
+example EqualBills {
+  Supplier.Bill(id = "a", amount = 100) -> Open(seen = members("a")) emit Ledger.Post(id = "a", amount = 100)
+  Supplier.Bill(id = "a", amount = 100) -> reject Duplicate
+  Supplier.Bill(id = "b", amount = 100) -> Open(seen = members("a","b")) emit Ledger.Post(id = "b", amount = 100)
+  Supplier.Bill(id = "c", amount = 50) -> reject Full
+}

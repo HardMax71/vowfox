@@ -22,6 +22,7 @@ domain
     | 'decimal' '[' DECIMAL '..' DECIMAL ']'
     | 'optional' '[' NAME ']'
     | 'sequence' '[' NAME ',' NAT ']'
+    | 'set' '[' NAME ',' NAT ']'
     | NAME ('|' NAME)+
     ;
 variant : NAME ('(' fields ')')? ;

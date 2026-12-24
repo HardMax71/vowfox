@@ -3,6 +3,7 @@ import ReviewTests
 import ExtensionTests
 import ApplicationTests
 import HistoryTests
+import FieldTests
 
 open Fox
 
@@ -12,6 +13,10 @@ private def expect (ok : Bool) (message : String) : IO Unit :=
 private def syntaxTests : IO Unit := do
   expect (String.intercalate "\n" Parser.grammarLines ++ "\n" ++ Parser.Grammar.lexer ++ "\n" ==
     (← IO.FS.readFile "spec/Fox.g4")) "compiled grammar does not match Fox.g4"
+  for text in ["","module Shop.Orders","Київ","fox 🦊"] do
+    expect (Parser.Grammar.chars text == text.toList) "grammar character decoding"
+  for s in Parser.literals ++ ["","moduleX","Module","крок","🦊"] do
+    expect (Parser.isLiteral s == Parser.literals.contains s) s!"literal lookup for {s}"
   let production := fun s => Parser.Grammar.compile ["grammar Fox;",s]
   let body := "p: ('(' ID ')' | '|' NAME?)+ ';' ;"
   let some (rs,_) := production body | throw (IO.userError "quoted punctuation")
@@ -41,6 +46,16 @@ private def syntaxTests : IO Unit := do
       snippets := snippets+1
   let src := "module M key K source S = E process P by K { state A start S.E -> A otherwise reject R } "
   let tree ← IO.ofExcept (Parser.parse src)
+  let lib := "library L key K"
+  let library ← IO.ofExcept (Parser.parse lib)
+  let files := [[src],["// Київ",lib]]
+  let trees := [tree,← IO.ofExcept (Parser.parse ("// Київ\n" ++ lib))]
+  expect (Parser.acceptsFiles files trees) "valid source and library"
+  expect (!Parser.acceptsFiles files [tree,library]) "ignored shifted library line"
+  expect (!Parser.acceptsFiles files trees.reverse) "swapped parse trees"
+  expect (!Parser.acceptsFiles files [tree]) "dropped the last file"
+  expect (!Parser.acceptsFiles [[src]] trees) "ignored an extra parse tree"
+  expect (!Parser.acceptsFiles [[src ++ "\n"]] [tree]) "embedded line break"
   expect (!Parser.accepts [src ++ " extra"] tree) "unconsumed token"
   expect (!Parser.accepts [src.replace "module M" "moduleM"] tree) "split identifier"
   expect (!Parser.accepts [src.replace "A otherwise" "B otherwise"] tree) "changed state"
@@ -267,6 +282,15 @@ private def temporalTests : IO Unit := do
   expect (check [[1],[2],[]]) "complete chain rejected"
   expect (!check [[1],[],[]]) "missing successor"
   expect (!check [[1],[2],[2]]) "invented batch at sink"
+  let branch := fun (xs : List Nat) => Graph.check 0
+    (fun n => .ok (if n == 0 then xs else [])) [0,1,2,3]
+  for js in [[1,2,3],[3,2,1],[2,1,3],[1,1,2,3]] do
+    expect (branch [1,2,3] [js,[],[],[]]) "changed successor set under reordering"
+  expect (branch [1,2,1,3] [[3,2,1],[],[],[]]) "duplicate results changed the graph"
+  expect (!branch [1,2,3] [[2,2,1],[],[],[]]) "duplicate hid a missing result"
+  expect (!branch [1,2,3] [[3,2,1,4],[],[],[]]) "out-of-range destination was discarded"
+  expect (!branch [1,2,3] [[3,2,1],[],[]]) "missing row was hidden by zip"
+  expect (!branch [1,2,3] [[3,2,1],[],[],[],[]]) "extra row was hidden by zip"
   expect (!Graph.check 0 chain [0,1] [[1],[]]) "truncated graph"
   expect (!Graph.check 0 chain [0,1,2,3] [[1],[2],[],[]]) "unreachable extra node"
   IO.println "Strong until, sink semantics and exact graph checks OK"
@@ -478,6 +502,7 @@ private def flowTests : IO Unit := do
 
 def main : IO Unit := do
   syntaxTests
+  fieldTests
   extensionProofTests
   reviewTests
   applicationTests

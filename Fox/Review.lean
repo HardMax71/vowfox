@@ -25,6 +25,7 @@ private def expr : Expr → String
   | .truth b => if b then "true" else "false"
   | .num x => toString x
   | .var x => x.replace "_" "."
+  | .choose p x y => s!"(if {expr p} then {expr x} else {expr y})"
   | .op "not" x _ => s!"not {expr x}"
   | .op symbol x y => s!"({expr x} {symbol} {expr y})"
 
@@ -292,7 +293,7 @@ def coverTraces (m : Program) (xs : List Exchange) (checks : Array Finding) :
           traces := (goal.name,steps) :: traces
           break
     if traces.length == policy.covers.length then return traces.reverse
-    paths := History.frontier m paths round
+    paths := History.frontier m (if History.inductivePolicy m policy then History.witnesses policy else policy) paths round
   throw "incomplete cover evidence"
 
 private def additionalChecks (m : Program) : List String := m.annotations.filterMap fun a =>

@@ -62,6 +62,11 @@ lake env lean /tmp/refund/Shop_Returns.lean
 | Question | Example |
 | --- | --- |
 | Who answers if an AI agent is unsure or takes more than five minutes? | [Support ticket](../../examples/support.vow) |
+| May a person take over while the agent is still working? | [Human intervention](../../examples/intervention.vow) |
+| Can one person approve twice? | [Two reviewers](../../examples/approvals.vow) |
+| Are two invoices for the same amount duplicates? | [Invoice IDs](../../examples/billing.vow) |
+| Do recorded decisions follow the rules? | [Replay recorded work](../../docs/verification.md#replay-recorded-work) |
+| How long does a retry have if four minutes have already passed? | [One deadline for two attempts](../../examples/deadline.vow) |
 | Could a reply to the first attempt settle the third? | [Retries and cancellation](../../examples/retry.vow) |
 | Does a partial receipt clear the whole debt? | [Bank transfer](../../examples/credit.vow) |
 | Can I undo a reservation after publishing the budget? | [Budget](../../examples/budget.vow) |
@@ -70,6 +75,6 @@ lake env lean /tmp/refund/Shop_Returns.lean
 
 [Write a process](../../docs/language.md) or [read a check result](../../docs/verification.md). The [command guide](../../docs/verification.md#generate-and-recover-a-decision) also shows how to generate a Lean decision library and recover its rules.
 
-This alpha generates code for self-contained processes without timers, undo or journals. You can check and prove processes that use those features. Your application stores each decision, schedules wake-ups and delivers requests.
+This alpha generates code for self-contained processes with or without timers. Undo and journals are outside the code generator. You can check and prove processes that use those features. Your application stores each decision, schedules wake-ups and delivers requests.
 
 To work on the compiler, run `lake test`. The suite checks the examples, changes rules to reproduce mistakes and asks Lean to reject altered proofs.

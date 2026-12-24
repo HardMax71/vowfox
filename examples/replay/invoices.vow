@@ -1,0 +1,30 @@
+module Supply.Hold
+key Line
+source Goods = Record
+source Invoice = Enter | Clear
+process Clearance by Line {
+  state Received | Blocked | Matched | Cleared
+  start Goods.Record -> Received
+  start Invoice.Enter -> Blocked
+  in Received { on Invoice.Enter -> Matched }
+  in Blocked { on Goods.Record -> Matched }
+  in Matched { on Invoice.Clear -> Cleared }
+  otherwise reject NotReady
+}
+contracts complete otherwise reject NotReady
+contract Record {
+  in fresh on Goods.Record must commit Received requests exactly []
+}
+contract Hold {
+  in fresh on Invoice.Enter must commit Blocked requests exactly []
+}
+contract InvoiceSecond {
+  in Received on Invoice.Enter must commit Matched requests exactly []
+}
+contract GoodsSecond {
+  in Blocked on Goods.Record must commit Matched requests exactly []
+}
+contract Clear {
+  in Matched on Invoice.Clear must commit Cleared requests exactly []
+}
+cover CauseBlock { in fresh on Invoice.Enter yields commit to Blocked requests exactly [] }

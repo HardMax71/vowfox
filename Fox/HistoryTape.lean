@@ -24,6 +24,10 @@ theorem val_eq {x : Expr} {α β : Assignment}
   induction x with
   | num | truth => rfl
   | var k => simp only [val,h k (by simp [names])]
+  | choose p x y ip ix iy =>
+    simp only [names,List.mem_eraseDups,List.mem_append] at h
+    simp only [val,ip (fun k hk => h k (.inl (.inl hk))), ix (fun k hk => h k (.inl (.inr hk))),
+      iy (fun k hk => h k (.inr hk))]
   | op op a b ih il =>
     simp only [names,List.mem_eraseDups,List.mem_append] at h
     simp only [val,ih (fun k hk => h k (.inl hk)),il (fun k hk => h k (.inr hk))]

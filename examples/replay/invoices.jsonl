@@ -1,0 +1,4 @@
+{"key": "GIC", "weight": 154648, "events": [{"atMs": 0, "name": "Record Goods Receipt"}, {"atMs": 1, "name": "Record Invoice Receipt"}, {"atMs": 2, "name": "Clear Invoice"}]}
+{"key": "IGC", "weight": 13515, "events": [{"atMs": 0, "name": "Record Invoice Receipt"}, {"atMs": 1, "name": "Record Goods Receipt"}, {"atMs": 2, "name": "Clear Invoice"}]}
+{"key": "ICG", "weight": 14, "events": [{"atMs": 0, "name": "Record Invoice Receipt"}, {"atMs": 1, "name": "Clear Invoice"}, {"atMs": 2, "name": "Record Goods Receipt"}]}
+{"key": "GCI", "weight": 3, "events": [{"atMs": 0, "name": "Record Goods Receipt"}, {"atMs": 1, "name": "Clear Invoice"}, {"atMs": 2, "name": "Record Invoice Receipt"}]}
