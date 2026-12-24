@@ -54,7 +54,7 @@ def historyExtensionTests : IO Unit := do
       otherwise reject Bad }
     cover Late { in Wait on S.Finish yields commit to Done requests exactly [] }"
     "unreachable cover Late"
-  historyFails "module Growth key Case type N = Int[0..128]
+  let growth := "module Growth key Case type N = Int[0..128]
     source S = Open(n: N) | Step | Finish
     process P by Case {
       state Wait(n: N) | Done
@@ -68,7 +68,21 @@ def historyExtensionTests : IO Unit := do
       }
       otherwise reject Bad }
     cover Late { in Wait on S.Finish yields commit to Done requests exactly [] }"
-    "symbolic expression budget exceeded"
+  -- Starting at zero can repeat forever. Starting at one can never
+  -- reach 65, but can double thirteen times to reach 8192.
+  historyFails growth "unreachable cover Late"
+  let high := growth.replace "128" "8192" |>.replace "<= 64" "<= 4096" |>.replace "== 65" "== 8192"
+  let reached ← analyze high
+  requireHistory (!reached.covers.isEmpty && reached.paths ≥ 15 && reached.reachability.warnings.isEmpty)
+    "lost a symbolic doubling or failed to close the zero loop"
+  IO.FS.withTempDir fun dir => reached.write dir true
+  historyFails (high.replace "n + n" "n + (if n == 0 then 1 else n)") "symbolic expression budget exceeded"
+  let unchanged ← analyze (growth.replace "n + n" "n" |>.replace
+    "S.Finish yields commit to Done" "S.Step yields commit to Wait")
+  let warnings := String.intercalate "\n" unchanged.reachability.warnings
+  requireHistory (!unchanged.covers.isEmpty && warnings.contains "unreachable from fresh, state Done" &&
+    !warnings.contains "branch 1 of Wait / S.Step" && !unchanged.reachability.terminals.contains "Wait")
+    "a symbolic self-loop must witness the branch without reopening the search"
   let finite := "module Fair key K type Amount = Int[3..5]
     source S = Begin | Confirm(n: Amount)
     sink Out = Paid(n: Amount)

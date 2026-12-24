@@ -97,7 +97,22 @@ structure Round where
   hits : List Bool
   deriving Inhabited, Repr
 
-def edge (p : Path) : Query := ⟨"reachable step",p.condition,true⟩
+-- A transition which can only restore the same record adds no new
+-- opportunity to witness a cover. Probe the transition itself as usual.
+def edge (pol : Policy) (p : Path) : Query :=
+  let condition := if pol.exhaust then p.condition else
+    match p.ancestors with
+    | [] => p.condition
+    | last :: _ => conj p.condition (changed last p.state)
+  ⟨"reachable step",condition,true⟩
+
+theorem edge_live {pol p ρ} (h : (edge pol p).formula.Holds ρ) : p.condition.Holds ρ := by
+  simp only [edge] at h
+  split at h
+  · exact h
+  · split at h
+    · exact h
+    · exact (conj_holds ..).mp h |>.1
 
 -- A cover only needs one concrete history per identical symbolic situation.
 -- A return to a concrete ancestor cannot unlock a new witness. Its
@@ -144,7 +159,7 @@ def search (m : Program) (pol : Policy) (ps : List Path) : List Round → Search
       {queries := [impossible "unexplored frontier"]} else {}
   | b :: bs =>
     let tail := search m pol (frontier m pol ps b) bs
-    let stage := classify ((candidates m pol ps).map edge) b.edges ++
+    let stage := classify ((candidates m pol ps).map (edge pol)) b.edges ++
       classify (probes m pol ps) b.hits ++ ps.flatMap (safety m pol)
     ⟨stage ++ tail.queries,ps ++ tail.seen,winners m pol ps b ++ tail.hits⟩
 

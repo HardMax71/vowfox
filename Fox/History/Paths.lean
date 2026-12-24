@@ -88,7 +88,7 @@ def explorePaths {M : Type → Type} [Monad M] [MonadExcept String M]
       need := need.filter (· != p.state.tag)
     paths := paths + ps.length
     let next := candidates m searchPolicy ps
-    let steps := next.map edge
+    let steps := next.map (edge searchPolicy)
     let overflow := if paths + steps.length > 2000 then
         some (ps.head!,s!"symbolic path budget exceeded, {paths} prefixes + {steps.length} candidates (limit 2000)")
       else next.findSome? fun p => p.excess.map fun (name,size) =>

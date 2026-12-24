@@ -33,7 +33,7 @@ private def booleanTests : IO Unit := do
     "allowed = not ok" "allowed = (if ok then false else true)"
   for process in [conditional,conditional.replace "source Desk" "type Level = Low | High source Desk"] do
     discard <| analyze (process ++ "
-      example Yes {
+      example Confirmed {
         Desk.Open(allowed = true) -> Pending(allowed = true) emit Audit.Saved(allowed = false)
         Desk.Confirm -> Accepted }")
   problem (Snapshot.compile ⟨conditional.replace "then true else false" "then 1 else false",[]⟩) "conditional"

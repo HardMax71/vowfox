@@ -22,14 +22,37 @@ theorem ground_val {x : Expr} (h : ground x) (ρ : Assignment) : x.val ρ = x.va
     simp only [ground,Bool.and_eq_true] at h
     simp only [val,a h.1,b h.2]
 
-def compact (x : Expr) := if ground x then num (x.val []) else x
+-- A repeated doubling of a symbolic amount needs one coefficient.
+-- Keeping both copies would double the size of every later guard.
+private def twice : Expr → Expr
+  | .op "*" x (.num k) => .op "*" x (.num (k+k))
+  | x => .op "*" x (.num 2)
+
+private theorem twice_val (x : Expr) (ρ : Assignment) :
+    (twice x).val ρ = x.val ρ + x.val ρ := by
+  unfold twice
+  split
+  · simp [val,Int.mul_add]
+  · rw [show ∀ a : Expr, (op "*" a (.num 2)).val ρ = a.val ρ * 2 from fun a => rfl]
+    omega
+
+def compact (x : Expr) :=
+  if ground x then num (x.val []) else
+  match x with
+  | .op "+" a b => if a = b then twice a else x
+  | _ => x
 def test (x : Expr) := if ground x then truth (x.holds []) else x
 
 theorem compact_val (x : Expr) (ρ : Assignment) : (compact x).val ρ = x.val ρ := by
   unfold compact
   split
   · exact (ground_val (by assumption) ρ).symm
-  · rfl
+  · split
+    · split
+      · subst_vars
+        exact twice_val ..
+      · rfl
+    · rfl
 
 theorem test_holds (x : Expr) (ρ : Assignment) : (test x).Holds ρ ↔ x.Holds ρ := by
   unfold test
@@ -66,6 +89,34 @@ def Path.excess (p : Path) : Option (String × Nat) := Id.run do
 
 def Path.revisited (p : Path) :=
   p.state.fields.all (fun (_,x) => ground x) && p.ancestors.contains p.state
+
+private def differentFields : Values → Values → Expr
+  | [], [] => no
+  | (a,x)::xs, (b,y)::ys =>
+    if a = b then disj (.op "!=" x y) (differentFields xs ys) else yes
+  | _, _ => yes
+
+def changed (s t : Record) :=
+  if s.tag = t.tag then differentFields s.fields t.fields else yes
+
+theorem changed_iff (s t : Record) (ρ : Assignment) :
+    (changed s t).Holds ρ ↔ s.evaluate ρ ≠ t.evaluate ρ := by
+  obtain ⟨a,xs⟩ := s
+  obtain ⟨b,ys⟩ := t
+  by_cases tags : a = b
+  · subst b
+    simp only [changed,ite_true,Record.evaluate,ne_eq,Record.mk.injEq,true_and]
+    induction xs generalizing ys with
+    | nil => cases ys <;> simp [differentFields]
+    | cons x xs ih =>
+      obtain ⟨k,x⟩ := x
+      cases ys with
+      | nil => simp [differentFields]
+      | cons y ys =>
+        obtain ⟨l,y⟩ := y
+        have neq : (op "!=" x y).Holds ρ ↔ x.val ρ ≠ y.val ρ := by simp [Holds,val]
+        by_cases h : k = l <;> simp [differentFields,h,neq,ih] <;> grind
+  · simp [changed,tags,Record.evaluate]
 
 structure Log where
   state : Record := {tag := "fresh"}

@@ -40,6 +40,7 @@ private def targets (m : Program) : Table (List String) := Id.run do
 private structure Probe where
   query : Query
   next : Option Path := none
+  follow : Bool := true
 
 private def probes (m : Program) (p : Path) (seen : List String) : Array Probe := Id.run do
   let mut ps := #[]
@@ -49,12 +50,22 @@ private def probes (m : Program) (p : Path) (seen : List String) : Array Probe :
     for c in r.claims do
       let label := "contract " ++ c.label
       if c.label != "fallback" && !seen.contains label then
-        ps := ps.push ⟨⟨label,test c.condition,true⟩,none⟩
+        ps := ps.push {query := ⟨label,test c.condition,true⟩}
     if !r.explicit then continue
     for b in r.rules, i in [:r.rules.length] do
       let label := branch r b i
       if VC.commits b || !seen.contains label then
-        ps := ps.push ⟨⟨label,test b.enabled,true⟩,advance m p r b⟩
+        let query : Query := ⟨label,test b.enabled,true⟩
+        let next := advance m p r b
+        if let some q := next then
+          if p.state.tag == q.state.tag && q.state.fields.any (fun (_,x) => !ground x) then
+            -- A successful no-op still witnesses a branch and counts
+            -- as a commit, even if it is the only possible outcome.
+            if !seen.contains label then ps := ps.push ⟨query,next,false⟩
+            let formula := conj query.formula (changed p.state q.state)
+            ps := ps.push {query := {query with formula},next}
+            continue
+        ps := ps.push {query,next}
   return ps
 
 -- Only a closed record can forget its path condition. Once a satisfying
@@ -83,6 +94,7 @@ private def search (m : Program) (goals : List String) (limit : Nat) :
       unless seen.contains source do seen := source :: seen
       let tag := "state " ++ next.state.tag
       unless seen.contains tag do seen := tag :: seen
+      if !probe.follow then continue
       if next.state.fields.all (fun (_,x) => ground x) then
         let s := next.state.evaluate []
         if known.contains s then continue
