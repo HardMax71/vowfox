@@ -37,7 +37,7 @@ jobs:
           version: '0.13.15'
           enable-cache: false
       - name: Check the playground API
-        run: uv run --project website --locked --no-dev -m unittest website.test_playground
+        run: uv run --project docs --locked --no-dev -m unittest docs.test_playground
       - run: lake test
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: github.ref == 'refs/heads/main'
@@ -98,13 +98,13 @@ jobs:
         with:
           version: '0.13.15'
           enable-cache: auto
-          cache-dependency-glob: website/uv.lock
+          cache-dependency-glob: docs/uv.lock
           cache-suffix: docs
       - name: Build searchable documentation
         run: |
-          npm ci --prefix website --ignore-scripts --prefer-offline
-          npm --prefix website run build
-          uv run --project website --locked -m mkdocs build --strict
+          npm ci --prefix docs --ignore-scripts --prefer-offline
+          npm --prefix docs run build
+          uv run --project docs --locked -m mkdocs build --strict
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: github.ref == 'refs/heads/main'
         with:
@@ -167,6 +167,6 @@ jobs:
           gh run download "$GITHUB_RUN_ID" --name vow-linux-x86_64
           sha256sum --check vow-linux-x86_64.tar.gz.sha256
           gh release create "$GITHUB_REF_NAME" --verify-tag --latest \
-            --title "Vowfox $GITHUB_REF_NAME" \
+            --title "$GITHUB_REF_NAME" \
             --notes 'The Linux x86-64 archive includes the compiler, Z3 and sample processes. Extract it and run `./vow check examples/refund.vow` from the extracted directory. [Getting started](https://vowfox-site.fly.dev/get-started/) covers proof checking with Lean.' \
             vow-linux-x86_64.tar.gz vow-linux-x86_64.tar.gz.sha256

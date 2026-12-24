@@ -2,13 +2,14 @@ site_name: Vowfox
 site_description: Write a business rule and check it against the outcome you expect.
 site_url: https://vowfox-site.fly.dev/
 repo_url: https://github.com/HardMax71/vowfox
-docs_dir: website/content
+docs_dir: docs/content
 hooks:
-  - website/pages.py
+  - docs/pages.py
 watch:
-  - docs
+  - docs/language.md
+  - docs/verification.md
   - examples
-  - website/theme
+  - docs/theme
 not_in_nav: |
   index.md
   playground.md
@@ -16,7 +17,7 @@ site_dir: target/site
 strict: true
 theme:
   name: material
-  custom_dir: website/theme
+  custom_dir: docs/theme
   logo: assets/fox.svg
   favicon: assets/fox.svg
   icon:

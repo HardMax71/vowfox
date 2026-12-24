@@ -641,7 +641,7 @@ wheels = [
 ]
 
 [[package]]
-name = "vowfox-website"
+name = "vowfox-docs"
 version = "0.0.1a0"
 source = { virtual = "." }
 dependencies = [

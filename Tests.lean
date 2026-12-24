@@ -31,7 +31,8 @@ private def syntaxTests : IO Unit := do
       sources := sources.push src
   let normalize := fun (s : String) => String.join (s.splitToList Char.isWhitespace)
   let mut snippets := 0
-  for f in (← System.FilePath.walkDir "docs").push "website/content/get-started.md" do
+  let guides := (← (System.FilePath.mk "docs").readDir).map (·.path)
+  for f in guides ++ (← System.FilePath.walkDir "docs/content") do
     if f.extension != some "md" then continue
     let doc ← IO.FS.readFile f
     for part in (doc.splitOn "\x60\x60\x60fox\n").drop 1 do

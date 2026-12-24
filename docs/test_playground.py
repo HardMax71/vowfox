@@ -3,9 +3,9 @@ from unittest import TestCase
 from werkzeug.exceptions import NotFound
 from werkzeug.test import Client
 
-from website.playground import ROOT
-from website.playground import SLOTS
-from website.playground import with_api
+from docs.playground import ROOT
+from docs.playground import SLOTS
+from docs.playground import with_api
 
 SOURCE = (ROOT / "examples/refund.vow").read_text()
 

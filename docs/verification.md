@@ -14,7 +14,7 @@ Each question needs different evidence.
 
 ## Run a check
 
-Run these commands from the repository root after [installation](../website/content/get-started.md#build-from-source). On systems without a POSIX shell, use `lake exe fox` in place of `./vow`.
+Run these commands from the repository root after [installation](../docs/content/get-started.md#build-from-source). On systems without a POSIX shell, use `lake exe fox` in place of `./vow`.
 
 ```sh
 ./vow --version

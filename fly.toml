@@ -2,7 +2,7 @@ app = "vowfox-site"
 primary_region = "iad"
 
 [build]
-  dockerfile = "website/Dockerfile"
+  dockerfile = "docs/Dockerfile"
 
 [http_service]
   internal_port = 8080

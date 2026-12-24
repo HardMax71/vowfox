@@ -27,10 +27,10 @@ def on_files(files, config):
 
 
 def on_page_markdown(markdown, page, config, files):
-    # The site places the three pages in website/content at its root.
+    # The site places the three pages in docs/content at its root.
     if page.file.src_uri in (*SITE_PAGES, "get-started.md"):
         return markdown.replace("](../../", "](")
-    return markdown.replace("](../website/content/get-started.md#", "](../get-started.md#")
+    return markdown.replace("](../docs/content/get-started.md#", "](../get-started.md#")
 
 
 def on_nav(nav, config, files):
@@ -71,7 +71,7 @@ def on_page_context(context, page, config, nav):
 
 
 def on_serve(server, config, builder):
-    from website.playground import with_api
+    from docs.playground import with_api
 
     server.set_app(with_api(server.get_app()))
     return server
