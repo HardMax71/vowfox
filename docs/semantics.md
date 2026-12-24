@@ -1,0 +1,134 @@
+# How verification works
+
+A shop requires approval for refunds of $50 or more. Vowfox looks for a claim that would go straight to payment despite that requirement.
+
+## From a rule to a counterexample
+
+The [refund process](../examples/refund.vow) saves the limit when the shop opens the claim. After inspection it compares the amount with that saved limit.
+
+```fox
+on Inspector.Passed {
+  when amount < limit -> Requested emit Refunds.Pay(amount)
+  else -> Review(amount)
+}
+```
+
+The contract specifies what the shop expects. At or above the limit, the process must save the original amount for review and request no work.
+
+```fox
+contract RequireReview {
+  in Pending on Inspector.Passed
+  when state.amount >= state.limit
+  must commit Review(amount = state.amount) requests exactly []
+}
+```
+
+Both fields have type `Cents`. The domain \(D\) restricts the amount \(a\) and limit \(L\) to whole cents.
+
+$$
+D(a,L) \equiv 1 \le a \le 50000 \land 1 \le L \le 50000
+$$
+
+The payment branch would violate the contract whenever its guard and the contract's condition both hold. Can Z3 find such a pair?
+
+$$
+\exists a,L.\quad D(a,L) \land a < L \land a \ge L
+$$
+
+No. The comparisons contradict each other, so Z3 returns `unsat`. Now [change the guard](../docs/content/get-started.md#try-it) to `amount <= limit` and leave the contract alone.
+
+$$
+\exists a,L.\quad D(a,L) \land a \le L \land a \ge L
+$$
+
+This time Z3 returns `sat`. Any pair with \(a=L\) in the allowed range works. The one-cent counterexample and the $50 refund expose the same error.
+
+To see the original query, [save the output](verification.md#run-a-check) and find `Pending / Inspector.Passed line 16 contract RequireReview` in Shop_Returns.smt2. The script declares integer constants for the fields. Z3 tries to assign values to them.
+
+## What one decision must satisfy
+
+A route pairs a prior stage with an event. The refund file has four saved stages plus the fresh case. Five possible inputs give 25 routes. A refusal counts as an answer.
+
+For one route, let \(x\) stand for the saved and incoming fields. Write \(D(x)\) for their type constraints. Branch \(i\) has a guard \(G_i(x)\) and an [answer](../Fox/Semantics.lean) \(A_i(x)\). A commit saves a record and requests work in order. A refusal keeps the record and requests nothing.
+
+The [compiler](../Fox/Obligations.lean) generates several queries per route. Each row asks whether some \(x\) satisfies the formula. The table leaves out the argument \(x\) where it's clear.
+
+| Query | Formula | Expected |
+| --- | --- | --- |
+| Can an explicit branch run? | \(D \land G_i\) | `sat` |
+| Can every guard be false? | \(D \land \neg\bigvee_i G_i\) | `unsat` |
+| Can two branches overlap? | \(D \land G_i \land G_j,\; i \ne j\) | `unsat` |
+| Can a commit save or emit an out-of-range value? | \(D \land G_i \land \neg\operatorname{safe}(A_i)\) | `unsat` |
+| Can a contract apply and fail? | \(D \land G_i \land P \land \neg Q(x,A_i)\) | `unsat` |
+| Can a valid record become invalid? | \(D \land G_i \land I(s) \land \neg I(t)\) | `unsat` |
+
+The contract's premise \(P\) selects the inputs it covers. Its requirement \(Q\) tests the answer. In the last row \(I\) is the invariant, \(s\) the prior record and \(t\) the proposed record. An ordinary contract applies even to old records that violate today's invariant. Add `within valid` to include \(I(s)\) in the premise.
+
+Excluding gaps and overlaps gives exactly one enabled branch for every typed input. Two guards still conflict if both give the same answer. The compiler also checks that each state can satisfy its invariants, at least one opening can commit and each named step contract has an applicable input somewhere among its routes.
+
+A process can give a unique answer even if nobody specified the amount to pay. With `contracts complete`, the compiler looks for an input that no exact contract covers. For the premises \(P_j\) of exact contracts on a route, the following query must be unsatisfiable.
+
+$$
+\exists x.\quad D(x) \land \neg\bigvee_j P_j(x)
+$$
+
+The [coverage report](verification.md#read-the-result) distinguishes partial requirements from missing ones. The fallback counts only on routes where it applies.
+
+## One payment per claim
+
+A valid record can still be unreachable. The [cover](language.md#can-this-case-happen) named `AtLimit` asks for one sequence starting with a fresh claim. Opening the claim with equal amounts and passing inspection gives a witness.
+
+A limit of one payment request per claim has to hold for every permitted history. Let \(N(h)\) count all occurrences of `Refunds.Pay` in history \(h\), even duplicates in one decision.
+
+$$
+\forall h \in \mathcal{H}.\quad N(h) \le 1
+$$
+
+For this process, give a fresh claim one payment to spend. The allowance \(B\) stays at one during inspection and review. It drops to zero when the shop requests payment or declines the refund.
+
+Each transition from \(s\) to \(t\) that requests \(k\) payments must satisfy
+
+$$
+k + B(t) \le B(s).
+$$
+
+Add the inequalities along any history. The intermediate allowances cancel, so the total number of requests plus the final allowance can't exceed one. The final allowance is nonnegative.
+
+The [history checker](../Fox/HistoryChecks.lean) can also search the possible histories directly. [Undo and journal edits](../Fox/HistoryProjection.lean) need a separate argument because restoring a record can increase a counter without retracting any work already sent.
+
+## Time and progress
+
+The [support process](../examples/support.vow) waits five minutes for an AI answer. Let \(a\) be the time since stage entry and \(d\) the delay, both in milliseconds. The [timer](../Fox/Timed.lean) expires when \(a > d\).
+
+At 300,000 ms a confident reply still wins. At 300,001 ms the host processes expiry first. It assigns the ticket to a person and then refuses the late reply. Both decisions belong to the same turn.
+
+Leaving the waiting stage depends on timer delivery. Requesting a reply after escalation also depends on a person answering. The [progress check](verification.md#will-a-customer-get-an-answer) records both assumptions.
+
+A [flow](verification.md#what-does-a-flow-check-cover) uses a finite graph for the requested number of cases. Each edge represents a successful batch. A node with no outgoing edge repeats itself for the purpose of temporal formulas. Flow checks assume no fairness.
+
+Does every path finish? To check `AF(finished)`, start with the set \(F\) of finished nodes. Add a node once all its successors belong to the set.
+
+$$
+X_0 = F,\qquad
+X_{n+1} = X_n \cup \{s \mid \operatorname{succ}(s) \subseteq X_n\}
+$$
+
+Stop when the set stops growing. The initial node must belong to it. An unfinished node with a self-loop and an exit to a finished node stays outside forever. One path finishes, so `EF(finished)` holds. Another can loop forever, so `AF(finished)` fails. [Fox.CTL](../Fox/CTL.lean) proves the connection between this computation and paths through the graph.
+
+## What Lean checks
+
+`check` evaluates the assignments [Z3](../Fox/Solver.lean) returns and relies on Z3 to exclude counterexamples. With `prove`, Lean reconstructs the obligations from the embedded source and checks the evidence for each one. The [certificate guide](verification.md#what-does-lean-prove) lists the theorems to inspect.
+
+For a supported process \(p\), the [code generator](verification.md#generate-and-recover-a-decision) produces a Lean decision function. The [reader](../Fox/Extract.lean) recovers the canonical rules and declarations. Layout and local binding names can change.
+
+$$
+\operatorname{extract}(\operatorname{generate}(p)) = \operatorname{normalize}(p)
+$$
+
+The [driver](../Fox/Application.lean) checks this equality for each generated file. To establish what the code does, Lean compares the emitted function with the source decision on every typed record \(s\) and event \(e\).
+
+$$
+\operatorname{runCase}(s,e) = \operatorname{some}(\operatorname{decide}_p(s,e))
+$$
+
+The answers must agree down to the refusal reason or the saved fields and ordered requests. For timed processes Lean also checks the results of a whole turn. The host still has to authenticate messages and store the decision with its requests. Delivery remains the host's responsibility.

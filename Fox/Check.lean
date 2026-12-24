@@ -1,6 +1,6 @@
 import Fox.Source
 import Fox.Plan
-import Fox.Review
+import Fox.Diagnostic
 
 namespace Fox
 
@@ -17,22 +17,58 @@ structure Report where
 
 def Report.reviewSummary (r : Report) := Review.summary r.program r.gaps
 
+def Report.result (r : Report) (file : String) (prove verbose : Bool) : String := Id.run do
+  let count := r.program.routes.length
+  let covered := count - (r.gaps.map (·.route.title)).eraseDups.length
+  let samples := if r.examples == 0 then "" else s!", {Diagnostic.quantity r.examples "example"} passed"
+  let status := if prove then "proved" else "ok"
+  let mut lines := #[s!"{status}  {file}  ({covered}/{count} routes fully covered{samples})"]
+  if !r.program.annotations.any (·.kind == "contract") then
+    lines := lines.push "warning: no contracts were written"
+  else if !r.program.annotations.any (fun n => n.kind == "contract" && n.has "premise") then
+    lines := lines.push "warning: no step contracts were written"
+  else if !r.gaps.isEmpty then
+    let partials := r.gaps.countP (·.kind == "partial")
+    let missing := r.gaps.countP (·.kind == "missing")
+    if partials > 0 then
+      lines := lines.push s!"warning: contracts leave some decisions open on {Diagnostic.quantity partials "route"}"
+    if missing > 0 then
+      lines := lines.push s!"warning: some inputs have no contract on {Diagnostic.quantity missing "route"}"
+  for c in r.program.annotations.filter (·.kind == "progress") do
+    let assumptions := (c.all "assumption").map fun a =>
+      if a.text == "timers" then "timer delivery" else a.text
+    unless assumptions.isEmpty do
+      lines := lines.push s!"  {c.word 1} assumes {String.intercalate " and " assumptions}"
+  if verbose then
+    let sat := (r.findings.filter (·.sat)).size
+    lines := lines.push s!"  Z3: {r.findings.size} formulas ({sat} witnesses, {r.findings.size - sat} exclusions)"
+    lines := lines.push s!"  History: {r.paths} symbolic prefixes, {r.duties.length} commitments, {r.histories} journal histories"
+    if prove then lines := lines.push "  Lean checked the generated certificate."
+  return String.intercalate "\n" lines.toList
+
 def validate (qs : Array Finding) : IO Unit := do
   let failed := qs.filter (!·.matches)
   if !failed.isEmpty then
     throw <| IO.userError (String.intercalate "\n" (failed.toList.map Finding.describe))
 
-def analyzeSnapshot (snapshot : Snapshot) : IO Report := do
+def analyzeSnapshot (snapshot : Snapshot) (file := "") : IO Report := do
   let (unit,_) ← IO.ofExcept snapshot.resolve
   let m ← IO.ofExcept (compile unit)
   let p ← IO.ofExcept (plan m)
   let localChecks ← solve (obligations m ++ p.extra)
   let failures := localChecks.filter (!·.matches)
   unless failures.isEmpty do
-    throw <| IO.userError (← Review.failures m unit failures)
-  let (paths, checks) ← checkPaths m p.exchanges (Review.historyContext m)
+    let render := if file.isEmpty then Review.diagnose m unit
+                  else Diagnostic.finding (Diagnostic.source file snapshot.source) m unit p
+    throw <| IO.userError (← Review.failures m failures render)
+  let (paths, checks) ← try checkPaths m p.exchanges (Review.historyContext m)
+    catch e =>
+      if file.isEmpty then throw e
+      throw <| IO.userError (Diagnostic.historyError (Diagnostic.source file snapshot.source) m e.toString)
   validate checks
-  let (examples,histories) ← IO.ofExcept ((p.traces m).mapError (Review.traceError snapshot m))
+  let (examples,histories) ← IO.ofExcept <| (p.traces m).mapError fun msg =>
+    if file.isEmpty then Review.traceError snapshot m msg
+    else Diagnostic.traceError (Diagnostic.source file snapshot.source) m msg
   let covers ← IO.ofExcept <| (Review.coverTraces m p.exchanges checks).mapError
     ("inconclusive: could not replay cover evidence, " ++ ·)
   return ⟨snapshot, m, localChecks ++ checks, paths, examples, p.duties, histories, ← Review.gaps m, covers⟩

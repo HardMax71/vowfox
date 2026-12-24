@@ -69,7 +69,7 @@ def readSource (file : System.FilePath) : IO String := do
   return text
 
 -- The build scope for a CLI entry file is its directory, without recursion.
-def dependencies (dir : System.FilePath) (documents : List String) : IO (Table String) := do
+def dependencies (dir : System.FilePath) (documents : List String) : IO (Table (System.FilePath × String)) := do
   if documents.isEmpty then return []
   let mut found := []
   for entry in ← dir.readDir do
@@ -78,7 +78,7 @@ def dependencies (dir : System.FilePath) (documents : List String) : IO (Table S
     let .ok doc := Parser.parse src | continue
     if !["unit","library"].contains doc.kind then continue
     let name := (doc.arg 1).text
-    if documents.contains name then found ← IO.ofExcept (insert doc found name src)
+    if documents.contains name then found ← IO.ofExcept (insert doc found name (entry.path,src))
   for name in documents do
     unless (found.lookup name).isSome do throw <| IO.userError s!"missing dependency {name} in {dir}"
   return found
@@ -87,6 +87,6 @@ def loadSnapshot (dir : System.FilePath) (src : String) : IO Snapshot := do
   let doc ← IO.ofExcept (Parser.parse src)
   let paths := (doc.all "include").map fun n => (n.one "path").text
   let libs ← dependencies dir paths
-  return ⟨src,libs.map Prod.snd⟩
+  return ⟨src,libs.map (·.2.2)⟩
 
 end Fox

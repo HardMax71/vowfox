@@ -2,15 +2,6 @@ import Fox.Flow
 
 namespace Fox.Flow
 
-private def populationView (pop : Population) :=
-  String.intercalate " / " (pop.toList.zipIdx.map fun (c,i) =>
-    let states := c.map fun (alias,slot) =>
-      let fields := slot.state.fields.map fun (name,value) => s!"{name} = {value.val []}"
-      let args := if fields.isEmpty then "" else "(" ++ String.intercalate ", " fields ++ ")"
-      let age := if slot.age == 0 then "" else s!" at {slot.age} ms"
-      alias ++ "." ++ slot.state.tag ++ args ++ age
-    s!"[{i+1}] " ++ String.intercalate ", " states)
-
 private def reachView (m : Model) (g : Reach) : String := Id.run do
   let mut lines := #["| ID | Cases | Status | Successor IDs | One shortest path |",
     "| --- | --- | --- | --- | --- |"]
@@ -42,10 +33,7 @@ def Verification.writeReviewed (v : Verification) (dir : System.FilePath) (prove
   sections := sections.push "## Assertions from fresh"
   if v.checks.isEmpty then sections := sections.push "No temporal assertions declared."
   for n in doc.all "assertion", (k,_) in v.checks do
-    let assertion := (n.one "proposition").fold fun op _ children =>
-      if children.isEmpty then op else String.intercalate " " children
-    let assertion := assertion.replace " . " "." |>.replace "( " "(" |>.replace " )" ")"
-      |>.replace " [ " "[" |>.replace " ]" "]"
+    let assertion := assertionText n
     sections := sections.push s!"L{n.line} passed for population {k} — `{assertion}`."
   sections := sections.push "## Reachable configurations"
     |>.push "Case indices start at one. Key values are equality representatives scoped to a case. Each path shows one way to reach a configuration. Successors include all destinations before sink stuttering."

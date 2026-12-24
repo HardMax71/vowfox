@@ -1,12 +1,12 @@
 # Write a process
 
-Start with a decision two people might make differently. A manager approves a refund before the inspector has seen the item. Should the shop pay, save the approval for later or refuse it?
+A manager approves a refund before the inspector has seen the item. Should the shop pay, save the approval for later or refuse it?
 
 In the [refund process](../examples/refund.vow), the shop refuses. The claim stays open. If the inspector later sends the claim for review, the manager must approve it again.
 
 ## What does one case remember?
 
-Read the file from `start` first.
+The opening event supplies the facts the shop needs to keep.
 
 ```fox
 start Desk.Open(amount, limit) -> Pending(amount, limit)
@@ -34,9 +34,9 @@ Keep names unique within each group of types, ports, states and properties. Cont
 | Declaration | Allowed values and operations |
 | --- | --- |
 | `key Account` | Copy an identity or test whether two identities are equal. Examples can use a quoted key such as `"customer-42"`. |
-| `type Cents = Int[1..50000]` | Whole amounts from 1 through 50,000 inclusive. Both bounds must be nonnegative and below 2³¹. |
+| `type Cents = Int[1..50000]` | Whole amounts from 1 through 50,000 inclusive. Both bounds must be nonnegative and below \(2^{31}\). |
 | `type Voters = set[Person,2]` | Save up to two distinct keys of type `Person` in a state. |
-| `instant Time` | Milliseconds since the Unix epoch, from 0 through 2⁶³ − 1. Copy and compare values such as `9000ms`. |
+| `instant Time` | Milliseconds since the Unix epoch, from 0 through \(2^{63}-1\). Copy and compare values such as `9000ms`. |
 
 A price and a count can have the same bounds and still be different types. Give them different names. Two processes that need the same type can import it from a [library](../examples/dispatch/types.vow). An alias keeps the original type's identity. Keep the library and the importing modules in the same directory and import the types used in selected message fields.
 
@@ -95,7 +95,7 @@ For one prior state and event, apply the following tests in order.
 2. `require` checks eligibility. If both tests would fail, the matching refusal wins.
 3. Give one direct answer or use `when` clauses. Exactly one answer must apply to each remaining input. Overlapping guards fail even when their answers agree. A local `else` covers the inputs where every guard is false.
 
-A commitment to a new record can emit several requests. Keep them in the order written, including duplicates. A refusal keeps the prior record and emits nothing. A successful decision that saves the same record still counts as a commit.
+A commit can issue several requests. Keep them in the order written, even if a request occurs twice. A refusal keeps the prior record and emits nothing. A successful decision that saves the same record still counts as a commit.
 
 Give every source event an explicit handler somewhere. At least one opening must be able to commit. A state and event pair may have only one handler. End the process with `otherwise reject Reason`. It covers pairs with no handler. A gap inside a handler fails the check.
 
@@ -193,7 +193,9 @@ example DelayedTimer {
 
 Times in an example are offsets from its start. They can stay the same or increase. An omitted time keeps the previous offset. A wake-up checks the current timer. An early or obsolete wake-up does nothing. The application must persist the entry time and arrange delivery. No rule will wake a silent ticket by itself.
 
-In [Intervention](../examples/intervention.vow), a person can answer during the five minutes as well. The first accepted answer closes the ticket. Later answers are refused. A transition that stays in the same stage keeps its original entry time. Leaving and returning starts a new wait. In [Deadline](../examples/deadline.vow), the second attempt starts four minutes into a five-minute wait. It gets one minute because both attempts use the same stage. For an absolute deadline across several stages, carry an `instant` and compare it with a supplied clock reading. Let the host supply business hours and holidays.
+In [Intervention](../examples/intervention.vow), a person can answer during the five minutes as well. The first accepted answer closes the ticket. Later answers are refused.
+
+In [Deadline](../examples/deadline.vow), the second attempt starts four minutes into a five-minute wait. It gets one minute because both attempts use the same stage. For an absolute deadline across several stages, carry an `instant` and compare it with a supplied clock reading. Let the host supply business hours and holidays.
 
 An uncertain reply and a timeout both end the wait. Neither cancels the external job. In [Retry](../examples/retry.vow), the process explicitly asks the agent to stop and checks the attempt number on each reply.
 
@@ -287,4 +289,4 @@ An assertion starts with one fresh case unless you specify a population. `possib
 
 The [grammar](../spec/Fox.g4) also accepts proposed syntax. You can parse the [pricing files](../examples/rates/before.vow) and [migration](../examples/rates/upgrade.vow). Checking policies, choice matching, tag tests, Boolean data fields, decimals, optional values, sequences and changes to stored payloads is outside this alpha. For a live state rename, use the [migration check](verification.md#rename-a-live-state).
 
-See [what the compiler checks](verification.md) for proof limits and the smaller set of processes that can generate application code.
+The [compiler guide](verification.md#generate-and-recover-a-decision) lists the restrictions on code generation.

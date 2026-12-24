@@ -36,8 +36,18 @@ function showFile(name) {
   find("#copy-lean").value = code
 }
 
+function reportLine(line) {
+  const span = document.createElement("span")
+  if (/^error\[|^ *\| *\^/.test(line)) span.className = "error"
+  else if (/^inconclusive\[|^warning:/.test(line)) span.className = "warning"
+  else if (/^ *-->/.test(line)) span.className = "location"
+  else if (/^ok  |^ *= help:/.test(line)) span.className = "success"
+  span.textContent = line
+  return span
+}
+
 function showResults(output, artifacts = {}) {
-  report.textContent = output
+  report.replaceChildren(...output.split(/(?<=\n)/).map(reportLine))
   generated = artifacts
   const names = Object.keys(artifacts)
   const hasFiles = names.length > 0
@@ -97,7 +107,7 @@ async function run(action) {
     const outcome = action === "preview" ? "Recovered" : "Passed"
     if (response.status === 429 || response.status >= 500) status("Unavailable", "warning")
     else if (output.startsWith("inconclusive")) status("Inconclusive", "warning")
-    else if (response.ok && /^(partial specification|no written contracts)/m.test(output)) status("Partial coverage", "warning")
+    else if (response.ok && /^warning:/m.test(output)) status("Partial coverage", "warning")
     else status((response.ok ? outcome : "Failed") + " in " + elapsed + "s", response.ok ? "success" : "danger")
     showResults(output, files)
   } catch {
@@ -127,8 +137,13 @@ files.addEventListener("change", () => showFile(files.value))
 
 async function start() {
   await selection.updateComplete
-  if (new URLSearchParams(location.search).get("bug") === "refunds") {
-    drafts[0] = drafts[0].replace("amount < limit", "amount <= limit")
+  const params = new URLSearchParams(location.search)
+  const broken = params.get("bug") === "refunds"
+  const name = broken ? "refund" : params.get("example") || "refund"
+  const index = examples.findIndex(item => item.name === name + ".vow")
+  if (index >= 0) {
+    selection.value = String(index)
+    if (broken) drafts[index] = drafts[index].replace("amount < limit", "amount <= limit")
   }
   openExample()
   run("check")

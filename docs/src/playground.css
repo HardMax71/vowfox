@@ -28,6 +28,10 @@ wa-split-panel {
 wa-split-panel::part(divider):hover { background: var(--brand) }
 wa-tab-panel[name=messages] { max-height: var(--pane); overflow: auto }
 #result { white-space: pre-wrap; overflow-wrap: anywhere; margin: var(--space-4) 0 }
+#result .error { color: var(--danger); font-weight: var(--semibold) }
+#result .warning { color: var(--warning) }
+#result .location { color: var(--syntax) }
+#result .success { color: var(--success) }
 #editor .cm-editor { height: var(--pane) }
 #lean .cm-editor { height: calc(var(--pane) - 4rem); margin-top: var(--space-3) }
 .workbench .cm-editor.cm-focused { outline: 2px solid var(--link); outline-offset: -2px }

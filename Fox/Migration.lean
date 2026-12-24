@@ -67,13 +67,17 @@ def check (before mapping after : Node) : Check (Table String) := do
 
 def run (oldFile mapFile newFile : System.FilePath) : IO Unit := do
   let load := fun (file : System.FilePath) => do
-    let s ← loadSnapshot (file.parent.getD ".") (← readSource file)
-    discard <| analyzeSnapshot s
-    return (← IO.ofExcept s.resolve).1
+    let src ← readSource file
+    Diagnostic.withSource file.toString src do
+      let s ← loadSnapshot (file.parent.getD ".") src
+      discard <| analyzeSnapshot s file.toString
+      return (← IO.ofExcept s.resolve).1
   let before ← load oldFile
   let after ← load newFile
-  let mapping ← IO.ofExcept (Parser.parse (← readSource mapFile))
-  let table ← IO.ofExcept (check before mapping after)
+  let src ← readSource mapFile
+  let table ← Diagnostic.withSource mapFile.toString src do
+    let mapping ← IO.ofExcept (Parser.parse src)
+    IO.ofExcept (check before mapping after)
   IO.println "Compatible state rename. Keep the case key, values, entry time, pending work and journal."
   for (old,new) in table do
     if old != new then IO.println s!"  {old} -> {new} in current and saved states"

@@ -1,20 +1,53 @@
-# What the compiler checks
+# Compiler guide
 
-A refund passes inspection at the shop's limit. Does it go to a manager? Could approving it twice request a second payment? Has the bank paid?
+Run Vowfox locally to keep your rules on your machine. The examples below use the [refund process](../examples/refund.vow). See [how verification works](semantics.md) for the formulas behind the checks.
 
-Each question needs different evidence.
+## Install Vowfox
 
-| Question | Where to look |
-| --- | --- |
-| Who reviews a refund at the limit? | [RequireReview](../examples/refund.vow) covers every amount at or above the saved limit. |
-| Can a claim ever reach that situation? | The `AtLimit` cover asks for a sequence starting with a fresh claim. |
-| What if a manager approves twice? | The `RepeatedApproval` example replays those particular events. |
-| Could any sequence request payment twice? | The `OnePayment` contract counts payment requests across the whole case. |
-| Has the bank paid? | The refund file stops at the payment request. [Credit](../examples/credit.vow) also records a matching bank receipt. |
+The [latest Linux x86-64 release](https://github.com/HardMax71/vowfox/releases/latest) includes the example files in its archive. Run the commands in this guide from the extracted directory.
+
+```sh
+curl -fsSL https://github.com/HardMax71/vowfox/releases/latest/download/vow-linux-x86_64.tar.gz | tar xz
+cd vow-linux-x86_64
+./vow check examples/refund.vow
+```
+
+If the archive contains `bin/fox`, you have the original alpha. For proofs and code generation, install [Elan](https://lean-lang.org/install/) and run `elan toolchain install "$(cat lean-toolchain)"` in the extracted directory.
+
+For a standalone executable, download the `vow-linux-x86_64` artifact from a recent [Vowfox build](https://github.com/HardMax71/vowfox/actions/workflows/ci.yml). Extract the ZIP and run the following commands there.
+
+```sh
+sha256sum --check vow-linux-x86_64.sha256
+mv vow-linux-x86_64 vow
+chmod +x vow
+./vow --version
+```
+
+You can move `vow` anywhere. It includes Lean and Z3. On first use it unpacks about 2.2 GB into your local data directory. Later runs reuse those files. The [examples](https://github.com/HardMax71/vowfox/tree/main/examples) are also available in the repository.
+
+## Build from source
+
+Install [Lean with Elan](https://lean-lang.org/install/) and [Z3](https://github.com/Z3Prover/z3/releases). Put the `z3` executable on your PATH. From the repository root, run the following commands. Elan reads the [pinned Lean version](https://github.com/HardMax71/vowfox/blob/main/lean-toolchain).
+
+```sh
+lake build
+lake exe vow check --out /tmp/refund examples/refund.vow
+```
+
+Open `/tmp/refund/Shop_Returns.review.md` to see each decision alongside its requests and the contract that applies. In a copy of the refund process, change `amount < limit` to `amount <= limit` and run the check again.
+
+Z3 looks for inputs that exercise or break a rule. To get a proof that Lean can check independently, use `prove`. The second command rechecks the saved proof without running Z3.
+
+```sh
+lake exe vow prove --out /tmp/refund examples/refund.vow
+lake env lean /tmp/refund/Shop_Returns.lean
+```
+
+To work on the compiler, run `lake test`. The suite checks the examples, changes rules to reproduce mistakes and asks Lean to reject altered proofs.
 
 ## Run a check
 
-Run these commands in the extracted Linux archive. From a [source checkout](../docs/content/get-started.md#build-from-source), use `lake exe vow` in place of `./vow`. The commands that call Z3 or Lean directly use the source checkout and its development tools.
+From a [source checkout](#build-from-source), use `lake exe vow` in place of `./vow`. The commands that call Z3 or Lean directly use the source checkout and its development tools.
 
 ```sh
 ./vow --version
@@ -35,6 +68,14 @@ Run these commands in the extracted Linux archive. From a [source checkout](../d
 
 Give `check` and `prove` one or more process or flow files. Keep each file's dependencies in the same directory. With `--out`, the compiler keeps a review, the queries for Z3 and, for `prove`, the Lean certificate. Without it, the proof is checked in a temporary directory.
 
+Add `--verbose` to `check` or `prove` to see the solver counts and how many event sequences the compiler explored. For flows, it lists the external inputs and the number of reachable configurations for each case count.
+
+```sh
+./vow check --verbose examples/refund.vow
+```
+
+The compiler writes results to standard output and errors to standard error. Redirected errors use plain text. Set `NO_COLOR=1` to turn off highlighting in the terminal.
+
 For the refund example, open `/tmp/shop/Shop_Returns.review.md`. To repeat either part of the check, run the following commands.
 
 ```sh
@@ -44,32 +85,66 @@ lake env lean /tmp/shop/Shop_Returns.lean
 
 The first command asks Z3 the individual questions again. A satisfying assignment is good news when a rule needs an example and bad news when the question asks whether a contract can fail. The second command rechecks the proof against the source saved in the certificate. Run `prove` again to check an edited source file.
 
-## Where does proof time go?
-
-After `lake build`, compare `time lake exe vow check examples/refund.vow` with `time lake exe vow prove --out /tmp/shop examples/refund.vow`. To measure Lean alone, replay the saved certificate from the repository root.
-
-```sh
-lake env lean --profile -j1 -DElab.async=false /tmp/shop/Shop_Returns.lean
-lake env lean -j1 -DElab.async=false -Dtrace.profiler=true \
-  -Dtrace.profiler.output.pp=true -Dtrace.profiler.output=/tmp/shop/profile.json \
-  /tmp/shop/Shop_Returns.lean
-```
-
-The first command reports time spent elaborating definitions, executing tactics and checking proofs. The second saves a trace for [Firefox Profiler](https://profiler.firefox.com/). It can contain source text and example data. Keep private traces local. One thread and sequential elaboration make it easier to attribute costs. Use ordinary `prove` runs for end-to-end comparisons.
-
-For a process, look for `sourceAccepted` and `checked` in the trace. The first checks the parse trees against the grammar and the bytes verified by `exactInput`. The second checks each state and event pair against the local rules and postconditions.
-
-For a flow, profile the participant certificates and the file ending in `-Flow.lean` separately. In the latter, `graphChecked` verifies the successors and `flowChecked` checks the temporal assertions. A slow proof of either claim can dominate a run even when Z3 answers quickly.
-
 ## Read the result
 
-Try changing `amount < limit` to `amount <= limit` in a copy of the [refund file](../examples/refund.vow). Leave the contract alone.
+<span id="what-the-compiler-checks"></span>
+These examples show the current [source build](#build-from-source). Older releases print more solver details by default.
 
-The compiler can report a claim for one cent with a one-cent limit. Find `Pending / Inspector.Passed` and `RequireReview` in the output. The shop should keep the amount for review. The altered rule would request payment. The report points to the rule and contract so you can decide which one needs to change.
+With the original refund file, `./vow check examples/refund.vow` prints one line.
 
-A process check considers **every record that fits the types**. A shop may still have claims open under earlier rules. A reported record might be impossible to create from a fresh claim today. Use a cover to look for a way to reach it.
+```text
+ok  examples/refund.vow  (25/25 routes fully covered, 1 example passed)
+```
 
-A review row shows the prior record, input, condition, decision, requests in order, applicable contracts and source lines. The compiler splits a row when different contracts apply to different inputs. Check the protection column even after a successful run.
+A route pairs a stage with an event. Here, five stages including a fresh claim and five events give 25 routes. Each has a contract that specifies the full decision. The example checks one sequence of events.
+
+The refund file checks several claims about the same payment.
+
+| Question | Where to look |
+| --- | --- |
+| Who reviews a refund at the limit? | [RequireReview](../examples/refund.vow) covers every amount at or above the saved limit. |
+| Can a claim ever reach that situation? | The `AtLimit` cover asks for a sequence starting with a fresh claim. |
+| What if a manager approves twice? | The `RepeatedApproval` example replays those particular events. |
+| Could any sequence request payment twice? | The `OnePayment` contract counts payment requests across the whole case. |
+| Has the bank paid? | The refund file stops at the payment request. [Credit](../examples/credit.vow) also records a matching bank receipt. |
+
+### When a rule breaks a contract
+
+[Open the faulty rule in the playground](../docs/content/playground.md?bug=refunds) or change `amount < limit` to `amount <= limit` in a copy of the [refund file](../examples/refund.vow). Leave the contract alone.
+
+One possible result is a one-cent claim with a one-cent limit.
+
+```text
+error[contract]: rule violates `RequireReview`
+  --> examples/refund.vow:16:7
+   |
+16 |       when amount <= limit -> Requested emit Refunds.Pay(amount)
+   |       ^^^^^^^^^^^^^^^^^^^^
+   = input: Pending(amount = 1, limit = 1) + Inspector.Passed
+   = expected: Review(amount = 1), no requests
+   =    found: Requested, request Refunds.Pay(amount = 1)
+   = contract: examples/refund.vow:35
+   = help: check which branch should handle equality. `<=` includes it.
+   = note: this check starts from any record with valid field values
+```
+
+Start at line 16, column 7. The underlined condition includes the exact limit, so the shop would request payment. The contract on line 35 requires review. If the contract matches the shop's policy, change `<=` back to `<`.
+
+A process check considers every record that fits the types. A shop may still have claims open under earlier rules. A reported record might be impossible to create from a fresh claim today. Use a cover to look for a way to reach it.
+
+### Why a passing check can have warnings
+
+Run `./vow check --out /tmp/shop examples/credit.vow`. The [bank transfer](../examples/credit.vow) passes its checks, but the contracts leave some decisions open.
+
+```text
+ok  examples/credit.vow  (1/6 routes fully covered, 1 example passed)
+warning: contracts leave some decisions open on 4 routes
+warning: some inputs have no contract on 1 route
+```
+
+Open `/tmp/shop/Billing_Credits.review.md` and look at the protection column. For example, what should happen if the bank reports a payment before the desk approves a transfer? The rule refuses it with `OutOfOrder`. No step contract requires that refusal.
+
+Each row lists the prior record, input, condition, decision, requests in order, applicable contracts and source lines. The compiler splits a row when different contracts apply to different inputs.
 
 | Protection | What to review |
 | --- | --- |
@@ -77,7 +152,9 @@ A review row shows the prior record, input, condition, decision, requests in ord
 | Partial | An applicable contract leaves some part of the answer open. Could a different amount or an extra request still pass? |
 | Missing | No step contract applies. Is a refusal intentional? |
 
-One pair of state and event can have both partial and missing inputs. The report gives examples of each gap. `contracts complete` makes gaps fail the check. Review tables and optional coverage probes help you inspect a result. The proof covers required obligations, including completeness when declared.
+One pair of state and event can have both partial and missing inputs. The report gives examples of each gap. `contracts complete` makes gaps fail the check. The proof covers the obligations the process declares. Optional coverage probes in the report can expose gaps even when the file passes.
+
+### Exit status
 
 | Exit status | Meaning |
 | --- | --- |
@@ -129,7 +206,7 @@ A countdown can start at 100,000 and pause indefinitely between ticks. Vowfox ca
 
 For cycles the checker looks for a common fair event throughout a group of stages or a fair timer in one stage. A timer can interrupt the availability of an ordinary event. Where necessary the checker tries the sum of integer fields as a decreasing quantity. To bound requests it computes an allowance for each stage and checks how every decision spends it.
 
-Undo can increase a counter. The proof for edited histories therefore uses a separate argument. It allows valid adjustments within a stage and restoration across reversible decisions, preserving the accumulated work. This covers more changes than a real stack or journal permits. The checker can return inconclusive when it needs a tighter description. Covers and progress sources still need a witness without edits.
+Undo can increase a counter. The proof for edited histories therefore uses a separate argument. It allows valid adjustments within a stage and restoration across reversible decisions. Neither operation retracts work already requested. This covers more changes than a real stack or journal permits. The checker can return inconclusive when it needs a tighter description. Covers and progress sources still need a witness without edits.
 
 When a cover needs a witness, the search can keep one path per identical symbolic state and condition at the same depth. Exhaustive checks retain the different histories. The alternative search stops at depth 16 or a budget of 2,000 prefixes and candidates. It can compare several actual attempt keys. The inductive uniqueness check currently requires at most one send of the exchange per case.
 
@@ -223,3 +300,20 @@ The table lists the main results to inspect in a certificate. Process results ar
 | `acceptsExactly`, `runAgrees` | The emitted library accepts precisely the typed inputs. On every such input its answer agrees with the source, including fields, reasons and ordered work. |
 
 The checks depend on choosing the right files and on the definitions of the grammar, types and binding. A successful proof does not establish that the written rules reflect a real agreement. The host must authenticate sources, order events for each case, persist the record and work together, deliver requests and wake waiting cases. Checking a receipt cannot establish that the bank sent it.
+
+## Where does proof time go?
+
+After `lake build`, compare `time lake exe vow check examples/refund.vow` with `time lake exe vow prove --out /tmp/shop examples/refund.vow`. To measure Lean alone, replay the saved certificate from the repository root.
+
+```sh
+lake env lean --profile -j1 -DElab.async=false /tmp/shop/Shop_Returns.lean
+lake env lean -j1 -DElab.async=false -Dtrace.profiler=true \
+  -Dtrace.profiler.output.pp=true -Dtrace.profiler.output=/tmp/shop/profile.json \
+  /tmp/shop/Shop_Returns.lean
+```
+
+The first command reports time spent elaborating definitions, executing tactics and checking proofs. The second saves a trace for [Firefox Profiler](https://profiler.firefox.com/). It can contain source text and example data. Keep private traces local. One thread and sequential elaboration make it easier to attribute costs. Use ordinary `prove` runs for end-to-end comparisons.
+
+For a process, look for `sourceAccepted` and `checked` in the trace. The first checks the parse trees against the grammar and the bytes verified by `exactInput`. The second checks each state and event pair against the local rules and postconditions.
+
+For a flow, profile the participant certificates and the file ending in `-Flow.lean` separately. In the latter, `graphChecked` verifies the successors and `flowChecked` checks the temporal assertions. A slow proof of either claim can dominate a run even when Z3 answers quickly.

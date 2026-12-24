@@ -95,13 +95,24 @@ def sample (m : Program) (env : Env) (schema : Schema) (n : Node) : Check Record
   ensure n ((m.bounds fs v.fields).holds []) "out of domain example"
   return v
 
+def concreteRecord (r : Record) : String :=
+  let fields := r.fields.map fun (name,value) => s!"{name} = {value.val []}"
+  if fields.isEmpty then r.tag else r.tag ++ "(" ++ String.intercalate ", " fields ++ ")"
+
+def concreteWork (ws : List Record) : String :=
+  if ws.isEmpty then "no requests" else "request " ++ String.intercalate ", " (ws.map concreteRecord)
+
+def concreteAnswer : Answer → String
+  | .reject reason => "reject " ++ reason
+  | .commit state ws => concreteRecord state ++ ", " ++ concreteWork ws
+
 def expectResult (m : Program) (env : Env) (n : Node) (d : Answer) : Check Unit := do
   let t := if n.kind == "result" then n.arg 0 else n
   let expected ← if t.kind == "refusal" then pure (.reject (t.word 1)) else do
     let state ← sample m env m.states (t.one "record")
     let work ← (t.all "request").mapM (sample m env m.sinks)
     pure (Result.commit state work)
-  ensure t (expected == d) s!"example mismatch, expected {repr expected}, got {repr d}"
+  ensure t (expected == d) s!"example mismatch\n  = expected: {concreteAnswer expected}\n  =    found: {concreteAnswer d}"
 
 def replay (m : Program) (n : Node) : Check Unit := do
   let mut env : Env := []

@@ -160,7 +160,7 @@ jobs:
           curl --fail --retry 4 --output /dev/null https://vowfox-site.fly.dev/docs/language/
           jq -n --rawfile source examples/refund.vow '{action:"check", source:$source}' |
             curl --fail --retry 4 --json @- https://vowfox-site.fly.dev/api/compile |
-            jq -e '.output | contains("25/25 routes fully exact")'
+            jq -e '.output | contains("25/25 routes fully covered")'
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')

@@ -212,27 +212,54 @@ structure Verification extends Analysis where
   participants : Table Report
   inlets : List String
 
-def analyze (dir : System.FilePath) (source : String) : IO Verification := do
+def populationView (pop : Population) :=
+  String.intercalate " / " (pop.toList.zipIdx.map fun (c,i) =>
+    let states := c.map fun (alias,slot) =>
+      let age := if slot.age == 0 then "" else s!" at {slot.age} ms"
+      alias ++ "." ++ concreteRecord slot.state ++ age
+    s!"[{i+1}] " ++ String.intercalate ", " states)
+
+def assertionText (n : Node) : String := Id.run do
+  let assertion := (n.one "proposition").fold fun op _ children =>
+    if children.isEmpty then op else String.intercalate " " children
+  let assertion := assertion.replace " . " "." |>.replace "( " "(" |>.replace " )" ")"
+    |>.replace " [ " "[" |>.replace " ]" "]"
+  return assertion
+
+def analyzeFile (dir : System.FilePath) (source file : String) : IO Verification := do
   let doc ← IO.ofExcept (Parser.parse source)
   let names := (doc.all "participant").map fun n => (n.one "path").text
   let sources ← dependencies dir names
   let mut reports := []
-  for (name,src) in sources do
-    let r ← analyzeSnapshot (← loadSnapshot dir src)
+  for (name,path,src) in sources do
+    let participant := if file.isEmpty then "" else path.toString
+    let r ← Diagnostic.withSource participant src do
+      analyzeSnapshot (← loadSnapshot dir src) participant
     reports := (name,r) :: reports
   let graphs ← IO.ofExcept (analyzeGraphs doc (reports.map fun (name,r) => (name,r.snapshot)))
   for n in doc.all "assertion", (k,a) in graphs.checks do
     let g := (graphs.graphs.find? (·.size == k)).get!
     let p := a.lower g.edges (observe graphs.model g.nodes.toList g.edges)
     unless (CTL.eval g.edges p).contains 0 do
-      let mut detail := ""
+      let mut notes := []
       if let .neg (.untilOp false _ (.neg cond)) := p then
         let ok := CTL.eval g.edges cond
         if let some j := (List.range g.nodes.size).find? (!ok.contains ·) then
-          detail := "\n  " ++ g.paths[j]!
-      throw <| IO.userError s!"line {n.line}: failed {g.size} case assertion {(n.one "proposition").text}{detail}"
+          let steps := (g.paths[j]!.splitOn " -> ").drop 1
+          notes := steps.zipIdx.map fun (step,i) => s!"step {i+1}: {step}"
+          let cases := (populationView g.nodes[j]!).splitOn " / "
+          notes := notes ++ cases.map ("reached: " ++ ·)
+      if file.isEmpty then
+        throw <| IO.userError s!"line {n.line}: failed {g.size} case assertion {assertionText n}\n{String.intercalate "\n" notes}"
+      if n.fold (fun _ line children => line > n.line || children.any id) then
+        notes := ("assertion: " ++ assertionText n) :: notes
+      let title := s!"error[flow]: assertion failed for {Diagnostic.quantity g.size "case"}"
+      throw <| IO.userError (Diagnostic.render (Diagnostic.source file source) title n.line "" "" notes)
   let scope := (doc.all "inlet").map fun n => n.word 0 ++ " " ++ String.join (n.parts.toList.tail!.map Node.text)
   return ⟨graphs,doc.word 1,source,reports,scope⟩
+
+def analyze (dir : System.FilePath) (source : String) : IO Verification :=
+  analyzeFile dir source ""
 
 def Analysis.indexed (v : Analysis) : Indexed :=
   v.graphs.map fun g => (g.size,g.nodes.toList,g.edges)

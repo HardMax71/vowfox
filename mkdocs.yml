@@ -1,11 +1,14 @@
 site_name: Vowfox
-site_description: Write a business rule and check it against the outcome you expect.
+site_description: Find cases where a business rule would give someone the wrong outcome.
 site_url: https://vowfox-site.fly.dev/
 repo_url: https://github.com/HardMax71/vowfox
 docs_dir: docs/content
 hooks:
   - docs/pages.py
+  - docs/formulas.py
 watch:
+  - docs/semantics.md
+  - docs/src/formulas.js
   - docs/language.md
   - docs/verification.md
   - examples
@@ -68,8 +71,8 @@ plugins:
         docs/handoffs.md: docs/language.md
         docs/changes.md: docs/language.md
         docs/agents.md: get-started.md
-        docs/examples.md: get-started.md
-        docs/install.md: get-started.md
+        docs/examples.md: business-examples.md
+        docs/install.md: docs/verification.md
         docs/commands.md: docs/verification.md
         docs/commitments.md: docs/language.md
         docs/journal.md: docs/language.md
@@ -88,14 +91,24 @@ plugins:
         docs/CONTRIBUTING.md: get-started.md
         editor/README.md: get-started.md
 nav:
-  - Getting started: get-started.md
-  - Write a process: docs/language.md
-  - What the compiler checks: docs/verification.md
+  - General:
+      - Getting started: get-started.md
+      - Business examples: business-examples.md
+  - Technical:
+      - How verification works: docs/semantics.md
+      - Write a process: docs/language.md
+      - Compiler guide: docs/verification.md
 extra_css:
   - assets/generated/fonts.css
   - assets/system.css
   - assets/site.css
 markdown_extensions:
+  - pymdownx.arithmatex:
+      generic: true
+      inline_syntax: [round]
+      block_syntax: [dollar]
+      tex_inline_wrap: ["", ""]
+      tex_block_wrap: ["", ""]
   - pymdownx.superfences
   - pymdownx.highlight
   - toc:

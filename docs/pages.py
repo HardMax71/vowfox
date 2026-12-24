@@ -35,10 +35,10 @@ def on_files(files, config):
 
 
 def on_page_markdown(markdown, page, config, files):
-    # The site places the three pages in docs/content at its root.
-    if page.file.src_uri in (*SITE_PAGES, "get-started.md"):
+    # Pages in docs/content appear at the site root.
+    if "/" not in page.file.src_uri:
         return markdown.replace("](../../", "](")
-    return markdown.replace("](../docs/content/get-started.md#", "](../get-started.md#")
+    return markdown.replace("](../docs/content/", "](../")
 
 
 def on_nav(nav, config, files):
