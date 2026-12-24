@@ -29,8 +29,18 @@ def script (qs : Array Query) (models := false) : String := Id.run do
     s := s ++ "(pop 1)\n"
   return s
 
+-- Release builds carry the solver and Lean beside the native command.
+-- Source builds and the playground use the tools on PATH.
+def runtimeTool (name : String) : IO IO.Process.SpawnArgs := do
+  let runtime := (← IO.appDir) / "runtime"
+  if ← runtime.isDir then
+    return {
+      cmd := (runtime / "bin" / name).toString
+      env := #[("LEAN_PATH", none), ("LEAN_SYSROOT", none)] }
+  return { cmd := name }
+
 private def z3 (text : String) : IO (List String) := do
-  let child ← IO.Process.spawn { cmd := "z3", args := #["-in","-smt2"], stdin := .piped, stdout := .piped, stderr := .inherit }
+  let child ← IO.Process.spawn { (← runtimeTool "z3") with args := #["-in","-smt2"], stdin := .piped, stdout := .piped, stderr := .inherit }
   let (input, child) ← child.takeStdin
   let reader ← IO.asTask child.stdout.readToEnd
   input.putStr (text ++ "(exit)\n")

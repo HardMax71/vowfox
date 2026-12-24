@@ -41,7 +41,7 @@ def analyze (source : String) : IO Report := do
   analyzeSnapshot ⟨source,[]⟩
 
 def kernelCheck (path : System.FilePath) : IO Unit := do
-  let res ← try IO.Process.output {cmd := "lean", args := #["-DwarningAsError=true", path.toString]}
+  let res ← try IO.Process.output { (← runtimeTool "lean") with args := #["-DwarningAsError=true", path.toString]}
     catch e => throw <| IO.userError s!"inconclusive: could not invoke Lean on {path}\n{e}"
   if res.exitCode != 0 then
     throw <| IO.userError s!"Lean did not certify {path}\n{(res.stdout ++ res.stderr).take 1500}"

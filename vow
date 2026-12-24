@@ -1,3 +1,0 @@
-#!/bin/sh
-set -eu
-exec lake -d "$(dirname "$0")" exe fox "$@"

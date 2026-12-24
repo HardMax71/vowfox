@@ -1,4 +1,11 @@
-import Fox
+import Fox.Application
+import Fox.FlowReview
+import Fox.Migration
+import Fox.Recorded
+-- The certificates and generated libraries import these modules directly.
+import Fox.ExtensionProof
+import Fox.Timed
+
 open Fox
 
 private def version := "Vowfox v0.0.1-alpha"

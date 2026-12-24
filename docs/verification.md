@@ -14,7 +14,7 @@ Each question needs different evidence.
 
 ## Run a check
 
-Run these commands from the repository root after [installation](../docs/content/get-started.md#build-from-source). On systems without a POSIX shell, use `lake exe fox` in place of `./vow`.
+Run these commands in the extracted Linux archive. From a [source checkout](../docs/content/get-started.md#build-from-source), use `lake exe vow` in place of `./vow`. The commands that call Z3 or Lean directly use the source checkout and its development tools.
 
 ```sh
 ./vow --version
@@ -46,7 +46,7 @@ The first command asks Z3 the individual questions again. A satisfying assignmen
 
 ## Where does proof time go?
 
-Run `time ./vow check examples/refund.vow` and compare it with `time ./vow prove --out /tmp/shop examples/refund.vow`. To measure Lean alone, replay the saved certificate from the repository root.
+After `lake build`, compare `time lake exe vow check examples/refund.vow` with `time lake exe vow prove --out /tmp/shop examples/refund.vow`. To measure Lean alone, replay the saved certificate from the repository root.
 
 ```sh
 lake env lean --profile -j1 -DElab.async=false /tmp/shop/Shop_Returns.lean
