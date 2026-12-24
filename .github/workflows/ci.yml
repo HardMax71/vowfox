@@ -30,8 +30,8 @@ jobs:
           elan toolchain install "$(cat lean-toolchain)"
           lean --version
           z3 --version
-      - run: lake build fox playground
-      - run: ./vow --version
+      - run: lake build vow playground
+      - run: .lake/build/bin/vow --version
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
         with:
           version: '0.13.15'
@@ -46,22 +46,33 @@ jobs:
           path: .lake/build/bin/playground
           include-hidden-files: true
           if-no-files-found: error
-      - name: Package the Linux command and check the extracted archive
-        if: startsWith(github.ref, 'refs/tags/')
+      - name: Build and test the standalone Linux executable
         run: |
-          test "$(./vow --version)" = "Vowfox $GITHUB_REF_NAME"
           .github/package-linux.sh
           cd target
-          sha256sum --check vow-linux-x86_64.tar.gz.sha256
-          tar xzf vow-linux-x86_64.tar.gz
-          cd vow-linux-x86_64
-          ./vow check examples/refund.vow
-          ./vow prove examples/refund.vow
+          sha256sum --check vow-linux-x86_64.sha256 vow-linux-x86_64.tar.gz.sha256
+          sandbox=$(mktemp -d)
+          tar xzf vow-linux-x86_64.tar.gz -C "$sandbox"
+          cmp vow-linux-x86_64 "$sandbox/vow-linux-x86_64/vow"
+          # Run a single binary outside the checkout with no tools on PATH.
+          cd "$sandbox"
+          mv vow-linux-x86_64/vow vow-linux-x86_64/examples/refund.vow .
+          standalone() { env -i HOME="$sandbox" PATH=/nonexistent ./vow "$@"; }
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            test "$(standalone --version)" = "Vowfox $GITHUB_REF_NAME"
+          fi
+          standalone check refund.vow
+          standalone prove --out proof refund.vow
+          test -s proof/Shop_Returns.lean
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: startsWith(github.ref, 'refs/tags/')
         with:
           name: vow-linux-x86_64
-          path: target/vow-linux-x86_64.tar.gz*
+          path: |
+            target/vow-linux-x86_64
+            target/vow-linux-x86_64.sha256
+            ${{ startsWith(github.ref, 'refs/tags/') && 'target/vow-linux-x86_64.tar.gz*' || '' }}
+          compression-level: 0
+          retention-days: 1
           if-no-files-found: error
 
   check-branch-name:
@@ -165,8 +176,9 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           gh run download "$GITHUB_RUN_ID" --name vow-linux-x86_64
-          sha256sum --check vow-linux-x86_64.tar.gz.sha256
+          sha256sum --check vow-linux-x86_64.sha256 vow-linux-x86_64.tar.gz.sha256
           gh release create "$GITHUB_REF_NAME" --verify-tag --latest \
             --title "$GITHUB_REF_NAME" \
-            --notes 'The Linux x86-64 archive includes the compiler, Z3 and sample processes. Extract it and run `./vow check examples/refund.vow` from the extracted directory. [Getting started](https://vowfox-site.fly.dev/get-started/) covers proof checking with Lean.' \
+            --notes 'Download `vow-linux-x86_64` and run `chmod +x vow-linux-x86_64`. It includes Z3 and Lean. The archive adds sample processes. Extract it and run `./vow check examples/refund.vow`.' \
+            vow-linux-x86_64 vow-linux-x86_64.sha256 \
             vow-linux-x86_64.tar.gz vow-linux-x86_64.tar.gz.sha256

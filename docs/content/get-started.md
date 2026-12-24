@@ -37,7 +37,18 @@ Change `<` to `<=` in the rule and leave the contract alone. The check fails. Ev
 
 [Open the refund example](playground.md) or download the [latest release](https://github.com/HardMax71/vowfox/releases/latest). The Linux x86-64 archive includes Z3 and the examples. From the extracted directory, run `./vow check examples/refund.vow`.
 
-For proofs and code generation, install [Elan](https://lean-lang.org/install/) and run `elan toolchain install "$(cat lean-toolchain)"` in the extracted directory. The compiler uses the pinned Lean version.
+For a standalone command, download the `vow-linux-x86_64` artifact from a [Vowfox build](https://github.com/HardMax71/vowfox/actions/workflows/ci.yml). Extract the ZIP and run the following commands in that directory.
+
+```sh
+sha256sum --check vow-linux-x86_64.sha256
+mv vow-linux-x86_64 vow
+chmod +x vow
+./vow --version
+```
+
+You can move `vow` anywhere. It includes Lean and Z3. On first use it unpacks about 2.2 GB into your local data directory. Later runs reuse those files.
+
+If you have the original alpha archive with `bin/fox`, proofs and code generation need [Elan](https://lean-lang.org/install/). Run `elan toolchain install "$(cat lean-toolchain)"` in that archive.
 
 ## Build from source
 
@@ -45,7 +56,7 @@ Install [Lean with Elan](https://lean-lang.org/install/) and [Z3](https://github
 
 ```sh
 lake build
-./vow check --out /tmp/refund examples/refund.vow
+lake exe vow check --out /tmp/refund examples/refund.vow
 ```
 
 Open `/tmp/refund/Shop_Returns.review.md` to see what the shop decided, which work it requested and which contract covers each case. Try the change above, run the check again and restore the rule.
@@ -53,7 +64,7 @@ Open `/tmp/refund/Shop_Returns.review.md` to see what the shop decided, which wo
 Z3 looks for inputs that exercise or break a rule. To get a proof that Lean can check independently, use `prove`. The second command rechecks the saved proof without running Z3.
 
 ```sh
-./vow prove --out /tmp/refund examples/refund.vow
+lake exe vow prove --out /tmp/refund examples/refund.vow
 lake env lean /tmp/refund/Shop_Returns.lean
 ```
 

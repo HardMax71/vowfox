@@ -1,4 +1,4 @@
-import Fox
+import Fox.Check
 
 open Fox
 

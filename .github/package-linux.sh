@@ -6,24 +6,50 @@ name=vow-linux-x86_64
 mkdir -p target
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
-dir="$stage/$name"
-mkdir -p "$dir/bin" "$dir/lib/lean/Fox" "$dir/licenses"
-cp .lake/build/bin/fox "$dir/bin/"
-cp "$(command -v z3)" "$dir/bin/"
-cp .lake/build/lib/lean/Fox/*.olean "$dir/lib/lean/Fox/"
-cp -R examples LICENSE lean-toolchain "$dir/"
-cp "$(lean --print-prefix)"/LICENSE* "$dir/licenses/"
-cp /usr/share/doc/z3/copyright "$dir/licenses/Z3"
-cat > "$dir/vow" <<'SH'
-#!/bin/sh
-set -eu
-root=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-export PATH="$root/bin:$PATH"
-export LEAN_PATH="$root/lib/lean"
-export ELAN_TOOLCHAIN="$(cat "$root/lean-toolchain")"
-exec "$root/bin/fox" "$@"
-SH
-chmod +x "$dir/vow"
+
+# Check the packer before running it, including on repeat local builds.
+if [ ! -f target/wrappe-linux ]; then
+  curl -fsSL --retry 3 https://github.com/Systemcluster/wrappe/releases/download/v1.0.7/wrappe-linux -o target/wrappe-linux
+fi
+if [ ! -f target/wrappe-LICENSE ]; then
+  curl -fsSL --retry 3 https://raw.githubusercontent.com/Systemcluster/wrappe/v1.0.7/LICENSE -o target/wrappe-LICENSE
+fi
+sha256sum --check <<'SUMS'
+2a9e29cc1cfa33e7c3f73f510fae5285880697a1d2fc8f619782abd4f6363e86  target/wrappe-linux
+d58ac9ac6ec1e81f7028f5dbce0fa252dae0ee540dd970c929b7dfd18d3589c3  target/wrappe-LICENSE
+SUMS
+chmod +x target/wrappe-linux
+
+app="$stage/vowfox"
+runtime="$app/runtime"
+lib="$runtime/lib/lean"
+prefix=$(lean --print-prefix)
+mkdir -p "$runtime/bin" "$lib/Fox" "$app/licenses"
+cp .lake/build/bin/vow "$app/"
+cp "$(command -v z3)" "$prefix/bin/lean" "$runtime/bin/"
+cp "$prefix"/lib/lean/libInit_shared.so "$prefix"/lib/lean/libleanshared*.so "$lib/"
+cp .lake/build/lib/lean/Fox/*.olean "$lib/Fox/"
+# Lean needs the private and server data and interpreter code for imports.
+# No Lake, headers, sources or static libraries are needed to check proofs.
+(
+  cd "$prefix/lib/lean"
+  find Init Lean Std -type f \( -name '*.olean' -o -name '*.olean.private' \
+    -o -name '*.olean.server' -o -name '*.ir' \) -exec cp --parents -t "$lib" {} +
+  cp Init.olean* Lean.olean* Std.olean* Init.ir Lean.ir Std.ir "$lib/"
+)
+cp LICENSE lean-toolchain "$app/"
+cp "$prefix"/LICENSE* "$app/licenses/"
+cp /usr/share/doc/z3/copyright "$app/licenses/Z3"
+cp target/wrappe-LICENSE "$app/licenses/Wrappe"
+
+target/wrappe-linux --unpack-target local --verification checksum --show-information none \
+  --compression 12 "$app" vow "target/$name"
+
+# Keep the examples archive compatible with existing download links.
+mkdir "$stage/$name"
+cp "target/$name" "$stage/$name/vow"
+cp -R examples LICENSE "$app/licenses" "$stage/$name/"
 tar -C "$stage" -czf "target/$name.tar.gz" "$name"
 cd target
+sha256sum "$name" > "$name.sha256"
 sha256sum "$name.tar.gz" > "$name.tar.gz.sha256"
