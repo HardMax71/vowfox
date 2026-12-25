@@ -28,10 +28,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          fetch-depth: 2
+          fetch-depth: 0
       - name: Identify the build
         id: version
         env:
+          BEFORE: ${{ github.event.before }}
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -49,8 +50,9 @@ jobs:
               [[ "$(printf '%s\n' "$current" "${latest#v}" | sed 's/-.*//' | sort -V | tail -1)" == "$current" ]]
               version="v$current"
               echo "tag=$version" >> "$GITHUB_OUTPUT"
-            elif [[ "$GITHUB_EVENT_NAME" == push && -n "$(git diff --name-only HEAD^ HEAD -- .github/release-notes.md)" ]]; then
-              echo "refresh=$latest" >> "$GITHUB_OUTPUT"
+            elif [[ "$GITHUB_EVENT_NAME" == push && "$BEFORE" != 0000000000000000000000000000000000000000 ]]; then
+              changed=$(git diff --name-only "$BEFORE" "$GITHUB_SHA" -- .github/release-notes.md)
+              if [[ -n "$changed" ]]; then echo "refresh=$latest" >> "$GITHUB_OUTPUT"; fi
             fi
           fi
           sed -i "s/Vowfox development/Vowfox $version/" Fox/CLI.lean
