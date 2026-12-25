@@ -37,7 +37,7 @@ gh attestation verify "$file" -R "$repo" --deny-self-hosted-runners \
   --source-ref refs/heads/main --source-digest "$sha"
 ```
 
-The [release workflow](https://github.com/HardMax71/vowfox/blob/main/.github/workflows/ci.yml) publishes when a change to the version in `lakefile.toml` lands on `main` and the compiler and documentation checks pass. Only the publishing job can write releases. It compares all six uploaded files with the build digests and verifies the signed release before marking it latest. The older `v0.0.1-alpha` predates these checks.
+The [release workflow](https://github.com/HardMax71/vowfox/blob/main/.github/workflows/ci.yml) compares the version in `lakefile.toml` with the latest release. When a new version is pending, the current `main` commit must pass both the compiler and documentation checks. Only the publishing job can write releases. It compares all six uploaded files with the build digests and verifies the signed release before marking it latest. The older `v0.0.1-alpha` predates these checks.
 
 ## Build from source
 

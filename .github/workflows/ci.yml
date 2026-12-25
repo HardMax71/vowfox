@@ -29,15 +29,21 @@ jobs:
           fetch-depth: 2
       - name: Identify the build
         id: version
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           version="development (${GITHUB_SHA:0:12})"
           read_version() { python3 -c 'import sys,tomllib; print(tomllib.loads(sys.stdin.read())["version"])'; }
           current=$(read_version < lakefile.toml)
           previous=$(git show HEAD^:lakefile.toml | read_version)
-          if [[ "$current" != "$previous" ]]; then
-            [[ "$current" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
-            [[ "$(printf '%s\n' "$current" "${previous%%-*}" | sort -V | tail -1)" == "$current" ]]
-            if [[ "$GITHUB_REF" == refs/heads/main && "$GITHUB_EVENT_NAME" != pull_request ]]; then
+          [[ "$current" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          [[ "$(printf '%s\n' "$current" "${previous%%-*}" | sort -V | tail -1)" == "$current" ]]
+          if [[ "$GITHUB_REF" == refs/heads/main && "$GITHUB_EVENT_NAME" != pull_request ]]; then
+            # A newer merge can supersede the first run for a pending version.
+            latest=$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)
+            if [[ "$latest" != "v$current" ]]; then
+              [[ "$(printf '%s\n' "$current" "${latest#v}" | sed 's/-.*//' | sort -V | tail -1)" == "$current" ]]
               version="v$current"
               echo "tag=$version" >> "$GITHUB_OUTPUT"
             fi
@@ -277,15 +283,34 @@ jobs:
           fi
           id=$(jq -er '.id' <<< "$release")
           if [[ $(jq -r .draft <<< "$release") == true ]]; then
-            jq -e --arg sha "$GITHUB_SHA" '.target_commitish == $sha and .author.login == "github-actions[bot]"' <<< "$release"
-            # Resume a partial upload without deleting any existing files.
-            missing=()
+            test -z "$target"
+            jq -e '.author.login == "github-actions[bot]" and (.prerelease | not)' <<< "$release"
+            # Only resume our unpublished draft. A superseding main build
+            # may take it over if it descends from the previous target.
+            prior=$(jq -er .target_commitish <<< "$release")
+            if [[ "$prior" != "$GITHUB_SHA" ]]; then
+              [[ "$prior" =~ ^[0-9a-f]{40}$ ]]
+              test "$(gh api "$repo/compare/$prior...$GITHUB_SHA" --jq .status)" = ahead
+              current
+              gh api --method PATCH "$repo/releases/$id" -f target_commitish="$GITHUB_SHA" --silent
+            fi
+            # Rebuilding can change archive timestamps. Replace only missing
+            # or mismatched files while the release is still a draft.
+            pending=()
             for file in "${assets[@]}"; do
-              if ! jq -e --arg name "$file" '.assets | any(.name == $name)' <<< "$release" >/dev/null; then
-                missing+=("$file")
+              hash=$(sha256sum "$file")
+              if ! jq -e --arg name "$file" --arg digest "sha256:${hash%% *}" \
+                '.assets | any(.name == $name and .state == "uploaded" and .digest == $digest)' \
+                <<< "$release" >/dev/null; then
+                pending+=("$file")
               fi
             done
-            if (( ${#missing[@]} )); then gh release upload "$TAG" "${missing[@]}"; fi
+            if (( ${#pending[@]} )); then
+              current
+              gh api "$repo/releases/$id" | jq -e --arg sha "$GITHUB_SHA" --arg tag "$TAG" \
+                '.draft and .target_commitish == $sha and .tag_name == $tag'
+              gh release upload "$TAG" "${pending[@]}" --clobber
+            fi
             expected=$(printf '%s\n' "$CHECKSUMS" | LC_ALL=C sort)
             uploaded=$(gh api "$repo/releases/$id" |
               jq -er --arg sha "$GITHUB_SHA" --arg tag "$TAG" '
