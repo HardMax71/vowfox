@@ -106,6 +106,22 @@ Add the inequalities along any history. The intermediate allowances cancel, so t
 
 Vowfox can also [explore histories](../Fox/History/Paths.lean) directly and [check the request count](../Fox/History/Checks.lean) along each path. [Undo and journal edits](../Fox/History/Cycle/Projection.lean) need a separate argument because restoring a record can increase a counter without retracting any work already sent.
 
+### Numbered attempts
+
+Consider the warehouse requests in [Fulfillment](../examples/replay/fulfillment.vow). While packing, a saved attempt number of 2 means the shop can still send request 2. While cancelling, the same number means the shop has already sent it. Moving to human review leaves the cancellation pending.
+
+For a key component in \([L,H]\), number its possible values from 1 to \(C=H-L+1\). Let \(B(s)\) bound the numbers issued so far. It starts at zero. For a saved field \(x\), the checker tries \(x-L+1\) while the exchange is pending and \(x-L\) otherwise. A stage that drops the field gets the full bound \(C\).
+
+For each commit from \(s\) to \(t\) that sends one request with number \(j\), the checker asks whether the guard guarantees
+
+$$
+B(s) < j \le B(t) \le C.
+$$
+
+Without a send it requires \(B(s) \le B(t) \le C\). The [Lean proof](../Fox/History/Cycle/Attempts.lean) shows by induction that every earlier number is smaller than the new one and the request count stays at most \(C\). Skipping numbers is safe. A per-case limit below \(C\) needs another argument.
+
+The checker tries the first bounded numeric component of the exchange key. This argument covers ordinary commits and expiries with at most one send on that exchange per step. If a local inequality fails, [certificate replay](../Fox/History/Cycle/Induction.lean) requires the full direct search. A local failure alone could describe an unreachable record.
+
 ## Delivery after a crash
 
 For one sender and case, replay the commands from the initial store. Let \(W\) be the ordered requests that [`Delivery.requests`](../Fox/Application/Delivery.lean) builds from the resulting batches. Each request carries the revision, its position in that turn and the encoded payload. Revisions start at one and advance even on a turn with no requests. Positions start at zero in each turn.

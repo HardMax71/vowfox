@@ -150,7 +150,7 @@ theorem decreases {m edits c g l t a} (ok : Proof m edits c) (hg : g ∈ regions
   have dynamic := flat_ok (AllSatisfied.append.mp ok.dynamic).2 hg
   have checked := (AllSatisfied.append.mp dynamic).2
   simp only [ranked,if_true,AllSatisfied.map] at checked
-  obtain ⟨ha,tail,guard,eq⟩ := step
+  obtain ⟨ha,tail,guard,eq,_⟩ := step
   let env := l.state.assignment "state" ++ tail
   have h := checked a (List.mem_filter.mpr ⟨ha,inside⟩)
   have cond : (invariant m a).Holds env :=

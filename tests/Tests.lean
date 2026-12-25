@@ -379,7 +379,7 @@ private def historyTests : IO Unit := do
     "on Desk.Tick -> Waiting"
   let alt ← IO.ofExcept (Parser.parse inconsistent >>= compile)
   expect (!History.inductivePolicy alt pol) "accepted intermittently enabled driver"
-  let broken := History.certifiedQueries hb.program policy []
+  let broken := History.certifiedQueries hb.program policy {}
   let fs ← solve broken.toArray
   fails "missing witness" (validate fs)
 

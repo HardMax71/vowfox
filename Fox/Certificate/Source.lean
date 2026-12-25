@@ -317,14 +317,14 @@ def evidenceInputs (snapshot : Snapshot) (transcript : String) : Check (List Str
   let bits := transcript.toList
   if bits.length < count then throw "incomplete local evidence"
   unless bits.all (fun c => c == '0' || c == '1') do throw "invalid transcript"
-  let (pol, rounds) ← replayPaths m p.exchanges ((bits.drop count).map (· == '1'))
+  let (pol, history) ← replayPaths m p.exchanges ((bits.drop count).map (· == '1'))
   let core := {m with annotations := []}
-  let expected := generateVCs core ++ (p.extra.toList ++ History.certifiedQueries core pol rounds)
+  let expected := generateVCs core ++ (p.extra.toList ++ History.certifiedQueries core pol history)
   return ["def typedProgram : Fox.Program := " ++ (repr core).pretty 10000000,
     "def expected : List Fox.Query := " ++ (repr expected).pretty 10000000,
     "def localExtra : List Fox.Query := " ++ (repr p.extra.toList).pretty 10000000,
     "def historyPolicy : Fox.History.Policy := " ++ (repr pol).pretty 10000000,
-    "def historyRounds : List Fox.History.Round := " ++ (repr rounds).pretty 10000000,
+    "def historyRounds : Fox.History.Transcript := " ++ (repr history).pretty 10000000,
     "def extensionQueries := localExtra ++ Fox.History.certifiedQueries typedProgram historyPolicy historyRounds"]
 
 end Fox.Source

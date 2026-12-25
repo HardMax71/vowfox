@@ -13,6 +13,7 @@ structure Correlation where
   name : String
   send : String
   keys : List String
+  pending : List String := []
   deriving Inhabited, Repr, DecidableEq
 
 structure Response where
@@ -168,7 +169,7 @@ theorem flat_ok {α} {xs : List α} {f : α → List Query} (h : AllSatisfied (x
     {x} (hx : x ∈ xs) : AllSatisfied (f x) :=
   fun q hq => h q (List.mem_flatMap.mpr ⟨x,hx,hq⟩)
 
-private theorem sent_evaluate (k : String) (ws : List Record) (ρ : Assignment) :
+theorem sent_evaluate (k : String) (ws : List Record) (ρ : Assignment) :
     sent k (ws.map (·.evaluate ρ)) = (sent k ws).map (·.evaluate ρ) := by
   induction ws with
   | nil => rfl
@@ -177,7 +178,7 @@ private theorem sent_evaluate (k : String) (ws : List Record) (ρ : Assignment) 
     simp only [List.map_cons,List.filter_cons,show (w.evaluate ρ).tag = w.tag from rfl,ih]
     split <;> rfl
 
-private theorem field_evaluate (r : Record) (k : String) (ρ : Assignment) :
+theorem field_evaluate (r : Record) (k : String) (ρ : Assignment) :
     (field (r.evaluate ρ) k).val [] = (field r k).val ρ := by
   simp only [field,Record.evaluate,field_lookup]
   cases r.fields.lookup k <;> rfl

@@ -29,6 +29,7 @@ structure Entry where
   fields : Json := Json.mkObj []
   delivery : Option String := none
   requests : Option (List Request) := none
+  outcome : Option String := none
   deriving Inhabited
 
 structure Trace where
@@ -46,6 +47,10 @@ private def readAs [FromJson α] (j : Json) (k : String) : Check α := do
 
 private def fallback [FromJson α] (j : Json) (k : String) (defaultValue : α) : Check α := do
   if (← j.getObj?).contains k then readAs j k else pure defaultValue
+
+-- Missing observations and explicit JSON null have different meanings.
+private def observation [FromJson α] (j : Json) (k : String) : Check (Option α) := do
+  if (← j.getObj?).contains k then some <$> readAs j k else pure none
 
 instance : FromJson Mapping where
   fromJson? j := do
@@ -65,17 +70,31 @@ instance : FromJson Request where
 
 instance : FromJson Entry where
   fromJson? j := do
-    fieldsOnly j ["atMs","name","fields","delivery","requests"]
-    -- Absence means unobserved. Even an explicit empty array is an assertion.
-    let requests ← if (← j.getObj?).contains "requests" then
-        some <$> readAs j "requests" else pure none
+    fieldsOnly j ["atMs","name","fields","delivery","requests","outcome"]
     return ⟨← readAs j "atMs", ← readAs j "name", ← fallback j "fields" (Json.mkObj []),
-      ← fallback j "delivery" none, requests⟩
+      ← fallback j "delivery" none, ← observation j "requests", ← observation j "outcome"⟩
 
 instance : FromJson Trace where
   fromJson? j := do
     fieldsOnly j ["key","events","weight"]
     return ⟨← readAs j "key", ← readAs j "events", ← fallback j "weight" 1⟩
+
+private def checkOutcome (m : Program) (port value : String) : Check Unit := do
+  unless (port == "wake" && value == "idle") ||
+      ((m.states.lookup value).isSome && value != "fresh") ||
+      (value.startsWith "reject " && port != "wake" &&
+        m.routes.any (fun r => r.event == port && r.rules.any (fun b =>
+          match b.result with
+          | .reject code => value == "reject " ++ code
+          | _ => false))) do throw s!"unknown outcome {value} for {port}"
+
+private def expectedOutcome (m : Program) (rule : Mapping) (row : Entry) : Check String := do
+  if rule.expect == "recorded" then
+    let some value := row.outcome | throw s!"missing outcome for {rule.label}"
+    checkOutcome m rule.port value
+    return value
+  if row.outcome.isSome then throw s!"unexpected outcome for fixed mapping {rule.label}"
+  return rule.expect
 
 def validate (m : Program) (cfg : Config) : Check Unit := do
   unless ["ordered","exclude"].contains cfg.ties do throw "ties must be ordered or exclude"
@@ -92,13 +111,8 @@ def validate (m : Program) (cfg : Config) : Check Unit := do
     labels := rule.label :: labels
     unless (m.events.lookup rule.port).isSome || rule.port == "wake" do
       throw s!"unknown mapped port {rule.port}"
-    unless rule.expect == "commit" || (rule.port == "wake" && rule.expect == "idle") ||
-        ((m.states.lookup rule.expect).isSome && rule.expect != "fresh") ||
-        (rule.expect.startsWith "reject " && rule.port != "wake" &&
-          m.routes.any (fun r => r.event == rule.port && r.rules.any (fun b =>
-            match b.result with
-            | .reject code => rule.expect == "reject " ++ code
-            | _ => false))) do throw s!"unknown outcome {rule.expect}"
+    unless rule.expect == "commit" || rule.expect == "recorded" do
+      checkOutcome m rule.port rule.expect
 
 private abbrev Keys := List (Int × String)
 
@@ -184,6 +198,7 @@ def observe (m : Program) (cfg : Config) (trace : Trace) (types : Table Node := 
       if cfg.ties == "exclude" && row.atMs == time then throw "tied timestamps"
     prev := some row.atMs
     let some rule := cfg.events.find? (·.label == row.name) | throw s!"unmapped event {row.name}"
+    let decision ← expectedOutcome m rule row
     let (e,seen) ← message types m keys inputs rule.port row.fields
     keys := seen
     let mut work := #[]
@@ -193,7 +208,7 @@ def observe (m : Program) (cfg : Config) (trace : Trace) (types : Table Node := 
       keys := seen
     if let some id := row.delivery then
       if id == "" || rule.port == "wake" then throw "invalid delivery ID"
-    fields := (row,rule,e,row.requests.map (fun _ => work.toList)) :: fields
+    fields := (row,decision,e,row.requests.map (fun _ => work.toList)) :: fields
   let mismatch := fun (expected observed : List Record) =>
     let format := Diagnostic.displayFields m.sinks types
     let showWork := fun (ws : List Record) =>
@@ -202,26 +217,26 @@ def observe (m : Program) (cfg : Config) (trace : Trace) (types : Table Node := 
   let mut state : Record := {tag := "fresh"}
   let mut entered := 0
   let mut steps := []
-  for (row,rule,e,expected) in fields.reverse do
+  for (row,decision,e,expected) in fields.reverse do
     let now := row.atMs
     let prefixLine := s!"  at {now}ms {render m keys m.events e}"
     if let some field := cfg.caseField then
       if (e.fields.lookup field).isSome then
         if (← row.fields.getObjVal? field) != .str trace.key then
           return ⟨(prefixLine :: steps).reverse,
-            some s!"{state.tag} / {rule.port}, {field} disagrees with case key",retries⟩
+            some s!"{state.tag} / {e.tag}, {field} disagrees with case key",retries⟩
     if let some id := row.delivery then
       if let some old := deliveries.lookup id then
-        if old != (e,rule.expect) then
+        if old != (e,decision) then
           return ⟨(prefixLine :: steps).reverse,
-            some s!"{state.tag} / {rule.port}, delivery ID reused with different content",retries⟩
+            some s!"{state.tag} / {e.tag}, delivery ID reused with different content",retries⟩
         retries := retries + 1
         if let some ws := expected then
           unless ws.isEmpty do
             return ⟨(prefixLine :: steps).reverse,
-              some s!"{state.tag} / {rule.port}, duplicate delivery, {mismatch ws []}",retries⟩
+              some s!"{state.tag} / {e.tag}, duplicate delivery, {mismatch ws []}",retries⟩
         continue
-      deliveries := (id,e,rule.expect) :: deliveries
+      deliveries := (id,e,decision) :: deliveries
     let mut before := ""
     let mut observed := "idle"
     let mut work := []
@@ -243,9 +258,9 @@ def observe (m : Program) (cfg : Config) (trace : Trace) (types : Table Node := 
       if state.tag != stage then entered := now
     let line := s!"{prefixLine} -> {result}"
     steps := line :: steps
-    if rule.expect != observed && !(rule.expect == "commit" && observed != "idle" &&
+    if decision != observed && !(decision == "commit" && observed != "idle" &&
         !observed.startsWith "reject ") then
-      return ⟨steps.reverse,some s!"{stage} / {e.tag}, expected {rule.expect}, observed {observed}",retries⟩
+      return ⟨steps.reverse,some s!"{stage} / {e.tag}, expected {decision}, observed {observed}",retries⟩
     if let some ws := expected then
       unless ws == work do
         return ⟨steps.reverse,some s!"{stage} / {e.tag}, {mismatch ws work}",retries⟩

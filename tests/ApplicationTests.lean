@@ -167,6 +167,28 @@ example : late.toOption.map (·.outbox) =
 example : (late.bind fun b => post b \"late\" 2 300002 .wake) =
     .error \"Duplicate\" := by rfl
 "
+  check "replay/fulfillment" "
+def retry : List (Runtime.Command E) := [
+  ⟨\"paid\",0,0,.event (.E_Shop_Paid 71 1999)⟩,
+  ⟨\"first\",1,1,.event .E_Shop_Cancel⟩,
+  ⟨\"declined\",2,2,.event (.E_Depot_Declined 71 1)⟩,
+  ⟨\"second\",3,3,.event .E_Shop_Cancel⟩,
+  ⟨\"stale\",4,300003,.event (.E_Depot_Stopped 71 1)⟩]
+example : (Runtime.replay machine initial retry).toOption.bind
+    (fun p => Runtime.nextWake machine p.1) = some 300004 := by rfl
+example : (Runtime.replay machine initial (retry ++ [
+    ⟨\"stopped\",5,300004,.event (.E_Depot_Stopped 71 2)⟩,
+    ⟨\"late\",6,300005,.event (.E_Agent_ConfirmedStop 71 2)⟩,
+    ⟨\"bank\",7,300006,.event (.E_Bank_Refunded 71 1999)⟩])).toOption.map
+    (fun p => (p.1.frame.current, p.1.outbox)) =
+    some (.S_Refunded 71, [.W_Warehouse_Ship 71, .W_Warehouse_Stop 71 1,
+      .W_Warehouse_Stop 71 2, .W_Desk_Investigate 71 2, .W_Desk_Close 71 2,
+      .W_Payments_Refund 71 1999]) := by rfl
+example : runTimed (.S_Review 71 1999 2) 0 (some (.E_Agent_ConfirmedStop 72 2)) =
+    some [.reject \"WrongAttempt\"] := by rfl
+example : runTimed (.S_Refunding 71 1999) 0 (some (.E_Bank_Refunded 72 1999)) =
+    some [.reject \"WrongOrder\"] := by rfl
+"
   check "handoff" "
 def openTicket : Runtime.Command E := ⟨\"open\",0,10,.event .E_Desk_Ask⟩
 def host : Runtime.Adapter Id String S W where

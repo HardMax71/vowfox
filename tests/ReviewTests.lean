@@ -140,6 +140,25 @@ private def reachabilityTests : IO Unit := do
     "discarded reachable state or contract"
   assertReview (live.reachability.terminals == ["Done"]) "terminal detection"
 
+  -- Both branches save the same symbolic record. Eliminating the old
+  -- event field must preserve its constraint on the saved score.
+  let split ← analyze "module Partition key Ticket type Score = Int[0..1]
+    source Desk = Open(n: Score) | Choose(v: Score) | Finish
+    process P by Ticket {
+      state Start(n: Score) | Waiting(n: Score) | Zero | One
+      start Desk.Open(n) -> Start(n)
+      in Start(n) {
+        on Desk.Choose(v) {
+          require v == n else -> reject Wrong
+          when v == 0 -> Waiting(n)
+          else -> Waiting(n)
+        }
+      }
+      in Waiting(n) { on Desk.Finish when n == 0 -> Zero else -> One }
+      otherwise reject Bad }"
+  assertReview (split.reachability.warnings.isEmpty && split.reachability.terminals == ["Zero","One"])
+    "merged branches with different constraints on a saved field"
+
 private def publicationTests : IO Unit := IO.FS.withTempDir fun dir => do
   let src := dir / "test.vow"
   IO.FS.writeFile (dir / "Other.lean") "unrelated"

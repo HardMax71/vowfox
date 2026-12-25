@@ -43,7 +43,7 @@ def historyPolicy (m : Program) (xs : List Exchange) : Check Policy := do
     for a in n.all "assumption" do
       if a.text != "timers" then discard <| lookup n m.events a.text
     return Response.mk (n.word 1) source.names target.names ((n.all "assumption").map Node.text)
-  let unique := xs.map fun x => Correlation.mk x.name x.send x.keys
+  let unique := xs.map fun x => Correlation.mk x.name x.send x.keys x.pending
   let names := covers.map (·.word 1)
   unless names.eraseDups == names do throw "duplicate cover"
   return ⟨limits,unique,progress,names,(← covers.mapM (goals m)).flatten,edits⟩
@@ -61,9 +61,7 @@ private def checkStatic (m : Program) (pol : Policy) (p : Path) : Check Unit := 
 def explorePaths {M : Type → Type} [Monad M] [MonadExcept String M]
     (ask : Array Query → M (Array Finding)) (m : Program) (pol : Policy)
     (detail : Path → Assignment → String := fun _ _ => "") :
-    M (Nat × Array Finding × Array Round) := do
-  let useInduction := inductivePolicy m pol
-  let searchPolicy := if useInduction then witnesses pol else pol
+    M (Nat × Array Finding × Transcript) := do
   let mut need := pol.progress.flatMap Response.sources
   let mut ps : List Path := [{}]
   -- Keep the arriving edge models in frontier order solely for diagnostics.
@@ -71,13 +69,22 @@ def explorePaths {M : Type → Type} [Monad M] [MonadExcept String M]
   let mut pendingNames := pol.covers
   let mut rounds := #[]
   let mut evidence := #[]
-  if useInduction then
+  let mut fallback := []
+  let mut searchPolicy := pol
+  if inductivePolicy m pol then
     let checks := (inductiveQueries m pol).toArray
     let proofs ← ask checks
     if proofs.size != checks.size then throw "incomplete induction evidence"
-    for f in proofs do
-      if f.sat then throw f.describe
-      evidence := evidence.push f
+    if let some failed := proofs.find? (·.sat) then
+      if pol.edits || (attemptQueries m pol).isEmpty then
+        throw failed.describe
+      -- A local inequality can fail on an unreachable state. Save the
+      -- complete trial for deterministic replay, then check every path.
+      fallback := proofs.toList.map Finding.sat
+      evidence := proofs.map fun f => {f with query := {f.query with witness := f.sat}}
+    else
+      evidence := proofs
+      searchPolicy := witnesses pol
   else if pol.edits && pol.exhaust then
     throw "inconclusive: no inductive proof for histories with undo or journal adjustments"
   let mut paths := 0
@@ -121,7 +128,7 @@ def explorePaths {M : Type → Type} [Monad M] [MonadExcept String M]
     throw "inconclusive: missing witness without undo or journal adjustments"
   for n in pendingNames do throw s!"unreachable cover {n}"
   for t in need do throw s!"unreachable progress source {t}"
-  return (paths, evidence, rounds)
+  return (paths, evidence, ⟨fallback,rounds.toList⟩)
 
 -- Repeated Z3 startup dominates a concrete queue or counter. The
 -- certificate still has to discharge every query, including these.
@@ -138,15 +145,15 @@ def checkPaths (m : Program) (xs : List Exchange)
   return (n,fs)
 
 def replayPaths (m : Program) (xs : List Exchange) (answers : List Bool) :
-    Check (Policy × List Round) := do
+    Check (Policy × Transcript) := do
   let pol ← historyPolicy m xs
   let ask : Array Query → StateT (List Bool) Check (Array Finding) := fun qs => do
     let bits ← get
     if bits.length < qs.size then throw "incomplete path evidence"
     set (bits.drop qs.size)
     return (qs.zipWith (fun q b => Finding.mk q b []) bits.toArray)
-  let ((_,_,rounds),rest) ← (explorePaths ask m pol).run answers
+  let ((_,_,transcript),rest) ← (explorePaths ask m pol).run answers
   unless rest.isEmpty do throw "unexpected extra path evidence"
-  return (pol,rounds.toList)
+  return (pol,transcript)
 
 end Fox
