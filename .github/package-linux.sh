@@ -25,14 +25,38 @@ runtime="$app/runtime"
 lib="$runtime/lib/lean"
 prefix=$(lean --print-prefix)
 mkdir -p "$runtime/bin" "$lib/Fox" "$app/licenses"
-cp .lake/build/bin/vow "$app/"
-cp "$(command -v z3)" "$prefix/bin/lean" "$runtime/bin/"
-cp "$prefix"/lib/lean/libInit_shared.so "$prefix"/lib/lean/libleanshared*.so "$lib/"
+# Strip the compiled program, never the Lean objects used for proofs.
+strip -o "$app/vow" .lake/build/bin/vow
+cp "$(command -v z3)" "$runtime/bin/"
 # Stage only current modules, preserving their Lean import paths.
 find Fox -type f -name '*.lean' | while IFS= read -r source; do
   module=${source%.lean}.olean
   install -Dm644 ".lake/build/lib/lean/$module" "$lib/$module"
 done
+cp LICENSE lean-toolchain "$app/"
+cp "$prefix"/LICENSE* "$app/licenses/"
+cp /usr/share/doc/z3/copyright "$app/licenses/Z3"
+cp target/wrappe-LICENSE "$app/licenses/Wrappe"
+
+pack() {
+  target/wrappe-linux --unpack-target local --verification checksum --show-information none \
+    --compression 12 "$app" vow "target/$1"
+  (cd target && sha256sum "$1" > "$1.sha256")
+}
+
+# Checking and replay only need the native program and solver. The
+# compact archive also carries the Fox modules for a local Lean install.
+pack "$name"
+# Keep the examples archive compatible with existing download links.
+mkdir "$stage/$name"
+cp "target/$name" "$stage/$name/vow"
+cp -R examples LICENSE lean-toolchain "$app/licenses" "$stage/$name/"
+tar -C "$stage" -czf "target/$name.tar.gz" "$name"
+(cd target && sha256sum "$name.tar.gz" > "$name.tar.gz.sha256")
+
+# Keep an offline option for users who cannot install a compiler.
+cp "$prefix/bin/lean" "$runtime/bin/"
+cp "$prefix"/lib/lean/libInit_shared.so "$prefix"/lib/lean/libleanshared*.so "$lib/"
 # Lean needs the private and server data and interpreter code for imports.
 # No Lake, headers, sources or static libraries are needed to check proofs.
 (
@@ -41,19 +65,4 @@ done
     -o -name '*.olean.server' -o -name '*.ir' \) -exec cp --parents -t "$lib" {} +
   cp Init.olean* Lean.olean* Std.olean* Init.ir Lean.ir Std.ir "$lib/"
 )
-cp LICENSE lean-toolchain "$app/"
-cp "$prefix"/LICENSE* "$app/licenses/"
-cp /usr/share/doc/z3/copyright "$app/licenses/Z3"
-cp target/wrappe-LICENSE "$app/licenses/Wrappe"
-
-target/wrappe-linux --unpack-target local --verification checksum --show-information none \
-  --compression 12 "$app" vow "target/$name"
-
-# Keep the examples archive compatible with existing download links.
-mkdir "$stage/$name"
-cp "target/$name" "$stage/$name/vow"
-cp -R examples LICENSE "$app/licenses" "$stage/$name/"
-tar -C "$stage" -czf "target/$name.tar.gz" "$name"
-cd target
-sha256sum "$name" > "$name.sha256"
-sha256sum "$name.tar.gz" > "$name.tar.gz.sha256"
+pack "$name-full"

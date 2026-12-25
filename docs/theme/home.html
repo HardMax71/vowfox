@@ -30,7 +30,7 @@
       <table aria-label="Policy compared with the selected rule">
         <thead><tr><th>Refund</th><th>Policy</th><th>Your rule</th></tr></thead>
         <tbody>
-          <tr><th scope="row">$49.99</th><td>Pay</td><td>Pay</td></tr>
+          <tr><th scope="row">$49.99</th><td>Approve</td><td>Approve</td></tr>
           <tr><th scope="row">$50.00</th><td>Review</td><td id="at-limit">Review</td></tr>
           <tr><th scope="row">$50.01</th><td>Review</td><td>Review</td></tr>
         </tbody>
@@ -49,11 +49,11 @@
   function showDecision() {
     const broken = demo.querySelector('input:checked').value === 'inclusive';
     demo.classList.toggle('broken', broken);
-    document.getElementById('at-limit').textContent = broken ? 'Pay' : 'Review';
+    document.getElementById('at-limit').textContent = broken ? 'Approve' : 'Review';
     explanation.textContent = broken
-      ? 'At $50, the rule requests payment without the promised review.'
+      ? 'At $50, the rule approves the refund without the promised review.'
       : original;
-    demo.querySelector('a').search = broken ? '?bug=refunds' : '';
+    demo.querySelector('a').search = broken ? '?bug=limit' : '';
   }
   demo.addEventListener('change', showDecision);
   window.addEventListener('pageshow', showDecision);

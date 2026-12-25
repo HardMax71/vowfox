@@ -198,6 +198,23 @@ structure Command (E : Type) where
   now : Nat
   input : Input E
 
+/-- The host decides how to read one case and atomically replace its
+    store, outbox and wake time if the saved revision still matches. -/
+structure Adapter (M : Type → Type) (Key S W : Type) where
+  load : Key → M (Store S W)
+  commit : Key → Nat → Store S W → Option Nat → M Bool
+
+def Adapter.submit {M : Type → Type} [Monad M] {Key : Type}
+    (host : Adapter M Key S W) (machine : Machine S E W) (key : Key) (c : Command E) :
+    M (Except String (List (Result S W))) := do
+  let store ← host.load key
+  match post machine store c.id c.revision c.now c.input with
+  | .error why => return .error why
+  | .ok (answers,next) =>
+    if ← host.commit key c.revision next (nextWake machine next) then return .ok answers
+    return .error "StaleRevision"
+
+
 def replay (m : Machine S E W) (b : Store S W) :
     List (Command E) → Except String (Store S W × List (List W))
   | [] => .ok (b,[])

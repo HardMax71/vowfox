@@ -412,7 +412,9 @@ private def runAttempt (m : Model) (pop : Population) (a : Attempt) :
     Check (Option (Population × String)) :=
   let e := a.input
   let args := e.2.fields.map fun (k,v) => s!"{k}={v.val []}"
-  let label := s!"[{a.index+1}] {e.1}.{e.2.tag}({String.intercalate "," args})"
+  let delay := Host.elapsed m (pop[a.index]?.getD []) a.sampled
+  let time := if delay == 0 then "" else s!"+{delay} ms "
+  let label := s!"[{a.index+1}] {time}{e.1}.{e.2.tag}({String.intercalate "," args})"
   match batch m pop a.index a.sampled e with
   | .error msg => .error s!"{msg} at {label}"
   | .ok r => .ok (r.map (fun b => (b.population,label)))

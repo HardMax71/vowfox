@@ -1,6 +1,6 @@
 import Fox.Flow.Builder
 import Fox.Flow.Runtime
-import Fox.Flow.Zone.Orbit
+import Fox.Flow.Zone.Trace
 import Fox.Flow.Zone.Cutoff
 
 namespace Fox.Flow
@@ -348,7 +348,7 @@ private def bindFlow (doc : Node) (sources : Sources) : Check (Model × Claims) 
     return (k,← formula m k p.depth p)
   return (m,checks)
 
-private def discover (m : Model) (claims : Claims) : Check Analysis := do
+private def discover (m : Model) (claims : Claims) (doc : Node) : Check Analysis := do
   let as := queries m claims
   -- A failed batch has its own witness. Its slots need not be the
   -- named cases from the assertion that requested this population.
@@ -376,8 +376,13 @@ private def discover (m : Model) (claims : Claims) : Check Analysis := do
         let some safe := s.safe |
           throw (context width s!"inconclusive: clock zone budget checking batch failures for population {width}")
         unless safe do
+          let showRecord := Zone.Trace.labels m doc
+          if let some (reason,path) := Zone.Trace.fault s plan showRecord then
+            let msg := context width s!"{reason} in population {width}"
+            throw (String.intercalate "\n  " (msg :: path.lines showRecord))
           let label := if plan.isSome then " (indices in a representative ordering)" else ""
-          throw (context width s!"{s.explain} in population {width}{label}")
+          let msg := context width s!"{s.explain} in population {width}{label}"
+          throw (msg ++ "\n  no concrete failure trace within the diagnostic budget")
         return (width,cs)
       return ⟨m,[],claims,some tables⟩
     throw msg
@@ -385,7 +390,7 @@ private def discover (m : Model) (claims : Claims) : Check Analysis := do
 def analyzeGraphs (doc : Node) (sources : Table Snapshot) : Check Analysis := do
   let trees ← sources.mapM fun (key,s) => do return (key,← s.trees)
   let (m,as) ← bindFlow doc trees
-  (discover m as).mapError fun msg =>
+  (discover m as doc).mapError fun msg =>
     let lines := (doc.all "inlet" ++ doc.all "assertion").map (fun n => toString n.line)
     msg ++ "\n  flow " ++ doc.word 1 ++ ", input and assertion lines " ++ String.intercalate ", " lines
 
@@ -395,13 +400,13 @@ structure Verification extends Analysis where
   participants : Table Report
   inlets : List String
 
-def populationView (pop : Population) :=
+def populationView (pop : Population) (showRecord : Zone.Trace.Labels := fun _ => concreteRecord) :=
   String.intercalate " / " (pop.toList.zipIdx.map fun (c,i) =>
     let states := c.map fun (alias,slot) =>
       let age := if slot.age == 0 then "" else s!" at {slot.age} ms"
       let undo := if slot.stack.isEmpty then "" else s!" undo [{String.intercalate ", " (slot.stack.map concreteRecord)}]"
       let credits := if slot.credits.isEmpty then "" else s!" credits {slot.credits}"
-      alias ++ "." ++ concreteRecord slot.state ++ age ++ undo ++ credits
+      alias ++ "." ++ showRecord alias slot.state ++ age ++ undo ++ credits
     s!"[{i+1}] " ++ String.intercalate ", " states)
 
 def assertionText (n : Node) : String := Id.run do
@@ -439,6 +444,18 @@ def analyzeFile (dir : System.FilePath) (source file : String) : IO Verification
       let some result := Zone.answer s k a |
           throw <| IO.userError s!"inconclusive: line {n.line}: clock zone budget for {assertionText n} (64 rounds, 4096 additional zones or case combinations)"
       if result then continue
+      let plan := Zone.symmetry (queries graphs.model graphs.checks) k
+      let path := if k > 64 || s.cs.size > 4096 then none
+        else if Zone.factored graphs.model k then
+          Zone.Trace.counterexample (Zone.Trace.separate s k) a
+        else Zone.Trace.counterexample (Zone.Trace.joint s plan) a
+      if let some trace := path then
+        let showRecord := Zone.Trace.labels graphs.model doc
+        notes := notes ++ trace.lines showRecord ++ ((populationView trace.last showRecord).splitOn " / ").map ("reached: " ++ ·)
+      else if let .eventually false _ := a then
+        notes := notes ++ ["no reachable state satisfies this goal under the declared inputs"]
+      else
+        notes := notes ++ ["no single concrete path reconstructed for this assertion"]
     else
       let g := (graphs.graphs.find? (·.size == k)).get!
       let p := a.lower g.edges (observe graphs.model g.nodes.toList g.edges)
@@ -483,8 +500,9 @@ def modelData (m : Model) :=
    m.links,m.accepts,m.offers,m.edits,m.avoid,m.capacities)
 
 def reconstruct (source : String) (files : List String) : Check Analysis := do
-  let (m,as) ← bindTrees (← (source :: files).mapM Parser.parse)
-  discover m as
+  let doc ← Parser.parse source
+  let (m,as) ← bindTrees (doc :: (← files.mapM Parser.parse))
+  discover m as doc
 
 def Verification.files (v : Verification) :=
   (v.participants.flatMap fun (_,r) => r.snapshot.source :: r.snapshot.libraries).eraseDups

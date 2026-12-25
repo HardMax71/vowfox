@@ -39,7 +39,7 @@ function showFile(name) {
 function reportLine(line) {
   const span = document.createElement("span")
   if (/^error\[|^ *\| *\^/.test(line)) span.className = "error"
-  else if (/^inconclusive\[|^warning:/.test(line)) span.className = "warning"
+  else if (/^inconclusive\[|^warning:|^partial  /.test(line)) span.className = "warning"
   else if (/^ *-->/.test(line)) span.className = "location"
   else if (/^ok  |^ *= help:/.test(line)) span.className = "success"
   span.textContent = line
@@ -107,7 +107,7 @@ async function run(action) {
     const outcome = action === "preview" ? "Recovered" : "Passed"
     if (response.status === 429 || response.status >= 500) status("Unavailable", "warning")
     else if (output.startsWith("inconclusive")) status("Inconclusive", "warning")
-    else if (response.ok && /^warning:/m.test(output)) status("Warnings", "warning")
+    else if (response.ok && /^warning:/m.test(output)) status("Partial coverage", "warning")
     else status((response.ok ? outcome : "Failed") + " in " + elapsed + "s", response.ok ? "success" : "danger")
     showResults(output, files)
   } catch {
@@ -138,12 +138,12 @@ files.addEventListener("change", () => showFile(files.value))
 async function start() {
   await selection.updateComplete
   const params = new URLSearchParams(location.search)
-  const broken = params.get("bug") === "refunds"
-  const name = broken ? "refund" : params.get("example") || "refund"
+  const bug = params.get("bug")
+  const name = bug === "refunds" ? "refund" : bug === "limit" ? "limit" : params.get("example") || "limit"
   const index = examples.findIndex(item => item.name === name + ".vow")
   if (index >= 0) {
     selection.value = String(index)
-    if (broken) drafts[index] = drafts[index].replace("amount < limit", "amount <= limit")
+    if (bug === "refunds" || bug === "limit") drafts[index] = drafts[index].replace("when amount <", "when amount <=")
   }
   openExample()
   run("check")

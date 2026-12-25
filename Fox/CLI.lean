@@ -10,18 +10,31 @@ import Fox.Timed
 
 open Fox
 
-private def version := "Vowfox v0.0.1-alpha"
+private def version := "Vowfox development"
 
 private def usage := "./vow parse FILE.vow ...
-./vow (check|prove) [--verbose] [--out DIR] FILE.vow ...
+./vow check [--strict] [--verbose] [--out DIR] FILE.vow ...
+./vow prove [--allow-partial | --strict] [--verbose] [--out DIR] FILE.vow ...
 ./vow verify FILE.vow CERTIFICATE.lean
 ./vow migrate BEFORE.vow MAP.vow AFTER.vow
-./vow replay [--out DIR] FILE.vow MAP.json LOG.jsonl
+./vow replay [--strict] [--out DIR] FILE.vow MAP.json LOG.jsonl
 ./vow generate --out DIR FILE.vow
-./vow extract [--against FILE.vow] FILE.lean"
+./vow extract [--against FILE.vow] FILE.lean
+
+check explores the written rules. prove also checks a Lean certificate.
+prove requires complete step coverage or a flow assertion. Use --allow-partial
+to certify only the written requirements. --strict checks coverage in every
+participant too. For replay, --strict rejects excluded cases."
+
+private def requireCoverage (file : String) (issues : List String) (allow : Bool) : IO Unit := do
+  unless issues.isEmpty do
+    let help := if allow then ["help: use --allow-partial to certify just the written requirements"] else []
+    let title := if issues.all (·.contains "inconclusive") then "inconclusive[coverage]" else "error[coverage]"
+    throw <| IO.userError (Diagnostic.render (Diagnostic.source file "") (title ++ ": " ++ issues.head!)
+      0 "" "" (issues.tail!.take 4 ++ help))
 
 private def runFile (mode file source : String) (out : Option System.FilePath)
-    (verbose : Bool) : IO String := do
+    (verbose strict partialOK : Bool) : IO String := do
   if mode == "generate" then
     let some dest := out | throw (IO.userError "generate requires --out DIR")
     let name ← Application.generate dest source file
@@ -36,14 +49,20 @@ private def runFile (mode file source : String) (out : Option System.FilePath)
   if doc.kind == "library" then throw <| IO.userError "check a process that imports this library"
   if doc.kind == "flow" then
     let v ← Flow.analyzeFile dir source file
+    let missing := if v.checks.isEmpty then ["no flow assertions were written"] else []
+    let participants := v.participants.filterMap fun (name,r) =>
+      r.coverageIssues.head?.map fun issue => s!"{name}: {issue}"
+    if strict || (prove && !partialOK) then
+      requireCoverage file (missing ++ if strict then participants else []) (!strict)
     if let some dest := out then v.writeReviewed dest prove
     else if prove then IO.FS.withTempDir (fun dest => v.write dest true)
-    let status := if prove then "proved" else "ok"
+    let status := if v.checks.isEmpty then (if prove then "partial proof" else "partial")
+      else if prove then "proved flow" else "ok"
     let counts := (Flow.sizes v.checks).map fun k =>
       let n := v.checks.countP (·.1 == k)
       s!"{Diagnostic.quantity n "assertion"} for {Diagnostic.quantity k "case"}"
     let mut lines := #[s!"{status}  {file}  ({String.intercalate ", " counts})"]
-    if v.checks.isEmpty then lines := lines.push "warning: no flow assertions were written"
+    for issue in missing ++ participants do lines := lines.push ("warning: " ++ issue)
     lines := lines.push "  Only successful batches count. No fairness assumed."
     if verbose then
       lines := lines.push s!"  {String.intercalate ", " v.inlets}"
@@ -61,13 +80,15 @@ private def runFile (mode file source : String) (out : Option System.FilePath)
         lines := lines.push s!"  {Diagnostic.quantity g.size "case"}, {Diagnostic.quantity g.nodes.size "reachable configuration"}"
     return String.intercalate "\n" lines.toList
   let r ← analyzeSnapshot (← loadSnapshot dir source) file
+  if strict || (prove && !partialOK) then requireCoverage file r.coverageIssues (!strict)
   if let some dir := out then r.write dir prove
   else if prove then IO.FS.withTempDir (fun dir => r.write dir true)
   return r.result file prove verbose
 
 def main (args : List String) : IO UInt32 := do
   if args == ["--version"] then IO.println version; return 0
-  if args == ["--help"] then IO.println usage; return 0
+  if args == ["--help"] || (args.length == 2 && args[1]? == some "--help" &&
+      ["check","prove","generate","parse","extract","replay","verify","migrate"].contains args.head!) then IO.println usage; return 0
   let mode :: rest := args | IO.eprintln usage; return 2
   if mode == "verify" then
     let [file,cert] := rest | IO.eprintln usage; return 2
@@ -104,6 +125,12 @@ def main (args : List String) : IO UInt32 := do
       IO.print (← Application.extractFile (← readSource file) against)
       return 0
     catch e => return ← Diagnostic.failure file e
+  let strict := rest.contains "--strict"
+  let partialOK := rest.contains "--allow-partial"
+  if (strict && !["check","prove","replay"].contains mode) || (partialOK && (mode != "prove" || strict)) then
+    IO.eprintln usage
+    return 2
+  let rest := (rest.erase "--strict").erase "--allow-partial"
   let verbose := rest.contains "--verbose"
   if verbose && !["check","prove"].contains mode then IO.eprintln usage; return 2
   let (out, files) := match rest.erase "--verbose" with
@@ -111,7 +138,7 @@ def main (args : List String) : IO UInt32 := do
     | files => (none, files)
   if mode == "replay" then
     let [file,config,log] := files | IO.eprintln usage; return 2
-    try return ← Recorded.run file config log out
+    try return ← Recorded.run file config log out strict
     catch e => return ← Diagnostic.failure file e
   if !["parse","check","prove","generate"].contains mode || files.isEmpty ||
       files.any (·.startsWith "--") ||
@@ -123,7 +150,7 @@ def main (args : List String) : IO UInt32 := do
     try
       let run := fun dest => do
         let source ← readSource file
-        Diagnostic.withSource file source (runFile mode file source dest verbose)
+        Diagnostic.withSource file source (runFile mode file source dest verbose strict partialOK)
       let result ← match out with
         | none => run none
         | some dir => Artifacts.update dir file (mode == "generate") (fun tmp => run (some tmp))

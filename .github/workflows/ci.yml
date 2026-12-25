@@ -5,7 +5,6 @@ on:
     types: [opened, synchronize, reopened, edited]
   push:
     branches: [main]
-    tags: ['v*']
   workflow_dispatch:
 
 permissions:
@@ -19,10 +18,25 @@ jobs:
   compiler:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    outputs:
+      version: ${{ steps.version.outputs.tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - name: Identify the build
+        id: version
+        run: |
+          # First-parent history advances once per merge. Retrying a job
+          # produces the same version without modifying the source branch.
+          version="development (${GITHUB_SHA:0:12})"
+          if [[ "$GITHUB_REF" == refs/heads/main ]]; then
+            version="v0.0.$(git rev-list --first-parent --count HEAD)-alpha"
+            echo "tag=$version" >> "$GITHUB_OUTPUT"
+          fi
+          sed -i "s/Vowfox development/Vowfox $version/" Fox/CLI.lean
+          echo "VOW_VERSION=Vowfox $version" >> "$GITHUB_ENV"
       - name: Install Lean and Z3
         run: |
           sudo apt-get update
@@ -31,7 +45,7 @@ jobs:
           lean --version
           z3 --version
       - run: lake build vow playground
-      - run: .lake/build/bin/vow --version
+      - run: test "$(.lake/build/bin/vow --version)" = "$VOW_VERSION"
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
         with:
           version: '0.13.15'
@@ -46,31 +60,20 @@ jobs:
           path: .lake/build/bin/playground
           include-hidden-files: true
           if-no-files-found: error
-      - name: Build and test the standalone Linux executable
+      - name: Check coverage gates and timed failures
+        run: .github/test-cli.sh
+      - name: Build and test both Linux packages
         run: |
           .github/package-linux.sh
-          cd target
-          sha256sum --check vow-linux-x86_64.sha256 vow-linux-x86_64.tar.gz.sha256
-          sandbox=$(mktemp -d)
-          tar xzf vow-linux-x86_64.tar.gz -C "$sandbox"
-          cmp vow-linux-x86_64 "$sandbox/vow-linux-x86_64/vow"
-          # Run a single binary outside the checkout with no tools on PATH.
-          cd "$sandbox"
-          mv vow-linux-x86_64/vow vow-linux-x86_64/examples/refund.vow .
-          standalone() { env -i HOME="$sandbox" PATH=/nonexistent ./vow "$@"; }
-          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
-            test "$(standalone --version)" = "Vowfox $GITHUB_REF_NAME"
-          fi
-          standalone check refund.vow
-          standalone prove --out proof refund.vow
-          test -s proof/Shop_Returns.lean
+          .github/test-packages.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: vow-linux-x86_64
           path: |
             target/vow-linux-x86_64
             target/vow-linux-x86_64.sha256
-            ${{ startsWith(github.ref, 'refs/tags/') && 'target/vow-linux-x86_64.tar.gz*' || '' }}
+            target/vow-linux-x86_64.tar.gz*
+            ${{ github.ref == 'refs/heads/main' && 'target/vow-linux-x86_64-full*' || '' }}
           compression-level: 0
           retention-days: 1
           if-no-files-found: error
@@ -124,8 +127,8 @@ jobs:
           if-no-files-found: error
 
   publish-docs:
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    needs: [documentation, compiler]
+    if: needs.release.outputs.current == 'true'
+    needs: [documentation, compiler, release]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment:
@@ -158,27 +161,48 @@ jobs:
           curl --fail --retry 4 https://vowfox-site.fly.dev/api/health
           curl --fail --retry 4 --output /dev/null https://vowfox-site.fly.dev/playground/
           curl --fail --retry 4 --output /dev/null https://vowfox-site.fly.dev/docs/language/
-          jq -n --rawfile source examples/refund.vow '{action:"check", source:$source}' |
+          jq -n --rawfile source examples/limit.vow '{action:"check", source:$source}' |
             curl --fail --retry 4 --json @- https://vowfox-site.fly.dev/api/compile |
-            jq -e '.output | contains("25/25 routes fully covered")'
+            jq -e '.output | contains("3/3 routes fully covered")'
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
     needs: [compiler, documentation]
+    outputs:
+      current: ${{ steps.publish.outputs.current }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
       actions: read
     steps:
-      - name: Publish the tested Linux archive
+      - name: Publish the tested main commit
+        id: publish
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.compiler.outputs.version }}
         run: |
+          [[ "$TAG" =~ ^v0\.0\.[0-9]+-alpha$ ]]
+          # Never move Latest or the site backwards on an old workflow rerun.
+          head=$(gh api "repos/$GH_REPO/commits/main" --jq .sha)
+          if [[ "$head" != "$GITHUB_SHA" ]]; then
+            echo "Skipping superseded main commit $GITHUB_SHA"
+            exit 0
+          fi
+          echo "current=true" >> "$GITHUB_OUTPUT"
+          if existing=$(gh release view "$TAG" --json isDraft,targetCommitish); then
+            if [[ $(jq -r .isDraft <<< "$existing") == false ]]; then
+              test "$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)" = "$GITHUB_SHA"
+              exit 0
+            fi
+            # A failed upload may leave a draft belonging to this commit.
+            test "$(jq -r .targetCommitish <<< "$existing")" = "$GITHUB_SHA"
+          else
+            gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "$TAG" \
+              --notes 'Extract the Linux x86-64 archive and run `./vow check examples/limit.vow`. The compact build includes Z3. Proofs use the Lean version in `lean-toolchain`. For offline proofs, download `vow-linux-x86_64-full` and make it executable.'
+          fi
           gh run download "$GITHUB_RUN_ID" --name vow-linux-x86_64
-          sha256sum --check vow-linux-x86_64.sha256 vow-linux-x86_64.tar.gz.sha256
-          gh release create "$GITHUB_REF_NAME" --verify-tag --latest \
-            --title "$GITHUB_REF_NAME" \
-            --notes 'Download `vow-linux-x86_64` and run `chmod +x vow-linux-x86_64`. It includes Z3 and Lean. The archive adds sample processes. Extract it and run `./vow check examples/refund.vow`.' \
-            vow-linux-x86_64 vow-linux-x86_64.sha256 \
-            vow-linux-x86_64.tar.gz vow-linux-x86_64.tar.gz.sha256
+          files=(vow-linux-x86_64{,.tar.gz,-full})
+          sha256sum --check "${files[@]/%/.sha256}"
+          gh release upload "$TAG" --clobber "${files[@]}" "${files[@]/%/.sha256}"
+          gh release edit "$TAG" --draft=false --latest

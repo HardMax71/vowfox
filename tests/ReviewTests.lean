@@ -45,11 +45,36 @@ private def expectDiagnostic (run : IO Unit) (items : List String) : IO Unit := 
 
 private def diagnosticTests (r : Report) : IO Unit := do
   let short := r.result "demo.vow" false false
-  containsAll short ["ok  demo.vow", "0/2 routes fully covered", "warning:", "on 1 route", "on 2 routes"]
+  containsAll short ["partial  demo.vow", "0/2 routes fully covered", "warning:", "on 1 route", "on 2 routes"]
   assertReview (!short.contains "witnesses") "verbose details in default output"
-  containsAll (r.result "demo.vow" true true) ["proved  demo.vow", "Z3:", "Lean checked"]
+  containsAll (r.result "demo.vow" true true) ["partial proof  demo.vow", "Z3:", "Lean checked"]
   let check := fun (src : String) => Diagnostic.withSource "demo.vow" src do
     discard <| analyzeSnapshot ⟨src,[]⟩ "demo.vow"
+  assertReview (!r.coverageIssues.isEmpty) "partial decision accepted"
+  for name in ["limit","handoff","billing","approvals"] do
+    let report ← analyze (← readSource s!"examples/{name}.vow")
+    assertReview report.coverageIssues.isEmpty s!"missing protection in {name}"
+  let bill ← readSource "examples/billing.vow"
+  expectDiagnostic (check (bill.replace "emit Ledger.Post(id, amount)" "emit Ledger.Post(id = id, amount = 100)"))
+    ["FirstInvoice","AnotherInvoice","error[contract]"]
+  let votes ← readSource "examples/approvals.vow"
+  expectDiagnostic (check (votes.replace "-> Voting(roster = state.roster, votes = insert(state.votes, who))"
+    "-> Approved emit Decisions.Approve")) ["FirstVote","error[contract]"]
+  let shared ← readSource "examples/shared.vow"
+  let timed := (shared.splitOn "  check").head!
+  let failFlow := fun src => discard <| Flow.analyzeFile "examples" src "flow.vow"
+  expectDiagnostic (failFlow (timed ++ "  check 1000000 cases always(not deadlock) }"))
+    ["1000000 cases checked with 2 slots","step 1:","step 8:", "+300001 ms","Queued(ticket = \"a\")"]
+  expectDiagnostic (failFlow (timed ++ "  offer A.Agent.Failed(ticket = \"a\", attempt = 1) }"))
+    ["capacity blocks expiry","step 1:", "blocked:", "+10001 ms"]
+  for (claim,reason) in [("AF(finished)", "deadlock: no further batch can commit"),
+      ("AU(not B.Trying, finished)", "condition fails before the goal"),
+      ("AX(A.Trying)", "B.Trying"), ("not EX(B.Trying)", "B.Trying")] do
+    expectDiagnostic (failFlow (timed ++ "  check " ++ claim ++ " }")) ["step 1:",reason]
+  let reviews ← readSource "examples/reviews.vow"
+  expectDiagnostic (failFlow ((reviews.splitOn "  check").head! ++
+    "  check 2 cases always(not (A.WaitingForHuman[1] and B.WaitingForAI[2])) }"))
+    ["step 3:", "+300001 ms", "A.WaitingForHuman","B.WaitingForAI"]
   let price ← IO.FS.readFile "examples/rates/before.vow"
   expectDiagnostic (check (price.replace "price >= 100.00 ->" "price > 100.00 ->"))
     ["LargeOrder","Cart.Submit(price = 100.00, tier = Regular)",

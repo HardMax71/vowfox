@@ -263,17 +263,24 @@ def collect (m : Program) (cfg : Config) (file : System.FilePath) (types : Table
           totals := {totals with examples := totals.examples.push sample}
   return totals
 
-def run (file config log : System.FilePath) (dir : Option System.FilePath) : IO UInt32 := do
+def run (file config log : System.FilePath) (dir : Option System.FilePath) (strict := false) : IO UInt32 := do
   let src ← readSource file
   let (snapshot,checked) ← Diagnostic.withSource file.toString src do
     let snapshot ← loadSnapshot (file.parent.getD ".") src
     return (snapshot, ← analyzeSnapshot snapshot file.toString)
-  let cfg ← IO.ofExcept (Json.parse (← readSource config) >>= fromJson?)
-  let s ← collect checked.program cfg log (Scalar.literalTypes (← IO.ofExcept snapshot.surface))
+  let cfg ← Diagnostic.withSource config.toString "" do
+    IO.ofExcept (Json.parse (← readSource config) >>= fromJson?)
+  let s ← Diagnostic.withSource log.toString "" do
+    collect checked.program cfg log (Scalar.literalTypes (← IO.ofExcept snapshot.surface))
   IO.println s!"{s.matched} matched, {s.deviations} disagreed, {s.skipped} excluded, {s.retries} duplicate deliveries"
   for (reason,n,steps) in s.reasons do
     IO.println s!"{n} × {reason}"
     for line in steps do IO.println line
+  if s.skipped > 0 && s.matched + s.deviations > 0 then
+    if strict then
+      IO.eprintln s!"error[coverage]: replay excluded {Diagnostic.quantity s.skipped "case"} under --strict"
+      return 1
+    IO.println "warning: replay only covers the included cases"
   if let some out := dir.filter (fun _ => !s.examples.isEmpty) then
     let fixtures := s.examples.mapIdx fun i lines =>
       "example Recorded" ++ toString (i+1) ++ " {\n" ++ lines ++ "\n}\n"
