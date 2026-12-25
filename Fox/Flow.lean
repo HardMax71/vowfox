@@ -91,7 +91,7 @@ structure Reach where
 
 private def explore (m : Model) (size : Nat) : Check Reach := do
   if size == 0 then throw "empty population"
-  if size > 64 then throw s!"inconclusive: population budget, {size} cases (limit 64)"
+  populationLimit m size
   let mut nodes := #[initial m size]
   let mut paths := #["fresh"]
   let mut edges := #[]
@@ -106,6 +106,8 @@ private def explore (m : Model) (size : Nat) : Check Reach := do
       let dest := nodes.idxOf pop
       if dest == nodes.size then
         if nodes.size ≥ 2000 then throw s!"inconclusive: reachable population budget, {nodes.size+1} configurations (limit 2000)\n  {paths[j]!} -> {label}"
+        if (nodes.size+1) * size > 128000 then
+          throw s!"inconclusive: reachable population budget, {nodes.size+1} configurations of {size} cases exceed 128000 slots"
         nodes := nodes.push pop
         paths := paths.push s!"{paths[j]!} -> {label}"
       unless succ.contains dest do succ := dest :: succ
@@ -363,7 +365,10 @@ private def discover (m : Model) (claims : Claims) : Check Analysis := do
          msg.startsWith "inconclusive: reachable population budget" ||
          msg.startsWith "inconclusive: batch exploration budget") then
       for k in sizes as do
-        if k > 64 then throw s!"inconclusive: population budget, {k} cases (limit 64)"
+        -- Independent products can need one predecessor per case, each
+        -- containing a column for every case.
+        if Zone.factored m k && k*k > 262144 then
+          throw s!"inconclusive: clock zone product budget, {k} cases require more than 262144 predecessor slots"
       let tables ← (Zone.widths m as).mapM fun width => do
         let plan := Zone.symmetry as width
         let cs ← (Zone.controls m width plan).mapError (context width)

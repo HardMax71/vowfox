@@ -100,16 +100,14 @@ private def spacing (source : String) : Check (List String) := do
 
 def name (flow : String) := "App_" ++ flow ++ "_Flow"
 
-private def adapter := "
-def start (n : Nat) : Option Fox.Flow.Population :=
-  if n ∈ Fox.Flow.sizes claims then some (Fox.Flow.initial boundModel n) else none
-def available := Fox.Flow.Host.available boundModel
-def dispatch := Fox.Flow.Host.dispatch boundModel
-theorem dispatchStep {pop a b} (ok : dispatch pop a = .ok (some b)) :
-    Fox.Flow.Host.Step boundModel pop b.population := Fox.Flow.Host.dispatch_step ok
-
-def startIndexed (n : Nat) : Option (Fox.Flow.Host.Runtime boundModel) :=
+def adapter := "
+def start (n : Nat) : Option (Fox.Flow.Host.Runtime boundModel) :=
   if n ∈ Fox.Flow.sizes claims then some (Fox.Flow.Host.Runtime.start boundModel n) else none
+def startIndexed := start
+def available := @Fox.Flow.Host.Runtime.availableAt boundModel
+def dispatch := @Fox.Flow.Host.Runtime.dispatch boundModel
+theorem dispatchStep {s a b} (ok : dispatch s a = .ok (some b)) :
+    Fox.Flow.Host.Step boundModel s.population b.state.population := Fox.Flow.Host.Runtime.dispatch_step ok
 "
 
 def render (source : String) (deps : List String) : Check String := do

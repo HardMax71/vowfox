@@ -7,7 +7,7 @@ namespace Fox.Flow.Zone.Cutoff
 
 variable {m : Model} {p q : Population} {n k i : Nat}
 
-private theorem length_le {xs : List Nat} (w : Nat → Nat) (pos : ∀ i ∈ xs, w i ≠ 0) :
+theorem length_le {xs : List Nat} (w : Nat → Nat) (pos : ∀ i ∈ xs, w i ≠ 0) :
     xs.length ≤ (xs.map w).sum := by
   induction xs with
   | nil => simp

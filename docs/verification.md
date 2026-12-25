@@ -263,7 +263,7 @@ A refused external event, a blocked attempt and an idle wake-up add no step. A s
 
 Use `Pack.Waiting[2]` to select the second case. `finished` covers the population and `finished[2]` covers one case. A participant can finish only where no ordinary commit, timer, commitment or exchange remains pending.
 
-After applying the [case cutoff](semantics.md#how-many-cases-does-a-check-need), the graph search allows 64 cases, 2,000 configurations, 100,000 batch attempts per graph and 256 deliveries per batch. If the checker exhausts the available searches, the result is inconclusive.
+After applying the [case cutoff](semantics.md#how-many-cases-does-a-check-need), the graph search allows 2,000 configurations, 100,000 batch attempts per graph and 256 deliveries per batch. [Storage limits](#why-did-the-flow-check-stop) also apply to wide populations. If the checker exhausts the available searches, the result is inconclusive.
 
 Each accepted endpoint has a budget of 2,048 distinct payloads per configuration. For keys, what matters is which values are equal. With no saved keys or fixed offers, five key fields have 52 possible equality patterns. Eight have 4,140 and exceed the budget. The checker keeps every numeric value in range. An unrestricted instant also exceeds the budget. An `offer` fixes a payload and narrows the claim.
 
@@ -344,11 +344,13 @@ Start with the message and the [exit status](#exit-status). A failed assertion o
 | `always(not finished[2])` in Shared | One case is named. Two slots let the checker also look for a blocked expiry. |
 | `possible(finished)` in Shared | Fails. Only questions are offered, so neither participant can reach a finish. The checker uses two slots to cover expiry errors. |
 | `possible(deadlock)` in Reviews | One independent case can get stuck waiting for a human. The same can happen in every case. |
-| `always(not deadlock)` in Shared | A resource held by another case can prevent a step. This question still needs the full population. |
+| `always(not deadlock)` in Shared | Fails. Once all requests time out, no human answer is offered. Two slots suffice, including one for the holder of the agent. |
 | `possible(A.Trying[1000000] and possible(B.Trying[2]))` | Both steps need a witness on a path. Two slots suffice. |
 | `EX(A.Trying[1000000])` | An unnamed case could act first. The checker reserves one slot for it. |
-| `always(A.Trying[2] implies possible(A.Queued[2]))` in Shared | The shared agent and timers can block a continuation. This question keeps the full population. |
+| `always(A.Trying[2] implies possible(A.Queued[2]))` in Shared | Three slots cover the named case, an agent holder and a case with overdue work. |
 | `AG(Pack.Waiting[2] implies EF(Pack.Ready[2]))` in Dispatch after removing the bench limit | Without timers or shared resources, other cases cannot block this one. One slot suffices. |
+
+In [Dispatch](../examples/dispatch/flow.vow), try `check 1000000 cases AG(EF(finished))` and `check 1000000 cases AF(finished)`. Both pass. The first check asks whether everyone can still finish from each reachable state. It takes two slots and eight configurations. The second asks whether every path finishes. It takes three slots and twenty configurations. A worker that can loop forever would change the [second answer](semantics.md#must-every-path-finish).
 
 The placement of `and` matters. With `possible(P) and possible(Q)`, each part can use its own path. The checker keeps the indices from both parts. Write two separate `check` lines to give each part its own cutoff. Use `possible(P and Q)` when both conditions must hold at the same time.
 
@@ -356,7 +358,18 @@ In [Dispatch](../examples/dispatch/flow.vow), replace the checks with `check 100
 
 With overlapping timers, the checker can also use [clock zones](semantics.md#clock-zones). When it needs the full population, [symmetry reduction](semantics.md#shared-capacity-and-symmetry) can still combine rows that differ only by a swap of unnamed cases and their timers.
 
-Both graphs and clock zones allow up to 64 cases per search after the cutoff. A clock table allows 100,000 candidate decisions and 100,001 rows including the initial state. Identical records within one row share the cost of a decision. Each fixed point can take up to 64 rounds, with one zone per row plus 4,096 extra zones across the table. Independent cases share a one-case table and allow 4,096 [products of case sets](semantics.md#independent-cases). The 64-case limit counts the slots left after reduction.
+A wide population can fit when few states are reachable. For example, a terminal graph with 128 cases has one row. The checker counts the slots it needs after reduction. A row of 128 cases uses 128 slots.
+
+| Search | Budget |
+| --- | --- |
+| Initial population | 100,000 participant records |
+| Graph | 128,000 slots across all configurations |
+| Candidate populations from one row | 6,400,000 slots |
+| Clock table | 100,000 candidate decisions, 100,000 new rows and 6,400,000 slots beyond the initial row |
+| Clock fixed point | 64 rounds, one zone per row and 4,096 extra zones across the table |
+| Independent [products of case sets](semantics.md#independent-cases) | 4,096 products. For \(k\) cases the predecessor calculation reserves \(k^2\) slots, up to 262,144. |
+
+Identical records in one clock row share the cost of a decision. A budget message means the search stopped before it could decide the assertion.
 
 ## Generate and recover a decision
 
@@ -416,7 +429,7 @@ If several requests were in flight, call `Delivery.resume model key encode save 
 ./vow extract --against examples/dispatch/flow.vow /tmp/dispatch/App_Dispatch_Flow.lean
 ```
 
-For a large flow, call `startIndexed n` with a population size declared in the file. The result is `some state` for a supported size. The application creates all \(n\) cases even when the proof used two slots.
+Call `start n` with a population size declared in the file. The previous name `startIndexed n` also works. The result is `some state` for a supported size. The application creates all \(n\) cases even when the proof used two slots.
 
 1. Call `state.availableAt i dt`. Case indices start at zero in the host, so Fox case 2 is index 1. The elapsed time \(dt\) is in milliseconds. If a case already has overdue work, only its expiry at zero delay is available.
 2. Pick an attempt and call `state.dispatch attempt`. The [runtime](../Fox/Flow/Runtime.lean) validates its index, saved fields, clocks and input.
@@ -424,7 +437,7 @@ For a large flow, call `startIndexed n` with a population size declared in the f
 
 One batch changes one case. The runtime subtracts that case's previous resource use, adds its new use and checks whether it has another expiry pending. This avoids scanning all other cases. Keeping old versions of the array alive can still cause a copy on update. Lean proves that `Runtime.availableAt_eq` and `Runtime.dispatch_eq` preserve the [host's](../Fox/Flow/Host.lean) choices and results, including errors.
 
-For small examples, `start n` returns the population array directly. Use `Fox.Flow.Host.availableAt boundModel population i dt` and `dispatch population attempt`. These calls scan for overdue cases and [count resource holders](../Fox/Flow/Batch.lean) on demand. Calling `available population` lists candidates for every case and sampled delay, which can include every millisecond up to a deadline.
+When updating an existing caller, read the array from `state.population`. The generated functions `available state i dt` and `dispatch state attempt` use the index. To work with an array directly, use `Fox.Flow.Host.availableAt boundModel population i dt` and `Fox.Flow.Host.dispatch boundModel population attempt`. These calls scan for overdue cases and [count resource holders](../Fox/Flow/Batch.lean) on demand.
 
 Keep the participant certificates alongside the flow proof. Extraction prints the flow file and `--against` compares the participants and their imports as well.
 
@@ -438,7 +451,7 @@ A generated flow library constructs `boundModel` from [typed declarations](../Fo
 
 Try changing `.capacity "Agent" 1` to `.capacity "Agent" 2` in a copy of the Shared library. Plain `extract` prints `capacity Agent 2`. With `--against`, it reports the mismatch. Running `check` on the changed flow finds the overlapping drafts. Use `verify` to check a saved proof against the intended source.
 
-The reader expects the generated Lean format. Regenerate older flow applications that use `fox_flow` before extracting them with this compiler. Standalone proof files still use `fox_flow` to reconstruct the model. An application proof instead checks the library's executable model against the original Fox files.
+The reader recognizes earlier generated libraries with the array host, including those that used `fox_flow`. It checks the original adapter before returning the source. Regenerate the library to get indexed dispatch by default. Standalone proof files still use `fox_flow` to reconstruct the model. An application proof instead checks the library's executable model against the original Fox files.
 
 ## What does Lean prove?
 

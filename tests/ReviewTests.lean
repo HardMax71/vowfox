@@ -194,8 +194,34 @@ def reviewTests : IO Unit := IO.FS.withTempDir fun dir => do
   let pair ← IO.ofExcept (Application.recoverFlow app)
   assertReview ((← Application.extractFile app none) == flow.source) "CLI selected the wrong reader"
   assertReview (pair == (flow.source,flow.files)) "changed flow snapshot"
-  assertReview ((Application.recoverFlow (app.replace "Host.dispatch " "Host.other ")).toOption.isNone)
+  assertReview ((Application.recoverFlow (app.replace "Runtime.dispatch " "Runtime.other ")).toOption.isNone)
     "accepted an altered flow adapter"
+  assertReview (app.contains "def start (n : Nat) : Option (Fox.Flow.Host.Runtime boundModel)")
+    "generated flow bypassed the indexed runtime"
+  -- Both historical formats carried the same array-based adapter.
+  let originalHost := "
+def start (n : Nat) : Option Fox.Flow.Population :=
+  if n ∈ Fox.Flow.sizes claims then some (Fox.Flow.initial boundModel n) else none
+def available := Fox.Flow.Host.available boundModel
+def dispatch := Fox.Flow.Host.dispatch boundModel
+theorem dispatchStep {pop a b} (ok : dispatch pop a = .ok (some b)) :
+    Fox.Flow.Host.Step boundModel pop b.population := Fox.Flow.Host.dispatch_step ok
+"
+  let inputs := (flow.source :: flow.files).map fun s => (Lean.toJson s).compress
+  let quoted := "import Fox.Flow\n" ++ Flow.options ++ "\nnamespace App_Dispatch_Flow\nfox_flow\n" ++
+    String.intercalate "\n" inputs ++ originalHost ++ "end App_Dispatch_Flow\n"
+  let array := app.replace Application.FlowGenerate.adapter (originalHost ++ "
+def startIndexed (n : Nat) : Option (Fox.Flow.Host.Runtime boundModel) :=
+  if n ∈ Fox.Flow.sizes claims then some (Fox.Flow.Host.Runtime.start boundModel n) else none
+")
+  for earlier in [quoted,array] do
+    assertReview ((← Application.extractFile earlier none) == flow.source) "lost an older flow library"
+    let edited := earlier.replace "Host.dispatch " "Host.other "
+    let accepted ← try
+        discard <| Application.extractFile edited none
+        pure true
+      catch _ => pure false
+    assertReview (!accepted) "accepted an edited array host"
   assertReview (!(app.contains "fox_flow") && !(app.contains "flow Dispatch {"))
     "generated flow still includes its input"
   let changed := app.replace ".capacity \"Bench\" 1" ".capacity \"Bench\" 2"

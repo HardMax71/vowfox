@@ -59,9 +59,41 @@ def generate (dir : FilePath) (source file : String) : IO String := do
   kernelCheck cert
   return name ++ ".lean"
 
+-- Read the two previous host layouts as data only. Require an exact
+-- adapter match. A changed worker, extra declaration or edited adapter
+-- must not pass merely because the source strings look plausible.
+private def arrayHost := "
+def start (n : Nat) : Option Fox.Flow.Population :=
+  if n ∈ Fox.Flow.sizes claims then some (Fox.Flow.initial boundModel n) else none
+def available := Fox.Flow.Host.available boundModel
+def dispatch := Fox.Flow.Host.dispatch boundModel
+theorem dispatchStep {pop a b} (ok : dispatch pop a = .ok (some b)) :
+    Fox.Flow.Host.Step boundModel pop b.population := Fox.Flow.Host.dispatch_step ok
+"
+
+private def readLibrary (text : String) : Check (String × List String) := do
+  if text.contains "\nfox_flow\n" then
+    let [_,body] := text.splitOn "\nfox_flow\n" | throw "ambiguous flow model"
+    let lines := (body.splitOn "\n").takeWhile (·.startsWith "\"")
+    let src :: deps ← lines.mapM (fun line => do (← Lean.Json.parse line).getStr?)
+      | throw "missing flow source"
+    let doc ← Parser.parse src
+    let ns := FlowGenerate.name (doc.word 1)
+    let args := (src :: deps).map fun s => (Lean.toJson s).compress
+    let expected := "import Fox.Flow\n" ++ Flow.options ++ "\nnamespace " ++ ns ++ "\nfox_flow\n" ++
+      String.intercalate "\n" args ++ arrayHost ++ "end " ++ ns ++ "\n"
+    unless text == expected do throw "unexpected flow application edit"
+    discard <| Flow.bindTrees (doc :: (← deps.mapM Parser.parse))
+    return (src,deps)
+  let previous := arrayHost ++ "
+def startIndexed (n : Nat) : Option (Fox.Flow.Host.Runtime boundModel) :=
+  if n ∈ Fox.Flow.sizes claims then some (Fox.Flow.Host.Runtime.start boundModel n) else none
+"
+  recoverFlow (text.replace previous FlowGenerate.adapter)
+
 def extractFile (text : String) (against : Option String) : IO String := do
   if text.startsWith "import Fox.Flow\n" then
-    let (src,deps) ← IO.ofExcept (recoverFlow text)
+    let (src,deps) ← IO.ofExcept (readLibrary text)
     if let some file := against then
       let v ← analyzeFlow file (← readSource file)
       unless (v.source,v.files) == (src,deps) do

@@ -1,4 +1,5 @@
-import Fox.Flow.Zone.Completion
+import Fox.Flow.Zone.Deadlock
+import Fox.Flow.Zone.Paths
 import Fox.Flow.Zone.Next
 import Fox.Flow.Zone.Alternation
 import Fox.Flow.Zone.Symmetry
@@ -147,6 +148,82 @@ private theorem covers (m : Model) (r : Nat) : Covers m (max r (reserve m)) := b
   · exact ⟨(covers_limit m r).1,fun _ => (covers_limit m r).2⟩
   · rename_i h; exact ⟨by omega,fun a => (h a).elim⟩
 
+private def freshExtra : Assertion → Nat
+  | .eventually true (.atom (.finished none)) | .always false (.neg (.atom (.finished none))) => 1
+  | _ => 0
+
+private def progress (m : Model) (xs : List Nat) : Assertion → Option Assertion
+  | .eventually false (.atom .deadlock) =>
+    if releases m then some (.eventually false (.atom .deadlock)) else none
+  | .always true (.neg (.atom .deadlock)) =>
+    if releases m then some (.always true (.neg (.atom .deadlock))) else none
+  | .always true (.eventually false (.atom (.finished none))) =>
+    if releases m then some (.always true (.eventually false (.atom (.finished none)))) else none
+  | .always true p => (response (slot xs) p).map (.always true)
+  | .eventually true (.atom (.finished none)) =>
+    if releases m then some (.eventually true (.atom (.finished none))) else none
+  | .always false (.neg (.atom (.finished none))) =>
+    if releases m then some (.always false (.neg (.atom (.finished none)))) else none
+  | p => paths (slot xs) p
+
+private theorem progress_iff (free : idle m)
+    (h : xs.Nodup) (bounds : ∀ i ∈ xs, i < n)
+    (slots : xs.length + freshExtra a + capacitySum m + 1 ≤ k) (lt : k < n)
+    (eq : progress m xs a = some b) :
+    Host.Holds m a (initial m n) ↔ Host.Holds m b (initial m k) := by
+  have room : xs.length + capacitySum m + 1 ≤ k := by omega
+  have never (valid : releases m) (need : capacitySum m + 2 ≤ k) :
+      Forever m (fun x => ¬x.all m.finished) (initial m n) ↔
+      Forever m (fun x => ¬x.all m.finished) (initial m k) :=
+    ⟨never_finish_map free valid need,never_finish_map free valid (by omega)⟩
+  have dead (valid : releases m) : Dead m n ↔ Dead m k :=
+    ⟨dead_map free valid (by omega) (by omega),dead_map free valid (by omega) (by omega)⟩
+  unfold progress at eq
+  split at eq
+  · split at eq
+    · rename_i valid
+      cases eq
+      have reach (d : Nat) : Host.Holds m (.eventually false (.atom .deadlock)) (initial m d) ↔ Dead m d := by
+        simpa [Dead,Host.Holds,Host.Atom,Solver.Until] using
+          (until_iff (m := m) (n := d) (P := fun x => Host.Atom m x .deadlock))
+      exact (reach n).trans ((dead valid).trans (reach k).symm)
+    contradiction
+  · split at eq
+    · rename_i valid
+      cases eq
+      rw [always_iff,always_iff]
+      simpa [Host.Holds,Host.Atom,Dead,Possible] using not_congr (dead valid)
+    contradiction
+  · split at eq
+    · rename_i valid
+      cases eq
+      rw [always_iff,always_iff]
+      have finish : CanFinish m n ↔ CanFinish m k :=
+        ⟨finish_more free valid (by omega),finish_more free valid (by omega)⟩
+      simpa [CanFinish,Eventually,Solver.Until,Host.Holds,Host.Atom,reads] using finish
+    contradiction
+  · obtain ⟨_,e,rfl⟩ := Option.map_eq_some_iff.mp eq
+    refine response_iff free (compact h bounds (k := k) (by omega)) room (by omega)
+      slot_index ?_ inverse e
+    intro i j hit
+    obtain ⟨mem,fixed⟩ := original_index _ _ hit
+    obtain ⟨t,ht,he⟩ := List.mem_map.mp mem
+    rw [← he,lookup ht] at fixed
+    rw [← fixed]
+    exact ⟨ht,he⟩
+  · split at eq
+    · rename_i valid
+      cases eq
+      rw [af_iff,af_iff]
+      exact not_congr (never valid (by simp only [freshExtra] at slots; omega))
+    contradiction
+  · split at eq
+    · rename_i valid
+      cases eq
+      exact never valid (by simp only [freshExtra] at slots; omega)
+    contradiction
+  exact paths_iff free h bounds room lt slot_index eq
+
 def reduce (m : Model) (claim : Nat × Assertion) : Nat × Assertion := Id.run do
   let (n,a) := claim
   if !idle m then return claim
@@ -156,8 +233,10 @@ def reduce (m : Model) (claim : Nat × Assertion) : Nat × Assertion := Id.run d
     if let some b := translate xs a then return (k,b)
     if let some b := nextQuery xs a then return (k,b)
     if globalCheck m a then return (k,a)
-    if separate m then
-      if let some b := alternate (slot xs) a then return (k,b)
+    if let some b := (if separate m then alternate (slot xs) a else none) then return (k,b)
+    let j := xs.length + freshExtra a + capacitySum m + 1
+    if j < n then
+      if let some b := progress m xs a then return (j,b)
   return claim
 
 def Safe (m : Model) (n : Nat) := ∀ p, Host.Reachable m n p → Host.Total m p
@@ -186,11 +265,18 @@ theorem reduce_sound (m : Model) (n : Nat) (a : Assertion) :
     · rename_i yes
       exact ⟨safe,global_iff free (Nat.lt_trans bound.1 ok.1) bound.1 yes⟩
     split
-    · rename_i sep
-      split
-      · rename_i eq
+    · rename_i eq
+      split at eq
+      · rename_i sep
         exact ⟨safe,alternate_iff free sep ok.2.1 ok.2.2
           (Nat.le_trans (enough _ _) (Nat.le_max_left ..)) slot_index eq⟩
+      contradiction
+    split
+    · rename_i lt
+      split
+      · rename_i eq
+        exact ⟨fun small _ hp => total free (capacity_bound m _) small hp,
+          progress_iff free ok.2.1 ok.2.2 (Nat.le_refl _) lt eq⟩
       exact ⟨id,Iff.rfl⟩
     exact ⟨id,Iff.rfl⟩
   · exact ⟨id,Iff.rfl⟩

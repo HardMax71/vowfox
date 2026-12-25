@@ -8,7 +8,7 @@ open Independent
 
 variable {xs : List Nat} {f : Nat → Nat} {n k i : Nat} {m : Model} {p : Population}
 
-private theorem spare (uniq : xs.Nodup) (short : xs.length < k) : ∃ j < k, j ∉ xs := by
+theorem spare (uniq : xs.Nodup) (short : xs.length < k) : ∃ j < k, j ∉ xs := by
   apply Classical.byContradiction
   intro no
   have sub : List.range k ⊆ xs := by
@@ -18,16 +18,16 @@ private theorem spare (uniq : xs.Nodup) (short : xs.length < k) : ∃ j < k, j �
   simp [List.map_const',List.sum_replicate_nat] at le
   omega
 
-private theorem extend (sel : Selection n k xs f) (room : xs.length < k) (hi : i < n) :
-    ∃ ys g, Selection n k ys g ∧ i ∈ ys ∧ ∀ j ∈ xs, j ∈ ys ∧ g j = f j := by
+theorem extend (sel : Selection n k xs f) (room : xs.length < k) (hi : i < n) :
+    ∃ ys g, Selection n k ys g ∧ i ∈ ys ∧ (∀ j ∈ xs, j ∈ ys ∧ g j = f j) ∧ ys.length ≤ xs.length + 1 := by
   by_cases mem : i ∈ xs
-  · exact ⟨_,_,sel,mem,fun _ h => ⟨h,rfl⟩⟩
+  · exact ⟨_,_,sel,mem,(fun _ h => ⟨h,rfl⟩),by omega⟩
   obtain ⟨j,hj,out⟩ := spare (distinct sel.unique sel.inj) (by simpa using room)
   have ne (a) (ha : a ∈ xs) : f a ≠ j := fun eq => out (List.mem_map.mpr ⟨_,ha,eq⟩)
   let g := fun a => if a = i then j else f a
   have same (a) (ha : a ∈ xs) : g a = f a := if_neg (by rintro rfl; contradiction)
   refine ⟨i :: xs,g,⟨List.nodup_cons.mpr ⟨mem,sel.unique⟩,?_,?_,?_⟩,List.mem_cons_self,
-    fun a ha => ⟨List.mem_cons_of_mem _ ha,same a ha⟩⟩
+    (fun a ha => ⟨List.mem_cons_of_mem _ ha,same a ha⟩),by simp⟩
   · simpa using And.intro hi sel.src
   · intro a ha
     rcases List.mem_cons.mp ha with rfl|h
@@ -48,7 +48,7 @@ private theorem match_step (free : idle m) (sel : Selection n k xs f) (room : xs
     ∃ q ys g, Host.Step m (initial m k) q ∧ View m ys g p q ∧
       ∀ j ∈ xs, j ∈ ys ∧ g j = f j := by
   obtain ⟨i,c,e,ok,b,hb,safe,good,rfl⟩ := step_iff.mp step
-  obtain ⟨ys,g,sel',mem,same⟩ := extend sel room (i := i) (by simpa [initial] using (access ok).1)
+  obtain ⟨ys,g,sel',mem,same,_⟩ := extend sel room (i := i) (by simpa [initial] using (access ok).1)
   have v := initial_view free sel'
   have w := v.update mem (result m c b)
   exact ⟨_,ys,g,step_iff.mpr ⟨_,_,_,v.permit (one_due .initial) (one_due .initial) mem ok,

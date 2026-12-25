@@ -43,28 +43,28 @@ private theorem allOf_iff {α} {test : α → Option Bool} {P : α → Prop}
 -- An inlet followed by a timeout is a common witness for a review or a
 -- retry. Replay a few concrete attempts before computing a fixed point.
 -- A miss says nothing about reachability and falls through to the solver.
-private def trial (m : Model) (p : Population) (dt : Nat) : List Population :=
-  if 0 < p.size ∧ Host.lock m p = none then
-    let c := p[0]!
+private def trial (m : Model) (p : Population) (dt : Nat) (i := 0) : List Population :=
+  if i < p.size ∧ Host.lock m p = none then
+    let c := p[i]!
     let es := match firstDue m (Host.advance m c dt) with
       | some a => [(a,Record.mk "after" [])]
       | none => (inputs m c (fun _ => true)).take 8
     es.filterMap fun e =>
-      match batch m p 0 (Host.atDelay m c dt) e with
+      match batch m p i (Host.atDelay m c dt) e with
       | .ok (some b) => some b.population
       | _ => none
   else []
 
-private theorem trial_step {p q : Population} {dt : Nat} (ok : q ∈ trial m p dt) :
+private theorem trial_step {p q : Population} {dt i : Nat} (ok : q ∈ trial m p dt i) :
     Host.Step m p q := by
   unfold trial at ok
   split at ok
   · rename_i h
     obtain ⟨e,he,hb⟩ := List.mem_filterMap.mp ok
-    refine ⟨⟨0,Host.atDelay m p[0]! dt,e⟩,?_,?_⟩
+    refine ⟨⟨i,Host.atDelay m p[i]! dt,e⟩,?_,?_⟩
     · simp only [Host.Permitted,h.2]
       refine ⟨h.1,dt,rfl,?_⟩
-      cases eq : firstDue m (Host.advance m p[0]! dt) with
+      cases eq : firstDue m (Host.advance m p[i]! dt) with
       | some a => simpa [eq] using he
       | none =>
         rw [eq] at he
@@ -79,41 +79,49 @@ private theorem trial_step {p q : Population} {dt : Nat} (ok : q ∈ trial m p d
 -- Try a short run of requests and their first expiries. A deadlock
 -- needs an unfinished population and an exhaustive empty successor
 -- list. Never enumerate time here while a deadline remains active.
-private def drain (m : Model) (p : Population) : Nat → Population
+private def drain (m : Model) (p : Population) (i : Nat) : Nat → Population
   | 0 => p
   | fuel+1 =>
-    let dt := (deadlines m p[0]!).min?.getD 0
-    match (trial m p dt).head? with
-    | none => p
-    | some q => drain m q fuel
+    if i < p.size then
+      let dt := (deadlines m p[i]!).min?.getD 0
+      match (trial m p dt i).head? with
+      | none => drain m p (i+1) fuel
+      | some q => drain m q i fuel
+    else p
 
-private theorem drain_reachable {p : Population} (hp : Host.Reachable m 1 p) (fuel : Nat) :
-    Host.Reachable m 1 (drain m p fuel) := by
-  induction fuel generalizing p with
+private theorem drain_reachable {p : Population} (hp : Host.Reachable m n p) (i fuel : Nat) :
+    Host.Reachable m n (drain m p i fuel) := by
+  induction fuel generalizing p i with
   | zero => exact hp
   | succ k ih =>
     rw [drain]
     split
-    · exact hp
-    · rename_i q h
-      exact ih (hp.next (trial_step (List.mem_of_mem_head? h)))
+    · dsimp only
+      split
+      · exact ih hp _
+      · rename_i q h
+        exact ih (hp.next (trial_step (List.mem_of_mem_head? h))) _
+    exact hp
 
-def blocked (m : Model) :=
-  let p := drain m (initial m 1) (min 16 (2*m.roles.length))
+private def probe (m : Model) (n : Nat) :=
+  drain m (initial m n) 0 (min 16 ((2*m.roles.length+1)*n))
+
+def blocked (m : Model) (n := 1) :=
+  let p := probe m n
   p.all (fun c => (deadlines m c).isEmpty) && !p.all m.finished &&
     match successors m p with
     | .ok [] => true
     | _ => false
 
-theorem blocked_sound (ok : blocked m) :
-    Possible m 1 (Host.Holds m (.atom .deadlock)) := by
-  let p := drain m (initial m 1) (min 16 (2*m.roles.length))
+theorem blocked_sound (ok : blocked m n) :
+    Possible m n (Host.Holds m (.atom .deadlock)) := by
+  let p := probe m n
   unfold blocked at ok
   dsimp only at ok
   obtain ⟨done,empty⟩ := Bool.and_eq_true_iff.mp ok
   have unfinished : ¬p.all m.finished := by simpa using (Bool.and_eq_true_iff.mp done).2
   have no : successors m p = .ok [] := by split at empty <;> first | assumption | contradiction
-  refine ⟨p,drain_reachable .initial _,?_,unfinished⟩
+  refine ⟨p,drain_reachable .initial _ _,?_,unfinished⟩
   rintro ⟨q,hq⟩
   exact List.not_mem_nil ((successors_spec no).2 q |>.mpr hq)
 
@@ -277,7 +285,7 @@ theorem seek_iff (h : s.solver.Logic s.model s.count rep)
     · contradiction
 
 def findGoal (s : System) (a : Assertion) : Option Bool := do
-  if s.count == 1 && a == .atom .deadlock && Independent.blocked s.model then return true
+  if a == .atom .deadlock && Independent.blocked s.model s.count then return true
   let x ← s.solver.eval 64 a
   seek s x 64
 
@@ -300,9 +308,8 @@ theorem evaluate_iff (h : s.solver.Logic s.model s.count rep)
     split at res
     · rename_i h
       simp only [Bool.and_eq_true,beq_iff_eq] at h
-      obtain ⟨⟨size,rfl⟩,dead⟩ := h
+      obtain ⟨rfl,dead⟩ := h
       cases res
-      rw [size]
       exact iff_of_true rfl (Independent.blocked_sound dead)
     simp [Option.bind_eq_some_iff] at res
     obtain ⟨x,hx,hit⟩ := res

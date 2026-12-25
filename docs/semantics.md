@@ -192,13 +192,13 @@ Run each case except \(\ell\) to its target with no expiry pending. Its clocks s
 
 The [search](../Fox/Flow/Zone/Search.lean) applies this test to each product for an outer `EF` and looks for a reachable counterexample for an outer `AG`. To establish local reachability, it first tries an incoming event and, if needed, the earliest expiry. Lean checks these steps against the host rules. If the short search misses, the checker computes the backward fixed point.
 
-For `possible(deadlock)` on a single case, the checker tries a short sequence of requests and expiries. In [Reviews](../examples/reviews.vow), all three requests can time out. The flow accepts no human answers, so the reviews stay in the queue. Lean checks that the case is unfinished and has no successful next batch. If the sequence misses a deadlock, the usual zone search still runs.
+For `possible(deadlock)`, the checker tries a short sequence of requests and expiries, moving to the next slot when the current one has no successful trial. In [Reviews](../examples/reviews.vow), all three requests can time out. The flow accepts no human answers, so the reviews stay in the queue. Lean checks that at least one case is unfinished and that no slot has a successful next batch. If the sequence misses a deadlock, the usual zone search still runs.
 
 For [nested assertions](../Fox/Flow/Zone/Composition.lean), each backward step selects one case to act and requires every other case to have no pending expiry. A shared capacity requires a joint table because one case's records can prevent another case from starting.
 
 ### How many cases does a check need?
 
-The [cutoff theorem](../Fox/Flow/Zone/Cutoff.lean) applies to both independent and shared cases. A fresh case must hold no resources. Let \(n\) be the declared population, \(r\) the number of distinct case indices in the assertion, and \(C\) the largest capacity (zero when there are no limits). For the assertions below, the search uses
+The [cutoff theorem](../Fox/Flow/Zone/Cutoff.lean) applies to both independent and shared cases. A fresh case must hold no resources. Let \(n\) be the declared population, \(r\) the number of distinct case indices in the assertion, and \(C\) the largest capacity (zero when there are no limits). For indexed reachability, safety and first-step checks, the search uses
 
 $$
 k=\min(n,\max(r+d,b)),\qquad
@@ -226,9 +226,31 @@ Removing a step can change the very next state. In [Dispatch](../examples/dispat
 
 For `possible(finished)`, project a successful run onto a single case. To go back, replay that case to completion in each fresh slot. The [completion proof](../Fox/Flow/Zone/Completion.lean) checks that finished participants release every resource and leave no pending expiry. It also covers `always(not finished)`.
 
-With independent cases, `possible(deadlock)` and `always(not deadlock)` reduce to one case. A stuck case with an overdue timer blocks everyone else. Otherwise a global deadlock requires every case to be stuck and at least one unfinished. Replicating that unfinished case gives a witness for any positive population.
+With shared resources, checking what can happen **after** a request needs more information. In [Shared](../examples/shared.vow), dropping the current holder of the agent could let another request start too soon. Let \(S\) be the sum of all capacities. At most \(S\) cases can hold resources at once. The scheduler can also have one case with overdue work.
 
-The [compiler](../Fox/Flow.lean) computes the bound for each assertion before constructing graphs or clock zones. It renumbers selected indices in `searchClaims`. Assertions that need the same population size share a table. Lean transfers `hostVerified` and `batchesTotal` to the original population. The checker keeps the full size for other forms, including `AF`, `AG(EF(P))` with shared resources or timers, two consecutive next operators and deadlock with shared capacity.
+| Check | Slots needed, up to \(n\) |
+| --- | --- |
+| `possible(deadlock)` or `always(not deadlock)` | \(S+1\) |
+| `AG(EF(finished))` | \(S+1\) |
+| `AG(P implies EF(Q))` or `AG(EF(Q))` over indexed states | \(r+S+1\) |
+| `AF(P)`, `EG(P)` or `AU(P,Q)` over indexed states | \(r+S+1\) |
+| `AF(finished)` or `EG(not finished)` | \(S+2\) |
+
+An indexed state test can combine participant states and indexed `finished` with Boolean operators. The [selection proof](../Fox/Flow/Zone/Support.lean) reserves the named cases and enough places to add every current holder and one more case. The [response proof](../Fox/Flow/Zone/Response.lean) can then project a request into the smaller population and replay a possible answer in the larger one. A simpler check takes precedence when it gives a smaller bound.
+
+For [deadlock](../Fox/Flow/Zone/Deadlock.lean), keep the overdue case if there is one. Otherwise keep an unfinished case along with the holders. Starting extra fresh cases could introduce new work. To fill spare slots, first replay a reachable case that holds no resource and has no overdue timer. After replaying the holders, the extra copies have the same records and face the same resource limits as the original. None can move.
+
+For `AG(EF(finished))`, start at an arbitrary reachable state. The [continuation proof](../Fox/Flow/Zone/Continuation.lean) finds a path that finishes the holders and at least one unfinished case. It leaves all omitted cases unchanged. Repeat until everyone has finished. The global checks require finished cases to release their resources and have no timer.
+
+#### Must every path finish?
+
+A worker can have a way to finish and still loop forever. For example, a desk might accept an update that leaves the record unchanged. Repeating that update can keep a different case waiting indefinitely. `AG(EF(finished))` can hold while `AF(finished)` fails.
+
+The [progress proof](../Fox/Flow/Zone/Progress.lean) splits a failed guarantee into two possibilities. A run can reach a sink, or it can execute infinitely many successful batches. In a finite population, at least one case acts infinitely often in the second situation. Keep that case even when none of its steps change a record. For global completion, a fresh spare slot keeps the population unfinished while the checker replays the path. At a sink it retains an unfinished case that cannot move even if other cases continue.
+
+The [path proof](../Fox/Flow/Zone/Paths.lean) also checks strong until. A violation of `AU(P,Q)` either avoids `Q` forever or breaks `P` before the first `Q`. Neither argument assumes fairness.
+
+The [compiler](../Fox/Flow.lean) computes the bound for each assertion before constructing graphs or clock zones. It renumbers selected indices in `searchClaims`. Assertions that need the same population size share a table. Lean transfers `hostVerified` and `batchesTotal` to the original population. Checks outside these forms, such as `AX(AX(P))` or `AF(AG(P))`, keep the full population.
 
 ### Shared capacity and symmetry
 
