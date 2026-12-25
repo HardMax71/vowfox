@@ -382,13 +382,31 @@ def payloadLimits (m : Model) (c : Case) (skipClosed : Bool) : Check Unit := do
       let width := numbers * patterns.sum
       if width > 2048 then throw s!"inconclusive: too many payloads for {ep.1}.{ep.2}, {width} (limit 2048)"
 
+-- Bound work before constructing a population or a list of candidate
+-- populations. A wide terminal row needs only the initial records.
+def populationLimit (m : Model) (size : Nat) : Check Unit := do
+  let records := size * max 1 m.roles.length
+  if records > 100000 then
+    throw s!"inconclusive: population budget, {records} participant records in {size} slots (limit 100000)"
+
+def candidateSlots := 6400000
+
 private def limits (m : Model) (pop : Population) : Check Unit := do
   if (lock m pop).isSome then return
+  let mut slots := 0
   for c in pop do
     let ds := deadlines m c
     if (clockPlan m c).isNone && Clock.horizon ds > 2048 then
       throw s!"inconclusive: timed flow sample budget, horizon {Clock.horizon ds} ms (limit 2048), timer roles {(timedRoles m).map Prod.fst}"
     payloadLimits m c true
+    -- Narrow rows already fit the ordinary 100,000-attempt budget.
+    if pop.size * 100000 > candidateSlots then
+      let ordinary := (inputs m c (fun ep => !closedPort m c ep)).length
+      for t in samples m c do
+        let count := if (firstDue m t).isSome then 1 else ordinary
+        slots := slots + count * pop.size
+        if slots > candidateSlots then
+          throw s!"inconclusive: batch exploration budget, candidate populations exceed {candidateSlots} slots"
 
 private def runAttempt (m : Model) (pop : Population) (a : Attempt) :
     Check (Option (Population × String)) :=

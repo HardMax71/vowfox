@@ -331,6 +331,52 @@ def symmetry : IO Unit := do
     throw <| IO.userError "symmetry hid a failed linked expiry"
   IO.println s!"Symmetry, {count} concrete populations matched {rows.size} representative rows"
 
+def progress : IO Unit := do
+  let flow ← IO.FS.readFile "examples/dispatch/flow.vow"
+  let body := (flow.splitOn "  check").head!
+  let complete ← Flow.analyze "examples/dispatch" (body ++ "
+    check 1000000 cases AG(not deadlock)
+    check 1000000 cases AG(EF(finished))
+    check 1000000 cases AG(Pack.Waiting[1000000] implies EF(Pack.Ready[1000000]))
+    check 1000000 cases AF(finished)
+    check 1000000 cases AF(Pack.Ready[1000000])
+    check 1000000 cases AU(not Pack.Ready[1000000], Pack.Ready[1000000]) }")
+  unless complete.graphs.map (fun g => (g.size,g.nodes.size)) == [(2,8),(3,20)] do
+    throw <| IO.userError "unexpected progress search"
+  -- Packing is inevitable, but the parcel must wait before it is ready.
+  let early := body ++ "
+    check 1000000 cases AU(not Pack.Waiting[1000000], Pack.Ready[1000000]) }"
+  let violated ← IO.ofExcept (Flow.reconstruct early complete.files)
+  if CTL.check violated.data then throw <| IO.userError "strong until missed the waiting stage"
+  let job := "module Worker key Job source Desk = Enter | Loop | End
+    process Task by Job { state Busy | Done start Desk.Enter -> Busy
+      in Busy { on Desk.Loop -> Busy on Desk.End -> Done } otherwise reject Bad }"
+  let source := "flow Work { use Worker as A finish Done "
+  let check := fun s => do
+    let v ← IO.ofExcept (Flow.reconstruct (source ++ s ++ " }") [job])
+    pure (CTL.check v.data)
+  -- The only infinite run can use an unnamed actor. Its self-loop
+  -- must survive projection even though the actor's record is unchanged.
+  let cycle := "accept A.Desk.Enter accept A.Desk.Loop accept A.Desk.End check 1000000 cases "
+  for (formula,expected) in [("EG(not A.Busy[1000000])",true),("AF(A.Busy[1000000])",false),
+      ("AF(finished)",false),("AG(EF(finished))",true),("AU(not finished[1000000],A.Busy[1000000])",false),
+      ("AU(A.Busy[1000000],finished[1000000])",false)] do
+    unless (← check (cycle ++ formula)) == expected do
+      throw <| IO.userError s!"missed starvation or guard violation for {formula}"
+  let desk := "capacity Desk 1 when A.Busy accept A.Desk.Enter check 1000000 cases "
+  for (formula,expected) in [("possible(deadlock)",true),("AG(not deadlock)",false),
+      ("AF(A.Busy[1000000])",false),("EG(not finished)",true),("AG(EF(finished))",false)] do
+    unless (← check (desk ++ formula)) == expected do
+      throw <| IO.userError s!"missed the stuck resource holder in {formula}"
+  -- Two nested next operators need the declared width. A single
+  -- terminal row fits easily, even with more than 64 live cases.
+  unless ← check "accept A.Desk.End check 128 cases AX(AX(deadlock))" do
+    throw <| IO.userError "a wide terminal graph was rejected"
+  let .error msg := Flow.reconstruct (source ++ "accept A.Desk.End check 1000000 cases AX(AX(deadlock)) }") [job]
+    | throw <| IO.userError "oversize graph allocated"
+  unless msg.contains "inconclusive: population budget" do throw <| IO.userError msg
+  IO.println "Shared completion, blocked jobs, starvation and wide graphs OK"
+
 def scale : IO Unit := do
   let src ← IO.FS.readFile "examples/reviews.vow"
   -- Multiple conjunctions exercise repeated lookups in the same column.
@@ -451,6 +497,7 @@ def cutoffs : IO Unit := do
   let u ← Flow.analyze "examples" large
   let m := u.model
   handoffAtScale m
+  unless Independent.blocked m 2 do throw <| IO.userError "missed the shared-agent deadlock"
   let some [(2,rows)] := u.zones | throw <| IO.userError "expected a two-case cutoff"
   let small := queries m u.checks
   unless sizes u.checks == [1000000] && sizes small == [2] && rows.size == 48 &&
@@ -477,9 +524,20 @@ def cutoffs : IO Unit := do
     let some answer := Zone.evaluate full a | throw <| IO.userError "missing full result"
     unless k == 2 && Zone.evaluate pair b == some answer do
       throw <| IO.userError s!"projection changed {repr a}"
-  for a in [Assertion.always true (.neg (.atom .deadlock)),.always true (.eventually false other),
-      .always true (.next true busy),.eventually true done,.always false busy,.next false (.next false busy),
-      .untilOp true busy other,.always true (.eventually false busy)] do
+  let three := system m (← IO.ofExcept (controls m 3)) 3
+  let allDone := Assertion.atom (.finished none)
+  for a in [Assertion.always true (.neg (.atom .deadlock)),.eventually false (.atom .deadlock),
+      .always true (.eventually false allDone),.always true (.eventually false other),
+      .always true (.implies busy (.eventually false (.atom (.state 4 "A" "Queued")))),
+      .eventually true allDone,.always false (.neg allDone),.eventually true done,
+      .always false busy,.untilOp true busy done,.always true (.eventually false busy)] do
+    let (k,b) := Cutoff.reduce m (4,a)
+    let some answer := Zone.evaluate full a | throw <| IO.userError s!"missing full result for {repr a}"
+    let system' := if k == 2 then pair else three
+    unless k == system'.count && Zone.evaluate system' b == some answer do
+      throw <| IO.userError s!"progress changed {repr a}"
+  for a in [Assertion.always true (.next true busy),.next false (.next false busy),
+      .untilOp true busy (.next false other),.eventually true (.always true done),.always false (.atom .deadlock)] do
     unless Cutoff.reduce m (1000000,a) == (1000000,a) do throw <| IO.userError "unsafe cutoff"
   let triple := Assertion.eventually false (.meet busy (.meet other (.atom (.state 1 "A" "Queued"))))
   let occupied := {m with capacities := [("Desk",(1,[("A","fresh")]))]}
@@ -533,6 +591,7 @@ def clockZoneTests : IO Unit := do
   interactions
   composition
   symmetry
+  progress
   scale
   indexed
   cutoffs

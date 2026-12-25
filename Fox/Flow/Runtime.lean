@@ -11,7 +11,7 @@ structure Counter where
   limit : Nat
   used : Nat
 
-private def totalUsage (p : Population) (members : List Endpoint) :=
+def totalUsage (p : Population) (members : List Endpoint) :=
   ((List.range p.size).map (usage p members)).sum
 
 def counts (m : Model) (p : Population) : List Counter :=
@@ -24,7 +24,7 @@ private def fits (cs : List Counter) := cs.all fun c => c.used ≤ c.limit
 
 variable {m : Model} {p : Population} {n i : Nat} {a : Attempt}
 
-private theorem total_set (hi : i < p.size) (t : Case) (members : List Endpoint) :
+theorem total_set (hi : i < p.size) (t : Case) (members : List Endpoint) :
     totalUsage (p.set! i t) members =
     totalUsage p members - load members p[i]! + load members t := by
   have mem := List.mem_range.mpr hi
@@ -212,6 +212,12 @@ theorem dispatch_eq (s : Runtime m) (a : Attempt) :
     | error => rw [d] at eq; contradiction
     | ok r => rw [d] at eq; cases r <;> cases eq; rfl
   · rename_i h; exact (correct h).1.symm
+
+theorem dispatch_step {s : Runtime m} {b : Commit m} (ok : s.dispatch a = .ok (some b)) :
+    Step m s.population b.state.population := by
+  have eq := s.dispatch_eq a
+  rw [ok] at eq
+  exact Host.dispatch_step (b := b.batch) eq.symm
 
 end Runtime
 end Fox.Flow.Host

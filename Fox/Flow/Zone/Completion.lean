@@ -122,81 +122,8 @@ theorem complete_iff (free : idle m) (valid : releases m) (pos : 0 < n) :
     obtain ⟨p,hp,state⟩ := repeat_case free hq (neutral_finish valid fin) n
     exact ⟨p,hp,Array.all_eq_true.mpr fun j hj => by rw [← getElem!_pos p j hj,state j hj]; exact fin⟩
 
--- In an independent flow a case with a pending expiry can block the
--- whole population. Otherwise a sink requires every case to be stuck.
-private theorem stuck_iff (sep : m.capacities.isEmpty) :
-    Host.Stuck m p ↔ ∀ i < p.size, Access m p i → Host.Stuck m #[p[i]!] := by
-  constructor
-  · rintro stuck i hi gate ⟨_,step⟩
-    obtain ⟨j,c,e,ok,b,hb,safe,_,rfl⟩ := step_iff.mp step
-    have lt : j < 1 := (access ok).1
-    obtain rfl : j = 0 := by omega
-    exact stuck ⟨_,step_iff.mpr ⟨_,_,_,(permission hi).mpr ⟨gate,ok⟩,b,hb,safe,
-      by simp [allowed,List.isEmpty_iff.mp sep],rfl⟩⟩
-  · rintro all ⟨_,step⟩
-    obtain ⟨i,c,e,ok,b,hb,safe,_,rfl⟩ := step_iff.mp step
-    obtain ⟨hi,gate⟩ := access ok
-    exact all i hi gate ⟨_,step_iff.mpr ⟨_,_,_,((permission hi).mp ok).2,b,hb,safe,
-      by simp [allowed,List.isEmpty_iff.mp sep],rfl⟩⟩
-
-def Dead (m : Model) (n : Nat) := Possible m n (fun p => Host.Stuck m p ∧ ¬p.all m.finished)
-
-private theorem extract_dead (free : idle m) (valid : releases m) (sep : m.capacities.isEmpty)
-    (bad : Dead m n) : ∃ t, Host.Reachable m 1 #[t] ∧ Host.Stuck m #[t] ∧ ¬m.finished t := by
-  obtain ⟨p,hp,stuck,no⟩ := bad
-  have work : ∃ i < p.size, Access m p i ∧ ¬m.finished p[i]! := by
-    cases h : Host.lock m p with
-    | none =>
-      simp only [Array.all_eq_true,Classical.not_forall] at no
-      obtain ⟨i,hi,neg⟩ := no
-      exact ⟨i,hi,.inl h,by rwa [getElem!_pos p i hi]⟩
-    | some i =>
-      obtain ⟨hi,due,_⟩ := (locked ..).mp h
-      exact ⟨i,hi,.inr h,fun done => due (neutral_finish valid done).1⟩
-  obtain ⟨i,hi,gate,neg⟩ := work
-  obtain ⟨q,hq,v⟩ := project free (compact (xs := [i]) (by simp)
-    (by simpa [(invariant free hp).1] using hi) (k := 1) (by simp)) hp
-  have eq : q = #[p[i]!] := by
-    apply Array.ext
-    · exact (invariant free hq).1
-    intro j hj hj'
-    obtain rfl : j = 0 := by simpa using hj'
-    rw [← getElem!_pos q 0 hj]
-    simpa using v.same _ List.mem_cons_self
-  exact ⟨_,eq ▸ hq,(stuck_iff sep).mp stuck _ hi gate,neg⟩
-
-theorem dead_iff (free : idle m) (valid : releases m) (sep : m.capacities.isEmpty) (pos : 0 < n) :
-    Dead m n ↔ Dead m 1 := by
-  constructor
-  · intro h
-    obtain ⟨t,hp,stuck,neg⟩ := extract_dead free valid sep h
-    exact ⟨_,hp,stuck,by simpa using neg⟩
-  · intro h
-    obtain ⟨t,hp,stuck,neg⟩ := extract_dead free valid sep h
-    have unfinished {p : Population} (hi : 0 < p.size) (same : p[0]! = t) : ¬p.all m.finished := by
-      intro done
-      exact neg (same ▸ (show m.finished p[0]! by rw [getElem!_pos p 0 hi]; exact Array.all_eq_true.mp done _ _))
-    by_cases clear : firstDue m t = none
-    · obtain ⟨p,hq,state⟩ := repeat_case free hp ⟨clear,by simp [List.isEmpty_iff.mp sep]⟩ n
-      have hi : 0 < p.size := by rwa [(invariant free hq).1]
-      refine ⟨p,hq,(stuck_iff sep).mpr ?_,unfinished hi (state _ hi)⟩
-      intro j hj _
-      rw [state j hj]
-      exact stuck
-    obtain ⟨p,hq,v⟩ := project free (compact (xs := [0]) (by simp) (by simp) (k := n) (by simpa)) hp
-    have same : p[0]! = t := v.same _ List.mem_cons_self
-    have hi : 0 < p.size := by rwa [(invariant free hq).1]
-    refine ⟨p,hq,(stuck_iff sep).mpr ?_,unfinished hi same⟩
-    intro j hj active
-    by_cases eq : j = 0
-    · rw [eq,same]; exact stuck
-    exact (clear (same ▸ (gate hj (one_due hq)).mp active 0 hi (Ne.symm eq))).elim
-
-
-
 private def globalAtom (m : Model) : Observation → Bool
   | .finished none => releases m
-  | .deadlock => releases m && m.capacities.isEmpty
   | _ => false
 
 def globalCheck (m : Model) : Assertion → Bool
@@ -210,9 +137,7 @@ private theorem global_possible {o : Observation} (free : idle m) (pos : 0 < n)
   | finished j => cases j with
     | none => exact complete_iff free ok pos
     | some => contradiction
-  | deadlock =>
-    obtain ⟨valid,sep⟩ := Bool.and_eq_true_iff.mp ok
-    exact dead_iff free valid sep pos
+  | deadlock => contradiction
   | state => contradiction
 
 theorem global_iff {k : Nat} {a : Assertion} (free : idle m) (hn : 0 < n) (hk : 0 < k)

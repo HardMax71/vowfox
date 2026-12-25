@@ -47,7 +47,7 @@ abbrev Plan := Option (List Nat)
 
 def arrange (pins : List Nat) (p : Population) : Array Nat := Id.run do
   let free := (List.range p.size).filter (!pins.contains ·)
-  -- Stable insertion into at most 64 positions reduces in the kernel.
+  -- Stable insertion also reduces in the kernel.
   let sorted := free.foldr (fun i (xs : List Nat) =>
     let (before,after) := xs.span fun j => compare p[j]! p[i]! == .lt
     before ++ i :: after) []
@@ -173,13 +173,15 @@ private def expand (m : Model) (p : Population) (attempts seen : Nat) :
         | .ok (some b) => some (g,b)
         | _ => none
       cache := (c,hits) :: cache
+    if (out.size + hits.length) * p.size > candidateSlots then
+      throw s!"inconclusive: clock zone candidate populations exceed {candidateSlots} slots"
     for (g,b) in hits do out := out.push (move m p i g b)
   return (count,out)
 
 def controls (m : Model) (count := 1) (plan : Plan := none) : Check (Array Control) := do
   unless dense m do throw "inconclusive: clock zones require overlapping timers"
   if count == 0 then throw "empty population"
-  if count > 64 then throw s!"inconclusive: population budget, {count} cases (limit 64)"
+  populationLimit m count
   let mut seen := #[flat (initial m count)]
   let mut index : Index := (∅ : Index).insert seen[0]! 0
   let mut all := #[]
@@ -199,8 +201,8 @@ def controls (m : Model) (count := 1) (plan : Plan := none) : Check (Array Contr
       let dest := reorder o t.target
       let j := index.getD dest seen.size
       if j == seen.size then
-        if seen.size > decisionLimit then
-          throw s!"inconclusive: clock zone table budget (limit {decisionLimit+1} control states)"
+        if seen.size > decisionLimit || (seen.size+1)*count > candidateSlots + count then
+          throw s!"inconclusive: clock zone table budget (limit {decisionLimit} new states or {candidateSlots} new slots)"
         index := index.insert dest j
         seen := seen.push dest
       edges := Edge.mk t.index j t.guard t.retain o :: edges
