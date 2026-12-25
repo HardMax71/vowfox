@@ -131,9 +131,7 @@ def historyError (src : Source) (m : Program) (msg : String) : String := Id.run 
 
 -- Solver assignments use minor units and ordinal tags. Present each
 -- field at its declared scale and use the label from its original type.
-def display (m : Program) (tree : Node) : Display :=
-  let schemas := m.states ++ m.events ++ m.sinks
-  let types := Scalar.literalTypes tree
+def displayFields (schemas : Schema) (types : Table Node) : Display :=
   {field := fun tag field n => Id.run do
     let some ty := (schemas.lookup tag).bind (·.lookup field) | return toString n
     if ty == Boolean.storage && (n == 0 || n == 1) then return toString (n == 1)
@@ -146,6 +144,9 @@ def display (m : Program) (tree : Node) : Display :=
     let digits := toString n.natAbs
     let padded := String.ofList (List.replicate (places+1-digits.length) '0') ++ digits
     return (if n < 0 then "-" else "") ++ s!"{padded.dropEnd places}.{padded.takeEnd places}"}
+
+def display (m : Program) (tree : Node) : Display :=
+  displayFields (m.states ++ m.events ++ m.sinks) (Scalar.literalTypes tree)
 
 private def expected (format : Display) (c : Claim) (env : Assignment) : String := Id.run do
   if c.reason != "" then return "reject " ++ c.reason

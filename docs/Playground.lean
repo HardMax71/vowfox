@@ -21,7 +21,8 @@ def main (args : List String) : IO UInt32 := do
         let (name, code) ← IO.ofExcept (Application.emit source)
         IO.FS.createDirAll "out"
         IO.FS.writeFile ("out/" ++ name ++ ".lean") code
-        IO.println "Source recovery passed. Run ./vow generate locally for the Lean proof."
+        let command := if r.coverageIssues.isEmpty then "./vow generate" else "./vow generate --allow-partial"
+        IO.println s!"Source recovery passed. Run {command} locally for the Lean proof."
       IO.println (r.result file false false)
       return (0 : UInt32)
   catch e => Diagnostic.failure file e

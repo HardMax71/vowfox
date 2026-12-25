@@ -70,7 +70,7 @@ private def probes (m : Program) (p : Path) (seen : List String) : Array Probe :
 
 -- Only a closed record can forget its path condition. Once a satisfying
 -- prefix has been exhibited, future inputs are independent of its witnesses.
-private def search (m : Program) (goals : List String) (limit : Nat) :
+private def search (ask : Ask) (m : Program) (goals : List String) (limit : Nat) :
     IO (List String × Bool) := do
   let mut seen := ["state fresh"]
   let mut known := [Record.mk "fresh" []]
@@ -84,7 +84,7 @@ private def search (m : Program) (goals : List String) (limit : Nat) :
       count := count + xs.size
       if count > limit then return (seen,false)
       batch := batch ++ xs
-    let result ← solveHistory (batch.map Probe.query)
+    let result ← ask (batch.map Probe.query)
     frontier := #[]
     for f in result, probe in batch do
       if !f.sat then continue
@@ -103,12 +103,11 @@ private def search (m : Program) (goals : List String) (limit : Nat) :
       else frontier := frontier.push {next.share with work := []}
   return (seen,true)
 
-def inspect (m : Program) (limit := 2000) : IO Review := do
+def inspect (m : Program) (limit := 2000) (ask : Ask := solveHistory) : IO Review := do
   let tags := connected m
   let ts := targets m
   let possible := ts.filter fun (_,ss) => ss.any tags.contains
-  let (seen,closed) ← try search m (possible.map Prod.fst) limit
-    catch _ => pure (["state fresh"],false)
+  let (seen,closed) ← search ask m (possible.map Prod.fst) limit
   let journal := m.annotations.any (·.kind == "journal")
   let mut warnings := []
   let mut unknown := []

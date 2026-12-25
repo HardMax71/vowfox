@@ -192,6 +192,13 @@ def reviewTests : IO Unit := IO.FS.withTempDir fun dir => do
     "failed" ["contract gap", "missing protection", "partial protection"]
   expectStatus (discard <| analyze (mixed ++ "\nexample WrongScore { Desk.Open(n = 0) -> A(n = 1) }"))
     "failed" ["example mismatch", "example WrongScore through L9"]
+  -- A fabricated exclusion for a real coverage gap must fail kernel checking
+  -- even when the ordinary proof obligations are all correct.
+  let forged := {r with probes := r.probes.map fun (f : Finding) =>
+    if f.query.label.endsWith "missing protection" then {f with sat := false, values := []} else f}
+  assertReview (forged.probes.any fun f => !f.sat && f.query.label.endsWith "missing protection")
+    "missing coverage probes in test"
+  expectStatus (discard <| forged.writeProof dir) "inconclusive" ["Lean did not certify"]
   let truncated := {r with findings := r.findings.pop}
   expectStatus (truncated.write dir true) "inconclusive" ["Lean did not certify"]
   assertReview (!(← report.pathExists)) "stale report survived a failed proof"
@@ -284,6 +291,6 @@ def startIndexed (n : Nat) : Option (Fox.Flow.Host.Runtime boundModel) :=
   flow.writeReviewed dir false
   let view ← IO.FS.readFile (dir / "Dispatch-Flow.review.md")
   containsAll view ["Population 2", "no fairness", "accept Sale.Store.Purchase", "Shipping_Pack.review.md",
-    "no written contracts", "Pack.Waiting", "fresh ->", "passed for population 2"]
+    "6/6 routes fully exact", "2/2 routes fully exact", "Pack.Waiting", "fresh ->", "passed for population 2"]
   containsAll (← IO.FS.readFile (dir / "Shipping_Sale.review.md")) ["## Dependency Shipping.Types"]
   IO.println "Review tables, replayed covers, counterexamples and scope OK"

@@ -131,9 +131,9 @@ def solveHistory (qs : Array Query) : IO (Array Finding) := do
   solve qs
 
 def checkPaths (m : Program) (xs : List Exchange)
-    (detail : Path → Assignment → String := fun _ _ => "") : IO (Nat × Array Finding) := do
+    (detail : Path → Assignment → String := fun _ _ => "") (ask : Ask := solveHistory) : IO (Nat × Array Finding) := do
   let pol ← IO.ofExcept (historyPolicy m xs)
-  let action : ExceptT String IO _ := explorePaths (fun qs => liftM (solveHistory qs)) m pol detail
+  let action : ExceptT String IO _ := explorePaths (fun qs => liftM (ask qs)) m pol detail
   let (n,fs,_) ← IO.ofExcept (← action.run)
   return (n,fs)
 

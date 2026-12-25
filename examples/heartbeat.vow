@@ -17,3 +17,8 @@ process Session by Ticket {
 contract OneNotice { per case at most 1 Outbox.Notify }
 cover Repeat { in Waiting on Desk.Tick }
 progress Resolve { from Waiting eventually Closed assuming Desk.Finish }
+
+contracts complete otherwise reject OutOfOrder
+contract Begin { in fresh on Desk.Open must commit Waiting requests exactly [] }
+contract KeepWaiting { in Waiting on Desk.Tick must commit Waiting requests exactly [] }
+contract Notify { in Waiting on Desk.Finish must commit Closed requests exactly [Outbox.Notify] }

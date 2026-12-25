@@ -1,0 +1,8 @@
+{
+  "ties": "ordered",
+  "missing": "error",
+  "events": [
+    {"label":"invite", "port":"Editor.Invite"},
+    {"label":"activity", "port":"Editor.Activity"}
+  ]
+}

@@ -36,6 +36,22 @@ contract ReserveExactly within valid {
   requests exactly []
 }
 
+contracts complete otherwise reject Closed
+contract OpenBudget {
+  in fresh on Owner.Open when event.limit > 0
+  must commit Draft(limit = event.limit, used = 0) requests exactly []
+}
+contract EmptyLimit { in fresh on Owner.Open when event.limit == 0 must reject EmptyBudget }
+contract EmptyRequest { in Draft on Owner.Reserve when event.units == 0 must reject EmptyReservation }
+contract SaveReservation {
+  in Draft on Owner.Reserve when event.units > 0 and state.used + event.units <= state.limit
+  must commit Draft(limit = state.limit, used = state.used + event.units) requests exactly []
+}
+contract ApplyBudget {
+  in Draft on Owner.Publish
+  must commit Published(used = state.used) requests exactly [Planning.Apply(units = state.used)]
+}
+
 contract RefuseExcess {
   in Draft on Owner.Reserve
   when event.units > 0 and event.units > state.limit - state.used

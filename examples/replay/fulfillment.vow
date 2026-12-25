@@ -1,0 +1,82 @@
+module Orders.Fulfillment
+key Order
+type Price = decimal[0.01..999.99]
+
+source Shop = Paid(order: Order, amount: Price) | Cancel
+source Depot = Shipped | Stopped | Declined
+source Agent = ConfirmedStop
+source Bank = Refunded(amount: Price)
+sink Warehouse = Ship(order: Order) | Stop(order: Order)
+sink Desk = Investigate(order: Order)
+sink Payments = Refund(order: Order, amount: Price)
+
+process Fulfill by Order {
+  fixed order: Order
+  state Packing(amount: Price) | Cancelling(amount: Price) | Review(amount: Price)
+      | Refunding(amount: Price) | Refunded | Shipped
+
+  start Shop.Paid(order, amount) -> Packing(amount) emit Warehouse.Ship(order)
+  in Packing(amount) {
+    on Shop.Cancel -> Cancelling(amount) emit Warehouse.Stop(order)
+  }
+  in Cancelling(amount) {
+    on Depot.Declined -> Packing(amount)
+    after 5min -> Review(amount) emit Desk.Investigate(order)
+  }
+  in Packing(amount) | Cancelling(amount) | Review(amount) {
+    on Depot.Shipped -> Shipped
+  }
+  in Cancelling(amount) | Review(amount) {
+    on Depot.Stopped -> Refunding(amount) emit Payments.Refund(order, amount)
+  }
+  in Review(amount) {
+    on Agent.ConfirmedStop -> Refunding(amount) emit Payments.Refund(order, amount)
+  }
+  in Refunding(amount) {
+    on Bank.Refunded {
+      matching amount else -> reject WrongAmount
+      -> Refunded
+    }
+  }
+  otherwise reject OutOfOrder
+}
+
+contracts complete otherwise reject OutOfOrder
+contract StartPacking {
+  in fresh on Shop.Paid
+  must commit Packing(amount = event.amount) requests exactly [Warehouse.Ship(order = event.order)]
+}
+contract AskToStop {
+  in Packing on Shop.Cancel
+  must commit Cancelling(amount = state.amount) requests exactly [Warehouse.Stop(order = state.order)]
+}
+contract ContinuePacking {
+  in Cancelling on Depot.Declined
+  must commit Packing(amount = state.amount) requests exactly []
+}
+contract Escalate {
+  in Cancelling after 5min
+  must commit Review(amount = state.amount) requests exactly [Desk.Investigate(order = state.order)]
+}
+contract AlreadyShipped {
+  in Packing | Cancelling | Review on Depot.Shipped must commit Shipped requests exactly []
+}
+contract RefundAfterStop {
+  in Cancelling | Review on Depot.Stopped
+  must commit Refunding(amount = state.amount)
+  requests exactly [Payments.Refund(order = state.order, amount = state.amount)]
+}
+contract RefundAfterReview {
+  in Review on Agent.ConfirmedStop
+  must commit Refunding(amount = state.amount)
+  requests exactly [Payments.Refund(order = state.order, amount = state.amount)]
+}
+contract RejectPartialReceipt {
+  in Refunding on Bank.Refunded when event.amount != state.amount must reject WrongAmount
+}
+contract CloseRefund {
+  in Refunding on Bank.Refunded when event.amount == state.amount
+  must commit Refunded requests exactly []
+}
+contract OneShipment { per case at most 1 Warehouse.Ship }
+contract OneRefund { per case at most 1 Payments.Refund }

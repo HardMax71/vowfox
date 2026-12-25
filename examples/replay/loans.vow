@@ -45,6 +45,42 @@ process Choice by Application {
   otherwise reject Unavailable
 }
 invariant Unique { in Two always state.first != state.second }
+contracts complete otherwise reject Unavailable
+contract FirstOffer { in fresh on Office.Add must commit One(first = event.id) requests exactly [] }
+contract ReplaceOffer { in Empty on Office.Add must commit One(first = event.id) requests exactly [] }
+contract RejectDuplicate { in One on Office.Add when event.id == state.first must reject Duplicate }
+contract SecondOffer {
+  in One on Office.Add when event.id != state.first
+  must commit Two(first = state.first, second = event.id) requests exactly []
+}
+contract CancelOnly {
+  in One on Office.Cancel when event.id == state.first must commit Empty requests exactly []
+}
+contract WrongCancellation { in One on Office.Cancel when event.id != state.first must reject Unknown }
+contract AcceptOnly {
+  in One on Customer.Accept when event.id == state.first
+  must commit Done requests exactly [Ledger.Record(id = state.first)]
+}
+contract WrongAcceptance { in One on Customer.Accept when event.id != state.first must reject Unknown }
+contract CancelEarlier {
+  in Two on Office.Cancel when event.id == state.first
+  must commit One(first = state.second) requests exactly []
+}
+contract CancelLater {
+  in Two on Office.Cancel when event.id != state.first and event.id == state.second
+  must commit One(first = state.first) requests exactly []
+}
+contract NeitherCancelled {
+  in Two on Office.Cancel when event.id != state.first and event.id != state.second must reject Unknown
+}
+contract NeitherAccepted {
+  in Two on Customer.Accept when event.id != state.first and event.id != state.second must reject Unknown
+}
+contract CloseOther {
+  in Closing on Office.Cancel when event.id == state.other must commit Done requests exactly []
+}
+contract WrongClose { in Closing on Office.Cancel when event.id != state.other must reject Unknown }
+
 contract Once { per case at most 1 Ledger.Record }
 contract EarlierStillOpen {
   in Two on Customer.Accept when event.id == state.first

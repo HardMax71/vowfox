@@ -24,3 +24,16 @@ exchange Attempt {
   receive Agent.Done
   cancel Queue.Cancel
 }
+
+contracts complete otherwise reject OutOfOrder
+contract SendJob {
+  in fresh on Desk.Start
+  must commit Waiting(job = event.job) requests exactly [Queue.Send(job = event.job)]
+}
+contract StaleReply { in Waiting on Agent.Done when event.job != state.job must reject OldAttempt }
+contract FinishJob {
+  in Waiting on Agent.Done when event.job == state.job must commit Closed requests exactly []
+}
+contract CancelJob {
+  in Waiting after 5min must commit Closed requests exactly [Queue.Cancel(job = state.job)]
+}

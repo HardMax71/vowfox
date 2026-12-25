@@ -15,3 +15,13 @@ process Pack by Parcel {
   }
   otherwise reject OutOfOrder
 }
+
+contracts complete otherwise reject OutOfOrder
+contract StartPacking { in fresh on Warehouse.Prepare must commit Waiting requests exactly [] }
+contract RejectWrongParcel {
+  in Waiting on Warehouse.Packed when event.parcel != state.parcel must reject WrongParcel
+}
+contract CollectParcel {
+  in Waiting on Warehouse.Packed when event.parcel == state.parcel
+  must commit Ready requests exactly [Transport.Collect(parcel = state.parcel)]
+}

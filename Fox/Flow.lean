@@ -422,7 +422,8 @@ def cutoffSummary (a : Assertion) (n k : Nat) : String :=
   let mapping := if slots.isEmpty then "" else s!" ({String.intercalate ", " slots})"
   s!"{n} cases checked with {count}{mapping}"
 
-def analyzeFile (dir : System.FilePath) (source file : String) : IO Verification := do
+def analyzeFile (dir : System.FilePath) (source file : String)
+    (evidenceDir : Option System.FilePath := none) : IO Verification := do
   let doc ← IO.ofExcept (Parser.parse source)
   let names := (doc.all "participant").map fun n => (n.one "path").text
   let sources ← dependencies dir names
@@ -430,7 +431,8 @@ def analyzeFile (dir : System.FilePath) (source file : String) : IO Verification
   for (name,path,src) in sources do
     let participant := if file.isEmpty then "" else path.toString
     let r ← Diagnostic.withSource participant src do
-      analyzeSnapshot (← loadSnapshot dir src) participant
+      let saved := evidenceDir.map fun d => d / (name.replace "." "_" ++ ".lean")
+      analyzeSnapshot (← loadSnapshot dir src) participant saved
     reports := (name,r) :: reports
   let graphs ← IO.ofExcept (analyzeGraphs doc (reports.map fun (name,r) => (name,r.snapshot)))
   let symbolic := graphs.zones.map fun tables => tables.map fun (width,cs) =>
@@ -551,11 +553,17 @@ def Verification.certificate (v : Verification) (application : Option (String ×
     "theorem hostVerified : Fox.Flow.HostVerified boundModel claims := Fox.Flow.queries_verified searchVerified"]
   String.intercalate "\n\n" lines ++ "\n"
 
-def Verification.write (v : Verification) (dir : System.FilePath) (prove : Bool) : IO Unit := do
+def Verification.writeParticipants (v : Verification) (dir : System.FilePath) (reviews : Bool) : IO Unit := do
+  for (_,r) in v.participants do
+    if reviews then r.write dir true else discard <| r.writeProof dir
+
+def Verification.write (v : Verification) (dir : System.FilePath) (prove : Bool) (reviews := true) : IO Unit := do
   let path := dir / (v.name ++ "-Flow.lean")
   if ← path.pathExists then IO.FS.removeFile path
-  for (_,r) in v.participants do r.write dir prove
-  if !prove then return
+  if !prove then
+    for (_,r) in v.participants do r.write dir false
+    return
+  v.writeParticipants dir reviews
   let cert := v.certificate
   IO.FS.withTempDir fun tmp => do
     let candidate := tmp / (v.name ++ "-Flow.lean")

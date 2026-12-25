@@ -25,3 +25,6 @@ XDG_DATA_HOME="$tmp/.local/share" ./vow prove --out compact examples/limit.vow
 test -s compact/Shop_Limit.lean
 isolated "$tmp/full" prove --out proof examples/refund.vow
 test -s proof/Shop_Returns.lean
+# The full build can verify a compact certificate without any host tools.
+isolated "$tmp/full" verify examples/limit.vow compact/Shop_Limit.lean
+isolated ./vow replay --strict examples/replay/fulfillment.{vow,json,jsonl}

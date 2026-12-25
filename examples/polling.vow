@@ -23,3 +23,11 @@ cover Retry { in Retrying on Desk.Tick }
 progress Resolve {
   from Waiting eventually Closed assuming Desk.Finish, Desk.Ack, Desk.Reset
 }
+
+contracts complete otherwise reject OutOfOrder
+contract Begin { in fresh on Desk.Open must commit Waiting requests exactly [] }
+contract TryAgain { in Waiting on Desk.Tick must commit Retrying requests exactly [] }
+contract WaitAgain { in Retrying on Desk.Tick must commit Waiting requests exactly [] }
+contract Finish { in Waiting | Retrying on Desk.Finish must commit Ready requests exactly [] }
+contract Acknowledge { in Ready on Desk.Ack must commit Closed requests exactly [] }
+contract Restart { in Closed on Desk.Reset must commit Waiting requests exactly [] }

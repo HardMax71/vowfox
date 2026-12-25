@@ -111,6 +111,8 @@ def historyExtensionTests : IO Unit := do
   let ranked ← checkInduction countdown false
   requireHistory (ranked.paths == 2) "the proof should not enumerate 100000 loop iterations"
   IO.FS.withTempDir fun dir => ranked.write dir true
+  -- Isolate the termination check from the exact per-step contracts.
+  let countdown := (countdown.splitOn "contracts complete").head!
   historyFails (countdown.replace "budget = budget - 1" "budget") "decreasing counter"
   historyFails (countdown.replace "Pause -> Running(budget)" "Pause -> Running(budget = 100000)")
     "decreasing counter"

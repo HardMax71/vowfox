@@ -32,6 +32,23 @@ The [shared agent example](../../docs/verification.md#what-if-many-cases-share-a
 
 Who gets priority if three customers try again at once? The capacity rule leaves that open. To promise service in arrival order, the process needs to remember who is waiting. The [queue example](playground.md?example=queue) shows how to keep two entries in order within one case.
 
+## Can we refund an order while the warehouse is packing it?
+
+A customer cancels a $19.99 order. The warehouse may already have handed the parcel to a carrier. [Shopify’s fulfillment guide](https://help.shopify.com/en/manual/fulfillment/fulfilling-orders/app-fulfillment) explains why a merchant who asks a fulfillment service to cancel an accepted order needs to wait for its response.
+
+Start with [one paid order](playground.md?example=orders). Remove `emit Warehouse.Ship(order)` and choose Check. The rule still saves `Requested`. The limit of one shipment still holds. The `ShipOnPayment` contract catches the missing request.
+
+Now [try the cancellation process](playground.md?example=fulfillment). This shop gives the warehouse five minutes to respond. After that a person investigates. The shop requests a full refund only once someone confirms the shipment stopped. The five-minute wait and the refund policy are choices for this example.
+
+| What happened | What the shop does |
+| --- | --- |
+| The carrier took the parcel while cancellation was pending. | Mark it shipped. Leave the refund to a separate returns process. |
+| Nobody replied for five minutes and one millisecond. | Ask a person to investigate. Keep the payment intact. |
+| The warehouse declined, then accepted a second cancellation request. | Request one refund. |
+| The bank reported $10 of the $19.99. | Keep the refund open until the bank confirms the full amount. |
+
+Try replacing `emit Desk.Investigate(order)` with `emit Payments.Refund(order, amount)`. The timeout contract shows how silence could trigger a refund for a parcel already on its way. [Replay the three orders locally](../../docs/verification.md#replay-a-cancellation).
+
 ## Approvals and duplicate requests
 
 A proposal needs two votes from a list of three people. The first vote records the voter and leaves the proposal open. If the first reviewer clicks twice, the proposal still has one vote. If they withdraw it, the count goes back to zero. [Try the approval rules](playground.md?example=approvals).
@@ -40,9 +57,25 @@ Two invoices can have the same amount. The [invoice example](playground.md?examp
 
 Sometimes the ID alone isn't enough. An engineer updates a drawing while a supervisor still has the old revision open. Before [queuing the job](playground.md?example=manufacturing), the factory checks the revision as well as the drawing number.
 
+## Which order of events counts?
+
+The accounts team receives an invoice before the goods arrive. [Try the clearance process](playground.md?example=invoices). It holds the invoice until someone records the delivery. If the goods arrive first, the team waits for the invoice. Clearance requires both records.
+
+A customer has two loan offers. [Try the offer process](playground.md?example=loans). This lender allows the customer to accept only the newer offer while both are open. If the lender cancels the newer offer first, the older offer becomes available again.
+
+[Replay the sample logs](../../docs/verification.md#compare-a-policy-with-a-log) to see where each policy disagrees with recorded decisions. A disagreement is a reason to check the policy with the team. An invoice may have cleared early, or the log may be missing a delivery.
+
+## Did the editor invite a second reviewer?
+
+[This journal's rule](playground.md?example=invitations) allows the editor to send one invitation per paper. A second invitation gets refused. The rule passes every contract we wrote for it.
+
+In the sample log, every paper has two entries for “invite reviewers”. A journal might invite several reviewers or replace one who declined. Before changing the rule, ask the editor which invitations count as a new request. An invitation ID would help distinguish a new invitation from a retry.
+
+[Replay the invitation log](../../docs/verification.md#what-do-tied-timestamps-hide) to see how a filter can hide 98 of the 100 disagreements.
+
 ## Receipts and corrections
 
-A shop owes a customer $24. The bank reports a payment of $12. The [bank transfer rule](playground.md?example=credit) requires one receipt for the approved account and the full $24. The claim stays open. It's up to the application to verify that the receipt came from the bank.
+A shop owes a customer $24. The bank reports a payment of $12. The [bank transfer rule](playground.md?example=credit) requires one receipt for the approved account and the full $24. The claim stays open. The application must verify that the receipt came from the bank. This example deliberately leaves some cases open, such as a payment reported before approval. See [why the check reports partial coverage](../../docs/verification.md#what-does-partial-coverage-mean).
 
 A printer accepts partial work. On an order of 12 copies, the press reports four copies and then three. Five remain. The operator [corrects the first report](playground.md?example=printing) to two copies. The second report still counts, so the press now owes seven.
 

@@ -45,6 +45,29 @@ journal Produce by Entry {
   reverse by Press
 }
 
+contracts complete otherwise reject OutOfOrder
+contract StartJob {
+  in fresh on Desk.Start
+  must commit Printing(total = event.total, left = event.total) requests exactly []
+}
+contract CheckJob { in Printing on Press.Count when event.job != state.job must reject WrongJob }
+contract CountCopies {
+  in Printing on Press.Count when event.job == state.job and event.left < state.left
+  must commit Printing(total = state.total, left = event.left) requests exactly []
+}
+contract RequireProgress {
+  in Printing on Press.Count when event.job == state.job and event.left >= state.left
+  must reject NoProgress
+}
+contract FinishJob {
+  in Printing on Press.Complete when event.job == state.job and event.left == state.left
+  must commit Done(total = state.total, left = state.left) requests exactly []
+}
+contract CheckBalance {
+  in Printing on Press.Complete when event.job != state.job or event.left != state.left
+  must reject Mismatch
+}
+
 history Recount {
   "open" at 0 Desk.Start(job = "A", total = 12) -> Printing(job = "A", total = 12, left = 12)
   "a" at 1 Press.Count(job = "A", left = 8) -> Printing(job = "A", total = 12, left = 8)

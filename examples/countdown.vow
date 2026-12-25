@@ -22,3 +22,19 @@ process Countdown by Case {
 
 cover Retry { in Running on Desk.Tick yields commit to Running requests exactly [] }
 progress Finish { from Running eventually Done assuming Desk.Tick }
+
+contracts complete otherwise reject OutOfOrder
+contract StartBudget {
+  in fresh on Desk.Open must commit Running(budget = event.budget) requests exactly []
+}
+contract PreserveBudget {
+  in Running on Desk.Pause must commit Running(budget = state.budget) requests exactly []
+}
+contract WeakTick { in Running on Desk.Tick when event.n == 3 must reject WeakSignal }
+contract CountDown {
+  in Running on Desk.Tick when event.n > 3 and state.budget > 0
+  must commit Running(budget = state.budget - 1) requests exactly []
+}
+contract FinishAtZero {
+  in Running on Desk.Tick when event.n > 3 and state.budget == 0 must commit Done requests exactly []
+}
