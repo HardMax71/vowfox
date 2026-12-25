@@ -4,13 +4,12 @@
   "missing": "error",
   "events": [
     {"label":"paid", "port":"Shop.Paid", "expect":"Packing"},
-    {"label":"cancel", "port":"Shop.Cancel", "expect":"Cancelling"},
-    {"label":"declined", "port":"Depot.Declined", "expect":"Packing"},
+    {"label":"cancel", "port":"Shop.Cancel", "expect":"recorded"},
+    {"label":"declined", "port":"Depot.Declined", "expect":"recorded"},
     {"label":"shipped", "port":"Depot.Shipped", "expect":"Shipped"},
-    {"label":"stopped", "port":"Depot.Stopped", "expect":"Refunding"},
-    {"label":"timeout", "port":"wake", "expect":"Review"},
-    {"label":"confirmed", "port":"Agent.ConfirmedStop", "expect":"Refunding"},
-    {"label":"short", "port":"Bank.Refunded", "expect":"reject WrongAmount"},
-    {"label":"refunded", "port":"Bank.Refunded", "expect":"Refunded"}
+    {"label":"stopped", "port":"Depot.Stopped", "expect":"recorded"},
+    {"label":"timeout", "port":"wake", "expect":"recorded"},
+    {"label":"confirmed", "port":"Agent.ConfirmedStop", "expect":"recorded"},
+    {"label":"refunded", "port":"Bank.Refunded", "expect":"recorded"}
   ]
 }

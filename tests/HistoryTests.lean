@@ -21,7 +21,57 @@ private def checkInduction (src : String) (edits : Bool) : IO Report := do
     "accepted a history certificate without induction evidence"
   return r
 
+private def attemptTests : IO Unit := do
+  let src := "module Tracking key K type Seq = Int[10..12]
+    source S = Begin | Next | Reply(seq: Seq)
+    sink Out = Request(seq: Seq)
+    process P by K {
+      state Ready(upcoming: Seq) | Waiting(seq: Seq) | Done
+      start S.Begin -> Ready(upcoming = 10)
+      in Ready(upcoming) { on S.Next -> Waiting(seq = upcoming) emit Out.Request(seq = upcoming) }
+      in Waiting(seq) {
+        on S.Reply {
+          matching seq else -> reject Wrong
+          when seq < 12 -> Ready(upcoming = seq + 1)
+          else -> Done
+        }
+      }
+      otherwise reject Bad }
+    exchange Requests { send Out.Request by seq pending Waiting receive S.Reply }
+    contract Three { per case at most 3 Out.Request }"
+  let large := src.replace "12" "100009" |>.replace "at most 3" "at most 100000"
+  let m ← IO.ofExcept (Parser.parse large >>= compile)
+  let xs := (← IO.ofExcept (plan m)).exchanges
+  let (n,fs) ← checkPaths m xs
+  requireHistory (n == 0 && !fs.isEmpty && fs.all (!·.sat))
+    "attempt proof enumerated the counter or omitted its obligations"
+  let bits := fs.toList.map Finding.sat
+  requireHistory ((replayPaths m xs bits.dropLast).toOption.isNone &&
+    (replayPaths m xs (true :: bits.drop 1)).toOption.isNone)
+    "accepted incomplete induction or a failed trial without direct evidence"
+  historyFails (src.replace "seq + 1" "seq") "reused attempt"
+  historyFails (src.replace "at most 3" "at most 2") "too many requests"
+  -- Distinct decreasing keys are legal. The failed increasing-key trial
+  -- must replay before the complete search and its cover witness.
+  let down := src.replace "upcoming = 10" "upcoming = 12" |>.replace "seq < 12" "seq > 10"
+    |>.replace "seq + 1" "seq - 1"
+  let r ← analyze (down ++ "
+    cover Last { in Waiting on S.Reply when state.seq == 10 yields commit to Done requests exactly [] }")
+  requireHistory (r.paths > 0 && r.covers.length == 1) "lost witness after failed induction"
+  IO.FS.withTempDir fun dir => r.write dir true
+
+  let fulfillment ← IO.FS.readFile "examples/replay/fulfillment.vow"
+  let scaled := fulfillment.replace "Int[1..2]" "Int[1..16]" |>.replace "attempt < 2" "attempt < 16"
+    |>.replace "state.attempt == 1" "state.attempt < 16"
+    |>.replace "and state.attempt == 2" "and state.attempt == 16"
+    |>.replace "amount = state.amount, attempt = 2" "amount = state.amount, attempt = state.attempt + 1"
+    |>.replace "at most 2 Warehouse.Stop" "at most 16 Warehouse.Stop"
+  let orders ← analyze scaled
+  requireHistory (orders.coverageIssues.isEmpty && orders.paths < 50 && orders.covers.length == 2 &&
+      orders.probes.size < 400) "repeated refusals duplicated the cancellation histories"
+
 def historyExtensionTests : IO Unit := do
+  attemptTests
   let stages := (List.range 20).map fun i => s!"Task{i}"
   let chain := (List.range 19).map fun i =>
     "in Task" ++ toString i ++ " { on S.Advance -> Task" ++ toString (i+1) ++ " }"

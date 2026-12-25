@@ -248,7 +248,9 @@ exchange DraftAttempt {
 }
 ```
 
-An attempt starts with one send and a fresh combination of key values. A matching reply must close the attempt. A stale reply must be refused. Leaving the pending states without a reply requires the declared cancellation with the old key. A cancellation request alone tells you nothing about whether the agent stopped.
+An attempt starts with one send and a fresh combination of key values. A matching reply must close the attempt. A stale reply must be refused. If the exchange declares `cancel`, leaving the pending states without a reply requires that cancellation with the old key. A cancellation request alone tells you nothing about whether the agent stopped.
+
+In [Fulfillment](../examples/replay/fulfillment.vow), the warehouse request stays open through `Cancelling` and `Review`. Entering `Review` starts a second exchange with the help desk. Both exchanges use the same order and attempt number. If the warehouse answers during review, the process must send `Desk.Close` for that review. A person who confirms the stop completes the review directly.
 
 ## Will the work finish?
 

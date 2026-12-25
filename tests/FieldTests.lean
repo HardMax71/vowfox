@@ -40,7 +40,7 @@ private def booleanTests : IO Unit := do
   problem (Snapshot.compile ⟨src.replace "allowed = ok" "allowed = 2",[]⟩) "conditional"
   problem (Snapshot.compile ⟨src.replace "allowed == true" "allowed + 1 > 0",[]⟩) "type mismatch"
   let cfg : Recorded.Config := ⟨"ordered","exclude",#[⟨"open","Desk.Open","commit"⟩],none⟩
-  let e : Recorded.Entry := ⟨0,"open",Lean.Json.mkObj [("allowed",.bool false)],none,none⟩
+  let e : Recorded.Entry := {atMs := 0, name := "open", fields := Lean.Json.mkObj [("allowed",.bool false)]}
   let audit : Recorded.Request := ⟨"Audit.Saved",Lean.Json.mkObj [("allowed",.bool true)]⟩
   let observed ← IO.ofExcept (Recorded.observe r.program cfg
     ⟨"K",#[{e with requests := some [audit]}],1⟩)
@@ -56,7 +56,9 @@ private def recordedTests : IO Unit := do
     expectField (r.matched == matchesCount && r.deviations == deviations && r.skipped == 0 &&
       r.reasons.length == groups && r.retries == retries) s!"misclassified {name}"
     if name == "orders" then
-      let e : Recorded.Entry := ⟨1,"paid",Lean.Json.mkObj [("order",.str "A")],some "send",none⟩
+      let e : Recorded.Entry := {
+        atMs := 1, name := "paid", delivery := some "send",
+        fields := Lean.Json.mkObj [("order",.str "A")]}
       let trace : Recorded.Trace := ⟨"A",#[e,e],1⟩
       problem (Recorded.observe m {cfg with ties := "exclude"} trace) "tied"
       problem (Recorded.observe m cfg {trace with events := #[{e with name := "unknown"}]}) "unmapped"
@@ -79,6 +81,23 @@ private def recordedTests : IO Unit := do
       problem (check [⟨"Warehouse.Ship",Lean.Json.mkObj []⟩]) "wrong fields"
       let malformed := Lean.Json.mkObj [("atMs",.num 0),("name",.str "paid"),("requests",.null)]
       expectField (Lean.fromJson? (α := Recorded.Entry) malformed).isOk.not "null disabled request checks"
+      let malformed := Lean.Json.mkObj [("atMs",.num 0),("name",.str "paid"),("outcome",.null)]
+      expectField (Lean.fromJson? (α := Recorded.Entry) malformed).isOk.not "null recorded outcome"
+      let recorded := {cfg with events := #[⟨"paid","Store.Paid","recorded"⟩]}
+      let compare := fun events => Recorded.observe m recorded {trace with events}
+      let first := {e with outcome := some "Requested"}
+      let again := {e with outcome := some "reject AlreadyRequested"}
+      problem (Recorded.observe m cfg {trace with events := #[first]}) "fixed mapping"
+      problem (compare #[e]) "missing outcome"
+      for invalid in ["commit","recorded","fresh","idle","reject Unknown","Missing"] do
+        problem (compare #[{e with outcome := some invalid}]) "unknown outcome"
+      let cases ← IO.ofExcept (compare #[first,first,{again with delivery := some "new"}])
+      expectField (cases.mismatch.isNone && cases.retries == 1) "same label, distinct decisions"
+      let changed ← IO.ofExcept (compare #[first,again])
+      expectField (changed.mismatch.any (·.contains "reused")) "duplicate changed outcome"
+      let disagreed ← IO.ofExcept (compare #[again])
+      expectField (disagreed.mismatch.any (·.contains "observed Requested")) "ignored recorded outcome"
+      problem (compare #[again,e]) "missing outcome"
       IO.FS.withTempDir fun dir => do
         let code ← Recorded.run (path ++ ".vow") (path ++ ".json") (path ++ ".jsonl") (some dir)
         let copy ← analyze (← readSource (dir / "Orders_Shipping.replay.vow"))
@@ -103,13 +122,18 @@ private def timerTests : IO Unit := do
     ⟨"open","Customer.Ask","commit"⟩,⟨"wait","wake","idle"⟩,
     ⟨"answer","Agent.Confident","reject OutOfOrder"⟩],some "ticket"⟩
   let trace : Recorded.Trace := ⟨"T",#[
-    ⟨0,"open",Lean.Json.mkObj [("ticket",.str "T")],none,none⟩,
-    ⟨300000,"wait",Lean.Json.mkObj [],none,some []⟩,
-    ⟨300001,"answer",Lean.Json.mkObj [("answer",.str "a")],none,
-      some [⟨"ReviewQueue.Assign",Lean.Json.mkObj [("ticket",.str "T")]⟩]⟩],1⟩
+    {atMs := 0, name := "open", fields := Lean.Json.mkObj [("ticket",.str "T")]},
+    {atMs := 300000, name := "wait", requests := some []},
+    {atMs := 300001, name := "answer", fields := Lean.Json.mkObj [("answer",.str "a")],
+      requests := some [⟨"ReviewQueue.Assign",Lean.Json.mkObj [("ticket",.str "T")]⟩]}],1⟩
   let r ← IO.ofExcept (Recorded.observe m cfg trace)
   expectField (r.mismatch.isNone && r.steps.length == 3 &&
     r.steps.getLast!.contains "then reject OutOfOrder") "lost expiry or required a key on a wake"
+  let wake := {cfg with events := #[⟨"wait","wake","recorded"⟩]}
+  let wait := fun value => Recorded.observe m wake
+    ⟨"T",#[{atMs := 0, name := "wait", outcome := some value}],1⟩
+  expectField (← IO.ofExcept (wait "idle")).mismatch.isNone "idle wake observation"
+  problem (wait "reject OutOfOrder") "unknown outcome"
   let (_,app) ← IO.ofExcept (Application.emit src)
   let changed := app.replace "some 300000" "some 300001"
   problem (Application.extract changed (some src)) "timer mismatch"
@@ -291,7 +315,7 @@ private def scalarTests : IO Unit := do
   let cfg : Recorded.Config := ⟨"ordered","error",#[⟨"quote","Cart.Submit","Priced"⟩],none⟩
   let replay := fun text => do
     let fields ← Lean.Json.parse text
-    Recorded.observe price.program cfg ⟨"K",#[⟨0,"quote",fields,none,none⟩],1⟩ (Scalar.literalTypes a)
+    Recorded.observe price.program cfg ⟨"K",#[{atMs := 0, name := "quote", fields}],1⟩ (Scalar.literalTypes a)
   let observed ← IO.ofExcept (replay "{\"price\":100.00,\"tier\":\"Regular\"}")
   expectField (observed.steps.head!.contains "Priced(lane = 1, price = 10000)") "lost decimal threshold"
   problem (replay "{\"price\":100,\"tier\":\"Regular\"}") "wrong decimal scale"

@@ -38,16 +38,20 @@ A customer cancels a $19.99 order. The warehouse may already have handed the par
 
 Start with [one paid order](playground.md?example=orders). Remove `emit Warehouse.Ship(order)` and choose Check. The rule still saves `Requested`. The limit of one shipment still holds. The `ShipOnPayment` contract catches the missing request.
 
-Now [try the cancellation process](playground.md?example=fulfillment). This shop gives the warehouse five minutes to respond. After that a person investigates. The shop requests a full refund only once someone confirms the shipment stopped. The five-minute wait and the refund policy are choices for this example.
+Now [try the cancellation process](playground.md?example=fulfillment). This shop allows a second attempt if the warehouse declines the first. Each attempt gets five minutes before a person investigates. The shop requests a full refund only when the warehouse or the reviewer confirms that the parcel stopped.
 
 | What happened | What the shop does |
 | --- | --- |
 | The carrier took the parcel while cancellation was pending. | Mark it shipped. Leave the refund to a separate returns process. |
 | Nobody replied for five minutes and one millisecond. | Ask a person to investigate. Keep the payment intact. |
-| The warehouse declined, then accepted a second cancellation request. | Request one refund. |
+| A reply to the first attempt arrives during the second. | Ignore the old reply. Keep the second deadline. |
+| The warehouse confirms the stop while a person is investigating. | Close the review and request one refund. |
+| The warehouse declines twice. | Wait for shipment. Refuse a third cancellation. |
 | The bank reported $10 of the $19.99. | Keep the refund open until the bank confirms the full amount. |
 
-Try replacing `emit Desk.Investigate(order)` with `emit Payments.Refund(order, amount)`. The timeout contract shows how silence could trigger a refund for a parcel already on its way. [Replay the three orders locally](../../docs/verification.md#replay-a-cancellation).
+Try replacing `emit Desk.Investigate(order, attempt)` with `emit Payments.Refund(order, amount)`. Choose Check. The `Escalate` contract shows how silence could trigger a refund for a parcel already on its way.
+
+Reset the example. Under `on Depot.Stopped`, change `matching order, attempt` to `matching order`. Now a confirmation from the wrong attempt can trigger a refund. [Replay eight orders locally](../../docs/verification.md#replay-a-cancellation) to see which replies arrived late.
 
 ## Approvals and duplicate requests
 

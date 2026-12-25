@@ -4,14 +4,14 @@ Run Vowfox locally to keep your rules on your machine. The examples below use th
 
 ## Install Vowfox
 
-The [Linux x86-64 release](https://github.com/HardMax71/vowfox/releases/latest) has two builds. The compact archive includes the examples, the Fox modules and Z3. It downloads about 64 MB and unpacks about 220 MiB on first use. Checking a process or replaying a log needs no separate Lean installation.
+The [Linux x86-64 release](https://github.com/HardMax71/vowfox/releases/latest) has two builds. The compact archive includes the examples, the Fox modules and Z3. It downloads about 65 MiB and unpacks about 220 MiB on first use. Checking a process or replaying a log needs no separate Lean installation.
 
 Use a recent [GitHub CLI](https://cli.github.com/) to download a specific version. [Verify the release and the archive](https://cli.github.com/manual/gh_release_verify-asset) before extracting anything.
 
 ```sh
 set -e
 repo=HardMax71/vowfox
-tag=v0.0.2
+tag=v0.0.3
 file=vow-linux-x86_64.tar.gz
 gh release download "$tag" -R "$repo" -p "$file"
 gh release verify "$tag" -R "$repo"
@@ -39,7 +39,7 @@ gh attestation verify "$file" -R "$repo" --deny-self-hosted-runners \
 
 The [release workflow](https://github.com/HardMax71/vowfox/blob/main/.github/workflows/ci.yml) compares the version in `lakefile.toml` with the latest release. When a new version is pending, the current `main` commit must pass both the compiler and documentation checks. Only the publishing job can write releases. It compares all six uploaded files with the build digests and verifies the signed release before marking it latest. When the [download instructions](https://github.com/HardMax71/vowfox/blob/main/.github/release-notes.md) change without a version bump, the job updates only the description of the matching latest release. The older `v0.0.1-alpha` predates these checks.
 
-If you have certificates from v0.0.1, run `prove` or `generate` again with v0.0.2. The new certificates include the evidence that [`verify` checks without Z3](#run-a-check).
+When upgrading to v0.0.3, regenerate proofs for processes with retries and any flows that use them. The checker can now ask different questions about the same source. Run `prove` or `generate` again before [verifying the new certificate](#run-a-check).
 
 ## Build from source
 
@@ -236,7 +236,20 @@ Vowfox compares the entire list in order, including repeated requests and every 
 
 The shipping contract requires one request on payment. A limit of `at most 1` alone would also allow zero. Neither the contract nor a matching request log establishes that the warehouse shipped the order. For that, record a separate receipt.
 
-In the map, give each label a port. Use `wake` for a timer observation. The optional `expect` is `commit` by default, a destination state, `reject Reason`, or `idle` for a wake. Choose `ties` as `ordered` to trust the supplied order or `exclude` to skip tied cases. Choose `missing` as `error` or `exclude` for incomplete, unmapped or out-of-order observations. Exclusions have separate counts and reasons. With `replay --strict`, any exclusion fails a comparison before matching cases are exported. If no case can be compared the result is inconclusive.
+In the map, give each label a port. Use `wake` for a timer observation. The default `expect` is `commit`, which accepts any committed state. You can require a particular destination state, `reject Reason`, or `idle` for a wake.
+
+`vow replay` can read a different outcome for each occurrence of an event. A bank may report the wrong amount first and correct it later. Map the label with `{"label":"refunded","port":"Bank.Refunded","expect":"recorded"}` and keep the same name on both events.
+
+```json
+[
+  {"name":"refunded","atMs":300005,"fields":{"order":"B","amount":10.00},"outcome":"reject WrongAmount","requests":[]},
+  {"name":"refunded","atMs":300006,"fields":{"order":"B","amount":19.99},"outcome":"Refunded","requests":[]}
+]
+```
+
+With `recorded`, each event needs a concrete `outcome`. Supply the destination state, a refusal the port can return, or `idle` on a wake. The event after an overdue timer records its own outcome and both sets of requests. A fixed mapping refuses an `outcome` field. On a duplicate delivery, repeat the original outcome with an empty request list.
+
+Choose `ties` as `ordered` to trust the supplied order or `exclude` to skip tied cases. Choose `missing` as `error` or `exclude` for incomplete, unmapped or out-of-order observations. Exclusions have separate counts and reasons. With `replay --strict`, any exclusion fails a comparison before matching cases are exported. If no case can be compared the result is inconclusive.
 
 The host owns one durable record per case key. Set `caseField` to a fixed key such as `order` to check the routing of events carrying that field. Keep the same `delivery` ID within a case on a transport retry. Reusing an ID with changed content is a disagreement. A new business attempt gets a new identity and passes through the process rules. Use an [exchange](../examples/retry.vow) to refuse stale replies. Replay does not import journals or undo commands.
 
@@ -263,7 +276,7 @@ The filter discarded 98 disagreements. Every remaining case still disagrees. Use
 
 The [fulfillment process](../examples/replay/fulfillment.vow) models one parcel and one payment per order. It assumes the warehouse accepts the shipment request immediately. [Shopify distinguishes two cases](https://help.shopify.com/en/manual/fulfillment/fulfilling-orders/app-fulfillment#canceling-fulfillments). A merchant can cancel directly before acceptance. This example starts with the second case, where the warehouse must respond to a cancellation request.
 
-The [event map](../examples/replay/fulfillment.json) names the expected states and refusals. The [three synthetic orders](../examples/replay/fulfillment.jsonl) record the exact warehouse, review and payment requests.
+The [event map](../examples/replay/fulfillment.json) reads the shop's decisions from [eight synthetic orders](../examples/replay/fulfillment.jsonl). Each order records the exact warehouse, review and payment requests. The shop allows two cancellation attempts and gives each five minutes. These limits and the full refund rule belong to this example.
 
 ```sh
 ./vow replay --strict --out /tmp/fulfillment examples/replay/fulfillment.vow \
@@ -271,11 +284,26 @@ The [event map](../examples/replay/fulfillment.json) names the expected states a
 ./vow check --strict /tmp/fulfillment/Orders_Fulfillment.replay.vow
 ```
 
-Expect three matches, one duplicate delivery and no exclusions. Order A repeats its payment notification and ships during cancellation. B needs a person to confirm the stop. C retries the cancellation after a refusal. Its confirmation arrives exactly five minutes after the second request, so no review is due.
+Expect eight matches, two duplicate deliveries and no exclusions.
+
+| Order | What to look for |
+| --- | --- |
+| A | A repeated payment requests no extra shipment. The parcel ships before the stop confirmation arrives. |
+| B | A person confirms the stop. A duplicate confirmation requests no extra refund. The bank must confirm the full $19.99. |
+| C | The first attempt's reply arrives during the second. The correct reply arrives exactly five minutes after the retry, so no review is due. |
+| D | The warehouse confirms the stop one millisecond past the deadline. The turn requests `Desk.Investigate`, `Desk.Close`, then `Payments.Refund`. |
+| E | A stale refusal leaves the second timer running. The shop refuses a reviewer's confirmation for the previous attempt. |
+| F | After two refusals the shop declines another cancellation and accepts shipment. |
+| G | Shipment closes an open review. A later confirmation cannot trigger a refund. |
+| H | An ordinary order ships without a cancellation. |
+
+[Shopify documents that webhooks can arrive out of order](https://shopify.dev/docs/apps/build/webhooks). A delivery ID identifies a transport retry. The pair `(order, attempt)` identifies a cancellation and its review across distinct messages. The integration must supply that pair and authenticate the sender. The process assumes a stop confirmation is accurate. It cannot settle conflicting evidence about where the parcel is.
+
+The `StopWaiting` claim assumes the host delivers timers. It guarantees a way out of `Cancelling` even if the warehouse stays silent. The order can still wait indefinitely in `Review` or `Refunding` if nobody responds.
 
 In a copy of the log, change only the amount on B's `Payments.Refund` request from `19.99` to `10.00`. Replay should flag that order even though the state is still `Refunding`. Keep the two decimal places. The exported examples use integer cents.
 
-The host routes replies to the right order and checks who sent them. This example assumes that a confirmation is final and that each reply belongs to the current cancellation attempt. If old replies can arrive after a retry, include an [attempt identifier](../examples/retry.vow) in requests and replies.
+To check the exported examples in Lean, run `lake exe vow prove --strict --out /tmp/fulfillment/proof /tmp/fulfillment/Orders_Fulfillment.replay.vow`. The examples contain the decisions after replay has removed duplicate deliveries. The proof covers those decisions. The JSON importer and the accuracy of the original log remain outside the proof.
 
 ### Compare a policy with a log
 
@@ -332,7 +360,13 @@ Suppose the opening amount is zero or one and each step doubles it. After thirte
 
 For a conditional update such as `n + (if n == 0 then 1 else n)`, copying the previous expression into each occurrence of `n` can triple its size at every step. The witness search gives large saved values a name and adds an equation defining each one. [Lean checks](../Fox/History/Model.lean) that a satisfying assignment reconstructs the same record.
 
-Checks that count work across all histories keep repeated visits. The search allows 2,000 prefixes and candidates. A path condition or saved field can grow to 4,096 expression nodes. The equations count towards this limit. Running out of either budget gives an inconclusive result. Direct search can compare several actual attempt keys. The inductive uniqueness check currently requires at most one send of the exchange per case.
+### How many retries can I check?
+
+In the [cancellation example](#replay-a-cancellation), a warehouse refusal can arrive before the timeout or during review. Either way, the next cancellation gets a higher attempt number. The checker uses that fact to [prove that the shop never reuses a number](semantics.md#numbered-attempts) and stays within the request limit. The attempt field can have a different name between requests.
+
+With the retry rules and contracts extended to eight attempts, direct search used to run out of paths. With the same two covers for the second attempt, `check --strict --verbose` now visits 21 history prefixes at two, eight and 64 attempts. The separate reachability check still has to reach the last refusal to exercise the branch that stops retries. It can reuse a previous visit when the record and the constraints on its values agree.
+
+If the numbers decrease or the checker cannot establish the bound, it can compare the actual keys along each history. Undo and journal adjustments need the separate argument above. Direct search allows 2,000 prefixes and candidates. A path condition or saved field can grow to 4,096 expression nodes, including equations for saved values. The reachability check has its own budget of 2,000 probes. Exhausting a budget leaves the corresponding question inconclusive.
 
 ## What does a flow check cover?
 

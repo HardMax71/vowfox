@@ -67,12 +67,20 @@ class PlaygroundTest(TestCase):
 
     def test_cancellation_requires_confirmation_before_refund(self):
         src = (ROOT / "examples/replay/fulfillment.vow").read_text()
-        early = src.replace("emit Desk.Investigate(order)", "emit Payments.Refund(order, amount)")
+        r = self.client.post("/api/compile", json={"action": "check", "source": src})
+        self.assertEqual(r.status_code, 200, r.json)
+        self.assertIn("57/57", r.json["output"])
+        early = src.replace("emit Desk.Investigate(order, attempt)", "emit Payments.Refund(order, amount)")
         r = self.client.post("/api/compile", json={"action": "check", "source": early})
         self.assertEqual(r.status_code, 422, r.json)
         self.assertIn("rule violates `Escalate`", r.json["output"])
         self.assertIn("request Desk.Investigate", r.json["output"])
         self.assertIn("request Payments.Refund", r.json["output"])
+        stale = src.replace("matching order, attempt", "matching order")
+        r = self.client.post("/api/compile", json={"action": "check", "source": stale})
+        self.assertEqual(r.status_code, 422, r.json)
+        self.assertIn("rule violates `StaleStop`", r.json["output"])
+        self.assertIn("rule violates `Cancellation`", r.json["output"])
 
     def test_multi_file_hint(self):
         for path in ("shared.vow", "dispatch/sale.vow"):

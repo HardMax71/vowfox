@@ -104,15 +104,28 @@ reject '0 matched, 2 disagreed, 98 excluded' replay --strict \
   examples/replay/invitations.vow "$tmp/exclude.json" examples/replay/invitations.jsonl
 grep -F '98 × excluded tied timestamps' "$tmp/log"
 
-# A refund with the wrong amount must fail even when the outcome matches.
+# Recheck the exported decisions, including the timer before a late stop.
 fulfillment=(examples/replay/fulfillment.vow examples/replay/fulfillment.json)
 "$bin" replay --strict --out "$tmp/fulfillment" "${fulfillment[@]}" examples/replay/fulfillment.jsonl |
-  grep -F '3 matched, 0 disagreed, 0 excluded, 1 duplicate'
-"$bin" check --strict "$tmp/fulfillment/Orders_Fulfillment.replay.vow" | grep -F '3 examples passed'
+  grep -F '8 matched, 0 disagreed, 0 excluded, 2 duplicate'
+exported="$tmp/fulfillment/Orders_Fulfillment.replay.vow"
+"$bin" check --strict "$exported" | grep -F '8 examples passed'
+grep -F 'emit Desk.Investigate(order = "D", attempt = 1) then Refunding' "$exported"
+
+# A refund with the wrong amount must fail even when the outcome matches.
 sed 's/"Payments.Refund","fields":{"order":"B","amount":19.99/"Payments.Refund","fields":{"order":"B","amount":10.00/' \
   examples/replay/fulfillment.jsonl > "$tmp/short.jsonl"
 reject 'amount = 10.00)], observed [Payments.Refund(order = "B", amount = 19.99)]' \
   replay --strict "${fulfillment[@]}" "$tmp/short.jsonl"
+sed 's/"outcome":"reject WrongAttempt"/"outcome":"Refunding"/' \
+  examples/replay/fulfillment.jsonl > "$tmp/stale.jsonl"
+reject 'Depot.Stopped, expected Refunding, observed reject WrongAttempt' \
+  replay --strict "${fulfillment[@]}" "$tmp/stale.jsonl"
+sed 's/"outcome":"reject WrongAmount",//' examples/replay/fulfillment.jsonl > "$tmp/missing.jsonl"
+reject 'missing outcome for refunded' replay --strict "${fulfillment[@]}" "$tmp/missing.jsonl"
+sed 's/"missing": "error"/"missing": "exclude"/' examples/replay/fulfillment.json > "$tmp/skip.json"
+reject 'replay excluded 1 case under --strict' replay --strict \
+  examples/replay/fulfillment.vow "$tmp/skip.json" "$tmp/missing.jsonl"
 
 # Compile the generated module unchanged, then link the user callbacks.
 lake env "$bin" generate --out target/handoff examples/handoff.vow

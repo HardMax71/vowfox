@@ -278,11 +278,12 @@ def historyContext (m : Program) (p : History.Path) (env : Assignment) : String 
 def coverTraces (m : Program) (xs : List Exchange) (checks : Array Finding) :
     Check (Table String) := do
   if !m.annotations.any (·.kind == "cover") then return []
-  let (policy,rounds) ← replayPaths m xs (checks.toList.map Finding.sat)
+  let (policy,transcript) ← replayPaths m xs (checks.toList.map Finding.sat)
   let hits := checks.filter fun f => f.sat && policy.covers.contains f.query.label
   let mut traces : Table String := []
   let mut paths : List History.Path := [{}]
-  for round in rounds do
+  let searchPolicy := if transcript.inductiveSearch m policy then History.witnesses policy else policy
+  for round in transcript.rounds do
     for path in paths do
       for goal in policy.goals do
         if goal.state != path.state.tag || (traces.lookup goal.name).isSome then continue
@@ -294,7 +295,7 @@ def coverTraces (m : Program) (xs : List Exchange) (checks : Array Finding) :
           traces := (goal.name,steps) :: traces
           break
     if traces.length == policy.covers.length then return traces.reverse
-    paths := History.frontier m (if History.inductivePolicy m policy then History.witnesses policy else policy) paths round
+    paths := History.frontier m searchPolicy paths round
   throw "incomplete cover evidence"
 
 private def additionalChecks (m : Program) : List String := m.annotations.filterMap fun a =>

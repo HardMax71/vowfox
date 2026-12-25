@@ -68,12 +68,36 @@ private def probes (m : Program) (p : Path) (seen : List String) : Array Probe :
         ps := ps.push {query,next}
   return ps
 
--- Only a closed record can forget its path condition. Once a satisfying
--- prefix has been exhibited, future inputs are independent of its witnesses.
+private def conjuncts : Expr → List Expr
+  | .op "and" x y => conjuncts x ++ conjuncts y
+  | x => [x]
+
+-- Past inputs are existential in reachability. If an equality pins a
+-- discarded input to a variable or literal, substitute it in every other
+-- conjunct. Never eliminate a variable still used by the current record.
+private def binding (live : List String) : Expr → Expr → Option (String × Expr)
+  | .var k, x@(.var _) | .var k, x@(.num _) =>
+    if live.contains k || x == .var k then none else some (k,x)
+  | _, _ => none
+
+private def projected (p : Path) : List Expr := Id.run do
+  let live := p.state.fields.flatMap (·.2.names)
+  let mut terms := conjuncts p.condition
+  for _ in [:terms.length] do
+    let some eq := terms.findSome? (fun
+      | .op "==" x y => (binding live x y).or (binding live y x)
+      | _ => none) | break
+    terms := terms.map (·.subst [eq])
+  return (terms.filter fun x => match x with
+    | .op "==" a b => a != b && !ground x
+    | _ => !ground x).eraseDups
+
+-- Use projection only as a cache key after a satisfying prefix. Keep the
+-- original path for each representative so every probe checks its full guard.
 private def search (ask : Ask) (m : Program) (goals : List String) (limit : Nat) :
     IO (List String × Bool) := do
   let mut seen := ["state fresh"]
-  let mut known := [Record.mk "fresh" []]
+  let mut known : List (Record × List Expr) := [(⟨"fresh",[]⟩,[])]
   let mut frontier : Array Path := #[{}]
   let mut count := 0
   while !frontier.isEmpty && !goals.all seen.contains do
@@ -95,12 +119,13 @@ private def search (ask : Ask) (m : Program) (goals : List String) (limit : Nat)
       let tag := "state " ++ next.state.tag
       unless seen.contains tag do seen := tag :: seen
       if !probe.follow then continue
-      if next.state.fields.all (fun (_,x) => ground x) then
-        let s := next.state.evaluate []
-        if known.contains s then continue
-        known := s :: known
-        frontier := frontier.push {state := s}
-      else frontier := frontier.push {next.share with work := []}
+      let closed := next.state.fields.all (fun (_,x) => ground x)
+      let p : Path := if closed then {state := next.state.evaluate []}
+                      else {next.share with work := []}
+      let key := (p.state, if closed then [] else projected p)
+      if known.contains key then continue
+      known := key :: known
+      frontier := frontier.push p
   return (seen,true)
 
 def inspect (m : Program) (limit := 2000) (ask : Ask := solveHistory) : IO Review := do

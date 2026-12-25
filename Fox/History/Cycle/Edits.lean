@@ -34,7 +34,8 @@ def Moves (m : Program) (l t : Log) (a : Effect) :=
 
 def Applied (m : Program) (l t : Log) (a : Effect) :=
   a ∈ commitsOf m ∧ ∃ tail, let env := l.state.assignment "state" ++ tail
-                           a.guard.Holds env ∧ t.state = a.target.evaluate env
+                           a.guard.Holds env ∧ t.state = a.target.evaluate env ∧
+                           t.work = l.work ++ a.work.map (·.evaluate env)
 
 theorem moves {m ρ l t} (step : Step m ρ l t) : ∃ a, Moves m l t a ∧ Applied m l t a := by
   cases step with
@@ -56,7 +57,7 @@ theorem moves {m ρ l t} (step : Step m ρ l t) : ∃ a, Moves m l t a ∧ Appli
         rw [List.filter_map]
         simp [Function.comp_def,Record.evaluate,a]
       · simp only [a,← List.append_assoc,conj_holds]
-        exact ⟨⟨dom,en⟩,rfl⟩
+        exact ⟨⟨dom,en⟩,rfl,rfl⟩
 
 def counter (m : Program) (s : String) : Expr :=
   (schema m s).foldr (fun (k,ty) x =>
@@ -97,7 +98,7 @@ theorem next_ok {m l t a} (state : Framed m l.state) (mv : Moves m l t a)
   case isFalse => exact (impossible_invalid _ ok).elim
   rename_i checked
   obtain ⟨cv,cr⟩ := Bool.and_eq_true_iff.mp checked
-  obtain ⟨_,tail,guard,eq⟩ := step
+  obtain ⟨_,tail,guard,eq,_⟩ := step
   let env := l.state.assignment "state" ++ tail
   have inv : (invariant m a).Holds env :=
     (conj_holds ..).mpr ⟨by rw [mv.2.1]; exact state.valid tail,guard⟩
