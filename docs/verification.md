@@ -11,7 +11,7 @@ Use a recent [GitHub CLI](https://cli.github.com/) to download a specific versio
 ```sh
 set -e
 repo=HardMax71/vowfox
-tag=v0.0.1
+tag=v0.0.2
 file=vow-linux-x86_64.tar.gz
 gh release download "$tag" -R "$repo" -p "$file"
 gh release verify "$tag" -R "$repo"
@@ -39,6 +39,8 @@ gh attestation verify "$file" -R "$repo" --deny-self-hosted-runners \
 
 The [release workflow](https://github.com/HardMax71/vowfox/blob/main/.github/workflows/ci.yml) compares the version in `lakefile.toml` with the latest release. When a new version is pending, the current `main` commit must pass both the compiler and documentation checks. Only the publishing job can write releases. It compares all six uploaded files with the build digests and verifies the signed release before marking it latest. When the [download instructions](https://github.com/HardMax71/vowfox/blob/main/.github/release-notes.md) change without a version bump, the job updates only the description of the matching latest release. The older `v0.0.1-alpha` predates these checks.
 
+If you have certificates from v0.0.1, run `prove` or `generate` again with v0.0.2. The new certificates include the evidence that [`verify` checks without Z3](#run-a-check).
+
 ## Build from source
 
 Install [Lean with Elan](https://lean-lang.org/install/) and [Z3](https://github.com/Z3Prover/z3/releases). Put the `z3` executable on your PATH. From the repository root, run the following commands. Elan reads the [pinned Lean version](https://github.com/HardMax71/vowfox/blob/main/lean-toolchain).
@@ -50,11 +52,11 @@ lake exe vow check --out /tmp/refund examples/refund.vow
 
 Open `/tmp/refund/Shop_Returns.review.md` to see each decision alongside its requests and the contract that applies. In a copy of the refund process, change `amount < limit` to `amount <= limit` and run the check again.
 
-Z3 looks for inputs that exercise or break a rule. To get a proof that Lean can check independently, use `prove`. The second command rechecks the saved proof without running Z3.
+Z3 looks for inputs that exercise or break a rule. To get a proof that Lean can check independently, use `prove`. The second command rechecks the saved proof against your current files without running Z3.
 
 ```sh
 lake exe vow prove --out /tmp/refund examples/refund.vow
-lake env lean /tmp/refund/Shop_Returns.lean
+lake exe vow verify examples/refund.vow /tmp/refund/Shop_Returns.lean
 ```
 
 `lake test` checks the examples, reproduces rule mistakes and asks Lean to reject altered proofs. It also checks replay and delivery retries with in-memory inputs.
@@ -75,8 +77,8 @@ From a [source checkout](#build-from-source), use `lake exe vow` in place of `./
 | `parse` | The file follows the grammar. You can parse a library or a proposed language feature. |
 | `check` | The declarations, rules, contracts and supplied examples passed their checks. Vowfox also explored the required histories or flow. |
 | `prove` | Lean checked a certificate for the supplied files and the obligations derived from them. |
-| `verify` | The saved certificate and any companion libraries match a fresh proof of the current inputs. |
-| `replay` | The mapped observations agree on every included case. Check how many were excluded. |
+| `verify` | Lean rechecked the saved evidence against the current files, including dependencies and companion libraries. This command runs without Z3. |
+| `replay` | The mapped outcomes and any recorded request lists agree on every included case. Check the warnings for missing data. |
 | `migrate` | Two checked processes differ only by the specified state renames. |
 | `generate` | Vowfox recovered the rules from the generated library and Lean checked the library's decisions. |
 | `extract` | The library fits the supported format. Add `--against` to compare it with a particular source. |
@@ -104,7 +106,9 @@ The first command asks Z3 the individual questions again. A satisfying assignmen
 ./vow verify examples/refund.vow /tmp/shop/Shop_Returns.lean
 ```
 
-`verify` rebuilds the proof in a temporary directory, runs Lean on the new files and compares the saved Lean files byte for byte. It never runs the file you supply. A change to a comment, an imported file, a participant or the compiler's output can require a new certificate. Use the same toolchain for both runs.
+`verify` reads [saved answers](../Fox/Certificate/Replay.lean) from the first line of each process certificate. It rebuilds the questions from the current Fox files, checks each witness against its question and asks Lean to prove each exclusion. For a flow, keep the participant certificates beside the flow proof. Vowfox reconstructs the flow and rechecks the assertions too.
+
+Vowfox runs Lean only on files it writes in a temporary directory. It compares all the saved Lean files with those files byte for byte. Editing a comment, an import, a participant or a generated library can invalidate a proof. Use the same toolchain for both runs. Certificates from v0.0.1 lack the saved answers. Run `prove` or `generate` again to replace them.
 
 When you use `--out`, Vowfox tracks the files it published for that input in a hidden `.vow-*` index. A new check or proof clears the previous report and evidence for the same path before reading the input. A failed generation clears its earlier application pair. Use separate directories for independent runs that share module names. Keep the index with the files.
 
@@ -181,7 +185,14 @@ One pair of state and event can have both partial and missing inputs. The report
 
 Use `./vow check --strict FILE.vow` in CI. It rejects missing or partial step coverage, unreachable branches and unresolved reachability warnings. For flows, it also requires an assertion and checks the participants. Ordinary `check` lets you work on an incomplete file and reports `partial` with warnings.
 
-For a process, `prove` applies the same coverage checks by default. A flow proof needs at least one assertion and warns about participant gaps. Add `--strict` to require full participant coverage too. Use `prove --allow-partial` to certify just the written claims while a spec is incomplete. A failed requirement still fails. Use `contracts complete` to include route coverage in the certificate. Without it, the extra coverage probes are compiler diagnostics.
+`prove`, `generate` and `verify` apply the same checks as `check --strict` by default, including every participant of a flow. To work with a draft, add `--allow-partial` to each command. For example, the following commands report `partial proof` and show that only one of six routes has a complete contract.
+
+```sh
+./vow generate --allow-partial --out /tmp/credit examples/credit.vow
+./vow verify --allow-partial examples/credit.vow /tmp/credit/App_Billing_Credits.proof.lean
+```
+
+A broken requirement still fails. Use `contracts complete` to make coverage a written requirement. Lean checks the individual coverage and reachability questions used for diagnostics too. The compiler decides which diagnostic questions to ask. To require a particular reachable outcome in the proof, write a `cover`.
 
 Try replacing both payment amounts in [Billing](../examples/billing.vow) with a constant 100. The two example invoices both cost 100. The first and subsequent invoice contracts require the actual amount for every accepted bill, so a bill for 1 exposes the mistake.
 
@@ -215,11 +226,72 @@ The first command exits with status 1. Order O1 repeats the same delivery. Order
 
 Supply one JSON object per line. Give each case a unique `key` and an `events` array in time order. Each event needs a `name`, a nonnegative `atMs` and the port's named `fields` if any. Use strings for keys and choice labels, JSON booleans for flags, and integers for whole amounts and instants. Supply a decimal with the declared number of fractional digits. A pricing input can use `{"price":100.00,"tier":"Regular"}`. Keep that precision when exporting JSON. An optional positive `weight` counts equivalent cases. The [loan](../examples/replay/loans.jsonl) and [invoice](../examples/replay/invoices.jsonl) fixtures use aggregate counts, synthetic keys and relative times.
 
+To check what the process asked another system to do, add `requests` to an event. Here the process must request shipment of the order that was paid.
+
+```json
+{"name":"paid","delivery":"a","atMs":0,"fields":{"order":"O1"},"requests":[{"port":"Warehouse.Ship","fields":{"order":"O1"}}]}
+```
+
+Vowfox compares the entire list in order, including repeated requests and every typed field. Use `"requests":[]` when you observed no work, including on a duplicate delivery. Omit the field when the log only records the outcome. Replay warns about missing lists on matching cases when the process declares a sink. If a timeout runs before an incoming event, list its requests first, followed by the event's requests. A late reply can be refused even though the timeout assigned the case to a person.
+
+The shipping contract requires one request on payment. A limit of `at most 1` alone would also allow zero. Neither the contract nor a matching request log establishes that the warehouse shipped the order. For that, record a separate receipt.
+
 In the map, give each label a port. Use `wake` for a timer observation. The optional `expect` is `commit` by default, a destination state, `reject Reason`, or `idle` for a wake. Choose `ties` as `ordered` to trust the supplied order or `exclude` to skip tied cases. Choose `missing` as `error` or `exclude` for incomplete, unmapped or out-of-order observations. Exclusions have separate counts and reasons. With `replay --strict`, any exclusion fails a comparison before matching cases are exported. If no case can be compared the result is inconclusive.
 
-A tie can mean two distinct events. In the [PM4Py reviewing sample](https://github.com/process-intelligence-solutions/pm4py/blob/4129361f7b1a4ddd60128a55e999cff0566e463e/tests/input_data/reviewing.csv), 98 of 100 cases contain at least two events with the same timestamp. Choosing `exclude` leaves only two cases. Use `ordered` when you can establish a reliable order from the source. Never manufacture a delivery ID from a timestamp alone.
+The host owns one durable record per case key. Set `caseField` to a fixed key such as `order` to check the routing of events carrying that field. Keep the same `delivery` ID within a case on a transport retry. Reusing an ID with changed content is a disagreement. A new business attempt gets a new identity and passes through the process rules. Use an [exchange](../examples/retry.vow) to refuse stale replies. Replay does not import journals or undo commands.
 
-The host owns one durable record per case key. Set `caseField` to a fixed key such as `order` to check the routing of events carrying that field. Keep the same `delivery` ID within a case on a transport retry. Reusing an ID with changed content is a disagreement. A new business attempt gets a new identity and passes through the process rules. Use an [exchange](../examples/retry.vow) to refuse stale replies. Replay compares the recorded decision, not actual external delivery. It does not import journals or undo commands.
+### What do tied timestamps hide?
+
+The [review rule](../examples/replay/invitations.vow) allows one invitation per paper. In the [PM4Py reviewing sample](https://github.com/process-intelligence-solutions/pm4py/blob/4129361f7b1a4ddd60128a55e999cff0566e463e/tests/input_data/reviewing.csv), all 100 cases record `invite reviewers` twice. In 98 cases at least two events share a timestamp. The [weighted example](../examples/replay/invitations.jsonl) uses two short synthetic sequences to reproduce those counts. The tie comes *after* the second invitation in the example.
+
+Run each comparison separately. Both return status 1.
+
+```sh
+./vow replay examples/replay/invitations.vow examples/replay/invitations.json examples/replay/invitations.jsonl
+sed 's/"ordered"/"exclude"/' examples/replay/invitations.json > /tmp/exclude.json
+./vow replay --strict examples/replay/invitations.vow /tmp/exclude.json examples/replay/invitations.jsonl
+```
+
+| How to handle ties | Matched | Disagreed | Excluded |
+| --- | ---: | ---: | ---: |
+| Keep the supplied order | 0 | 100 | 0 |
+| Skip the whole case | 0 | 2 | 98 |
+
+The filter discarded 98 disagreements. Every remaining case still disagrees. Use `ordered` only when the source gives you a reliable order. A timestamp alone cannot tell you whether two invitations are retries.
+
+### Replay a cancellation
+
+The [fulfillment process](../examples/replay/fulfillment.vow) models one parcel and one payment per order. It assumes the warehouse accepts the shipment request immediately. [Shopify distinguishes two cases](https://help.shopify.com/en/manual/fulfillment/fulfilling-orders/app-fulfillment#canceling-fulfillments). A merchant can cancel directly before acceptance. This example starts with the second case, where the warehouse must respond to a cancellation request.
+
+The [event map](../examples/replay/fulfillment.json) names the expected states and refusals. The [three synthetic orders](../examples/replay/fulfillment.jsonl) record the exact warehouse, review and payment requests.
+
+```sh
+./vow replay --strict --out /tmp/fulfillment examples/replay/fulfillment.vow \
+  examples/replay/fulfillment.json examples/replay/fulfillment.jsonl
+./vow check --strict /tmp/fulfillment/Orders_Fulfillment.replay.vow
+```
+
+Expect three matches, one duplicate delivery and no exclusions. Order A repeats its payment notification and ships during cancellation. B needs a person to confirm the stop. C retries the cancellation after a refusal. Its confirmation arrives exactly five minutes after the second request, so no review is due.
+
+In a copy of the log, change only the amount on B's `Payments.Refund` request from `19.99` to `10.00`. Replay should flag that order even though the state is still `Refunding`. Keep the two decimal places. The exported examples use integer cents.
+
+The host routes replies to the right order and checks who sent them. This example assumes that a confirmation is final and that each reply belongs to the current cancellation attempt. If old replies can arrive after a retry, include an [attempt identifier](../examples/retry.vow) in requests and replies.
+
+### Compare a policy with a log
+
+Both of these commands return status 1. Each log records some decisions that the proposed policy refuses. The counts come from the supplied case weights.
+
+```sh
+./vow replay examples/replay/invoices.vow examples/replay/invoices.json examples/replay/invoices.jsonl
+./vow replay examples/replay/loans.vow examples/replay/loans.json examples/replay/loans.jsonl
+```
+
+| Example | Matched | Disagreed | First disagreement |
+| --- | ---: | ---: | --- |
+| [Invoice clearance](../examples/replay/invoices.vow) | 168,163 | 17 | 14 cases cleared before the goods receipt and 3 before the invoice entry. |
+| [Loan offers](../examples/replay/loans.vow) | 2,932 | 843 | The customer accepted the older of two open offers. |
+
+The loan log has no request lists. Replay can compare which offer the process accepts. It cannot tell whether the process issued the same ledger request as the original system. These counts describe the sample logs only.
 
 ## Rename a live state
 
@@ -241,7 +313,7 @@ Apply the reported rename to the current record and saved records together. Pres
 
 ```sh
 ./vow prove --out /tmp/support examples/support.vow
-./vow prove --allow-partial --out /tmp/support examples/countdown.vow
+./vow prove --out /tmp/support examples/countdown.vow
 ```
 
 In [Support](../examples/support.vow) the first promise is to stop waiting for the agent. It depends on timer delivery. The second is to request a reply. It also depends on a person answering the ticket. Neither promise establishes that the customer received the message.

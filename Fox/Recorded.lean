@@ -19,11 +19,16 @@ structure Config where
   events : Array Mapping
   caseField : Option String := none
 
+structure Request where
+  port : String
+  fields : Json := Json.mkObj []
+
 structure Entry where
   atMs : Nat
   name : String
   fields : Json := Json.mkObj []
   delivery : Option String := none
+  requests : Option (List Request) := none
   deriving Inhabited
 
 structure Trace where
@@ -53,11 +58,19 @@ instance : FromJson Config where
     return ⟨← readAs j "ties", ← readAs j "missing", ← readAs j "events",
       ← fallback j "caseField" none⟩
 
+instance : FromJson Request where
+  fromJson? j := do
+    fieldsOnly j ["port","fields"]
+    return ⟨← readAs j "port", ← fallback j "fields" (Json.mkObj [])⟩
+
 instance : FromJson Entry where
   fromJson? j := do
-    fieldsOnly j ["atMs","name","fields","delivery"]
+    fieldsOnly j ["atMs","name","fields","delivery","requests"]
+    -- Absence means unobserved. Even an explicit empty array is an assertion.
+    let requests ← if (← j.getObj?).contains "requests" then
+        some <$> readAs j "requests" else pure none
     return ⟨← readAs j "atMs", ← readAs j "name", ← fallback j "fields" (Json.mkObj []),
-      ← fallback j "delivery" none⟩
+      ← fallback j "delivery" none, requests⟩
 
 instance : FromJson Trace where
   fromJson? j := do
@@ -101,11 +114,11 @@ private def decode (field : String) (dom : Node) (x : Json) : Check Int := do
   unless n.exponent == bound.exponent do throw s!"wrong decimal scale for {field}"
   return n.mantissa
 
-private def message (types : Table Node) (m : Program) (keys : Keys) (rule : Mapping) (raw : Json) :
+private def message (types : Table Node) (m : Program) (keys : Keys) (schema : Schema) (port : String) (raw : Json) :
     Check (Record × Keys) := do
-  let fields := (m.events.lookup rule.port).getD []
+  let some fields := schema.lookup port | throw s!"unknown port {port}"
   let obj ← raw.getObj?
-  unless obj.size == fields.length do throw s!"wrong fields for {rule.port}"
+  unless obj.size == fields.length do throw s!"wrong fields for {port}"
   let mut args := []
   let mut seen := keys
   for (field,ty) in fields do
@@ -115,7 +128,7 @@ private def message (types : Table Node) (m : Program) (keys : Keys) (rule : Map
       | .key => do
         let text ← x.getStr?
         unless !text.isEmpty && text.toList.all (fun c => c.isAlphanum || "_@.-".toList.contains c) do
-          throw s!"invalid key in {rule.port}.{field}"
+          throw s!"invalid key in {port}.{field}"
         let quoted := "\"" ++ text ++ "\""
         let id := keyValue quoted
         seen := (id,quoted) :: seen
@@ -125,18 +138,19 @@ private def message (types : Table Node) (m : Program) (keys : Keys) (rule : Map
           pure (if ← x.getBool? then 1 else 0)
         else Int.ofNat <$> x.getNat?
       | _ => Int.ofNat <$> x.getNat?
-    unless (d.bounds (.num v)).holds [] do throw s!"out of domain {rule.port}.{field}"
+    unless (d.bounds (.num v)).holds [] do throw s!"out of domain {port}.{field}"
     args := args ++ [(field,Expr.num v)]
-  return (⟨rule.port,args⟩,seen)
+  return (⟨port,args⟩,seen)
 
-private def render (m : Program) (keys : Keys) (schema : Schema) (r : Record) : String := Id.run do
+private def render (m : Program) (keys : Keys) (schema : Schema) (r : Record)
+    (format : Display := {}) : String := Id.run do
   let fs := (schema.lookup r.tag).getD []
   let args := r.fields.map fun (name,x) =>
     let v := x.val []
     let value := match (fs.lookup name).bind (fun t => m.types.lookup t) with
       | some .key => (keys.lookup v).getD "unknownKey"
       | some .instant => s!"{v}ms"
-      | _ => toString v
+      | _ => format.field r.tag name v
     name ++ " = " ++ value
   return r.tag ++ if args.isEmpty then "" else "(" ++ String.intercalate ", " args ++ ")"
 
@@ -161,6 +175,7 @@ def observe (m : Program) (cfg : Config) (trace : Trace) (types : Table Node := 
   let mut fields := []
   let mut keys := []
   let mut deliveries : Table (Record × String) := []
+  let inputs := ("wake",[]) :: m.events
   let mut retries := 0
   -- Validate the complete projection before attributing a process deviation.
   for row in trace.events do
@@ -169,15 +184,25 @@ def observe (m : Program) (cfg : Config) (trace : Trace) (types : Table Node := 
       if cfg.ties == "exclude" && row.atMs == time then throw "tied timestamps"
     prev := some row.atMs
     let some rule := cfg.events.find? (·.label == row.name) | throw s!"unmapped event {row.name}"
-    let (e,seen) ← message types m keys rule row.fields
+    let (e,seen) ← message types m keys inputs rule.port row.fields
     keys := seen
+    let mut work := #[]
+    for request in row.requests.getD [] do
+      let (w,seen) ← message types m keys m.sinks request.port request.fields
+      work := work.push w
+      keys := seen
     if let some id := row.delivery then
       if id == "" || rule.port == "wake" then throw "invalid delivery ID"
-    fields := (row,rule,e) :: fields
+    fields := (row,rule,e,row.requests.map (fun _ => work.toList)) :: fields
+  let mismatch := fun (expected observed : List Record) =>
+    let format := Diagnostic.displayFields m.sinks types
+    let showWork := fun (ws : List Record) =>
+      "[" ++ String.intercalate ", " (ws.map fun w => render m keys m.sinks w format) ++ "]"
+    s!"expected requests {showWork expected}, observed {showWork observed}"
   let mut state : Record := {tag := "fresh"}
   let mut entered := 0
   let mut steps := []
-  for (row,rule,e) in fields.reverse do
+  for (row,rule,e,expected) in fields.reverse do
     let now := row.atMs
     let prefixLine := s!"  at {now}ms {render m keys m.events e}"
     if let some field := cfg.caseField then
@@ -191,21 +216,28 @@ def observe (m : Program) (cfg : Config) (trace : Trace) (types : Table Node := 
           return ⟨(prefixLine :: steps).reverse,
             some s!"{state.tag} / {rule.port}, delivery ID reused with different content",retries⟩
         retries := retries + 1
+        if let some ws := expected then
+          unless ws.isEmpty do
+            return ⟨(prefixLine :: steps).reverse,
+              some s!"{state.tag} / {rule.port}, duplicate delivery, {mismatch ws []}",retries⟩
         continue
       deliveries := (id,e,rule.expect) :: deliveries
     let mut before := ""
     let mut observed := "idle"
+    let mut work := []
     if (m.timers.lookup state.tag).any (now - entered > ·) then
       let d ← decideStep m state {tag := "after"}
       observed := outcome d
       state := d.after state
       entered := now
       before := describe m keys d
+      work := d.work
     let stage := state.tag
     let mut result := if before.isEmpty then "idle" else before
     if e.tag != "wake" then
       let d ← decideStep m state e
       observed := outcome d
+      work := work ++ d.work
       result := (if before.isEmpty then "" else before ++ " then ") ++ describe m keys d
       state := d.after state
       if state.tag != stage then entered := now
@@ -214,6 +246,9 @@ def observe (m : Program) (cfg : Config) (trace : Trace) (types : Table Node := 
     if rule.expect != observed && !(rule.expect == "commit" && observed != "idle" &&
         !observed.startsWith "reject ") then
       return ⟨steps.reverse,some s!"{stage} / {e.tag}, expected {rule.expect}, observed {observed}",retries⟩
+    if let some ws := expected then
+      unless ws == work do
+        return ⟨steps.reverse,some s!"{stage} / {e.tag}, {mismatch ws work}",retries⟩
   return ⟨steps.reverse,none,retries⟩
 
 structure Summary where
@@ -223,6 +258,7 @@ structure Summary where
   retries : Nat := 0
   reasons : Table (Nat × List String) := []
   examples : Array String := #[]
+  unobserved : Nat := 0
   deriving Inhabited
 
 private def count (s : Summary) (label : String) (weight : Nat) (path : List String) : Summary :=
@@ -256,7 +292,10 @@ def collect (m : Program) (cfg : Config) (file : System.FilePath) (types : Table
       if let some reason := r.mismatch then
         totals := count {totals with deviations := totals.deviations + weight} reason weight r.steps
       else
-        totals := {totals with matched := totals.matched + weight}
+        let missing := trace.events.countP (·.requests.isNone)
+        totals := {totals with
+          matched := totals.matched + weight
+          unobserved := totals.unobserved + weight * missing}
         let sample := String.intercalate "\n" r.steps
         if !samples.contains sample then
           samples := samples.insert sample
@@ -276,6 +315,8 @@ def run (file config log : System.FilePath) (dir : Option System.FilePath) (stri
   for (reason,n,steps) in s.reasons do
     IO.println s!"{n} × {reason}"
     for line in steps do IO.println line
+  if !checked.program.sinks.isEmpty && s.unobserved > 0 then
+    IO.println s!"warning: no request list recorded for {Diagnostic.quantity s.unobserved "event"} in matching cases"
   if s.skipped > 0 && s.matched + s.deviations > 0 then
     if strict then
       IO.eprintln s!"error[coverage]: replay excluded {Diagnostic.quantity s.skipped "case"} under --strict"

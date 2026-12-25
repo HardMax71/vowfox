@@ -59,6 +59,20 @@ class PlaygroundTest(TestCase):
                 self.assertIn(failure, r.json["output"])
         r = self.client.post("/api/compile", json={"action": "check", "source": SOURCE.split("contracts complete")[0]})
         self.assertIn("partial  example.vow", r.json["output"])
+        r = self.client.post("/api/compile", json={
+            "action": "preview", "source": (ROOT / "examples/credit.vow").read_text(),
+        })
+        self.assertIn("generate --allow-partial", r.json["output"])
+        self.assertIn("1/6 routes fully covered", r.json["output"])
+
+    def test_cancellation_requires_confirmation_before_refund(self):
+        src = (ROOT / "examples/replay/fulfillment.vow").read_text()
+        early = src.replace("emit Desk.Investigate(order)", "emit Payments.Refund(order, amount)")
+        r = self.client.post("/api/compile", json={"action": "check", "source": early})
+        self.assertEqual(r.status_code, 422, r.json)
+        self.assertIn("rule violates `Escalate`", r.json["output"])
+        self.assertIn("request Desk.Investigate", r.json["output"])
+        self.assertIn("request Payments.Refund", r.json["output"])
 
     def test_multi_file_hint(self):
         for path in ("shared.vow", "dispatch/sale.vow"):

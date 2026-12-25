@@ -1,2 +1,2 @@
-{"key":"O1","events":[{"name":"paid","delivery":"a","atMs":0,"fields":{"order":"O1"}},{"name":"paid","delivery":"a","atMs":1,"fields":{"order":"O1"}}]}
-{"key":"O2","events":[{"name":"paid","delivery":"b","atMs":0,"fields":{"order":"O2"}},{"name":"paid","delivery":"c","atMs":1,"fields":{"order":"O2"}}]}
+{"key":"O1","events":[{"name":"paid","delivery":"a","atMs":0,"fields":{"order":"O1"},"requests":[{"port":"Warehouse.Ship","fields":{"order":"O1"}}]},{"name":"paid","delivery":"a","atMs":1,"fields":{"order":"O1"},"requests":[]}]}
+{"key":"O2","events":[{"name":"paid","delivery":"b","atMs":0,"fields":{"order":"O2"},"requests":[{"port":"Warehouse.Ship","fields":{"order":"O2"}}]},{"name":"paid","delivery":"c","atMs":1,"fields":{"order":"O2"},"requests":[]}]}

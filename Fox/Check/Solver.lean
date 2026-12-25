@@ -8,6 +8,8 @@ structure Finding where
   values : Table Int
   deriving Inhabited
 
+abbrev Ask := Array Query → IO (Array Finding)
+
 def Finding.matches (f : Finding) := f.sat == f.query.witness
 
 def Finding.describe (f : Finding) : String :=

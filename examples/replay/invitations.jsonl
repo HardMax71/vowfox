@@ -1,0 +1,2 @@
+{"key":"with-ties","weight":98,"events":[{"name":"invite","atMs":0},{"name":"invite","atMs":1},{"name":"activity","atMs":2},{"name":"activity","atMs":2}]}
+{"key":"without-ties","weight":2,"events":[{"name":"invite","atMs":0},{"name":"invite","atMs":1},{"name":"activity","atMs":2},{"name":"activity","atMs":3}]}

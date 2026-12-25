@@ -45,12 +45,10 @@ theorem flow_roundtrip {v text} (ok : emitFlow v = .ok text) :
 private def analyzeFlow (path : FilePath) (source : String) :=
   Flow.analyzeFile (path.parent.getD ".") source path.toString
 
-def generate (dir : FilePath) (source file : String) : IO String := do
-  if (← IO.ofExcept (Parser.parse source)).kind != "flow" then return ← write dir source file
-  let v ← analyzeFlow file source
+def writeFlow (dir : FilePath) (v : Flow.Verification) (reviews := true) : IO String := do
   let name := FlowGenerate.name v.name
   let library ← IO.ofExcept (emitFlow v)
-  for (_,r) in v.participants do r.write dir true
+  v.writeParticipants dir reviews
   let app := dir / (name ++ ".lean")
   let cert := dir / (name ++ ".proof.lean")
   IO.FS.writeFile app library

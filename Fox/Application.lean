@@ -70,13 +70,11 @@ theorem roundtrip {input name text} (ok : emitSnapshot input = .ok (name,text)) 
   · contradiction
   · contradiction
 
-def write (dir : System.FilePath) (source : String) (file := "") : IO String := do
-  let input ← loadSnapshot ((System.FilePath.mk file).parent.getD ".") source
-  let (name,app) ← IO.ofExcept (emitSnapshot input)
-  let r ← analyzeSnapshot input file
+def writeReport (dir : System.FilePath) (r : Report) : IO String := do
+  let (name,app) ← IO.ofExcept (emitSnapshot r.snapshot)
   let library := name ++ ".lean"
   let cert := name ++ ".proof.lean"
-  let proof := Proof.generate r.snapshot r.program r.findings (some (name,app))
+  let proof := r.certificate (some (name,app))
   IO.FS.withTempDir fun tmp => do
     IO.FS.writeFile (tmp / library) app
     IO.FS.writeFile (tmp / cert) proof
@@ -86,5 +84,9 @@ def write (dir : System.FilePath) (source : String) (file := "") : IO String := 
   IO.FS.writeFile (dir / library) app
   IO.FS.writeFile (dir / cert) proof
   return library
+
+def write (dir : System.FilePath) (source : String) (file := "") : IO String := do
+  let input ← loadSnapshot ((System.FilePath.mk file).parent.getD ".") source
+  writeReport dir (← analyzeSnapshot input file)
 
 end Fox.Application

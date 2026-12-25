@@ -359,6 +359,8 @@ private def historyTests : IO Unit := do
   let hb ← analyze beat
   let policy ← IO.ofExcept (historyPolicy hb.program [])
   expect (History.inductivePolicy hb.program policy && hb.paths == 2) "did not prove the unbounded loop"
+  -- Mutate only the policy under test, keeping per-step checks out of the way.
+  let beat := (beat.splitOn "contracts complete").head!
   mutate beat "Desk.Tick -> Waiting" "Desk.Tick -> Waiting emit Outbox.Notify" "OneNotice"
   mutate beat "assuming Desk.Finish" "" "indefinite silence"
   mutate beat "assuming Desk.Finish" "assuming Desk.Tick" "symbolic path budget"
@@ -636,7 +638,8 @@ def main : IO Unit := do
   mistranslation
   let mut count := 0
   let mut traces := 0
-  for name in ["heartbeat","polling","budget","credit","delivery","manufacturing","printing","refund","support","retry"] do
+  for name in ["heartbeat","polling","budget","credit","delivery","manufacturing","printing","refund","support","retry",
+      "replay/fulfillment"] do
     let r ← analyze (← read name)
     count := count + r.findings.size
     traces := traces + r.examples + r.histories

@@ -124,7 +124,7 @@ structure Gap where
 -- A route can have both partial and missing regions. Restrict probes
 -- to typed inputs, including those outside invariants unless a claim
 -- explicitly includes an invariant premise.
-def gaps (m : Program) : IO (List Gap) := do
+def gaps (m : Program) (ask : Ask := solve) : IO (List Gap) := do
   if m.complete then return []  -- the regular obligation list already excluded gaps
   let mut probes := #[]
   for r in m.routes do
@@ -134,7 +134,7 @@ def gaps (m : Program) : IO (List Gap) := do
       probes := probes.push (r,"partial",VC.exclude r "partial protection" (conj (not' r.coverage) weak))
     probes := probes.push (r,"missing",VC.exclude r "missing protection" (not' (disj r.coverage weak)))
   if probes.isEmpty then return []
-  let results ← solve (probes.map (·.2.2))
+  let results ← ask (probes.map (·.2.2))
   let mut found := #[]
   for (r,kind,_) in probes, f in results do
     if f.sat then found := found.push (Gap.mk r kind f.values)
@@ -340,7 +340,7 @@ def render (snapshot : Snapshot) (m : Program) (holes : List Gap) (proved : Bool
     (if m.timers.isEmpty then "No timers declared." else
       "A timer expires only after its full duration has elapsed. At equality the event can still win. An overdue expiry runs before the event."),
     "## Decisions",
-    "Requests appear in emission order. Contracts on the same row all apply. L numbers refer to the module below. Coverage probes and row splits use Z3 and are separate from the proof transcript.",
+    "Requests appear in emission order. Contracts on the same row all apply. L numbers refer to the module below. Lean rechecks the coverage probes in a proof. Row splits are for display only.",
     String.intercalate "\n" (["| Prior | Input | Effective condition | Answer | Ordered requests | Protection | Contracts | Origin |",
       "| --- | --- | --- | --- | --- | --- | --- | --- |"] ++ cells.toList.map (renderRow unit m))]
   if !holes.isEmpty then

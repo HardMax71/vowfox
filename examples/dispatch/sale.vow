@@ -9,6 +9,8 @@ process Sale by Parcel {
   otherwise reject AlreadyConfirmed
 }
 
+contracts complete otherwise reject AlreadyConfirmed
+
 contract RequestPacking {
   in fresh on Store.Purchase
   must commit Confirmed(parcel = event.parcel)

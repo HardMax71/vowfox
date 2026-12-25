@@ -1,0 +1,20 @@
+module Publishing.Invitations
+key Paper
+
+source Editor = Invite | Activity
+
+process Review by Paper {
+  state Started
+
+  start Editor.Invite -> Started
+  in Started { on Editor.Activity -> Started }
+  otherwise reject OutOfOrder
+}
+
+contracts complete otherwise reject OutOfOrder
+contract StartReview {
+  in fresh on Editor.Invite must commit Started requests exactly []
+}
+contract ContinueReview {
+  in Started on Editor.Activity must commit Started requests exactly []
+}

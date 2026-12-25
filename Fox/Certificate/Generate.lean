@@ -1,5 +1,5 @@
 import Fox.Decision.Soundness
-import Fox.Check.Solver
+import Fox.Certificate.Replay
 import Fox.Decision.Resolve
 import Fox.Certificate.Embedding
 
@@ -385,18 +385,31 @@ def includeApplication (name text : String) : String :=
     "  unless actual == " ++ reprStr text ++ ".toUTF8 do throwError \"application file changed\"\n"
 
 def generate (snapshot : Snapshot) (m : Program) (findings : Array Finding)
-    (application : Option (String × String) := none) : String :=
+    (application : Option (String × String) := none) (probes : Array Finding := #[]) : String :=
   let input := String.intercalate " " ((snapshot.source :: snapshot.libraries).map reprStr)
   let tactic := if findings.any (fun f => conditional f.query.formula) then
     "(first | grind (splits := 64) | omega)" else "omega"
   let bits := String.ofList (findings.toList.map fun f => if f.sat then '1' else '0')
-  "import Fox.ExtensionProof\n" ++ (application.map (fun x => includeApplication x.1 x.2)).getD "" ++
+  -- Diagnostic answers can affect the coverage gate. Prove each distinct
+  -- formula separately, keeping them out of the source obligation sequence.
+  let extra := Id.run do
+    let mut out := ""
+    let mut seen : Std.HashSet (Expr × Bool) := {}
+    for f in probes do
+      if seen.contains (f.query.formula,f.sat) then continue
+      seen := seen.insert (f.query.formula,f.sat)
+      let q := { f.query with witness := f.sat }
+      let method := if conditional q.formula then "(first | grind (splits := 64) | omega)" else "omega"
+      out := out ++ obligation method (findings.size + seen.size - 1) {f with query := q}
+    return out
+  tape (findings ++ probes) ++
+    "import Fox.ExtensionProof\n" ++ (application.map (fun x => includeApplication x.1 x.2)).getD "" ++
     "open Fox\nnamespace Generated\n" ++
     "set_option linter.unusedVariables false\nset_option linter.unusedSimpArgs false\n" ++
     "set_option maxHeartbeats 4000000\nset_option maxRecDepth 32768\nset_option synthInstance.maxSize 4096\n" ++
     definitions m application.isSome ++ "fox_source " ++ input ++ " using " ++ reprStr bits ++ "\n" ++
     Embedding.witness (snapshot.source :: snapshot.libraries) ++
-    proof tactic ++ evidence tactic findings ++ exampleProof m ++ journalProof m ++
+    proof tactic ++ evidence tactic findings ++ extra ++ exampleProof m ++ journalProof m ++
     (if application.isSome then applicationProof (!m.timers.isEmpty) ++ bridge m ++ runtimeProof m ++ (if m.timers.isEmpty then "" else timedProof) else "") ++ "end Generated\n"
 
 end Fox.Proof

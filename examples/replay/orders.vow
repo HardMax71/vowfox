@@ -10,4 +10,10 @@ process Shipping by Order {
   otherwise reject AlreadyRequested
 }
 
+contracts complete otherwise reject AlreadyRequested
+contract ShipOnPayment {
+  in fresh on Store.Paid
+  must commit Requested requests exactly [Warehouse.Ship(order = event.order)]
+}
+
 contract OneShipment { per case at most 1 Warehouse.Ship }

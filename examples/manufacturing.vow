@@ -27,6 +27,20 @@ process Order by OrderId {
   otherwise reject OutOfOrder
 }
 
+contracts complete otherwise reject OutOfOrder
+contract IssueDrawing {
+  in fresh on Engineer.Issue
+  must commit Awaiting(drawing = event.drawing, revision = event.revision) requests exactly []
+}
+contract NewRevision {
+  in Awaiting on Engineer.Amend when event.revision > state.revision
+  must commit Awaiting(drawing = state.drawing, revision = event.revision) requests exactly []
+}
+contract StaleRevision {
+  in Awaiting on Engineer.Amend when event.revision <= state.revision must reject OutOfOrder
+}
+contract AlreadyQueued { in Queued on any must reject OutOfOrder }
+
 contract RejectMismatches {
   in Awaiting on Supervisor.Release
   when event.revision != state.revision or event.drawing != state.drawing

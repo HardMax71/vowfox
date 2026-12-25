@@ -57,6 +57,41 @@ commitment Deliver {
     compensate Reimburse on Ledger.Refunded into Refunded
 }
 
+contracts complete otherwise reject OutOfOrder
+contract BookDelivery {
+  in fresh on Desk.Book must commit Waiting(due = event.due) requests exactly []
+}
+contract WaitUntilDue {
+  in Waiting on Clock.Tick when event.now <= state.due must reject NotOverdue
+}
+contract Investigate {
+  in Waiting on Clock.Tick when event.now > state.due
+  must commit Escalated(due = state.due) requests exactly [Support.Investigate(order = state.order)]
+}
+contract WrongSignature {
+  in Waiting | Escalated on Courier.Signed when event.order != state.order must reject WrongOrder
+}
+contract SignedOnTime {
+  in Waiting | Escalated on Courier.Signed
+  when event.order == state.order and event.occurred <= state.due
+  must commit Timely(due = state.due, occurred = event.occurred) requests exactly []
+}
+contract SignedLate {
+  in Waiting | Escalated on Courier.Signed
+  when event.order == state.order and event.occurred > state.due
+  must commit Late(due = state.due, occurred = event.occurred) requests exactly []
+}
+contract WrongCancellation {
+  in Waiting | Escalated on Courier.Stopped when event.order != state.order must reject WrongOrder
+}
+contract WrongReceipt {
+  in Refunding on Ledger.Refunded when event.order != state.order must reject WrongOrder
+}
+contract RecordRefund {
+  in Refunding on Ledger.Refunded when event.order == state.order
+  must commit Refunded(due = state.due) requests exactly []
+}
+
 contract RequestRefund {
   in Waiting | Escalated on Courier.Stopped
   when state.order == event.order

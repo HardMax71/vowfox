@@ -26,6 +26,23 @@ process Reply by Ticket {
   otherwise reject Closed
 }
 
+contracts complete otherwise reject Closed
+contract AskForDraft {
+  in fresh on Desk.Ask
+  must commit Waiting(attempt = 1) requests exactly [AI.Draft(attempt = 1)]
+}
+contract ReplaceDraft {
+  in Waiting on Desk.Retry when state.attempt == 1
+  must commit Waiting(attempt = 2) requests exactly [AI.Cancel(attempt = 1), AI.Draft(attempt = 2)]
+}
+contract StopRetrying {
+  in Waiting on Desk.Retry when state.attempt == 2 must reject RetryLimit
+}
+contract AcceptLatest {
+  in Waiting on Agent.Ready when event.attempt == state.attempt
+  must commit Answered requests exactly []
+}
+
 contract OneHandoff { per case at most 1 People.Assign }
 contract LatestAttemptOnly {
   in Waiting on Agent.Ready when event.attempt != state.attempt
