@@ -1,10 +1,14 @@
+import re
+from html import unescape
 from pathlib import Path
 from urllib.parse import urljoin
 
 from mkdocs.plugins import event_priority
 from mkdocs.structure.files import File
+from mkdocs.utils import get_relative_url
 
 ROOT = Path(__file__).resolve().parents[1]
+GUIDES = ("docs/language", "docs/verification", "docs/semantics")
 SITE_PAGES = {"index.md": "Home", "playground.md": "Playground"}
 EXAMPLES = {
     "Refund limit": "limit.vow",
@@ -12,7 +16,11 @@ EXAMPLES = {
     "Refund approval": "refund.vow",
     "AI and human review": "support.vow",
     "Ship a paid order": "replay/orders.vow",
-    "Cancel a shipment": "replay/fulfillment.vow",
+    "Shopify cancellation": "replay/fulfillment.vow",
+    "Stripe Checkout": "advanced/stripe.vow",
+    "Twilio delivery reports": "advanced/twilio.vow",
+    "GitHub merge checks": "advanced/github.vow",
+    "Amazon S3 thumbnails": "advanced/thumbnails.vow",
     "Pricing policy": "rates/before.vow",
     "Membership plans": "membership.vow",
     "Bounded queue": "queue.vow",
@@ -31,10 +39,46 @@ EXAMPLES = {
 }
 
 
+# A standalone playground link with a focus phrase also works as a normal
+# Markdown link in the repository and the downloadable guides.
+PLAYGROUND = re.compile(
+    r'<p><a href="(?P<url>(?:\.\./)*playground/\?(?P<kind>example|bug)=(?P<key>[a-z]+))" '
+    r'title="(?P<focus>[^"]+)">(?P<label>[^<]+)</a></p>'
+)
+REFUNDS = {"refunds": "refund", "limit": "limit"}
+
+
+def inline_playgrounds(page, config):
+    template = config.theme.get_env().get_template("partials/inline-playground.html")
+
+    def render(match):
+        key = match["key"]
+        broken = match["kind"] == "bug"
+        if broken:
+            key = REFUNDS.get(key)
+        path = next((p for p in EXAMPLES.values() if Path(p).stem == key), None)
+        if path is None:
+            raise ValueError(f"{page.file.src_uri}: unknown playground example {key}")
+        source = (ROOT / "examples" / path).read_text()
+        focus = unescape(match["focus"])
+        if source.count(focus) != 1:
+            raise ValueError(f"{page.file.src_uri}: expected one occurrence of {focus!r} in {path}")
+        # Only the refund threshold has two versions to compare.
+        bug = next((bug for bug, name in REFUNDS.items() if key == name), None)
+        return template.render(
+            url=match["url"], label=unescape(match["label"]), name=Path(path).name,
+            source=source, line=source.count("\n", 0, source.index(focus)) + 1,
+            bug=bug if broken or focus.startswith("when amount <") else None, broken=broken,
+        )
+
+    return PLAYGROUND.sub(render, page.content)
+
+
 @event_priority(100)
 def on_files(files, config):
     patterns = (
-        "docs/*.md", "examples/**/*.vow", "examples/*.lean", "examples/replay/*.json",
+        "docs/*.md", *(f"{guide}/*.md" for guide in GUIDES),
+        "examples/**/*.vow", "examples/*.lean", "examples/replay/*.json",
         "examples/replay/*.jsonl", "spec/Fox.g4", "Fox/**/*.lean", "assets/fox.svg",
     )
     for pattern in patterns:
@@ -45,10 +89,11 @@ def on_files(files, config):
 
 
 def on_page_markdown(markdown, page, config, files):
-    # Pages in docs/content appear at the site root.
-    if "/" not in page.file.src_uri:
-        return markdown.replace("](../../", "](")
-    return markdown.replace("](../docs/content/", "](../")
+    # docs/content/ maps to the site root. Keep the path inside it intact.
+    depth = page.file.src_uri.count("/")
+    if page.file.src_dir == config.docs_dir:
+        return markdown.replace("](" + "../" * (depth + 2), "](" + "../" * depth)
+    return markdown.replace("](" + "../" * (depth - 1) + "content/", "](" + "../" * depth)
 
 
 def on_nav(nav, config, files):
@@ -64,6 +109,18 @@ def on_nav(nav, config, files):
 
 
 def on_page_context(context, page, config, nav):
+    if PLAYGROUND.search(page.content):
+        page.content = inline_playgrounds(page, config)
+        context["has_playgrounds"] = True
+    # Old bookmarks point to headings that now live on child pages.
+    if page.file.src_uri.removesuffix(".md") in (*GUIDES, "business-examples"):
+        context["moved_sections"] = {
+            anchor: get_relative_url(child.url, page.url)
+            for child in nav.pages
+            if child.url.startswith(page.url) and child != page
+            for anchor in child.present_anchor_ids or ()
+            if anchor not in (page.present_anchor_ids or ())
+        }
     if page in nav.pages or page.file.src_uri in SITE_PAGES:
         # Keep the source paths so links between guides, examples and proofs work in Markdown.
         path = Path(config.site_dir, page.file.src_uri)

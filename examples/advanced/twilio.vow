@@ -1,0 +1,102 @@
+module Travel.Pickup
+key Message
+source Dispatch = Track(message: Message)
+source Sms = Sent(message: Message) | Delivered(message: Message) | Unsuccessful(message: Message)
+sink Desk = Investigate(message: Message) | Close(message: Message)
+sink Mail = SendDirections(message: Message)
+
+process Directions by Message {
+  fixed message: Message
+  state Waiting | Investigating | Received | EmailRequested
+
+  start Dispatch.Track(message) -> Waiting
+  in Waiting {
+    on Sms.Sent {
+      matching message else -> reject WrongMessage
+      -> Waiting
+    }
+    on Sms.Delivered {
+      matching message else -> reject WrongMessage
+      -> Received
+    }
+    on Sms.Unsuccessful {
+      matching message else -> reject WrongMessage
+      -> EmailRequested emit Mail.SendDirections(message)
+    }
+    after 10min -> Investigating emit Desk.Investigate(message)
+  }
+  in Investigating {
+    on Sms.Delivered {
+      matching message else -> reject WrongMessage
+      -> Received emit Desk.Close(message)
+    }
+    on Sms.Unsuccessful {
+      matching message else -> reject WrongMessage
+      -> EmailRequested emit Desk.Close(message) emit Mail.SendDirections(message)
+    }
+  }
+  otherwise reject OutOfOrder
+}
+
+contracts complete otherwise reject OutOfOrder
+contract StartTracking {
+  in fresh on Dispatch.Track must commit Waiting requests exactly []
+}
+contract WrongUpdate {
+  in Waiting on Sms.Sent when event.message != state.message must reject WrongMessage
+}
+contract NoReceiptYet {
+  in Waiting on Sms.Sent when event.message == state.message must commit Waiting requests exactly []
+}
+contract MissingReceipt {
+  in Waiting after 10min
+  must commit Investigating requests exactly [Desk.Investigate(message = state.message)]
+}
+contract WrongDelivery {
+  in Waiting | Investigating on Sms.Delivered when event.message != state.message must reject WrongMessage
+}
+contract WrongFailure {
+  in Waiting | Investigating on Sms.Unsuccessful when event.message != state.message must reject WrongMessage
+}
+contract Delivered {
+  in Waiting on Sms.Delivered when event.message == state.message
+  must commit Received requests exactly []
+}
+contract Unsuccessful {
+  in Waiting on Sms.Unsuccessful when event.message == state.message
+  must commit EmailRequested requests exactly [Mail.SendDirections(message = state.message)]
+}
+contract LateReceipt {
+  in Investigating on Sms.Delivered when event.message == state.message
+  must commit Received requests exactly [Desk.Close(message = state.message)]
+}
+contract LateFailure {
+  in Investigating on Sms.Unsuccessful when event.message == state.message
+  must commit EmailRequested requests exactly [Desk.Close(message = state.message),
+                                             Mail.SendDirections(message = state.message)]
+}
+contract OneEmail { per case at most 1 Mail.SendDirections }
+contract OneInvestigation { per case at most 1 Desk.Investigate }
+progress EndWait { from Waiting eventually Investigating | Received | EmailRequested assuming timers }
+
+example CallbacksInReverse {
+  Dispatch.Track(message = "A") -> Waiting(message = "A")
+  Sms.Delivered(message = "A") -> Received(message = "A")
+  Sms.Sent(message = "A") -> reject OutOfOrder
+  at 11min wake -> idle
+}
+example LateSuccess {
+  Dispatch.Track(message = "B") -> Waiting(message = "B")
+  at 9min Sms.Sent(message = "B") -> Waiting(message = "B")
+  at 600001ms Sms.Delivered(message = "B")
+    -> Investigating(message = "B") emit Desk.Investigate(message = "B")
+    then Received(message = "B") emit Desk.Close(message = "B")
+}
+example FailureDuringInvestigation {
+  Dispatch.Track(message = "C") -> Waiting(message = "C")
+  at 11min wake -> Investigating(message = "C") emit Desk.Investigate(message = "C")
+  Sms.Unsuccessful(message = "D") -> reject WrongMessage
+  Sms.Unsuccessful(message = "C")
+    -> EmailRequested(message = "C") emit Desk.Close(message = "C") emit Mail.SendDirections(message = "C")
+  Sms.Unsuccessful(message = "C") -> reject OutOfOrder
+}

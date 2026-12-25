@@ -1,0 +1,82 @@
+module Catalog.Thumbnails
+key Image
+type Position = Int[1..1000000]
+source Storage = Put(position: Position) | Delete(position: Position)
+source Worker = Built(position: Position)
+sink Jobs = Resize(position: Position)
+sink Catalog = Hide(position: Position) | Publish(position: Position)
+
+process Photo by Image {
+  state Building(position: Position) | Visible(position: Position) | Removed(position: Position)
+
+  start Storage.Put(position) -> Building(position) emit Jobs.Resize(position)
+  start Storage.Delete(position) -> Removed(position) emit Catalog.Hide(position)
+  in Building | Visible | Removed {
+    on Storage.Put(position) {
+      require position > state.position else -> reject OldNotice
+      -> Building(position) emit Jobs.Resize(position)
+    }
+    on Storage.Delete(position) {
+      require position > state.position else -> reject OldNotice
+      -> Removed(position) emit Catalog.Hide(position)
+    }
+  }
+  in Building(position) {
+    on Worker.Built {
+      matching position else -> reject OldJob
+      -> Visible(position) emit Catalog.Publish(position)
+    }
+  }
+  otherwise reject NoJob
+}
+
+contracts complete otherwise reject NoJob
+contract FirstUpload {
+  in fresh on Storage.Put
+  must commit Building(position = event.position) requests exactly [Jobs.Resize(position = event.position)]
+}
+contract FirstDelete {
+  in fresh on Storage.Delete
+  must commit Removed(position = event.position) requests exactly [Catalog.Hide(position = event.position)]
+}
+contract ReplacePhoto {
+  in Building | Visible | Removed on Storage.Put when event.position > state.position
+  must commit Building(position = event.position) requests exactly [Jobs.Resize(position = event.position)]
+}
+contract RemovePhoto {
+  in Building | Visible | Removed on Storage.Delete when event.position > state.position
+  must commit Removed(position = event.position) requests exactly [Catalog.Hide(position = event.position)]
+}
+contract IgnoreOldUpload {
+  in Building | Visible | Removed on Storage.Put when event.position <= state.position must reject OldNotice
+}
+contract IgnoreOldDeletion {
+  in Building | Visible | Removed on Storage.Delete when event.position <= state.position must reject OldNotice
+}
+contract CurrentJob {
+  in Building on Worker.Built when event.position == state.position
+  must commit Visible(position = state.position) requests exactly [Catalog.Publish(position = state.position)]
+}
+contract SupersededJob {
+  in Building on Worker.Built when event.position != state.position must reject OldJob
+}
+contract NoPublicationAfterDelete {
+  in Removed on Worker.Built must reject NoJob
+}
+
+example DeleteArrivesFirst {
+  Storage.Delete(position = 12) -> Removed(position = 12) emit Catalog.Hide(position = 12)
+  Storage.Put(position = 11) -> reject OldNotice
+  Storage.Delete(position = 12) -> reject OldNotice
+  Worker.Built(position = 11) -> reject NoJob
+}
+example ReplacedWhileResizing {
+  Storage.Put(position = 11) -> Building(position = 11) emit Jobs.Resize(position = 11)
+  Storage.Delete(position = 12) -> Removed(position = 12) emit Catalog.Hide(position = 12)
+  Storage.Put(position = 13) -> Building(position = 13) emit Jobs.Resize(position = 13)
+  Worker.Built(position = 11) -> reject OldJob
+  Storage.Delete(position = 12) -> reject OldNotice
+  Worker.Built(position = 13) -> Visible(position = 13) emit Catalog.Publish(position = 13)
+  Storage.Put(position = 13) -> reject OldNotice
+  Worker.Built(position = 13) -> reject NoJob
+}

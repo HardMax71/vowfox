@@ -5,6 +5,18 @@ description: Vowfox finds cases where your rules would let a refund skip approva
 hide: [navigation, toc, footer]
 ---
 
+<section markdown="1">
+
 ## Does a refund at the limit need approval?
 
-The shop requires a manager's approval for refunds of $50 or more. The item passed inspection. Change the rule below and watch what happens to the $50 refund.
+The shop requires a manager’s approval for refunds of $50 or more. The returns desk automatically approves refunds up to and including $50.
+
+Both rules agree at $49.99 and $50.01. At **exactly $50**, the desk skips the manager.
+
+Choose **Check** to see the mistake. Switch from **Auto** to **Review** to check the corrected rule. The file uses cents, so $50 appears as `5000`.
+
+[How does Vowfox check this?](../../docs/semantics.md#from-a-rule-to-a-counterexample)
+
+</section>
+
+[Refund limit](playground.md?bug=limit "when amount < 5000")

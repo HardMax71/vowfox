@@ -14,36 +14,29 @@ The item passed inspection. Here's what the shop expects and what the desk would
 | $50.00 | Ask a manager | Approve automatically |
 | $50.01 | Ask a manager | Ask a manager |
 
-Changing "up to and including $50" to "below $50" fixes the rule. The other two refunds get the same treatment either way. You could test both and miss the mistake.
+The [corrected rule](playground.md?example=limit) approves refunds below $50 automatically. The other two refunds get the same treatment either way. You could test both and miss the mistake.
 
 ## Try it
 
-[Open the faulty rule](playground.md?bug=limit). The check runs as soon as the page opens. The file measures money in cents. Look for `amount = 5000` in the input.
+Both versions are ready to run. Choose **Check** to see how the desk handles a $50 refund. The file measures money in cents, so $50 appears as `5000`.
 
-The shop expects `Review`. The desk chose `Auto`. Choose **Go to line 9** and remove the equals sign from `<=`. Leave the contracts alone. The fixed rule reads as follows.
+[Refund limit](playground.md?bug=limit "when amount < 5000")
 
-```fox
-  start Desk.Request(amount) {
-    when amount < 5000 -> Auto
-    else -> Review
-  }
-```
+With **Auto**, the desk skips the manager at exactly $50. With **Review**, the desk asks for approval. All three routes then pass, including the two that refuse repeated requests.
 
-Choose **Check**. The rule now covers all three routes. Two describe how the desk handles a second request after it has already made its decision. Both refuse it.
-
-Try lowering the shop’s limit to $40. Change the two contracts first, leave the rule at $50 and check again. Which refunds would skip review? Change the rule to match the new policy and rerun the check.
-
-The [short file](../../examples/limit.vow) stops at the decision. In [Refund approval](playground.md?example=refund), each claim has its own limit. An inspector checks the item, a manager can refuse the refund, and the shop can request payment only once. To follow the money further, see [how a bank receipt changes the answer](business-examples.md#receipts-and-corrections).
+The [short file](../../examples/limit.vow) stops at the decision. In [Refund approval](playground.md?example=refund), each claim has its own limit. An inspector checks the item, a manager can refuse the refund, and the shop can request payment only once. To follow the money further, see [how a bank receipt changes the answer](business-examples/receipts.md).
 
 Use sample data in the playground. For private rules, [run Vowfox locally](../../docs/verification.md#install-vowfox).
 
 ## What else can I check?
 
-Try [a late AI answer](business-examples.md#who-answers-when-the-ai-goes-quiet) or [a reviewer who votes twice](business-examples.md#approvals-and-duplicate-requests) in the playground.
+The [simple examples](business-examples.md) include [a late AI answer](business-examples/handoff.md) and [a reviewer who votes twice](business-examples/approvals.md).
 
-Some questions need several cases. Can two orders use [one packing bench](../../docs/verification.md#what-does-a-flow-check-cover) at the same time? When a support ticket times out, can [another ticket use the same agent](business-examples.md#who-gets-the-agent-next)? Run these examples locally with the compiler.
+The [advanced examples](advanced-examples.md) follow decisions across services. What if a [Stripe payment clears after the shop releases the stock](advanced-examples/stripe.md)? Can a [Shopify order still ship after a cancellation request](advanced-examples/shopify.md)?
 
-You can also compare a proposed rule with past decisions. In the [shipping records](../../docs/verification.md#replay-recorded-work), the store gets two payment notifications for each order. One order has two distinct payment events. The other has a single event delivered twice.
+Some questions need several cases. Can two orders use [one packing bench](../../docs/verification/flows.md#what-does-a-flow-check-cover) at the same time? When a support ticket times out, can [another ticket use the same agent](business-examples/shared-agent.md)? Run these examples locally with the compiler.
+
+You can also compare a proposed rule with past decisions. In the [shipping records](../../docs/verification/replay.md#replay-recorded-work), the store gets two payment notifications for each order. One order has two distinct payment events. The other has a single event delivered twice.
 
 <span id="build-from-source"></span>
-To work on your own process, [write a Fox rule](../../docs/language.md) or [build the compiler from source](../../docs/verification.md#build-from-source). The [technical guide](../../docs/semantics.md) works through the refund check in detail.
+To work on your own process, [write a Fox rule](../../docs/language.md) or [build the compiler from source](../../docs/verification.md#build-from-source). The [technical guides](../../docs/technical.md) group examples by business question and explain [how the refund check works](../../docs/semantics.md).

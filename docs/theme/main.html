@@ -2,4 +2,19 @@
 {% block extrahead %}
   {{ super() }}
   <link rel="describedby" href="{{ 'llms.txt' | url }}">
+  {% if has_playgrounds %}
+    <link rel="stylesheet" href="{{ 'assets/generated/inline.css' | url }}">
+    <script type="module" src="{{ 'assets/generated/inline.js' | url }}"></script>
+  {% endif %}
+  {% if moved_sections %}
+    <script>
+      if (location.hash) {
+        const sections = {{ moved_sections | tojson }};
+        const id = location.hash.slice(1);
+        if (Object.hasOwn(sections, id)) {
+          location.replace(sections[id] + location.search + location.hash);
+        }
+      }
+    </script>
+  {% endif %}
 {% endblock %}

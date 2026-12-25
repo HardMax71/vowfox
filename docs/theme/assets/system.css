@@ -51,7 +51,7 @@ body {
   --warning: #8c5700;
 }
 
-body[data-md-color-scheme=slate], .demo {
+body[data-md-color-scheme=slate] {
   --canvas: #191a20;
   --surface: #202127;
   --subtle: #282930;
@@ -187,8 +187,8 @@ body, .md-typeset { font: var(--regular) var(--body)/var(--reading) var(--sans) 
 .md-typeset .md-button--primary { background: var(--ink); border-color: var(--ink); color: var(--canvas) }
 .md-typeset .md-button:is(:focus-visible, :hover) { background: var(--link); border-color: var(--link); color: var(--canvas) }
 :where(a, button, input):focus-visible { outline: 2px solid var(--link); outline-offset: 3px }
-:is(.md-typeset, .demo, .workbench) .md-icon { display: inline-flex; vertical-align: middle }
-:is(.md-typeset, .demo, .workbench) .md-icon svg, .md-header__button svg { width: var(--icon); height: var(--icon) }
+:is(.md-typeset, .workbench) .md-icon { display: inline-flex; vertical-align: middle }
+:is(.md-typeset, .workbench) .md-icon svg, .md-header__button svg { width: var(--icon); height: var(--icon) }
 @media (max-width: 50em) {
   :root { --display: clamp(1.8rem, 10vw, 3.2rem) }
 }

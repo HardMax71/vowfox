@@ -1,0 +1,99 @@
+module Shop.Checkout
+key Session
+type Price = decimal[0.01..999.99]
+
+source Shop = Hold(session: Session, amount: Price)
+source Checkout = Pending(session: Session) | Paid(session: Session, amount: Price) | Failed(session: Session)
+sink Stock = Ship(session: Session) | Release(session: Session)
+sink Desk = Reconcile(session: Session, amount: Price)
+
+process Reservation by Session {
+  fixed session: Session
+  fixed amount: Price
+  state Held | Released | Shipping | Review
+
+  start Shop.Hold(session, amount) -> Held
+  in Held {
+    on Checkout.Pending {
+      matching session else -> reject WrongSession
+      -> Held
+    }
+    on Checkout.Paid {
+      matching session, amount else -> reject WrongPayment
+      -> Shipping emit Stock.Ship(session)
+    }
+    on Checkout.Failed {
+      matching session else -> reject WrongSession
+      -> Released emit Stock.Release(session)
+    }
+    after 30min -> Released emit Stock.Release(session)
+  }
+  in Released {
+    on Checkout.Paid {
+      matching session, amount else -> reject WrongPayment
+      -> Review emit Desk.Reconcile(session, amount)
+    }
+  }
+  otherwise reject OutOfOrder
+}
+
+contracts complete otherwise reject OutOfOrder
+contract Reserve {
+  in fresh on Shop.Hold must commit Held requests exactly []
+}
+contract StillPending {
+  in Held on Checkout.Pending when event.session == state.session
+  must commit Held requests exactly []
+}
+contract OtherSession {
+  in Held on Checkout.Pending when event.session != state.session must reject WrongSession
+}
+contract WrongFailure {
+  in Held on Checkout.Failed when event.session != state.session must reject WrongSession
+}
+contract FailedPayment {
+  in Held on Checkout.Failed when event.session == state.session
+  must commit Released requests exactly [Stock.Release(session = state.session)]
+}
+contract ExpireHold {
+  in Held after 30min must commit Released requests exactly [Stock.Release(session = state.session)]
+}
+contract MatchPayment {
+  in Held | Released on Checkout.Paid when event.session != state.session or event.amount != state.amount
+  must reject WrongPayment
+}
+contract PaidInTime {
+  in Held on Checkout.Paid when event.session == state.session and event.amount == state.amount
+  must commit Shipping requests exactly [Stock.Ship(session = state.session)]
+}
+contract PaidAfterRelease {
+  in Released on Checkout.Paid when event.session == state.session and event.amount == state.amount
+  must commit Review requests exactly [Desk.Reconcile(session = state.session, amount = state.amount)]
+}
+contract OneShipment { per case at most 1 Stock.Ship }
+contract ReleaseOnce { per case at most 1 Stock.Release }
+contract OneReview { per case at most 1 Desk.Reconcile }
+progress EndHold { from Held eventually Shipping | Released | Review assuming timers }
+
+example PaidFirst {
+  Shop.Hold(session = "A", amount = 49.00) -> Held(session = "A", amount = 49.00)
+  Checkout.Paid(session = "B", amount = 49.00) -> reject WrongPayment
+  Checkout.Paid(session = "A", amount = 4.90) -> reject WrongPayment
+  at 30min Checkout.Paid(session = "A", amount = 49.00)
+    -> Shipping(session = "A", amount = 49.00) emit Stock.Ship(session = "A")
+  Checkout.Pending(session = "A") -> reject OutOfOrder
+  Checkout.Paid(session = "A", amount = 49.00) -> reject OutOfOrder
+}
+example LatePayment {
+  Shop.Hold(session = "B", amount = 49.00) -> Held(session = "B", amount = 49.00)
+  at 29min Checkout.Pending(session = "B") -> Held(session = "B", amount = 49.00)
+  at 1800001ms Checkout.Paid(session = "B", amount = 49.00)
+    -> Released(session = "B", amount = 49.00) emit Stock.Release(session = "B")
+    then Review(session = "B", amount = 49.00) emit Desk.Reconcile(session = "B", amount = 49.00)
+  Checkout.Paid(session = "B", amount = 49.00) -> reject OutOfOrder
+}
+example FailedPaymentReleasesStock {
+  Shop.Hold(session = "C", amount = 49.00) -> Held(session = "C", amount = 49.00)
+  Checkout.Failed(session = "C") -> Released(session = "C", amount = 49.00) emit Stock.Release(session = "C")
+  at 31min wake -> idle
+}
