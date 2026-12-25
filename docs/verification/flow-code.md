@@ -1,0 +1,49 @@
+# Run linked processes from Lean
+
+The [dispatch flow](../../examples/dispatch/flow.vow) links a sale to a packing job. While the warehouse packs the first parcel, the next sale cannot take the bench. The host needs to track both orders together to enforce that limit.
+
+## Generate a flow
+
+```sh
+./vow generate --out /tmp/dispatch examples/dispatch/flow.vow
+./vow verify examples/dispatch/flow.vow /tmp/dispatch/App_Dispatch_Flow.proof.lean
+./vow extract --against examples/dispatch/flow.vow /tmp/dispatch/App_Dispatch_Flow.lean
+```
+
+## Dispatch a batch
+
+Call `start n` with a population size declared in the file. The previous name `startIndexed n` also works. The result is `some state` for a supported size. The application creates all \(n\) cases even when the proof used two slots.
+
+1. Call `state.availableAt i dt`. Case indices start at zero in the host, so Fox case 2 is index 1. The elapsed time \(dt\) is in milliseconds. If a case already has overdue work, only its expiry at zero delay is available.
+2. Pick an attempt and call `state.dispatch attempt`. The [runtime](../../Fox/Flow/Runtime.lean) validates its index, saved fields, clocks and input.
+3. On `.ok (some commit)`, keep `commit.state` and deliver `commit.work` in order. A refusal or an ordinary request blocked by capacity returns `.ok none`. Keep the old state in that case. An invalid attempt or a blocked expiry returns an error.
+
+One batch changes one case. The runtime subtracts that case's previous resource use, adds its new use and checks whether it has another expiry pending. This avoids scanning all other cases. Keeping old versions of the array alive can still cause a copy on update. Lean proves that `Runtime.availableAt_eq` and `Runtime.dispatch_eq` preserve the [host's](../../Fox/Flow/Host.lean) choices and results, including errors.
+
+When updating an existing caller, read the array from `state.population`. The generated functions `available state i dt` and `dispatch state attempt` use the index. To work with an array directly, use `Fox.Flow.Host.availableAt boundModel population i dt` and `Fox.Flow.Host.dispatch boundModel population attempt`. These calls scan for overdue cases and [count resource holders](../../Fox/Flow/Batch.lean) on demand.
+
+Keep the participant certificates alongside the flow proof. Extraction prints the flow file and `--against` compares the participants and their imports as well.
+
+## Recover capacities and links
+
+A generated flow library constructs `boundModel` from [typed declarations](../../Fox/Flow/Builder.lean). The [independent reader](../../Fox/Application/FlowExtract.lean) reads participants, links, restrictions, inputs and `claims` from those declarations. It can recover the flow tokens without any comments. Comments preserve spaces, the author's comments and the exact participant and library files. The [driver](../../Fox/Application/Flow.lean) regenerates the module to check the worker definitions and host adapter. The theorem `flow_roundtrip` covers both the reader and the driver.
+
+For a second example, [Shared](../../examples/shared.vow) allows only one AI draft at a time across all tickets. Generate the library before trying the edit below.
+
+```sh
+./vow generate --out /tmp/shared examples/shared.vow
+```
+
+Copy `/tmp/shared/App_Shared_Flow.lean` to `/tmp/shared/Changed.lean`. In the copy, change `.capacity "Agent" 1` to `.capacity "Agent" 2`. Keep the retry rules beside the recovered flow so the checker can find both participants.
+
+```sh
+cp examples/retry.vow /tmp/shared/
+./vow extract /tmp/shared/Changed.lean > /tmp/shared/shared.vow
+./vow check /tmp/shared/shared.vow
+```
+
+The recovered file says `capacity Agent 2`. The checker now reports a failed assertion. A in case 1 starts a draft. B in case 2 starts another at the same time. Neither ticket has released the agent.
+
+Run `./vow extract --against examples/shared.vow /tmp/shared/Changed.lean` to see the mismatch with the original flow. Use `verify` to check a saved proof against the intended source.
+
+The reader recognizes earlier generated libraries with the array host, including those that used `fox_flow`. It checks the original adapter before returning the source. Regenerate the library to get indexed dispatch by default. Standalone proof files still use `fox_flow` to reconstruct the model. An application proof instead checks the library's executable model against the original Fox files.

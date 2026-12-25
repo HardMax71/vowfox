@@ -38,11 +38,13 @@ const colors = syntaxHighlighting(HighlightStyle.define([
   { tag: tags.comment, color: "var(--muted)", fontStyle: "italic" },
 ]))
 
-export function sourceState(doc, onEdit, check) {
+export { EditorView }
+
+export function sourceState(doc, onEdit, check, label = "Fox source") {
   return EditorState.create({ doc, extensions: [
     keymap.of([{ key: "Mod-Enter", run: () => { check(); return true } }]),
     basicSetup, vow, colors, EditorView.lineWrapping,
-    EditorView.contentAttributes.of({ "aria-label": "Fox source" }),
+    EditorView.contentAttributes.of({ "aria-label": label }),
     EditorView.updateListener.of(update => {
       if (update.docChanged) onEdit(update.state.doc.toString())
     }),

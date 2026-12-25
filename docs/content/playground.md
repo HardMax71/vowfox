@@ -5,12 +5,14 @@ description: Check a sample rule, try a change and download the result.
 hide: [navigation, toc, footer]
 ---
 
-In Refund limit, change `amount < 5000` to `amount <= 5000` on line 9. Leave the contract alone and choose Check.
+The [refund at the limit](playground.md?bug=limit) shows what happens when the desk automatically approves $50. The shop requires a manager for that amount. The report shows `Review` under `expected` and `Auto` under `found`. [The corrected rule](playground.md?example=limit) sends the claim for review.
 
-Compare `expected` with `found`. The contract requires review, but the rule chooses automatic approval. Choose Go to line 9 to select the condition. Change `<=` back to `<` and check again. [How to read the result](../../docs/verification.md#read-the-result).
+[AI handoff](playground.md?example=handoff) sends a ticket to a person if the agent is unsure or stays silent for five minutes. The check covers both the change of state and the assignment.
 
-Reset restores the selected example. You can switch examples without losing edits until you leave the page. In [AI handoff](playground.md?example=handoff), remove `emit Human.Assign` from the timeout. Check again to see why a ticket could stay in the queue without anyone getting the assignment.
+The [simple examples](business-examples.md) and [advanced examples](advanced-examples.md) explain the decisions behind the sample files.
 
-Preview Lean generates a decision and checks source recovery for a single process. Look for `post`, `runTimed` or `postJournal`. Use the CLI for imports and flows. [Run the compiler locally](../../docs/verification.md#generate-and-recover-a-decision) to check the Lean proof.
+Reset restores the selected example. You can switch examples without losing edits until you leave the page. [How to read the result](../../docs/verification/results.md#read-the-result).
+
+Preview Lean generates a decision and checks source recovery for a single process. Look for `post`, `runTimed` or `postJournal`. Use the CLI for imports and flows. [Run the compiler locally](../../docs/verification/generate.md#generate-and-recover-a-decision) to check the Lean proof.
 
 Use sample data only. The first check sends the selected example to the server. After you edit it, Check and Preview Lean send the current file. [Check private rules on your computer](../../docs/verification.md#install-vowfox).

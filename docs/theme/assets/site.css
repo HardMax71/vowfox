@@ -69,64 +69,34 @@
   margin: var(--space-4) 0;
 }
 .intro p { font-size: var(--lead); color: var(--muted); max-width: 25em }
-.home article p, .explanation { max-width: 72ch }
-.home article h2 { margin-top: var(--space-4); margin-bottom: var(--space-2) }
-.home article p { margin-top: 0 }
-.explanation { margin: var(--space-4) 0 var(--space-12); color: var(--muted) }
+.refund-example {
+  display: grid;
+  grid-template-columns: minmax(0, 4fr) minmax(0, 5fr);
+  align-items: start;
+  gap: var(--space-12);
+  padding-block: var(--space-8) var(--space-12);
+  border-top: 1px solid var(--line);
+}
+.refund-example h2 { margin-top: 0 }
+.refund-example p:last-child { margin-bottom: 0 }
+.refund-example .inline-playground { min-width: 0; margin: 0 }
 .guide { font-size: var(--ui); font-weight: var(--semibold) }
 .guide .md-icon { margin-left: var(--space-1) }
 .intro .illustration { width: 110%; max-width: 110%; margin: 0 -5%; height: auto }
 .actions, .bar, .bar a { display: flex; align-items: center; gap: var(--space-3) }
 .actions { margin-top: var(--space-6); gap: var(--space-6); flex-wrap: wrap }
 .bar { height: var(--bar-height); padding: 0 var(--space-4); border-bottom: 1px solid var(--line); font: var(--semibold) var(--ui)/var(--normal) var(--sans) }
-.demo {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  background: var(--canvas);
-  color: var(--ink);
-  border-radius: var(--radius-panel);
-  border: 1px solid var(--line);
-  overflow: hidden;
-}
-.demo > div { min-width: 0 }
-.demo > div + div { border-left: 1px solid var(--line) }
-.demo .bar { background: var(--surface) }
-.demo .bar a { margin-left: auto; color: var(--link) }
-.demo .bar a:hover { text-decoration: underline }
-.demo fieldset { margin: var(--space-4); padding: 0; border: 0; min-width: 0 }
-.demo legend { font-weight: var(--semibold); margin-bottom: var(--space-2) }
-.demo label {
-  display: flex;
-  gap: var(--space-2);
-  align-items: center;
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-control);
-  cursor: pointer;
-}
-.demo label + label { margin-top: var(--space-2) }
-.demo label:has(:checked) { background: var(--subtle); border-color: var(--brand) }
-.demo input { appearance: auto; accent-color: var(--brand); flex-shrink: 0; cursor: pointer }
-.demo table { width: 100%; text-align: left; border-collapse: collapse; font-variant-numeric: tabular-nums }
-.demo :is(th,td) { padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--line) }
-.demo th { font-weight: var(--semibold) }
-.demo thead { color: var(--muted) }
-.demo #at-limit { font-weight: var(--bold); color: var(--success) }
-.demo.broken #at-limit { color: var(--danger) }
 @media (prefers-reduced-motion: no-preference) {
-  .intro, .workbench { animation: fadeIn calc(3 * var(--transition)) ease-out }
-  .demo { animation: fadeIn calc(4 * var(--transition)) var(--transition) both }
+  .intro, .refund-example, .workbench { animation: fadeIn calc(3 * var(--transition)) ease-out }
 }
 @media (max-width: 50em) {
-  .intro, .demo { grid-template-columns: 100% }
+  .intro, .refund-example { grid-template-columns: 100% }
+  .refund-example { gap: var(--space-6); padding-top: var(--space-6) }
   .intro { text-align: center; padding: var(--space-8) 0 var(--space-2) }
   .intro p { font-size: var(--body); margin-inline: auto; text-wrap: balance }
   .actions { gap: var(--space-4); justify-content: center }
   .actions .md-button { padding-inline: var(--space-3) }
   .intro .illustration { width: 85%; max-width: 19rem; margin: var(--space-2) auto 0 }
-  .demo > div + div { border-left: none; border-top: 1px solid var(--line) }
-  .demo .bar, .demo :is(th,td) { padding-inline: var(--space-3) }
-  .demo .bar { gap: var(--space-2) }
   .md-header .md-header__title { margin-left: auto; flex-grow: 0; gap: var(--space-3) }
   .md-header__inner { padding-inline: var(--space-1) }
   .brand { font-size: var(--lead) }

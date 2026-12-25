@@ -1,0 +1,16 @@
+@import "@awesome.me/webawesome/dist/styles/themes/default.css";
+@import "@awesome.me/webawesome/dist/styles/utilities.css";
+
+:is(.workbench, .inline-playground) .report { white-space: pre-wrap; overflow-wrap: anywhere; margin: var(--space-4) 0 }
+:is(.workbench, .inline-playground) .report .error { color: var(--danger); font-weight: var(--semibold) }
+:is(.workbench, .inline-playground) .report .warning { color: var(--warning) }
+:is(.workbench, .inline-playground) .report .location { color: var(--syntax) }
+:is(.workbench, .inline-playground) .report .success { color: var(--success) }
+:is(.workbench, .inline-playground) .cm-editor.cm-focused { outline: 2px solid var(--link); outline-offset: -2px }
+:is(.workbench, .inline-playground) .cm-content { padding-block: var(--space-3) }
+:is(.workbench, .inline-playground) .cm-gutters { background: transparent; border: 0; color: var(--muted) }
+:is(.workbench, .inline-playground) .cm-lineNumbers .cm-gutterElement { padding-inline: var(--space-3) }
+:is(.workbench, .inline-playground) .cm-line { padding-right: var(--space-3) }
+:is(.workbench, .inline-playground) .cm-activeLine, :is(.workbench, .inline-playground) .cm-activeLineGutter { background: color-mix(in srgb, var(--brand) 8%, transparent) }
+:is(.workbench, .inline-playground) .cm-cursor { border-color: currentColor }
+:is(.workbench, .inline-playground) .cm-tooltip { background: var(--surface) }

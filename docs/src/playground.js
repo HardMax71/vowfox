@@ -1,5 +1,5 @@
-import { EditorView } from "@codemirror/view"
-import { leanState, showDiagnostic, sourceState } from "./editor"
+import { compile, renderReport, withRefundBug } from "./compiler"
+import { EditorView, leanState, showDiagnostic, sourceState } from "./editor"
 
 const find = selector => document.querySelector(selector)
 const examples = JSON.parse(find("#examples").textContent)
@@ -36,18 +36,8 @@ function showFile(name) {
   find("#copy-lean").value = code
 }
 
-function reportLine(line) {
-  const span = document.createElement("span")
-  if (/^error\[|^ *\| *\^/.test(line)) span.className = "error"
-  else if (/^inconclusive\[|^warning:|^partial  /.test(line)) span.className = "warning"
-  else if (/^ *-->/.test(line)) span.className = "location"
-  else if (/^ok  |^ *= help:/.test(line)) span.className = "success"
-  span.textContent = line
-  return span
-}
-
 function showResults(output, artifacts = {}) {
-  report.replaceChildren(...output.split(/(?<=\n)/).map(reportLine))
+  renderReport(report, output)
   generated = artifacts
   const names = Object.keys(artifacts)
   const hasFiles = names.length > 0
@@ -92,28 +82,11 @@ async function run(action) {
   running = check.disabled = preview.disabled = button.loading = true
   status(action === "check" ? "Checking" : "Preparing", "brand")
   showResults("Checking " + name + "…")
-  const start = performance.now()
   try {
-    const response = await fetch("/api/compile", {
-      method: "POST",
-      credentials: "omit",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action, source, name }),
-      signal: AbortSignal.timeout(35000),
-    })
-    const { output, files } = await response.json()
+    const result = await compile(action, name, source)
     if (submitted !== revision) return
-    const elapsed = ((performance.now() - start) / 1000).toFixed(2)
-    const outcome = action === "preview" ? "Recovered" : "Passed"
-    if (response.status === 429 || response.status >= 500) status("Unavailable", "warning")
-    else if (output.startsWith("inconclusive")) status("Inconclusive", "warning")
-    else if (response.ok && /^warning:/m.test(output)) status("Partial coverage", "warning")
-    else status((response.ok ? outcome : "Failed") + " in " + elapsed + "s", response.ok ? "success" : "danger")
-    showResults(output, files)
-  } catch {
-    if (submitted !== revision) return
-    status("Unavailable", "danger")
-    showResults("Could not reach the compiler. Try again in a few seconds. Your edits are still here.")
+    status(result.status, result.variant)
+    showResults(result.output, result.files)
   } finally {
     running = check.disabled = preview.disabled = button.loading = false
   }
@@ -143,7 +116,7 @@ async function start() {
   const index = examples.findIndex(item => item.name === name + ".vow")
   if (index >= 0) {
     selection.value = String(index)
-    if (bug === "refunds" || bug === "limit") drafts[index] = drafts[index].replace("when amount <", "when amount <=")
+    if (bug === "refunds" || bug === "limit") drafts[index] = withRefundBug(drafts[index])
   }
   openExample()
   run("check")

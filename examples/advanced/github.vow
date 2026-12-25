@@ -1,0 +1,117 @@
+module Engineering.PullRequest
+key Pull
+type Revision = Int[1..1000000]
+source Repo = Open(revision: Revision) | Change(revision: Revision)
+source Review = Approve(revision: Revision)
+source CI = Pass(revision: Revision)
+source Bot = Merge(revision: Revision)
+sink GitHub = RequestMerge(revision: Revision)
+
+process Gate by Pull {
+  state Waiting(revision: Revision) | Approved(revision: Revision) | Tested(revision: Revision)
+      | Ready(revision: Revision) | Requested(revision: Revision)
+
+  start Repo.Open(revision) -> Waiting(revision)
+  in Waiting | Approved | Tested | Ready {
+    on Repo.Change {
+      require event.revision > state.revision else -> reject OldRevision
+      -> Waiting(revision = event.revision)
+    }
+  }
+  in Waiting(revision) {
+    on Review.Approve {
+      matching revision else -> reject StaleReview
+      -> Approved(revision)
+    }
+    on CI.Pass {
+      matching revision else -> reject StaleBuild
+      -> Tested(revision)
+    }
+  }
+  in Approved(revision) {
+    on CI.Pass {
+      matching revision else -> reject StaleBuild
+      -> Ready(revision)
+    }
+  }
+  in Tested(revision) {
+    on Review.Approve {
+      matching revision else -> reject StaleReview
+      -> Ready(revision)
+    }
+  }
+  in Ready(revision) {
+    on Bot.Merge {
+      matching revision else -> reject StaleRequest
+      -> Requested(revision) emit GitHub.RequestMerge(revision)
+    }
+  }
+  otherwise reject Blocked
+}
+
+contracts complete otherwise reject Blocked
+contract Open {
+  in fresh on Repo.Open must commit Waiting(revision = event.revision) requests exactly []
+}
+contract InvalidateBoth {
+  in Waiting | Approved | Tested | Ready on Repo.Change when event.revision > state.revision
+  must commit Waiting(revision = event.revision) requests exactly []
+}
+contract CannotRollBack {
+  in Waiting | Approved | Tested | Ready on Repo.Change when event.revision <= state.revision
+  must reject OldRevision
+}
+contract ApprovalFirst {
+  in Waiting on Review.Approve when event.revision == state.revision
+  must commit Approved(revision = state.revision) requests exactly []
+}
+contract BuildFirst {
+  in Waiting on CI.Pass when event.revision == state.revision
+  must commit Tested(revision = state.revision) requests exactly []
+}
+contract BuildAfterReview {
+  in Approved on CI.Pass when event.revision == state.revision
+  must commit Ready(revision = state.revision) requests exactly []
+}
+contract ReviewAfterBuild {
+  in Tested on Review.Approve when event.revision == state.revision
+  must commit Ready(revision = state.revision) requests exactly []
+}
+contract WrongReview {
+  in Waiting | Tested on Review.Approve when event.revision != state.revision must reject StaleReview
+}
+contract WrongBuild {
+  in Waiting | Approved on CI.Pass when event.revision != state.revision must reject StaleBuild
+}
+contract WrongRequest {
+  in Ready on Bot.Merge when event.revision != state.revision must reject StaleRequest
+}
+contract MergeCurrent {
+  in Ready on Bot.Merge when event.revision == state.revision
+  must commit Requested(revision = state.revision) requests exactly [GitHub.RequestMerge(revision = state.revision)]
+}
+contract OneRequest { per case at most 1 GitHub.RequestMerge }
+
+example NewPush {
+  Repo.Open(revision = 7) -> Waiting(revision = 7)
+  Review.Approve(revision = 7) -> Approved(revision = 7)
+  CI.Pass(revision = 7) -> Ready(revision = 7)
+  Repo.Change(revision = 8) -> Waiting(revision = 8)
+  Bot.Merge(revision = 7) -> reject Blocked
+  CI.Pass(revision = 8) -> Tested(revision = 8)
+  Review.Approve(revision = 7) -> reject StaleReview
+  Bot.Merge(revision = 8) -> reject Blocked
+  Review.Approve(revision = 8) -> Ready(revision = 8)
+  Bot.Merge(revision = 7) -> reject StaleRequest
+  Bot.Merge(revision = 8) -> Requested(revision = 8) emit GitHub.RequestMerge(revision = 8)
+  Bot.Merge(revision = 8) -> reject Blocked
+}
+example PreviousBuildFinishesLate {
+  Repo.Open(revision = 1) -> Waiting(revision = 1)
+  Repo.Change(revision = 2) -> Waiting(revision = 2)
+  Review.Approve(revision = 2) -> Approved(revision = 2)
+  Repo.Change(revision = 1) -> reject OldRevision
+  CI.Pass(revision = 1) -> reject StaleBuild
+  CI.Pass(revision = 2) -> Ready(revision = 2)
+  Bot.Merge(revision = 2) -> Requested(revision = 2) emit GitHub.RequestMerge(revision = 2)
+}

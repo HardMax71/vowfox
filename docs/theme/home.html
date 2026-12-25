@@ -12,51 +12,9 @@
     </div>
     <img class="illustration" src="{{ 'assets/leap.svg' | url }}" width="620" height="420" alt="">
   </section>
-  <article class="md-typeset">{{ page.content }}</article>
-  <section class="demo" aria-label="Refund example">
-    <div>
-      <div class="bar">Automatic refunds</div>
-      <fieldset>
-        <legend>Choose a rule</legend>
-        <label><input type="radio" name="refund" value="below" checked> Only amounts below $50</label>
-        <label><input type="radio" name="refund" value="inclusive"> Amounts up to and including $50</label>
-      </fieldset>
-    </div>
-    <div>
-      <div class="bar">
-        Decisions
-        <a href="{{ 'playground/' | url }}">Run in playground <span class="md-icon">{% include ".icons/octicons/arrow-up-right-16.svg" %}</span></a>
-      </div>
-      <table aria-label="Policy compared with the selected rule">
-        <thead><tr><th>Refund</th><th>Policy</th><th>Your rule</th></tr></thead>
-        <tbody>
-          <tr><th scope="row">$49.99</th><td>Approve</td><td>Approve</td></tr>
-          <tr><th scope="row">$50.00</th><td>Review</td><td id="at-limit">Review</td></tr>
-          <tr><th scope="row">$50.01</th><td>Review</td><td>Review</td></tr>
-        </tbody>
-      </table>
-    </div>
-  </section>
-  <p class="explanation md-typeset">
-    <span id="explanation" role="status">At $50, the rule sends the refund to a manager as promised.</span>
-    <a href="{{ 'docs/semantics/' | url }}#from-a-rule-to-a-counterexample">How does Vowfox check this?</a>
-  </p>
+  <article class="refund-example md-typeset">{{ page.content }}</article>
 </div>
 <script>
-  const demo = document.querySelector('.demo');
-  const explanation = document.getElementById('explanation');
-  const original = explanation.textContent;
-  function showDecision() {
-    const broken = demo.querySelector('input:checked').value === 'inclusive';
-    demo.classList.toggle('broken', broken);
-    document.getElementById('at-limit').textContent = broken ? 'Approve' : 'Review';
-    explanation.textContent = broken
-      ? 'At $50, the rule approves the refund without the promised review.'
-      : original;
-    demo.querySelector('a').search = broken ? '?bug=limit' : '';
-  }
-  demo.addEventListener('change', showDecision);
-  window.addEventListener('pageshow', showDecision);
   if (location.hash && !document.getElementById(location.hash.slice(1))) {
     location.replace("{{ 'get-started/' | url }}" + location.hash);
   }

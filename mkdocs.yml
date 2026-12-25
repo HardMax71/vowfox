@@ -7,6 +7,10 @@ hooks:
   - docs/pages.py
   - docs/formulas.py
 watch:
+  - docs/technical.md
+  - docs/language
+  - docs/verification
+  - docs/semantics
   - docs/semantics.md
   - docs/src/formulas.js
   - docs/language.md
@@ -18,6 +22,9 @@ not_in_nav: |
   playground.md
 site_dir: target/site
 strict: true
+validation:
+  links:
+    anchors: warn
 theme:
   name: material
   custom_dir: docs/theme
@@ -50,59 +57,111 @@ plugins:
   - search
   - redirects:
       redirect_maps:
-        guides/code-checks.md: docs/verification.md
-        guides/commands.md: docs/verification.md
-        guides/commitments.md: docs/language.md
-        guides/decision-checks.md: docs/verification.md
-        guides/flow-checks.md: docs/verification.md
-        guides/host.md: docs/verification.md
-        guides/inputs.md: docs/language.md
-        guides/migrations.md: docs/language.md
-        guides/preservation.md: docs/verification.md
-        guides/scala.md: docs/verification.md
-        guides/workers.md: docs/language.md
-        FLOWS.md: docs/language.md
-        JOURNAL.md: docs/language.md
+        guides/code-checks.md: docs/verification/generate.md
+        guides/commands.md: docs/verification/commands.md
+        guides/commitments.md: docs/language/receipts.md
+        guides/decision-checks.md: docs/verification/results.md
+        guides/flow-checks.md: docs/verification/flows.md
+        guides/host.md: docs/verification/service.md
+        guides/inputs.md: docs/language/decisions.md
+        guides/migrations.md: docs/verification/migrate.md
+        guides/preservation.md: docs/semantics/code.md
+        guides/scala.md: docs/verification/generate.md
+        guides/workers.md: docs/language/timers.md
+        FLOWS.md: docs/language/flows.md
+        JOURNAL.md: docs/language/receipts.md
         LANGUAGE.md: docs/language.md
         VERIFICATION.md: docs/verification.md
         CONTRIBUTING.md: get-started.md
         docs/review.md: get-started.md
-        docs/results.md: docs/verification.md
-        docs/handoffs.md: docs/language.md
-        docs/changes.md: docs/language.md
+        docs/results.md: docs/verification/results.md
+        docs/handoffs.md: docs/language/timers.md
+        docs/changes.md: docs/verification/migrate.md
         docs/agents.md: get-started.md
         docs/examples.md: business-examples.md
         docs/install.md: docs/verification.md
-        docs/commands.md: docs/verification.md
-        docs/commitments.md: docs/language.md
-        docs/journal.md: docs/language.md
-        docs/flows.md: docs/language.md
+        docs/commands.md: docs/verification/commands.md
+        docs/commitments.md: docs/language/receipts.md
+        docs/journal.md: docs/language/receipts.md
+        docs/flows.md: docs/language/flows.md
         docs/startups.md: docs/language.md
-        docs/workers.md: docs/language.md
-        docs/scala.md: docs/verification.md
-        docs/host.md: docs/verification.md
-        docs/migrations.md: docs/language.md
-        docs/decision-checks.md: docs/verification.md
-        docs/code-checks.md: docs/verification.md
-        docs/flow-checks.md: docs/verification.md
-        docs/inputs.md: docs/language.md
-        docs/preservation.md: docs/verification.md
-        docs/agent-evaluation.md: docs/verification.md
+        docs/workers.md: docs/language/timers.md
+        docs/scala.md: docs/verification/generate.md
+        docs/host.md: docs/verification/service.md
+        docs/migrations.md: docs/verification/migrate.md
+        docs/decision-checks.md: docs/verification/results.md
+        docs/code-checks.md: docs/verification/generate.md
+        docs/flow-checks.md: docs/verification/flows.md
+        docs/inputs.md: docs/language/decisions.md
+        docs/preservation.md: docs/semantics/code.md
+        docs/agent-evaluation.md: docs/verification/shared.md
         docs/CONTRIBUTING.md: get-started.md
         editor/README.md: get-started.md
 nav:
   - General:
       - Getting started: get-started.md
-      - Business examples: business-examples.md
+      - Simple examples:
+          - Overview: business-examples.md
+          - AI handoff: business-examples/handoff.md
+          - Sharing one agent: business-examples/shared-agent.md
+          - Payment notifications: business-examples/shipping.md
+          - Invoices and loan offers: business-examples/event-order.md
+          - Receipts and corrections: business-examples/receipts.md
+          - Approvals and duplicates: business-examples/approvals.md
+          - Reviewer invitations: business-examples/invitations.md
+      - Advanced examples:
+          - Overview: advanced-examples.md
+          - Shopify cancellation: advanced-examples/shopify.md
+          - Stripe Checkout: advanced-examples/stripe.md
+          - Twilio delivery reports: advanced-examples/twilio.md
+          - GitHub merge checks: advanced-examples/github.md
+          - Amazon S3 thumbnails: advanced-examples/s3.md
   - Technical:
-      - How verification works: docs/semantics.md
-      - Write a process: docs/language.md
-      - Compiler guide: docs/verification.md
+      - Overview: docs/technical.md
+      - Write a process:
+          - Cases and events: docs/language.md
+          - Fields and pricing policies: docs/language/values.md
+          - Queues and sets: docs/language/collections.md
+          - Handlers and refusals: docs/language/decisions.md
+          - Contracts and examples: docs/language/contracts.md
+          - Timeouts and retries: docs/language/timers.md
+          - Commitments and corrections: docs/language/receipts.md
+          - Links and shared resources: docs/language/flows.md
+      - Check and replay:
+          - Install or build: docs/verification.md
+          - Commands and output files: docs/verification/commands.md
+          - Coverage and diagnostics: docs/verification/results.md
+          - Replay a log: docs/verification/replay.md
+          - Investigate disagreements: docs/verification/recorded-cases.md
+          - Deadlines and progress: docs/verification/progress.md
+      - Check a flow:
+          - Purchases and packing: docs/verification/flows.md
+          - Tickets and shared agents: docs/verification/shared.md
+          - Failures and search limits: docs/verification/limits.md
+      - Use generated code:
+          - Generate and recover rules: docs/verification/generate.md
+          - Connect a service: docs/verification/service.md
+          - Run a flow: docs/verification/flow-code.md
+          - Migrate open cases: docs/verification/migrate.md
+      - How verification works:
+          - Find a counterexample: docs/semantics.md
+          - Check one decision: docs/semantics/decisions.md
+          - Check a history: docs/semantics/histories.md
+          - Recover a delivery: docs/semantics/delivery.md
+          - Time and clock zones: docs/semantics/time.md
+          - Combine cases: docs/semantics/independent.md
+          - Choose representative cases: docs/semantics/cutoffs.md
+          - Prove completion: docs/semantics/completion.md
+          - Compare code and rules: docs/semantics/code.md
+      - Lean certificates:
+          - Find a theorem: docs/verification/certificates.md
+          - Profile a proof: docs/verification/profile.md
 extra_css:
   - assets/generated/fonts.css
   - assets/system.css
   - assets/site.css
 markdown_extensions:
+  - md_in_html
   - pymdownx.arithmatex:
       generic: true
       inline_syntax: [round]

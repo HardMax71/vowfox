@@ -82,6 +82,30 @@ class PlaygroundTest(TestCase):
         self.assertIn("rule violates `StaleStop`", r.json["output"])
         self.assertIn("rule violates `Cancellation`", r.json["output"])
 
+    def test_advanced_examples_reject_incorrect_decisions(self):
+        cases = (
+            ("stripe", "-> Review emit Desk.Reconcile(session, amount)",
+             "-> Shipping emit Stock.Ship(session)", "PaidAfterRelease"),
+            ("twilio", "after 10min -> Investigating emit Desk.Investigate(message)",
+             "after 10min -> EmailRequested emit Mail.SendDirections(message)", "MissingReceipt"),
+            ("github", "-> Waiting(revision = event.revision)",
+             "-> Approved(revision = event.revision)", "InvalidateBoth"),
+            ("thumbnails", "matching position else -> reject OldJob",
+             "require event.position <= state.position else -> reject OldJob", "SupersededJob"),
+        )
+        for name, original, broken, contract in cases:
+            with self.subTest(name=name):
+                source = (ROOT / f"examples/advanced/{name}.vow").read_text()
+                self.assertEqual(source.count(original), 1)
+                response = self.client.post("/api/compile", json={"action": "check", "source": source})
+                self.assertEqual(response.status_code, 200, response.json)
+                self.assertTrue(response.json["output"].startswith("ok  "), response.json)
+                response = self.client.post("/api/compile", json={
+                    "action": "check", "source": source.replace(original, broken),
+                })
+                self.assertEqual(response.status_code, 422, response.json)
+                self.assertIn(f"rule violates `{contract}`", response.json["output"])
+
     def test_multi_file_hint(self):
         for path in ("shared.vow", "dispatch/sale.vow"):
             with self.subTest(path=path):

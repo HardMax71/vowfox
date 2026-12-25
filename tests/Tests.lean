@@ -38,8 +38,10 @@ private def syntaxTests : IO Unit := do
       sources := sources.push src
   let normalize := fun (s : String) => String.join (s.splitToList Char.isWhitespace)
   let mut snippets := 0
-  let guides := (← (System.FilePath.mk "docs").readDir).map (·.path)
-  for f in guides ++ (← System.FilePath.walkDir "docs/content") do
+  let mut guides := (← (System.FilePath.mk "docs").readDir).map (·.path)
+  for dir in ["content", "language", "verification", "semantics"] do
+    guides := guides ++ (← System.FilePath.walkDir ("docs/" ++ dir))
+  for f in guides do
     if f.extension != some "md" then continue
     let doc ← IO.FS.readFile f
     for part in (doc.splitOn "\x60\x60\x60fox\n").drop 1 do

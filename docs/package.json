@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "esbuild src/controls.js src/playground.js src/fonts.css --loader:.g4=text --bundle --outdir=theme/assets/generated --loader:.woff2=file --minify --legal-comments=linked",
+    "build": "esbuild src/controls.js src/playground.js src/inline.js src/fonts.css --loader:.g4=text --bundle --format=esm --splitting --outdir=theme/assets/generated --loader:.woff2=file --minify --legal-comments=linked",
     "postbuild": "cp node_modules/@fontsource-variable/inter/LICENSE theme/assets/generated/inter-license.txt && cp node_modules/@fontsource-variable/jetbrains-mono/LICENSE theme/assets/generated/jetbrains-mono-license.txt",
     "watch": "npm run build -- --watch"
   },

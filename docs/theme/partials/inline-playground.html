@@ -1,0 +1,35 @@
+<div class="inline-playground wa-brand-orange" data-search-exclude data-name="{{ name | e }}" data-line="{{ line }}">
+  <div class="wa-split wa-gap-xs">
+    {% if bug %}
+      <wa-radio-group label="At the limit" orientation="horizontal" size="s" hidden
+                      data-bug="{{ bug | e }}" value="{{ 'auto' if broken else 'review' }}">
+        <wa-radio appearance="button" value="auto">Auto</wa-radio>
+        <wa-radio appearance="button" value="review">Review</wa-radio>
+      </wa-radio-group>
+    {% else %}
+      <strong>{{ label | e }}</strong>
+    {% endif %}
+    <a href="{{ url | e }}" target="_blank" rel="noopener"
+       title="Open the original example in the playground" aria-label="Open original {{ label | e }}">
+      <span class="original-label">Open original</span>
+      <span class="md-icon">{% include ".icons/octicons/arrow-up-right-16.svg" %}</span>
+    </a>
+  </div>
+  <div class="source" hidden></div>
+  <div class="actions-row" hidden>
+    <div class="wa-split wa-gap-xs">
+      <div class="wa-cluster wa-gap-xs">
+        <wa-button size="s" variant="brand" data-check>
+          <span slot="start" class="md-icon">{% include ".icons/octicons/play-16.svg" %}</span>Check
+        </wa-button>
+        <wa-button size="s" appearance="plain" data-reset disabled>Reset</wa-button>
+        <wa-copy-button copy-label="Copy source"></wa-copy-button>
+      </div>
+      <wa-badge appearance="outlined" role="status">Ready</wa-badge>
+    </div>
+    <small>Check sends the file to the server. Use sample data only.</small>
+    <pre class="report" aria-label="Compiler output" tabindex="0" hidden></pre>
+    <wa-button appearance="outlined" size="s" data-jump hidden></wa-button>
+  </div>
+  <script type="application/json">{{ source | tojson }}</script>
+</div>
