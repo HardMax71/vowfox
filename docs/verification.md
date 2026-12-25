@@ -4,7 +4,7 @@ Run Vowfox locally to keep your rules on your machine. The examples below use th
 
 ## Install Vowfox
 
-The [Linux x86-64 release](https://github.com/HardMax71/vowfox/releases/latest) has two builds. The compact archive includes the examples, the Fox modules and Z3. It downloads about 68 MB and unpacks about 220 MiB on first use. Checking a process or replaying a log needs no separate Lean installation.
+The [Linux x86-64 release](https://github.com/HardMax71/vowfox/releases/latest) has two builds. The compact archive includes the examples, the Fox modules and Z3. It downloads about 64 MB and unpacks about 220 MiB on first use. Checking a process or replaying a log needs no separate Lean installation.
 
 Use a recent [GitHub CLI](https://cli.github.com/) to download a specific version. [Verify the release and the archive](https://cli.github.com/manual/gh_release_verify-asset) before extracting anything.
 
@@ -37,7 +37,7 @@ gh attestation verify "$file" -R "$repo" --deny-self-hosted-runners \
   --source-ref refs/heads/main --source-digest "$sha"
 ```
 
-The [release workflow](https://github.com/HardMax71/vowfox/blob/main/.github/workflows/ci.yml) compares the version in `lakefile.toml` with the latest release. When a new version is pending, the current `main` commit must pass both the compiler and documentation checks. Only the publishing job can write releases. It compares all six uploaded files with the build digests and verifies the signed release before marking it latest. The older `v0.0.1-alpha` predates these checks.
+The [release workflow](https://github.com/HardMax71/vowfox/blob/main/.github/workflows/ci.yml) compares the version in `lakefile.toml` with the latest release. When a new version is pending, the current `main` commit must pass both the compiler and documentation checks. Only the publishing job can write releases. It compares all six uploaded files with the build digests and verifies the signed release before marking it latest. When the [download instructions](https://github.com/HardMax71/vowfox/blob/main/.github/release-notes.md) change without a version bump, the job updates only the description of the matching latest release. The older `v0.0.1-alpha` predates these checks.
 
 ## Build from source
 
