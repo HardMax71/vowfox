@@ -177,7 +177,11 @@ constraint
     : 'avoid' port ('and' port)*
     | 'capacity' NAME NAT 'when' port ('|' port)*
     ;
-inlet : 'accept' endpoint | 'offer' NAME '.' request ;
+inlet
+    : 'accept' endpoint | 'offer' NAME '.' request
+    | 'accept' NAME '.' ('undo' | 'amend' | 'correct' | 'reverse')
+    | 'offer' NAME '.' ('amend' | 'correct') '(' NAT ')'
+    ;
 assertion : 'check' (NAT 'cases')? proposition ;
 proposition : alternative ('implies' proposition)? ;
 alternative : combination ('or' combination)* ;

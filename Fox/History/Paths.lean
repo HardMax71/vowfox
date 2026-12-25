@@ -20,7 +20,7 @@ private def goals (m : Program) (n : Node) : Check (List Goal) := do
       if r.event != "after" then continue
       ensure q (m.timers.lookup s == some (duration (q.one "duration"))) "cover timer mismatch"
     else if r.event == "after" || (q.has "port" && (q.one "port").text != r.event) then continue
-    let env := m.env s r.event
+    let env := withTags (m.env s r.event) s r.event
     let test ← if q.has "expr" then predicate m.toSchemaSet env (q.one "expr") else pure yes
     let outcome ← if n.has "outcome" then some <$> claim m n s env else pure none
     out := out.push (Goal.mk (n.word 1) s r.event test outcome)
@@ -87,12 +87,18 @@ def explorePaths {M : Type → Type} [Monad M] [MonadExcept String M]
         throw (msg ++ detail p ((incoming[j]?.map Finding.values).getD []))
       need := need.filter (· != p.state.tag)
     paths := paths + ps.length
-    let steps := (candidates m searchPolicy ps).map edge
-    if paths + steps.length > 2000 || ps.head!.events.length ≥ 16 then
-      let p := ps.head!
+    let next := candidates m searchPolicy ps
+    let steps := next.map (edge searchPolicy)
+    let overflow := if paths + steps.length > 2000 then
+        some (ps.head!,s!"symbolic path budget exceeded, {paths} prefixes + {steps.length} candidates (limit 2000)")
+      else next.findSome? fun p => p.excess.map fun (name,size) =>
+        (p,s!"symbolic expression budget exceeded, {name} has {size} nodes (limit {expressionLimit})")
+    if let some (p,reason) := overflow then
       let atLine := ((m.annotations.find? (fun n => n.kind == "cover" && pendingNames.contains (n.word 1))).map Node.line).getD
         ((m.annotations.head?.map Node.line).getD 1)
-      throw s!"inconclusive: symbolic path budget exceeded at line {atLine}, depth {p.events.length} (must be < 16), {paths} prefixes + {steps.length} candidates (limit 2000)\n  prefix {p.events}"
+      let recent := p.events.drop (p.events.length - 12)
+      let label := if recent.length < p.events.length then "last 12 events" else "prefix"
+      throw s!"inconclusive: line {atLine}: {reason} at depth {p.events.length}\n  {label} {recent}"
     let targets := probes m searchPolicy ps
     let checks := ps.flatMap (safety m searchPolicy)
     let queries := (steps ++ targets ++ checks).toArray
@@ -117,10 +123,17 @@ def explorePaths {M : Type → Type} [Monad M] [MonadExcept String M]
   for t in need do throw s!"unreachable progress source {t}"
   return (paths, evidence, rounds)
 
+-- Repeated Z3 startup dominates a concrete queue or counter. The
+-- certificate still has to discharge every query, including these.
+def solveHistory (qs : Array Query) : IO (Array Finding) := do
+  if qs.all (fun q => ground q.formula) then
+    return qs.map fun q => ⟨q,q.formula.holds [],[]⟩
+  solve qs
+
 def checkPaths (m : Program) (xs : List Exchange)
     (detail : Path → Assignment → String := fun _ _ => "") : IO (Nat × Array Finding) := do
   let pol ← IO.ofExcept (historyPolicy m xs)
-  let action : ExceptT String IO _ := explorePaths (fun qs => liftM (solve qs)) m pol detail
+  let action : ExceptT String IO _ := explorePaths (fun qs => liftM (solveHistory qs)) m pol detail
   let (n,fs,_) ← IO.ofExcept (← action.run)
   return (n,fs)
 

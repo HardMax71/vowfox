@@ -35,16 +35,56 @@ Keep names unique within each group of types, ports, states and properties. Cont
 | --- | --- |
 | `key Account` | Copy an identity or test whether two identities are equal. Examples can use a quoted key such as `"customer-42"`. |
 | `type Cents = Int[1..50000]` | Whole amounts from 1 through 50,000 inclusive. Both bounds must be nonnegative and below \(2^{31}\). |
+| `type Price = decimal[0.01..999.99]` | Exact prices with two fractional digits. Both bounds need the same scale. The upper bound in minor units must be below \(2^{31}\). |
+| `type Tier = Regular | Express` | Choose one label. Labels must be unique across choice types. |
+| `type Choice = optional[Score]` | Hold one score or leave it absent. |
+| `type Entries = sequence[Score,2]` | Keep at most two scores in order. Duplicates are allowed. |
+| `allowed: Bool` | Store a flag. Use `true` or `false` in an example and `when state.allowed` in a rule. |
 | `type Voters = set[Person,2]` | Save up to two distinct keys of type `Person` in a state. |
 | `instant Time` | Milliseconds since the Unix epoch, from 0 through \(2^{63}-1\). Copy and compare values such as `9000ms`. |
 
 A price and a count can have the same bounds and still be different types. Give them different names. Two processes that need the same type can import it from a [library](../examples/dispatch/types.vow). An alias keeps the original type's identity. Keep the library and the importing modules in the same directory and import the types used in selected message fields.
 
+A Boolean field accepts a predicate such as `allowed = not event.blocked`. Keep Boolean field and binding names distinct from names used for other types in the same process. In a process with flags the compiler reserves `FoxBoolean`. The generated library and recovered rules use that type with 0 for false and 1 for true.
+
 Vowfox uses exact integer arithmetic. Use `+`, `-` and multiplication by a nonnegative integer literal. The result must fit the declared range when you save or emit it. An intermediate result can lie outside that range. Write `0` or digits with no leading zero.
 
-Read expressions in this order, starting with the strongest binding. Parentheses and field access come first, then multiplication, addition and subtraction, one comparison, `not`, `and`, `or` and `implies`. Subtraction groups to the left and implication to the right. Comparisons are `==`, `!=`, `<`, `<=`, `>` and `>=`. At least one operand must establish a type. Only numbers and instants have an order.
+Read expressions in this order, starting with the strongest binding. Parentheses and field access come first, then multiplication, addition and subtraction, one comparison, `not`, `and`, `or` and `implies`. Subtraction groups to the left and implication to the right. Comparisons are `==`, `!=`, `<`, `<=`, `>` and `>=`. Only numbers and instants have an order. Compare an instant literal with a typed field.
 
 To choose a value inside a rule, write `(if state.count == 0 then event.first else event.second)`. Both arms must have compatible value types.
+
+## How does a shop choose a shipping lane?
+
+The [pricing policy](../examples/rates/before.vow) sends express orders and orders worth at least 100.00 to the priority lane.
+
+```fox
+policy route(tier: Tier, price: Price) -> Lane {
+  when tier == Express or price >= 100.00 -> Priority
+  else -> Standard
+}
+```
+
+Call it with `route(tier, price)`. A policy reads its parameters and can call an earlier policy. The first true condition wins. Supply an `else` result or use `match` with exactly one arm for every label. The [membership example](../examples/membership.vow) uses `match` in both a policy and a handler. In a contract covering several routes, narrow the premise with `state is Account and event is Desk.Leave`.
+
+Use `100.00` for a two-place price. Fox rejects `100` and `100.0` in that position. Use separate types for different currencies. Two amounts with the same scale can still have different types. Currency conversion and rounding need an explicit business rule outside this arithmetic.
+
+## Which item comes next?
+
+The [queue](../examples/queue.vow) holds two scores. An empty queue refuses a pop. Otherwise the process saves the first score and removes it from the queue.
+
+```fox
+    on Input.Pop {
+      when size(state.queue) > 0 ->
+        Ready(queue = tail(state.queue), selected = some(atOr(state.queue, 0, 0)))
+      else -> reject Empty
+    }
+```
+
+Use `items(4, 7)` or `empty(0)` to start a sequence. Guard `append(state.queue, n)` against a full queue and `tail(state.queue)` against an empty one. The range check catches a missing guard. `atOr(state.queue, 0, 0)` reads slot zero and falls back to zero if the queue is empty. The index must be a literal below the declared capacity.
+
+An optional field accepts `some(n)` or `none(0)`. Test it with `present(state.selected)` or read `valueOr(state.selected, 0)`. The argument of `none` or `empty` fills unused storage. It must fit the element type.
+
+Use an integer, decimal, choice, instant or key element type. Sequences have a capacity from 1 to 16. Optional values and sequences can appear in messages and states. Use qualified names such as `event.queue`, `state.queue` and `next.queue` and give each field name the same type everywhere. Reserve the generated names `queueCount`, `queueItem1` and `queueItem2`. Exact record checks include unused slots. Use `ensuring` with the accessors to check only occupied slots.
 
 ## Can one reviewer vote twice?
 
@@ -64,7 +104,7 @@ A set holds between zero and its declared capacity, from 1 to 16. Use a key type
 
 Use `contains` to test membership and `size` to count members. Inserting a present key or removing an absent one leaves membership unchanged. Handle a full set before admitting a new key. The [invoice process](../examples/billing.vow) refuses a third invoice and accepts two equal amounts with different IDs. Removing that capacity check gives a counterexample.
 
-The [expansion](../Fox/Decision/Sets.lean) gives each set a count, numbered key fields and a uniqueness invariant over the occupied slots. For `votes`, reserve `votesCount`, `votesKey1` and `votesKey2`. Local checks reason about symbolic IDs. Recovery and exact record comparisons use the expanded fields in storage order, including padding. To specify just membership, use `ensuring contains(next.votes, event.who)`.
+The [expansion](../Fox/Decision/Collections.lean) gives each set a count, numbered key fields and a uniqueness invariant over the occupied slots. For `votes`, reserve `votesCount`, `votesKey1` and `votesKey2`. Local checks reason about symbolic IDs. Recovery and exact record comparisons use the expanded fields in storage order, including padding. To specify just membership, use `ensuring contains(next.votes, event.who)`.
 
 ## Decide which rule applies
 
@@ -281,12 +321,55 @@ flow Dispatch {
 
 One purchase can put an order on the bench. Can a second purchase do the same before the first parcel leaves? Change the capacity to two and run `./vow check examples/dispatch/flow.vow`. The last assertion fails. Read the two purchases in the report.
 
-Each alias has its own record. A link delivers matching fields to the next participant in the same case. Internal requests run in order before the batch completes. Unlinked requests leave the flow as work. `accept` admits every supported typed payload. An `offer` fixes a specific payload. Use `avoid` for a forbidden combination of stages and `capacity` for a shared limit.
+Each alias has its own record. A link delivers matching fields to the next participant in the same case. Internal requests run in order before the batch completes. Unlinked requests leave the flow as work. `accept` admits every supported typed payload. An `offer` fixes a specific payload.
+
+Use `avoid` to forbid a combination of stages within one case. A `capacity` counts all matching participants across all cases at the end of a batch. If an ordinary request would exceed the limit, the host refuses the whole batch. If a timer would exceed it, verification fails. The timer has to run.
 
 An assertion starts with one fresh case unless you specify a population. `possible` needs a path to the condition. `always` requires it throughout every path. Read [how flow assertions are checked](verification.md#what-does-a-flow-check-cover) before interpreting `eventually`.
 
+### Which tickets share an agent?
+
+In [Shared](../examples/shared.vow), each case has two participants, A and B. Both use the same retry rules. A single limit covers both participants in every case.
+
+```fox
+  capacity Agent 1 when A.Trying | B.Trying
+
+  offer A.Customer.Ask(ticket = "a")
+  offer B.Customer.Ask(ticket = "b")
+
+  check 2 cases always(not (A.Trying[1] and B.Trying[2]))
+  check 2 cases possible(A.Queued[1] and B.Trying[2])
+```
+
+In `B.Trying[2]`, B names the participant and `[2]` selects the second case. Indices start at one. Both offers are available in either case. The first check asks whether the two named participants can ever hold the agent together. The second asks whether B can hold it while A waits for a person.
+
+The flow offers no answers or failure reports from the agent. Only a timeout can move A into the human queue here. See [what changes when the agent reports a failure](verification.md#what-if-many-cases-share-an-agent).
+
+### Can someone change a decision?
+
+Declare the edits that a person can make during the flow. In [Reservations](../examples/reservations.vow) a planner can undo a reservation until publication. The budget can always be published. Someone who keeps reserving and undoing can leave the plan in draft forever.
+
+```fox
+  accept Plan.Owner.Publish
+  accept Plan.undo
+
+  check always(possible(finished))
+  check EG(not finished)
+```
+
+In [Recount](../examples/recount.vow) a print job starts with four copies. The press reports two left, then tries to finish with three left. Only a correction can make those numbers agree.
+
+```fox
+  offer Run.correct(1)
+  accept Run.reverse
+```
+
+The correction replaces the amount on one live receipt with one copy. Try removing that line and run `./vow check examples/recount.vow`. The job can no longer finish. Reversing the original count leaves four copies outstanding.
+
+Use `accept Run.amend` for any new total in the declared range, or `offer Run.amend(5)` for a particular total. Similarly, `accept Run.correct` tries every replacement amount for each live receipt. A journal names the actor allowed to make each edit. The flow considers only the edits you expose.
+
 ## What can I use in this alpha?
 
-The [grammar](../spec/Fox.g4) also accepts proposed syntax. You can parse the [pricing files](../examples/rates/before.vow) and [migration](../examples/rates/upgrade.vow). Checking policies, choice matching, tag tests, Boolean data fields, decimals, optional values, sequences and changes to stored payloads is outside this alpha. For a live state rename, use the [migration check](verification.md#rename-a-live-state).
+The [grammar](../spec/Fox.g4) describes the syntax. Collections cannot be nested, fixed or passed as policy parameters. Public message shapes must stay stable during a [state or field rename](verification.md#rename-a-live-state).
 
 The [compiler guide](verification.md#generate-and-recover-a-decision) lists the restrictions on code generation.

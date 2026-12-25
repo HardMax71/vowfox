@@ -43,7 +43,7 @@ lake exe vow prove --out /tmp/refund examples/refund.vow
 lake env lean /tmp/refund/Shop_Returns.lean
 ```
 
-To work on the compiler, run `lake test`. The suite checks the examples, changes rules to reproduce mistakes and asks Lean to reject altered proofs.
+`lake test` checks the examples, reproduces rule mistakes and asks Lean to reject altered proofs. It also checks replay and delivery retries with in-memory inputs.
 
 ## Run a check
 
@@ -61,6 +61,7 @@ From a [source checkout](#build-from-source), use `lake exe vow` in place of `./
 | `parse` | The file follows the grammar. You can parse a library or a proposed language feature. |
 | `check` | The declarations, rules, contracts and supplied examples passed their checks. Vowfox also explored the required histories or flow. |
 | `prove` | Lean checked a certificate for the supplied files and the obligations derived from them. |
+| `verify` | The saved certificate and any companion libraries match a fresh proof of the current inputs. |
 | `replay` | The mapped observations agree on every included case. Check how many were excluded. |
 | `migrate` | Two checked processes differ only by the specified state renames. |
 | `generate` | Vowfox recovered the rules from the generated library and Lean checked the library's decisions. |
@@ -68,7 +69,7 @@ From a [source checkout](#build-from-source), use `lake exe vow` in place of `./
 
 Give `check` and `prove` one or more process or flow files. Keep each file's dependencies in the same directory. With `--out`, the compiler keeps a review, the queries for Z3 and, for `prove`, the Lean certificate. Without it, the proof is checked in a temporary directory.
 
-Add `--verbose` to `check` or `prove` to see the solver counts and how many event sequences the compiler explored. For flows, it lists the external inputs and the number of reachable configurations for each case count.
+Add `--verbose` to `check` or `prove` to see the solver counts and how many event sequences the compiler explored. For flows, it lists the external inputs and the number of reachable configurations or [clock zone control states](#how-do-several-timers-interact). When the compiler can check a large population with a few cases, it also shows [which slots represent which cases](#what-if-many-cases-share-an-agent).
 
 ```sh
 ./vow check --verbose examples/refund.vow
@@ -83,7 +84,15 @@ z3 /tmp/shop/Shop_Returns.smt2
 lake env lean /tmp/shop/Shop_Returns.lean
 ```
 
-The first command asks Z3 the individual questions again. A satisfying assignment is good news when a rule needs an example and bad news when the question asks whether a contract can fail. The second command rechecks the proof against the source saved in the certificate. Run `prove` again to check an edited source file.
+The first command asks Z3 the individual questions again. A satisfying assignment is good news when a rule needs an example and bad news when the question asks whether a contract can fail. The second command rechecks the proof against the source saved in the certificate. To compare that snapshot with the files on disk, run the following command.
+
+```sh
+./vow verify examples/refund.vow /tmp/shop/Shop_Returns.lean
+```
+
+`verify` rebuilds the proof in a temporary directory, runs Lean on the new files and compares the saved Lean files byte for byte. It never runs the file you supply. A change to a comment, an imported file, a participant or the compiler's output can require a new certificate. Use the same toolchain for both runs.
+
+When you use `--out`, Vowfox tracks the files it published for that input in a hidden `.vow-*` index. A new check or proof clears the previous report and evidence for the same path before reading the input. A failed generation clears its earlier application pair. Use separate directories for independent runs that share module names. Keep the index with the files.
 
 ## Read the result
 
@@ -154,6 +163,12 @@ Each row lists the prior record, input, condition, decision, requests in order, 
 
 One pair of state and event can have both partial and missing inputs. The report gives examples of each gap. `contracts complete` makes gaps fail the check. The proof covers the obligations the process declares. Optional coverage probes in the report can expose gaps even when the file passes.
 
+### Can the process reach this rule?
+
+A route can have an exact contract even when nothing leads into its stage. The [reachability check](../Fox/Check/Reachability.lean) starts at `fresh` and follows enabled commits. It warns about unreachable states, explicit branches and named step contracts. With `--verbose` you can also see reachable stages without outgoing commits. A completed order often belongs on that list.
+
+The search stops after 2,000 probes or when a [symbolic expression grows too large](#will-a-customer-get-an-answer). Disconnected stages can still be ruled out. When the search runs out of room or may need journal adjustments, unresolved cases get an inconclusive warning. These diagnostics leave the exit status unchanged. Add a [cover](language.md#can-this-case-happen) and run `prove` to require a witness in the certificate.
+
 ### Exit status
 
 | Exit status | Meaning |
@@ -176,7 +191,7 @@ The [shipping process](../examples/replay/orders.vow) requests one shipment per 
 
 The first command exits with status 1. Order O1 repeats the same delivery. Order O2 has a new delivery ID and the process refuses it. Replay groups the first disagreement in each case by stage, port and outcome, with a shortest observed prefix for each group. The output file contains only distinct matching examples. Choose a new directory for another run.
 
-Supply one JSON object per line. Give each case a unique `key` and an `events` array in time order. Each event needs a `name`, a nonnegative `atMs` and the port's named `fields` if any. Use strings for keys and integers for amounts and instants. An optional positive `weight` counts equivalent cases. The [loan](../examples/replay/loans.jsonl) and [invoice](../examples/replay/invoices.jsonl) fixtures use aggregate counts, synthetic keys and relative times.
+Supply one JSON object per line. Give each case a unique `key` and an `events` array in time order. Each event needs a `name`, a nonnegative `atMs` and the port's named `fields` if any. Use strings for keys and choice labels, JSON booleans for flags, and integers for whole amounts and instants. Supply a decimal with the declared number of fractional digits. A pricing input can use `{"price":100.00,"tier":"Regular"}`. Keep that precision when exporting JSON. An optional positive `weight` counts equivalent cases. The [loan](../examples/replay/loans.jsonl) and [invoice](../examples/replay/invoices.jsonl) fixtures use aggregate counts, synthetic keys and relative times.
 
 In the map, give each label a port. Use `wake` for a timer observation. The optional `expect` is `commit` by default, a destination state, `reject Reason`, or `idle` for a wake. Choose `ties` as `ordered` to trust the supplied order or `exclude` to skip tied cases. Choose `missing` as `error` or `exclude` for incomplete, unmapped or out-of-order observations. Exclusions have separate counts and reasons. If no case can be compared the result is inconclusive.
 
@@ -188,7 +203,13 @@ The host owns one durable record per case key. Set `caseField` to a fixed key su
 ./vow migrate examples/upgrade/before.vow examples/upgrade/map.vow examples/upgrade/after.vow
 ```
 
-The [map](../examples/upgrade/map.vow) changes `Waiting` to `Submitted`. Omitted states keep their names. Both processes must pass their checks. After resolving imports, the declarations, fields, rules, deadlines and annotations must match under a one-to-one rename. Changes to ports or payloads need a separate migration.
+The [map](../examples/upgrade/map.vow) changes `Waiting` to `Submitted`. Omitted states keep their names. Both processes must pass their checks. After resolving imports, the declarations, fields, rules, deadlines and annotations must match under a one-to-one rename. A field can change names if its value, type and position stay the same.
+
+```sh
+./vow migrate examples/rates/before.vow examples/rates/upgrade.vow examples/rates/after.vow
+```
+
+The [pricing map](../examples/rates/upgrade.vow) renames `Priced(lane, price)` to `Quoted(service = lane, price)`. An explicit payload map copies every field once in declaration order. Rename shared fields consistently across states. The checker rejects a change to the threshold, choice order, price scale or public message shape.
 
 Apply the reported rename to the current record and saved records together. Preserve the entry time, attempt IDs, delivery IDs, pending work and journal receipts. Do not replay an opening request. The [Lean transport](../Fox/Migration.lean) proves that an inverse rename restores the saved data. The command checks compatibility and leaves storage untouched.
 
@@ -208,7 +229,13 @@ For cycles the checker looks for a common fair event throughout a group of stage
 
 Undo can increase a counter. The proof for edited histories therefore uses a separate argument. It allows valid adjustments within a stage and restoration across reversible decisions. Neither operation retracts work already requested. This covers more changes than a real stack or journal permits. The checker can return inconclusive when it needs a tighter description. Covers and progress sources still need a witness without edits.
 
-When a cover needs a witness, the search can keep one path per identical symbolic state and condition at the same depth. Exhaustive checks retain the different histories. The alternative search stops at depth 16 or a budget of 2,000 prefixes and candidates. It can compare several actual attempt keys. The inductive uniqueness check currently requires at most one send of the exchange per case.
+A cover needs one witness. If a counter starts at zero and the only way to close a case is to count up to 85, the checker can follow all 85 increments. It evaluates each known sum as it goes. At a given depth the checker can keep one copy of each identical symbolic record and condition.
+
+Suppose the opening amount is zero or one and each step doubles it. After thirteen steps the amount is \(8192x\), where \(x\) is the opening amount. The checker stores the multiplier once. A step that can only leave the record unchanged still counts as a witness to that decision. Repeating it opens no new choices, so the search can stop following the zero branch.
+
+For a conditional update such as `n + (if n == 0 then 1 else n)`, copying the previous expression into each occurrence of `n` can triple its size at every step. The witness search gives large saved values a name and adds an equation defining each one. [Lean checks](../Fox/History/Model.lean) that a satisfying assignment reconstructs the same record.
+
+Checks that count work across all histories keep repeated visits. The search allows 2,000 prefixes and candidates. A path condition or saved field can grow to 4,096 expression nodes. The equations count towards this limit. Running out of either budget gives an inconclusive result. Direct search can compare several actual attempt keys. The inductive uniqueness check currently requires at most one send of the exchange per case.
 
 ## What does a flow check cover?
 
@@ -217,9 +244,11 @@ When a cover needs a witness, the search can keep one path per identical symboli
 lake env lean /tmp/shipping/Dispatch-Flow.lean
 ```
 
-Open `/tmp/shipping/Dispatch-Flow.review.md`. The [dispatch flow](../examples/dispatch/flow.vow) has separate checks for one and two cases. Each row describes a reachable arrangement of the participants, a shortest way to get there and the possible next steps. A two-case check makes no claim about three cases.
+Open `/tmp/shipping/Dispatch-Flow.review.md`. The [dispatch flow](../examples/dispatch/flow.vow) has separate checks for one and two cases. Each row describes a reachable arrangement of the participants, a shortest way to get there and the possible next steps. A two-case check covers two cases. [Declare the population you need](#what-if-many-cases-share-an-agent) even when the compiler can use a smaller search.
 
-One successful batch is one step. The host processes internal deliveries in order. A refused internal delivery or a forbidden arrangement fails the check. Exceeding capacity blocks a batch. A blocked expiry is an error. When several timers are due, the earliest takes priority and declaration order breaks ties. A successful expiry remains visible even if the following ordinary input is refused.
+One successful batch is one step. The host processes internal deliveries in order. A refused internal delivery or a forbidden arrangement fails the check. Exceeding capacity blocks a batch. A blocked expiry is an error.
+
+Only the selected case's clocks advance. Within that case, the earliest overdue timer takes priority and declaration order breaks ties. The scheduler drains pending expiries before accepting new work in any case. A successful expiry remains visible even if the following ordinary input is refused.
 
 A refused external event, a blocked attempt and an idle wake-up add no step. A successful decision that saves the same state does. With no successor the last arrangement repeats indefinitely. An unfinished arrangement with no successor is a deadlock. Flow assertions assume no fairness.
 
@@ -234,19 +263,108 @@ A refused external event, a blocked attempt and an idle wake-up add no step. A s
 
 Use `Pack.Waiting[2]` to select the second case. `finished` covers the population and `finished[2]` covers one case. A participant can finish only where no ordinary commit, timer, commitment or exchange remains pending.
 
-The search has limits of 64 cases, 2,000 configurations, 100,000 batch attempts per graph, 256 deliveries per batch, 2,048 payload combinations per accepted endpoint and a 2,048 ms sampling horizon for multiple clocks. A single five-minute timer needs only the current and expiry samples. A timed role with no input, offer or incoming link cannot start and does not count towards this limit. Two independently driven clocks still require sampling their relative ages. An unrestricted instant input exceeds the payload budget. An `offer` fixes a payload and narrows the claim. Participants with private undo stacks or journals cannot yet join a flow.
+After applying the [case cutoff](semantics.md#how-many-cases-does-a-check-need), the graph search allows 64 cases, 2,000 configurations, 100,000 batch attempts per graph and 256 deliveries per batch. If the checker exhausts the available searches, the result is inconclusive.
 
-To distinguish search limits from proof time, consider a single accepted amount that the process saves in its final state. A range of 1 through 315 gives 316 configurations and 99,540 attempts. One more value gives 100,172 attempts, above the search limit. Extending a solver timeout cannot change this result.
+Each accepted endpoint has a budget of 2,048 distinct payloads per configuration. For keys, what matters is which values are equal. With no saved keys or fixed offers, five key fields have 52 possible equality patterns. Eight have 4,140 and exceed the budget. The checker keeps every numeric value in range. An unrestricted instant also exceeds the budget. An `offer` fixes a payload and narrows the claim.
 
-The [successor check](../Fox/Flow/Host.lean) can rule out all inputs to a finished participant together. Lean still checks each possible opening. The [graph checker](../Fox/Flow/Graph.lean) compares destinations in traversal order when possible. If several inputs reach the same destination, it checks membership in both directions.
+[Flow edits](language.md#can-someone-change-a-decision) are separate steps. Each participant keeps its own undo stack, up to 256 saved records. A reversible commit saves the previous record and an irreversible commit clears the stack. The checker refuses to mark a stage as finished while an exposed undo is available.
+
+For journals, the [participant](../Fox/Flow/Participant.lean) keeps the amounts on live receipts in order. Receipt 1 is the newest live receipt in that revision. Equal amounts still have separate positions. The graph considers fresh, authorized submissions at the current revision. The host must map positions to actual receipt IDs and authenticate the actor. To check IDs, revisions and retries in an actual log, use `Audit.replayJournal`.
+
+Consider two participants. The first can save any amount from 1 through 316 and finish. The second can accept one fixed offer and finish. Either can go first. There are 634 configurations, including the fresh case. Once the first participant finishes, the [successor check](../Fox/Flow/Host.lean) rules out all 316 further inputs to it together, even while the second participant is still active. The host can still receive and refuse those inputs.
+
+The [graph checker](../Fox/Flow/Graph.lean) compares destinations in traversal order when possible. If several inputs reach the same destination, it checks membership in both directions.
+
+### How do several timers interact?
+
+Three customers ask for help. Can the first ticket go to a person while the other two still wait for AI? Run the [three reviews](../examples/reviews.vow) with [Support.Triage](../examples/support.vow) in the same directory.
+
+```sh
+./vow check --verbose examples/reviews.vow
+./vow prove --out /tmp/reviews examples/reviews.vow
+./vow verify examples/reviews.vow /tmp/reviews/Reviews-Flow.lean
+```
+
+The answer is yes. Start A, wait one second, then start B and C. At 300,001 ms after A started, A is overdue. B and C have each waited 299,001 ms. The example admits only incoming questions, so it makes no claim that anyone will answer.
+
+The second assertion asks whether A in case 1 can wait for a person while B in case 2 waits for AI. The cases share no capacity, so Vowfox builds one table of 71 control states and reuses it for both cases. Listing every pair would take 5,041 rows. Try changing both the case count and B's index to 1000000. Only two cases appear in the assertion, so the same 71 rows suffice.
+
+A single five-minute timer needs two samples, now and the first millisecond after the deadline. In [Parallel](../examples/parallel.vow), two AI reviews can start independently. Suppose the first timer will expire in \(d\) milliseconds and a new one would run for \(p\) milliseconds. Starting the second timer at \(d-p\) makes them tie. Starting it one millisecond later changes their order. The [clock proof](../Fox/Flow/Reduction.lean) checks that the samples preserve these comparisons for every possible delay.
+
+This reduction covers two participants whose timers start only on leaving the fresh state. Staying in the same stage keeps its age.
+
+The graph search can need every millisecond when three or more participants have timers, or when one of two participants can restart a timer. If it exceeds the 2,048 ms sampling limit, the configuration limit or the attempt limit, Vowfox tries [clock zones](semantics.md#clock-zones) for eligible flows. The ordinary commands select the method automatically.
+
+### What if many cases share an agent?
+
+[Shared](../examples/shared.vow) offers two customer questions to the [retry process](../examples/retry.vow). Only one participant can use the agent at a time. Start A in case 1. After 300,001 ms, A enters the human queue and frees the agent. B in case 2 can now start.
+
+```sh
+./vow check --verbose examples/shared.vow
+```
+
+The [two checks](language.md#which-tickets-share-an-agent) rule out overlapping drafts for the named pair and show that a handoff is possible. A busy agent refuses a new request. The caller must try again. Nothing here guarantees that B gets the next turn.
+
+Try the same checks for cases 1,000,000 and 2. Run these commands from a [source checkout](#build-from-source). They put the modified flow and its dependency in a temporary directory.
+
+```sh
+work=$(mktemp -d)
+cp examples/retry.vow "$work/"
+sed 's/2 cases/1000000 cases/g; s/\[1\]/[1000000]/g' examples/shared.vow > "$work/shared.vow"
+lake exe vow check --verbose "$work/shared.vow"
+```
+
+The last two lines show how the compiler checked the file.
+
+```text
+  1000000 cases checked with 2 slots ([1] = case 1000000, [2] = case 2)
+  2 cases, clock zones over 48 control states
+```
+
+Slot 1 represents case 1,000,000. Slot 2 represents case 2. Each of the 48 rows stores participant records, undo stacks and journal credits. A row can cover many clock ages. Some rows may be unreachable. The checker verifies that a failure is reachable before reporting it. Symbolic reviews omit shortest paths.
+
+To check the proof, continue in the same shell.
+
+```sh
+lake exe vow prove --out "$work/proof" "$work/shared.vow"
+lake exe vow verify "$work/shared.vow" "$work/proof/Shared-Flow.lean"
+```
+
+Open `Shared-Flow.review.md` in the proof directory. Each assertion lists its original indices and the slots used to check it. In `Shared-Flow.lean`, `searchClaims` contains the smaller questions. Lean proves `hostVerified` and `batchesTotal` for the population in the original `claims`. The [cutoff proof](semantics.md#how-many-cases-does-a-check-need) explains why two slots suffice. A generated application still creates the full population when you call `start 1000000`.
+
+Now insert `offer A.Agent.Failed(ticket = "a", attempt = 1)` after the two offers. Run `check` again. A can enter backoff, another case can take the agent, and A's retry timer can expire while the agent is busy. The checker reports `capacity blocks expiry`. A blocked timer anywhere in the population fails the flow, even if the assertions mention other tickets.
+
+### Why did the flow check stop?
+
+Start with the message and the [exit status](#exit-status). A failed assertion or a blocked expiry gives status 1. An exhausted search gives status 3 and leaves the question open.
+
+| Question or change | What the compiler checks |
+| --- | --- |
+| `possible(A.Queued[3] and B.Trying[2] and A.Queued[1000000])` in Shared | Three named cases need three slots. This search uses 256 control states. |
+| `always(not finished[2])` in Shared | One case is named. Two slots let the checker also look for a blocked expiry. |
+| `possible(finished)` in Shared | Fails. Only questions are offered, so neither participant can reach a finish. The checker uses two slots to cover expiry errors. |
+| `possible(deadlock)` in Reviews | One independent case can get stuck waiting for a human. The same can happen in every case. |
+| `always(not deadlock)` in Shared | A resource held by another case can prevent a step. This question still needs the full population. |
+| `possible(A.Trying[1000000] and possible(B.Trying[2]))` | Both steps need a witness on a path. Two slots suffice. |
+| `EX(A.Trying[1000000])` | An unnamed case could act first. The checker reserves one slot for it. |
+| `always(A.Trying[2] implies possible(A.Queued[2]))` in Shared | The shared agent and timers can block a continuation. This question keeps the full population. |
+| `AG(Pack.Waiting[2] implies EF(Pack.Ready[2]))` in Dispatch after removing the bench limit | Without timers or shared resources, other cases cannot block this one. One slot suffices. |
+
+The placement of `and` matters. With `possible(P) and possible(Q)`, each part can use its own path. The checker keeps the indices from both parts. Write two separate `check` lines to give each part its own cutoff. Use `possible(P and Q)` when both conditions must hold at the same time.
+
+In [Dispatch](../examples/dispatch/flow.vow), replace the checks with `check 1000000 cases possible(Pack.Waiting[1000000])`. Try six benches, then 64. Both runs explore one slot and three configurations. Dispatch has no timers. In a timed flow the checker also needs room for a blocked expiry, so a large capacity can still exhaust the budget. See the [bound and its proof](semantics.md#how-many-cases-does-a-check-need).
+
+With overlapping timers, the checker can also use [clock zones](semantics.md#clock-zones). When it needs the full population, [symmetry reduction](semantics.md#shared-capacity-and-symmetry) can still combine rows that differ only by a swap of unnamed cases and their timers.
+
+Both graphs and clock zones allow up to 64 cases per search after the cutoff. A clock table allows 100,000 candidate decisions and 100,001 rows including the initial state. Identical records within one row share the cost of a decision. Each fixed point can take up to 64 rounds, with one zone per row plus 4,096 extra zones across the table. Independent cases share a one-case table and allow 4,096 [products of case sets](semantics.md#independent-cases). The 64-case limit counts the slots left after reduction.
 
 ## Generate and recover a decision
 
-Use a self-contained process without imports, undo or a journal. The generated library is a pure Lean function. Your application looks up the current record and supplies the next event.
+The compiler generates a Lean library and a companion proof. Keep imported libraries next to the process. Recovery expands the selected declarations under their local names. The recovered file uses integer minor units, zero-based choice labels, inlined policies and expanded collection fields. Comments retain the original scale, label order and policy definitions. Use `--against` to check those declarations against the original source.
 
 ```sh
 ./vow generate --out /tmp/shop examples/refund.vow
-lake env lean /tmp/shop/App_Shop_Returns.proof.lean
+./vow verify examples/refund.vow /tmp/shop/App_Shop_Returns.proof.lean
 ./vow extract --against examples/refund.vow /tmp/shop/App_Shop_Returns.lean > /tmp/Recovered.vow
 ./vow check /tmp/Recovered.vow
 ```
@@ -276,15 +394,57 @@ example : runTimed (.S_WaitingForAI 1) 300001 (some (.E_Agent_Confident 2)) =
 
 Persist the ordered results together. A late refusal leaves the earlier escalation in effect. Keep the entry time on a same-stage update. A new stage starts at the time of the turn. An invalid input or an injected expiry returns `none`.
 
-The [reader](../Fox/Application/Extract.lean) imports only Lean's standard library. It reads constructors, range tests, matching, guards, answers and work from the executable code. Comments retain declarations such as contracts and examples. Extraction never executes the input file. The [driver](../Fox/Application.lean) checks that the result regenerates the same library. Arbitrary edits and reformatting can invalidate the target format.
+### Save a decision and its work together
 
-Try changing the payment comparison in a copy of the library. `extract` prints the changed rule. With `--against`, it reports the difference. Comparison ignores comments, layout, redundant parentheses and local binding names. It expands shared handlers and names arguments in field order. It retains expression structure, clause order, refusal reasons and every request, including duplicates. Generation checks this round trip for each file.
+Start with `initial`. Call `post store id revision now input` with a delivery ID, the current revision, a monotonic time in milliseconds and `.event e`, `.wake` or `.undo`. The [runtime](../Fox/Application/Runtime.lean) applies a due expiry first. An undo restores the last reversible record. Publication in [Budget](../examples/budget.vow) clears the undo stack.
+
+On success the result contains the answers and the next store. Save the whole store only if the previous revision still matches. Every processed delivery consumes its ID, including an ordinary refusal or an early wake. A retry of that ID returns `Duplicate`. The outbox retains the requests in order, including repeated identical requests. The theorem `Runtime.posts_sound` proves that this order survives any number of turns and that a processed ID stays blocked after later posts. Use the case key and position in that list to identify each request. The host must persist the store, schedule wake-ups and handle delivery retries.
+
+[Printing](../examples/printing.vow) uses `postJournal book id revision command`. Begin with an empty `Journal.Book`. An ordinary command carries a record with its fields in declaration order. Adjustments supply the operation, actor, receipt and amount. Authenticate the actor before submission. Only accepted journal entries advance the revision. Save the returned book and any work together.
+
+To replay a process, pass the ordered list of `Runtime.Command` values to `Runtime.replay machine initial`. The result includes the final store and the requests from each turn. Use `Delivery.requests encode batches` to number those requests and [compare the receiver's receipts](semantics.md#delivery-after-a-crash) with the replay. Use the same payload encoding as the sender.
+
+If several requests were in flight, call `Delivery.resume model key encode save update start batches ack sent rows`. The sender supplies the numbers acknowledged and sent. The receiver supplies its ordered receipts. On success, persist the restored inbox and acknowledgement count together, then send the pending requests in order. Use `Delivery.identify model key` to recover each request ID.
+
+`Runtime.nextWake machine store` gives the first millisecond when the timer is overdue. For journals and flows, [`Audit.replayJournal` and `Audit.replayFlow`](../Fox/Application/Audit.lean) check the commands supplied by the host.
+
+### Generate a flow
+
+```sh
+./vow generate --out /tmp/dispatch examples/dispatch/flow.vow
+./vow verify examples/dispatch/flow.vow /tmp/dispatch/App_Dispatch_Flow.proof.lean
+./vow extract --against examples/dispatch/flow.vow /tmp/dispatch/App_Dispatch_Flow.lean
+```
+
+For a large flow, call `startIndexed n` with a population size declared in the file. The result is `some state` for a supported size. The application creates all \(n\) cases even when the proof used two slots.
+
+1. Call `state.availableAt i dt`. Case indices start at zero in the host, so Fox case 2 is index 1. The elapsed time \(dt\) is in milliseconds. If a case already has overdue work, only its expiry at zero delay is available.
+2. Pick an attempt and call `state.dispatch attempt`. The [runtime](../Fox/Flow/Runtime.lean) validates its index, saved fields, clocks and input.
+3. On `.ok (some commit)`, keep `commit.state` and deliver `commit.work` in order. A refusal or an ordinary request blocked by capacity returns `.ok none`. Keep the old state in that case. An invalid attempt or a blocked expiry returns an error.
+
+One batch changes one case. The runtime subtracts that case's previous resource use, adds its new use and checks whether it has another expiry pending. This avoids scanning all other cases. Keeping old versions of the array alive can still cause a copy on update. Lean proves that `Runtime.availableAt_eq` and `Runtime.dispatch_eq` preserve the [host's](../Fox/Flow/Host.lean) choices and results, including errors.
+
+For small examples, `start n` returns the population array directly. Use `Fox.Flow.Host.availableAt boundModel population i dt` and `dispatch population attempt`. These calls scan for overdue cases and [count resource holders](../Fox/Flow/Batch.lean) on demand. Calling `available population` lists candidates for every case and sampled delay, which can include every millisecond up to a deadline.
+
+Keep the participant certificates alongside the flow proof. Extraction prints the flow file and `--against` compares the participants and their imports as well.
+
+### Compare recovered rules
+
+For a single process, the [reader](../Fox/Application/Extract.lean) imports only Lean's standard library. It reads constructors, range tests, matching, guards, answers and work from the executable code. Comments retain declarations such as contracts and examples. Extraction never executes the input file. The [driver](../Fox/Application.lean) checks that the result regenerates the same library. Arbitrary edits and reformatting can invalidate the target format.
+
+Try changing the payment comparison in a copy of the library. `extract` prints the changed rule. With `--against`, it reports the difference. Comparison ignores comments, layout, redundant parentheses and local binding names. It expands shared handlers and names arguments in field order. It retains expression structure, clause order, refusal reasons and every request, including duplicates. The [roundtrip theorem](../Fox/Application.lean) establishes successful independent recovery of the normalized process whenever generation succeeds. A contract describes intent and can change without altering a handler. Use `--against` to detect such changes, or `verify` for the exact snapshot.
+
+A generated flow library constructs `boundModel` from [typed declarations](../Fox/Flow/Builder.lean). The [independent reader](../Fox/Application/FlowExtract.lean) reads participants, links, restrictions, inputs and `claims` from those declarations. It can recover the flow tokens without any comments. Comments preserve spaces, the author's comments and the exact participant and library files. The [driver](../Fox/Application/Flow.lean) regenerates the module to check the worker definitions and host adapter. The theorem `flow_roundtrip` covers both the reader and the driver.
+
+Try changing `.capacity "Agent" 1` to `.capacity "Agent" 2` in a copy of the Shared library. Plain `extract` prints `capacity Agent 2`. With `--against`, it reports the mismatch. Running `check` on the changed flow finds the overlapping drafts. Use `verify` to check a saved proof against the intended source.
+
+The reader expects the generated Lean format. Regenerate older flow applications that use `fox_flow` before extracting them with this compiler. Standalone proof files still use `fox_flow` to reconstruct the model. An application proof instead checks the library's executable model against the original Fox files.
 
 ## What does Lean prove?
 
 The compiler generates the proof. A person still has to decide whether the contracts describe the right policy.
 
-`check` sends integer constraints to [Z3](../Fox/Check/Solver.lean), then evaluates returned assignments against the actual formulas. It relies on Z3 to rule out violations. Identical formulas in one batch share a solver query. A five-second timeout can therefore affect several named claims. The report lists each one. The saved script and certificate retain every obligation. With `prove`, Lean checks the witnesses and proves the exclusions. A saved certificate needs the matching Vowfox library and Lean toolchain. It needs no running solver.
+`check` evaluates batches of history formulas directly when every value is known. It sends symbolic integer constraints to [Z3](../Fox/Check/Solver.lean), then evaluates returned assignments against the actual formulas. It relies on Z3 to rule out violations. Identical formulas in one batch share a solver query. A five-second timeout can therefore affect several named claims. The report lists each one. The saved script and certificate retain every obligation. With `prove`, Lean checks the witnesses and proves the exclusions. A saved certificate needs the matching Vowfox library and Lean toolchain. It needs no running solver.
 
 Open the saved certificate and look for the theorem you want to check. Process theorems are in the `Generated` namespace. The [certificate generator](../Fox/Certificate/Generate.lean) writes the proof for your file. The links below lead to the general results it uses.
 
@@ -295,8 +455,20 @@ Open the saved certificate and look for the theorem you want to check. Process t
 | `sourceDecision`, `execution` | The separately interpreted handlers agree with the checked decisions. The [interpreter](../Fox/Decision/Replay.lean) returns the answer of the typed program. |
 | `extensionsVerified`, `journalVerified` | [Extension checks](../Fox/ExtensionProof.lean) cover [exchanges](../Fox/Extension/Exchange.lean), [commitments](../Fox/Extension/Commitment.lean) and [journal adjustments](../Fox/Extension/JournalProof.lean). For a journal, replay checks the supplied histories, entry IDs, revisions and accounting. |
 | `historyVerified`, `editsVerified` | [Search](../Fox/History/Soundness.lean) and [induction](../Fox/History/Cycle/Induction.lean) establish covers, request limits, attempt key uniqueness and progress under the stated assumptions. [Edit proofs](../Fox/History/Cycle/Projection.lean) relate accepted posts and restorations to that history model. |
-| `graphExact`, `assertionsVerified`, `hostVerified` | The [flow graph](../Fox/Flow.lean) covers the specified successful batches. The [transfer proof](../Fox/Flow/Transfer.lean) carries the assertions over to the host model for the declared populations. |
-| `delayAgrees`, `timedAgrees` | The timer table matches the source and a [timed turn](../Fox/Timed.lean) processes expiry before a late message. |
+| `batchesTotal`, `hostVerified` | Lean transfers batch safety and the assertion results from `searchClaims` to the [declared populations](semantics.md#how-many-cases-does-a-check-need). |
+| `graphExact`, `assertionsVerified`, `searchVerified` | The [flow graph](../Fox/Flow.lean) covers the specified successful batches. The [transfer proof](../Fox/Flow/Transfer.lean) carries the assertions over to the host model for the explored populations. |
+| `controlsChecked`, `zonesChecked`, `searchVerified` | Lean reconstructs the guards and decisions, checks the assertions and proves that they hold on host paths for each explored population. The proof covers [joint tables](../Fox/Flow/Zone/Bridge.lean), [symmetry reduction](../Fox/Flow/Zone/Orbit.lean) and [independent cases](../Fox/Flow/Zone/Composition.lean). |
+| `batchesChecked`, `searchTotal` | The [batch proof](../Fox/Flow/Zone/Safety.lean) rules out errors on every permitted attempt at every reachable state. A refusal remains a valid result. |
+| `payloadCoverage` | Every valid input has a [representative](../Fox/Flow/Dispatch.lean) that preserves numeric values, fixed keys and all key comparisons with other fields and saved keys. |
+| `delayAgrees`, `timedAgrees`, `storedTimer` | The timer table matches the source and a [timed turn](../Fox/Timed.lean) processes expiry before a late message. |
+| `examplesVerified` | Lean replays every declared example from its specified starting record. |
+| `runEncoded` | Encoding the generated answer gives exactly the result of `decideStep` on the bound program. |
+| `postVerified`, `postJournalVerified` | Process turns preserve reachability, invariants and outbox order. Journal submissions preserve consistency from a consistent book. |
+| `replayVerified` | Replaying an accepted command log from the initial store yields a reachable, valid record, the exact ordered requests and distinct processed IDs. |
+| `deliveryVerified` | After a successful replay and receipt check, the receiver state follows from applying the recorded prefix of the outbox in order. The last acknowledgement may still be in flight. |
+| `resumeVerified` | The recovered receipts and pending requests account for the entire replayed outbox. Retrying a recorded delivery leaves the restored inbox unchanged. |
+| `clockCoverage`, `schedulerExact` | The sampled delays preserve expiry and priority, including ties with a second timer that can start during the wait. |
+| `dispatchStep`, `Host.dispatch_eq` | A successful dispatch is a permitted step. The [host proof](../Fox/Flow/Host.lean) shows that checking the selected attempt gives the same answer as looking it up in the full list. |
 | `acceptsExactly`, `runAgrees` | The emitted library accepts precisely the typed inputs. On every such input its answer agrees with the source, including fields, reasons and ordered work. |
 
 The checks depend on choosing the right files and on the definitions of the grammar, types and binding. A successful proof does not establish that the written rules reflect a real agreement. The host must authenticate sources, order events for each case, persist the record and work together, deliver requests and wake waiting cases. Checking a receipt cannot establish that the bank sent it.
@@ -316,4 +488,4 @@ The first command reports time spent elaborating definitions, executing tactics 
 
 For a process, look for `sourceAccepted` and `checked` in the trace. The first checks the parse trees against the grammar and the bytes verified by `exactInput`. The second checks each state and event pair against the local rules and postconditions.
 
-For a flow, profile the participant certificates and the file ending in `-Flow.lean` separately. In the latter, `graphChecked` verifies the successors and `flowChecked` checks the temporal assertions. A slow proof of either claim can dominate a run even when Z3 answers quickly.
+For a flow, profile the participant certificates and the file ending in `-Flow.lean` separately. In a graph proof, `graphChecked` verifies the successors and `flowChecked` checks the temporal assertions. In a clock zone proof, look for `controlsChecked`, `batchesChecked` and `zonesChecked`. A slow proof of any of these claims can dominate a run even when Z3 answers quickly.

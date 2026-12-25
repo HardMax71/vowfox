@@ -32,9 +32,9 @@ Use sample data in the playground. For private rules, [run Vowfox locally](../..
 
 ## What else can I check?
 
-The [business examples](business-examples.md) cover cases like a late AI answer and a reviewer who votes twice. Each example opens in the playground.
+Try [a late AI answer](business-examples.md#who-answers-when-the-ai-goes-quiet) or [a reviewer who votes twice](business-examples.md#approvals-and-duplicate-requests) in the playground.
 
-Some questions take more than one file. A warehouse has one packing bench. Checking a single order tells you very little about what happens when two orders arrive together. The [dispatch example](../../docs/verification.md#what-does-a-flow-check-cover) lets both orders compete for the bench.
+Some questions need several cases. Can two orders use [one packing bench](../../docs/verification.md#what-does-a-flow-check-cover) at the same time? When a support ticket times out, can [another ticket use the same agent](business-examples.md#who-gets-the-agent-next)? Run these examples locally with the compiler.
 
 You can also compare a proposed rule with past decisions. In the [shipping records](../../docs/verification.md#replay-recorded-work), the store gets two payment notifications for each order. One order has two distinct payment events. The other has a single event delivered twice.
 

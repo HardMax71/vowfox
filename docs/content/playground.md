@@ -11,6 +11,6 @@ Compare `expected` with `found`. The contract requires review, but the rule requ
 
 Reset restores the selected example. You can switch examples without losing edits until you leave the page. In AI and human review, [check who answers after five minutes](../../docs/language.md#who-answers-after-five-minutes).
 
-Preview Lean generates a decision and checks source recovery for a self-contained process without undo or journals. For timed processes, look for `runTimed`. [Run the compiler locally](../../docs/verification.md#generate-and-recover-a-decision) to check the Lean proof.
+Preview Lean generates a decision and checks source recovery for a single process. Look for `post`, `runTimed` or `postJournal`. Use the CLI for imports and flows. [Run the compiler locally](../../docs/verification.md#generate-and-recover-a-decision) to check the Lean proof.
 
 Use sample data only. The first check sends the selected example to the server. After you edit it, Check and Preview Lean send the current file. [Check private rules on your computer](../../docs/verification.md#install-vowfox).

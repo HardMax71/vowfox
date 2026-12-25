@@ -1,0 +1,12 @@
+flow Reviews {
+  use Support.Triage as A finish ReplyRequested
+  use Support.Triage as B finish ReplyRequested
+  use Support.Triage as C finish ReplyRequested
+
+  accept A.Customer.Ask
+  accept B.Customer.Ask
+  accept C.Customer.Ask
+
+  check possible(A.WaitingForHuman and B.WaitingForAI and C.WaitingForAI)
+  check 2 cases possible(A.WaitingForHuman[1] and B.WaitingForAI[2])
+}

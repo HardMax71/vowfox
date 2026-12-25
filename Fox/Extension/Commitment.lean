@@ -14,13 +14,13 @@ structure Deadline where
   occurred : String
   timely : String
   late : String
-  deriving Inhabited
+  deriving Inhabited, Repr, DecidableEq
 
 structure Balance where
   progress : String
   left : String
   total : String
-  deriving Inhabited
+  deriving Inhabited, Repr, DecidableEq
 
 structure Cancellation where
   fromTag : String
@@ -29,7 +29,7 @@ structure Cancellation where
   replacement : String
   receipt : String
   finalTag : String
-  deriving Inhabited
+  deriving Inhabited, Repr, DecidableEq
 
 structure Duty where
   name : String
@@ -42,7 +42,7 @@ structure Duty where
   balance : Option Balance
   deadline : Option Deadline
   cancel : Option Cancellation
-  deriving Inhabited
+  deriving Inhabited, Repr, DecidableEq
 
 namespace Duty
 open Expr

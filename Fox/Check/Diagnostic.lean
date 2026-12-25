@@ -129,20 +129,38 @@ def historyError (src : Source) (m : Program) (msg : String) : String := Id.run 
     return render src s!"error[{decl.kind}]: {why}" decl.line name "" notes
   return formatError src msg
 
-private def expected (c : Claim) (env : Assignment) : String := Id.run do
+-- Solver assignments use minor units and ordinal tags. Present each
+-- field at its declared scale and use the label from its original type.
+def display (m : Program) (tree : Node) : Display :=
+  let schemas := m.states ++ m.events ++ m.sinks
+  let types := Scalar.literalTypes tree
+  {field := fun tag field n => Id.run do
+    let some ty := (schemas.lookup tag).bind (·.lookup field) | return toString n
+    if ty == Boolean.storage && (n == 0 || n == 1) then return toString (n == 1)
+    let some dom := types.lookup ty | return toString n
+    if dom.has "|" then
+      if n < 0 then return toString n
+      return dom.names[n.toNat]?.getD (toString n)
+    let some d := Decimal.literal (dom.word 2) | return toString n
+    let places := d.exponent
+    let digits := toString n.natAbs
+    let padded := String.ofList (List.replicate (places+1-digits.length) '0') ++ digits
+    return (if n < 0 then "-" else "") ++ s!"{padded.dropEnd places}.{padded.takeEnd places}"}
+
+private def expected (format : Display) (c : Claim) (env : Assignment) : String := Id.run do
   if c.reason != "" then return "reject " ++ c.reason
   if c.forbidden != "" then return "no request to " ++ c.forbidden
   let state := match c.fields with
-    | some fs => concreteRecord ((Record.mk c.target fs).evaluate env)
+    | some fs => format.record ((Record.mk c.target fs).evaluate env)
     | none => if c.guarantee == Expr.yes then c.target else c.target ++ " satisfying " ++ Review.expr c.guarantee
   let work := match c.work with
-    | some ws => concreteWork (ws.map (·.evaluate env))
+    | some ws => format.work (ws.map (·.evaluate env))
     | none => "any requests"
   return state ++ ", " ++ work
 
-private def input (m : Program) (r : Route) (env : Assignment) : String :=
+private def input (format : Display) (m : Program) (r : Route) (env : Assignment) : String :=
   let record (scope tag : String) (schema : Schema) :=
-    concreteRecord ((Record.mk tag (variables scope ((schema.lookup tag).getD []))).evaluate env)
+    format.record ((Record.mk tag (variables scope ((schema.lookup tag).getD []))).evaluate env)
   let event := if r.event == "after" then
       let ms := (m.timers.lookup r.state).getD 0
       if ms % 60000 == 0 then s!"after {ms / 60000}min" else s!"after {ms}ms"
@@ -206,7 +224,7 @@ private def extensionHelp (p : Plan) (r : Route) (b : Rule) (kind name : String)
         return [s!"help: leaving `{r.state}` without a reply requires `{port}`"]
   return []
 
-def finding (src : Source) (m : Program) (unit : Node) (p : Plan) (f : Finding) : String := Id.run do
+def finding (format : Display) (src : Source) (m : Program) (unit : Node) (p : Plan) (f : Finding) : String := Id.run do
   let label := f.query.label
   let fallback := render src ("error[check]: " ++ f.describe)
   let some r := m.routes.find? (fun r => label.startsWith (r.title ++ " ")) | do
@@ -240,10 +258,10 @@ def finding (src : Source) (m : Program) (unit : Node) (p : Plan) (f : Finding) 
       return render src "error[guard]: this branch can never run" line focus ""
         [s!"help: check the field ranges and earlier conditions for {r.title}"]
     return fallback
-  let sample := "input: " ++ input m r f.values
+  let sample := "input: " ++ input format m r f.values
   let scope := if r.state == "fresh" then [] else
     ["note: this check starts from any record with valid field values"]
-  let showResult := fun b : Rule => concreteAnswer (evaluateAnswer f.values b.result)
+  let showResult := fun b : Rule => format.answer (evaluateAnswer f.values b.result)
   if issue.startsWith "contract " && issue != "contract gap" then
     let name := (issue.dropPrefix "contract ").toString
     let some c := r.claims.find? (·.label == name) | return fallback
@@ -254,7 +272,7 @@ def finding (src : Source) (m : Program) (unit : Node) (p : Plan) (f : Finding) 
     let title := if name == "fallback" then "rule violates the default refusal"
                  else s!"rule violates `{name}`"
     return render src ("error[contract]: " ++ title) line focus ""
-      ([sample, "expected: " ++ expected c f.values, "   found: " ++ showResult bad,
+      ([sample, "expected: " ++ expected format c f.values, "   found: " ++ showResult bad,
         s!"contract: {src.file}:{loc}"] ++ contractHelp c bad f.values ++ scope)
   if issue == "guard overlap" then
     let matchingRules := enabled.map fun (b,i) => s!"line {diagnosticLine unit r b i}: {showResult b}"

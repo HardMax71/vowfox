@@ -1,0 +1,64 @@
+module Review.Queue
+key Id
+type Score = Int[0..9]
+type Entries = sequence[Score,2]
+type Choice = optional[Score]
+source Input = Start | Push(n: Score) | Pop
+sink View = Items(queue: Entries)
+process Worker by Id {
+  state Ready(queue: Entries, selected: Choice)
+  start Input.Start -> Ready(queue = empty(0), selected = none(0))
+  in Ready {
+    on Input.Push(n) {
+      when size(state.queue) < 2 ->
+        Ready(queue = append(state.queue, n), selected = state.selected)
+        emit View.Items(queue = append(state.queue, n))
+      else -> reject Full
+    }
+    on Input.Pop {
+      when size(state.queue) > 0 ->
+        Ready(queue = tail(state.queue), selected = some(atOr(state.queue, 0, 0)))
+      else -> reject Empty
+    }
+  }
+  otherwise reject OutOfOrder
+}
+contracts complete otherwise reject OutOfOrder
+
+contract StartEmpty {
+  in fresh on Input.Start
+  must commit Ready(queue = empty(0), selected = none(0)) requests exactly []
+}
+
+contract ShowNewQueue {
+  in Ready on Input.Push when size(state.queue) < 2
+  must commit Ready(queue = append(state.queue, event.n), selected = state.selected)
+    requests exactly [View.Items(queue = append(state.queue, event.n))]
+}
+
+contract NoRoom {
+  in Ready on Input.Push when size(state.queue) == 2
+  must reject Full
+}
+
+contract NothingToTake {
+  in Ready on Input.Pop when size(state.queue) == 0
+  must reject Empty
+}
+
+contract KeepRest {
+  in Ready on Input.Pop when size(state.queue) > 0
+  must commit Ready(queue = tail(state.queue), selected = some(atOr(state.queue, 0, 0)))
+    requests exactly []
+}
+
+contract TookFirst {
+  in Ready on Input.Pop when size(state.queue) > 0
+  must commit to Ready ensuring present(next.selected) and valueOr(next.selected, 0) == atOr(state.queue, 0, 0) requests exactly []
+}
+example First {
+  Input.Start -> Ready(queue = empty(0), selected = none(0))
+  Input.Push(n = 4) -> Ready(queue = items(4), selected = none(0)) emit View.Items(queue = items(4))
+  Input.Push(n = 7) -> Ready(queue = items(4, 7), selected = none(0)) emit View.Items(queue = items(4, 7))
+  Input.Pop -> Ready(queue = items(7), selected = some(4))
+}

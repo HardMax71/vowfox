@@ -24,6 +24,8 @@ private partial def expr (env : Table String) (n : Node) : Check String := do
     let num := if s.endsWith "ms" then (s.dropEnd 2).toString else s
     if num.toNat?.isSome then return "(" ++ num ++ " : Int)"
     return ← lookup n env s
+  if n.parts.size == 3 && n.word 1 == "is" then
+    return if (← lookup n env ("@" ++ n.word 0)) == (n.arg 2).text then "True" else "False"
   if n.word 0 == "not" then return "(¬ " ++ (← expr env (n.arg 1)) ++ ")"
   let mut lhs ← expr env (n.arg 0)
   for i in [1:n.parts.size:2] do
@@ -74,7 +76,7 @@ private def handler (m : SchemaSet) (p : Node) (s e : String) : Check String := 
     return single s!"(Result.reject \"{p.word (p.parts.size-2)}\")"
   let [(pat,src)] := found | throw "ambiguous source handler"
   let fixed := m.fixed.map fun (f,_) => (f, (if s == "fresh" then "event_" else "state_") ++ f)
-  let mut env := if s == "fresh" then [] else fixed
+  let mut env := ("@state",s) :: ("@event",e) :: (if s == "fresh" then [] else fixed)
   for (side,node,fields) in [("state",pat,(m.states.lookup s).get!),
       ("event",src.one "input",(m.events.lookup e).getD [])] do
     for (f,_) in fields do env := (side ++ "." ++ f,side ++ "_" ++ f) :: env
@@ -201,7 +203,7 @@ def declarations (snapshot : Snapshot) : Check (List String) := do
   let events := if timers.isEmpty then m.events else m.events ++ [("after",[])]
   for (s,fs) in m.states do
     let state := Proof.pattern "S" s "state" fs
-    let env := fs.map fun (f,_) => ("state." ++ f,"state_" ++ f)
+    let env := ("@state",s) :: fs.map fun (f,_) => ("state." ++ f,"state_" ++ f)
     let mut inv := bounds m "state" fs
     let mut invs := []
     for a in anns.filter (·.kind == "invariant") do
@@ -214,7 +216,7 @@ def declarations (snapshot : Snapshot) : Check (List String) := do
     for (e,ef) in events do
       let event := Proof.pattern "E" e "event" ef
       let lhs := s!"  | {state}, {event} => "
-      let context := env ++ ef.map fun (f,_) => ("event." ++ f,"event_" ++ f)
+      let context := ("@event",e) :: env ++ ef.map fun (f,_) => ("event." ++ f,"event_" ++ f)
       let props ← if e == "after" && (timers.lookup s).isNone then pure "True"
                   else requirements m anns s e context invs
       contracts := contracts ++ s!"  | {state}, {event}, d => {props}\n"
@@ -244,6 +246,30 @@ def bindTrees : List Node → Check (CoreImage × History.Policy × List Query)
     let p ← plan m
     let pol ← historyPolicy m p.exchanges
     return (core m,pol,p.extra.toList)
+
+def exampleProgram : List Node → Check Program
+  | [] => .error "missing module"
+  | unit :: libs => do compile (← resolveTrees unit libs).1
+
+def examples (m : Program) := m.annotations.filter (·.kind == "example")
+
+def exampleCheck (ts : List Node) :=
+  match exampleProgram ts with
+  | .error _ => false
+  | .ok m => (examples m).all fun n => (replay m n).toOption.isSome
+
+def ExamplesVerified (ts : List Node) :=
+  ∃ m, exampleProgram ts = .ok m ∧ ∀ n ∈ examples m, replay m n = .ok ()
+
+theorem example_sound {ts} (ok : exampleCheck ts) : ExamplesVerified ts := by
+  unfold exampleCheck at ok
+  split at ok
+  · contradiction
+  next m built =>
+    refine ⟨m,built,?_⟩
+    intro n hn
+    have done := List.all_eq_true.mp ok n hn
+    cases run : replay m n <;> simp_all [Except.toOption]
 
 def journalPlan : List Node → Check (Program × Journal.Spec)
   | [] => .error "missing module"

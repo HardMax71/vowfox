@@ -14,7 +14,7 @@ root = "Fox.CLI"
 [[lean_lib]]
 name = "FoxTests"
 srcDir = "tests"
-roots = ["ReviewTests", "ExtensionTests", "ApplicationTests", "HistoryTests", "FieldTests"]
+roots = ["ReviewTests", "ExtensionTests", "ApplicationTests", "HistoryTests", "FieldTests", "ClockZones"]
 
 [[lean_exe]]
 name = "tests"

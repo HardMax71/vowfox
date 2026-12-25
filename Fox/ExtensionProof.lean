@@ -1,3 +1,4 @@
+import Fox.Application.Delivery
 import Fox.Certificate.Source
 import Fox.Extension.JournalProof
 
@@ -56,3 +57,37 @@ theorem Verified.on_model {ts m h qs} (verified : Verified ts)
     exact ⟨src,p,bound.1,built,bound.2.2,valid.same_core bound.1⟩
 
 end Fox.Plan
+
+namespace Fox
+
+/-- Compare the typed library with the rules actually consumed by decideStep. -/
+def routeData (m : Program) (s e : String) : Option (Expr × List Rule × Bool) :=
+  (m.route s e).toOption.map (fun r => (r.domain,r.rules,r.reversible))
+
+def routeView (m : Program) (s e : Record) : Prop × List (Arm Answer) × Bool :=
+  let env := s.assignment "state" ++ e.assignment "event"
+  match routeData m s.tag e.tag with
+  | none => (False,[],false)
+  | some (dom,bs,rev) => (dom.Holds env,bs.map (Rule.denote env),rev)
+
+def encodeArm (f : A → Answer) (b : Arm A) : Arm Answer := ⟨b.enabled,f b.answer⟩
+
+theorem encoded_execution {m : Program} {s e : Record} {admitted : Prop}
+    {bs : List (Arm A)} {f : A → Answer} {rev : Bool}
+    (correct : Correct m)
+    (view : routeView m s e = (admitted,bs.map (encodeArm f),rev)) (a : Answer) :
+    decideStep m s e = .ok a ↔ admitted ∧ ∃ d, Selected bs d ∧ f d = a := by
+  rw [decideStep_correct m correct]
+  have h : m.Answers s e a ↔ (routeView m s e).1 ∧ Selected (routeView m s e).2.1 a := by
+    cases found : m.route s.tag e.tag <;>
+      simp [Program.Answers,routeView,routeData,found,Except.toOption,Route.rules,
+        Core.compilation_preserves_semantics]
+  rw [h,view]
+  simp only [Selected,List.mem_map]
+  constructor
+  · rintro ⟨adm,b,⟨c,mem,rfl⟩,en,eq⟩
+    exact ⟨adm,c.answer,⟨c,mem,en,rfl⟩,eq⟩
+  · rintro ⟨adm,d,⟨b,mem,en,rfl⟩,eq⟩
+    exact ⟨adm,encodeArm f b,⟨b,mem,rfl⟩,en,eq⟩
+
+end Fox

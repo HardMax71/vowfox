@@ -1,3 +1,5 @@
+import Fox.Application.Flow
+import Fox.Check.Artifacts
 import Fox.Flow.Review
 
 open Fox
@@ -48,6 +50,14 @@ private def diagnosticTests (r : Report) : IO Unit := do
   containsAll (r.result "demo.vow" true true) ["proved  demo.vow", "Z3:", "Lean checked"]
   let check := fun (src : String) => Diagnostic.withSource "demo.vow" src do
     discard <| analyzeSnapshot ⟨src,[]⟩ "demo.vow"
+  let price ← IO.FS.readFile "examples/rates/before.vow"
+  expectDiagnostic (check (price.replace "price >= 100.00 ->" "price > 100.00 ->"))
+    ["LargeOrder","Cart.Submit(price = 100.00, tier = Regular)",
+      "expected: Priced(lane = Priority, price = 100.00)", "found: Priced(lane = Standard, price = 100.00)"]
+  let member ← IO.FS.readFile "examples/membership.vow"
+  expectDiagnostic (check (member.replace "Paid -> Account(level = Plus) emit Billing.Start"
+    "Paid -> Account(level = Plus)"))
+    ["PaidAccess", "Desk.Open(plan = Paid)", "needs to emit `Billing.Start`"]
   expectDiagnostic (check (mixed ++ "\ncontracts complete"))
     ["error[coverage]", "no contract covers this input", "part of the decision unspecified"]
   expectDiagnostic (check (mixed ++ "\nexample WrongScore { Desk.Open(n = 0) -> A(n = 1) }"))
@@ -81,7 +91,60 @@ private def diagnosticTests (r : Report) : IO Unit := do
     ["error[flow]", "2 cases", "flow.vow:14:3", "step 1:", "step 2:", "Pack.Waiting"]
   IO.println "Source diagnostics, contract coverage and reachable paths OK"
 
+private def reachabilityTests : IO Unit := do
+  let src := "module Test.Review key Ticket type Score = Int[0..1]
+    source Desk = Open | Approve
+    process P by Ticket {
+      state Waiting(n: Score) | Review | Done
+      start Desk.Open -> Waiting(n = 0)
+      in Waiting { on Desk.Approve { when state.n > 0 -> Review else -> reject No } }
+      in Review { on Desk.Approve -> Done }
+      otherwise reject Bad }
+    contract Finish { in Review on Desk.Approve must commit Done requests exactly [] }"
+  let r ← analyze src
+  containsAll (r.result "test.vow" false false)
+    ["unreachable from fresh, state Review","branch 1 of Waiting / Desk.Approve",
+     "contract Finish","no ordinary decision or expiry can commit"]
+  let limited ← Reachability.inspect r.program 0
+  let warnings := String.intercalate " " limited.warnings
+  containsAll warnings ["reachability inconclusive"]
+  assertReview (!warnings.contains "unreachable") "budget exhaustion reported as unreachable"
+  let live ← analyze (src.replace "start Desk.Open -> Waiting(n = 0)" "start Desk.Open -> Waiting(n = 1)")
+  let msg := live.result "test.vow" false false
+  assertReview (!msg.contains "unreachable from fresh, state" && !msg.contains "contract Finish")
+    "discarded reachable state or contract"
+  assertReview (live.reachability.terminals == ["Done"]) "terminal detection"
+
+private def publicationTests : IO Unit := IO.FS.withTempDir fun dir => do
+  let src := dir / "test.vow"
+  IO.FS.writeFile (dir / "Other.lean") "unrelated"
+  let files := ["Demo.lean","Demo.smt2","Demo.review.md"]
+  Artifacts.update dir src false fun tmp =>
+    files.forM fun f => IO.FS.writeFile (tmp / f) "first"
+  let rebuild := fun (tmp : System.FilePath) => do
+    IO.FS.writeFile (tmp / "Demo.lean") "first"
+    return "Demo.lean"
+  Artifacts.verify (dir / "Demo.lean") rebuild
+  let mismatch ← try
+    Artifacts.verify (dir / "Demo.lean") fun tmp => do
+      IO.FS.writeFile (tmp / "Demo.lean") "changed import"
+      return "Demo.lean"
+    pure false
+  catch e => pure (e.toString.contains "stale or changed artifact")
+  assertReview mismatch "validated stale evidence"
+  let failed ← try
+    Artifacts.update dir src false fun tmp => do
+      IO.FS.writeFile (tmp / "Demo.lean") "broken"
+      throw (IO.userError "failed")
+    pure false
+  catch _ => pure true
+  assertReview failed "bad proof succeeded"
+  for f in files do assertReview (!(← (dir / f).pathExists)) ("stale " ++ f)
+  assertReview ((← IO.FS.readFile (dir / "Other.lean")) == "unrelated") "removed unrelated output"
+
 def reviewTests : IO Unit := IO.FS.withTempDir fun dir => do
+  reachabilityTests
+  publicationTests
   let r ← analyze mixed
   diagnosticTests r
   assertReview (r.gaps.length == 3) "conditional gaps"
@@ -107,6 +170,7 @@ def reviewTests : IO Unit := IO.FS.withTempDir fun dir => do
   let truncated := {r with findings := r.findings.pop}
   expectStatus (truncated.write dir true) "inconclusive" ["Lean did not certify"]
   assertReview (!(← report.pathExists)) "stale report survived a failed proof"
+  assertReview (!(← (dir / "Demo.lean").pathExists) && !(← (dir / "Demo.smt2").pathExists)) "stale proof or solver script"
   let factory ← viewExample dir "manufacturing"
   containsAll factory ["Awaiting | Supervisor.Release", "matching L", "NoDuplicateWork (partial)",
     "## Reachable covers", "fresh + Engineer.Issue", " + Supervisor.Release", "requests Machine.Queue"]
@@ -126,6 +190,46 @@ def reviewTests : IO Unit := IO.FS.withTempDir fun dir => do
   expectStatus (discard <| analyze (retry.replace "attempt + 1" "attempt"))
     "failed" ["reused attempt", "reachable prefix from fresh", "Agent.Failed", "after 10000 ms", "AI.Draft"]
   let flow ← Flow.analyze "examples/dispatch" (← IO.FS.readFile "examples/dispatch/flow.vow")
+  let app ← IO.ofExcept (Application.emitFlow flow)
+  let pair ← IO.ofExcept (Application.recoverFlow app)
+  assertReview ((← Application.extractFile app none) == flow.source) "CLI selected the wrong reader"
+  assertReview (pair == (flow.source,flow.files)) "changed flow snapshot"
+  assertReview ((Application.recoverFlow (app.replace "Host.dispatch " "Host.other ")).toOption.isNone)
+    "accepted an altered flow adapter"
+  assertReview (!(app.contains "fox_flow") && !(app.contains "flow Dispatch {"))
+    "generated flow still includes its input"
+  let changed := app.replace ".capacity \"Bench\" 1" ".capacity \"Bench\" 2"
+  let (readBack,_) ← IO.ofExcept (Extract.Flow.recover changed)
+  assertReview (readBack == flow.source.replace "capacity Bench 1" "capacity Bench 2")
+    "reader missed an executable capacity edit"
+  let noNotes := (changed.splitOn "\n-- spacing ").head!
+  let original := flow.source.replace "capacity Bench 1" "capacity Bench 2"
+  let expected ← IO.ofExcept (Parser.tokens Parser.literals (original.splitOn "\n"))
+  assertReview ((← IO.ofExcept (Extract.Flow.readModel noNotes)) == expected.map (·.value))
+    "model reader needed source notes"
+  let injected := app.replace "-- spacing [\"\"" "-- spacing [\"check deadlock\""
+  assertReview ((Extract.Flow.recover injected).toOption.isNone) "spacing inserted a rule"
+  let tampered := app.replace "private def worker_" "def worker_"
+  assertReview ((Application.recoverFlow tampered).toOption.isNone) "accepted altered participant code"
+  let file := dir / "App_Dispatch_Flow.lean"
+  IO.FS.writeFile file app
+  let proof := dir / "App_Dispatch_Flow.proof.lean"
+  IO.FS.writeFile proof (flow.certificate (some ("App_Dispatch_Flow",app)))
+  kernelCheck proof
+  -- Even a matching companion file and library snapshot cannot change
+  -- which capacity the certificate must establish from the Fox input.
+  IO.FS.writeFile file changed
+  IO.FS.writeFile proof (flow.certificate (some ("App_Dispatch_Flow",changed)))
+  expectStatus (kernelCheck proof) "inconclusive" ["Fox.Flow.bindTrees parsed","modelData boundModel"]
+  let rich := (flow.source.replace "capacity Bench 1" "// comment π\n  avoid Pack.Ready and Pack.Waiting\n  capacity Bench 1").replace
+    "check possible(Pack.Waiting)" "check 1 cases EU(not finished[1], (Pack.Waiting[1] or EX(Pack.Ready)))"
+  let typed ← IO.ofExcept (Application.FlowGenerate.render rich flow.files)
+  assertReview ((← IO.ofExcept (Extract.Flow.recover typed)).1 == rich) "lost source layout or CTL operator"
+  for name in ["shared","recount","reservations"] do
+    let src ← IO.FS.readFile ("examples/" ++ name ++ ".vow")
+    let v ← Flow.analyze "examples" src
+    let code ← IO.ofExcept (Application.emitFlow v)
+    assertReview ((← IO.ofExcept (Extract.Flow.recover code)) == (src,v.files)) "changed worker or offer"
   flow.writeReviewed dir false
   let view ← IO.FS.readFile (dir / "Dispatch-Flow.review.md")
   containsAll view ["Population 2", "no fairness", "accept Sale.Store.Purchase", "Shipping_Pack.review.md",

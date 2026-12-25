@@ -97,15 +97,32 @@ structure Round where
   hits : List Bool
   deriving Inhabited, Repr
 
-def edge (p : Path) : Query := ⟨"reachable step",p.condition,true⟩
+-- A transition which can only restore the same record adds no new
+-- opportunity to witness a cover. Probe the transition itself as usual.
+def edge (pol : Policy) (p : Path) : Query :=
+  let condition := if pol.exhaust then p.condition else
+    match p.ancestors with
+    | [] => p.condition
+    | last :: _ => conj p.condition (changed last p.state)
+  ⟨"reachable step",condition,true⟩
+
+theorem edge_live {pol p ρ} (h : (edge pol p).formula.Holds ρ) : p.condition.Holds ρ := by
+  simp only [edge] at h
+  split at h
+  · exact h
+  · split at h
+    · exact h
+    · exact (conj_holds ..).mp h |>.1
 
 -- A cover only needs one concrete history per identical symbolic situation.
--- All paths in a round use the same event index. Never merge histories
--- when closure is needed for an invariant, a bound or a progress claim.
+-- A return to a concrete ancestor cannot unlock a new witness. Its
+-- future inputs can be supplied on the earlier visit. Universal checks
+-- keep every history, including loops that repeat work.
 def candidates (m : Program) (pol : Policy) (ps : List Path) :=
   let all := ps.flatMap (children m)
   if pol.exhaust then all else
-    all.eraseDupsBy (fun a b => a.state == b.state && a.condition == b.condition)
+    ((all.filter (!·.revisited)).map Path.share).eraseDupsBy
+      (fun a b => a.state == b.state && a.condition == b.condition)
 
 private theorem subsetDups {α} (r : α → α → Bool) (xs : List α) :
     ∀ x ∈ xs.eraseDupsBy r, x ∈ xs := by
@@ -120,12 +137,13 @@ private theorem subsetDups {α} (r : α → α → Bool) (xs : List α) :
 termination_by xs.length
 decreasing_by exact Nat.lt_succ_of_le (List.length_filter_le ..)
 
-theorem candidate_mem {m pol ps q} (h : q ∈ candidates m pol ps) :
-    q ∈ ps.flatMap (children m) := by
+theorem candidate_mem {m pol ps q ρ} (h : q ∈ candidates m pol ps) (ok : q.condition.Holds ρ) :
+    ∃ r ∈ ps.flatMap (children m), r.condition.Holds ρ ∧ q.read ρ = r.read ρ := by
   unfold candidates at h
   split at h
-  · exact h
-  · exact subsetDups _ _ q h
+  · exact ⟨q,h,ok,rfl⟩
+  · obtain ⟨r,hr,rfl⟩ := List.mem_map.mp (subsetDups _ _ q h)
+    exact ⟨r,(List.mem_filter.mp hr).1,Path.share_sound ok⟩
 
 def frontier (m : Program) (pol : Policy) (ps : List Path) (b : Round) :=
   select (candidates m pol ps) b.edges
@@ -143,7 +161,7 @@ def search (m : Program) (pol : Policy) (ps : List Path) : List Round → Search
       {queries := [impossible "unexplored frontier"]} else {}
   | b :: bs =>
     let tail := search m pol (frontier m pol ps b) bs
-    let stage := classify ((candidates m pol ps).map edge) b.edges ++
+    let stage := classify ((candidates m pol ps).map (edge pol)) b.edges ++
       classify (probes m pol ps) b.hits ++ ps.flatMap (safety m pol)
     ⟨stage ++ tail.queries,ps ++ tail.seen,winners m pol ps b ++ tail.hits⟩
 

@@ -1,0 +1,11 @@
+flow Recount {
+  use Print.Orders as Run finish Done
+
+  offer Run.Desk.Start(job = "J", total = 4)
+  offer Run.Press.Count(job = "J", left = 2)
+  offer Run.Press.Complete(job = "J", left = 3)
+  offer Run.correct(1)
+  accept Run.reverse
+
+  check possible(finished)
+}

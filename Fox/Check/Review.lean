@@ -319,7 +319,7 @@ def render (snapshot : Snapshot) (m : Program) (holes : List Gap) (proved : Bool
   let cells ← rows m
   let baseName := m.name.replace "." "_"
   let status := if proved then s!"Lean checked the [generated certificate]({baseName}.lean)."
-    else "Z3 checked the formulas. The checker replayed satisfying assignments and trusted Z3 for exclusions."
+    else "Lean evaluated closed history formulas and checked witnesses. Exclusions from Z3 are trusted."
   let count (n : Nat) (one many : String) := s!"{n} {if n == 1 then one else many}"
   let questions := count formulas "formula" "formulas"
   let prefixes := count paths "symbolic prefix" "symbolic prefixes"

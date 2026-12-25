@@ -1,3 +1,4 @@
+import Fox.Check.Reachability
 import Fox.Certificate.Source
 import Fox.Check.Plan
 import Fox.Check.Diagnostic
@@ -14,6 +15,7 @@ structure Report where
   histories : Nat
   gaps : List Review.Gap
   covers : Table String
+  reachability : Reachability.Review
 
 def Report.reviewSummary (r : Report) := Review.summary r.program r.gaps
 
@@ -34,14 +36,17 @@ def Report.result (r : Report) (file : String) (prove verbose : Bool) : String :
       lines := lines.push s!"warning: contracts leave some decisions open on {Diagnostic.quantity partials "route"}"
     if missing > 0 then
       lines := lines.push s!"warning: some inputs have no contract on {Diagnostic.quantity missing "route"}"
+  for warning in r.reachability.warnings do lines := lines.push ("warning: " ++ warning)
   for c in r.program.annotations.filter (·.kind == "progress") do
     let assumptions := (c.all "assumption").map fun a =>
       if a.text == "timers" then "timer delivery" else a.text
     unless assumptions.isEmpty do
       lines := lines.push s!"  {c.word 1} assumes {String.intercalate " and " assumptions}"
   if verbose then
+    unless r.reachability.terminals.isEmpty do
+      lines := lines.push ("  Reachable states without outgoing commits: " ++ String.intercalate ", " r.reachability.terminals)
     let sat := (r.findings.filter (·.sat)).size
-    lines := lines.push s!"  Z3: {r.findings.size} formulas ({sat} witnesses, {r.findings.size - sat} exclusions)"
+    lines := lines.push s!"  Lean and Z3: {r.findings.size} formulas ({sat} witnesses, {r.findings.size - sat} exclusions)"
     lines := lines.push s!"  History: {r.paths} symbolic prefixes, {r.duties.length} commitments, {r.histories} journal histories"
     if prove then lines := lines.push "  Lean checked the generated certificate."
   return String.intercalate "\n" lines.toList
@@ -58,8 +63,9 @@ def analyzeSnapshot (snapshot : Snapshot) (file := "") : IO Report := do
   let localChecks ← solve (obligations m ++ p.extra)
   let failures := localChecks.filter (!·.matches)
   unless failures.isEmpty do
+    let display := Diagnostic.display m (← IO.ofExcept snapshot.surface)
     let render := if file.isEmpty then Review.diagnose m unit
-                  else Diagnostic.finding (Diagnostic.source file snapshot.source) m unit p
+                  else Diagnostic.finding display (Diagnostic.source file snapshot.source) m unit p
     throw <| IO.userError (← Review.failures m failures render)
   let (paths, checks) ← try checkPaths m p.exchanges (Review.historyContext m)
     catch e =>
@@ -71,7 +77,7 @@ def analyzeSnapshot (snapshot : Snapshot) (file := "") : IO Report := do
     else Diagnostic.traceError (Diagnostic.source file snapshot.source) m msg
   let covers ← IO.ofExcept <| (Review.coverTraces m p.exchanges checks).mapError
     ("inconclusive: could not replay cover evidence, " ++ ·)
-  return ⟨snapshot, m, localChecks ++ checks, paths, examples, p.duties, histories, ← Review.gaps m, covers⟩
+  return ⟨snapshot, m, localChecks ++ checks, paths, examples, p.duties, histories, ← Review.gaps m, covers, ← Reachability.inspect m⟩
 
 def analyze (source : String) : IO Report := do
   analyzeSnapshot ⟨source,[]⟩
@@ -86,14 +92,23 @@ def Report.write (r : Report) (dir : System.FilePath) (prove : Bool) : IO Unit :
   IO.FS.createDirAll dir
   let baseName := r.program.name.replace "." "_"
   let review := dir / (baseName ++ ".review.md")
-  -- Invalidate an earlier positive report before replacing its evidence.
-  if ← review.pathExists then IO.FS.removeFile review
-  IO.FS.writeFile (dir / (baseName ++ ".smt2")) (script (r.findings.map Finding.query))
-  if prove then
-    let path := dir / (baseName ++ ".lean")
-    IO.FS.writeFile path (Proof.generate r.snapshot r.program r.findings)
-    kernelCheck path
+  let path := dir / (baseName ++ ".lean")
+  let smt := dir / (baseName ++ ".smt2")
+  for old in [review,path,smt] do
+    if ← old.pathExists then IO.FS.removeFile old
   let text ← Review.render r.snapshot r.program r.gaps prove r.examples r.histories r.paths r.findings.size r.covers
-  IO.FS.writeFile review text
+  if prove then
+    let cert := Proof.generate r.snapshot r.program r.findings
+    IO.FS.withTempDir fun tmp => do
+      let candidate := tmp / (baseName ++ ".lean")
+      IO.FS.writeFile candidate cert
+      kernelCheck candidate
+    IO.FS.writeFile path cert
+  IO.FS.writeFile smt (script (r.findings.map Finding.query))
+  let notes := r.reachability.warnings ++ (if r.reachability.terminals.isEmpty then [] else
+    ["Reachable states without outgoing commits: " ++ String.intercalate ", " r.reachability.terminals])
+  let appendix := if notes.isEmpty then "" else
+    "\n## Reachability diagnostics\n\n" ++ String.intercalate "\n" (notes.map ("- " ++ ·)) ++ "\n"
+  IO.FS.writeFile review (text ++ appendix)
 
 end Fox

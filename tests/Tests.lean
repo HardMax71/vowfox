@@ -5,6 +5,7 @@ import ExtensionTests
 import ApplicationTests
 import HistoryTests
 import FieldTests
+import ClockZones
 
 open Fox
 
@@ -261,16 +262,34 @@ private def temporalTests : IO Unit := do
   expect (reps (-3) == Flow.Key.normalize live (-3) && reps 4 == 4 &&
     (payload.map reps).eraseDups.length == 4 && (payload.map reps).all (Flow.Key.pool [4] live payload.length).contains)
     "fresh key aliasing"
-  expect (Flow.Clock.offsets true [300001] == [0,300001]) "single timer sampling"
-  expect (Flow.Clock.offsets false [2,3] == [0,1,2,3]) "relative timer sampling"
+  expect (Flow.Clock.offsets (some []) [300001] == [0,300001]) "single timer sampling"
+  expect (Flow.Clock.offsets none [2,3] == [0,1,2,3]) "relative timer sampling"
+  for d in [1:10] do
+    for p in [1:10] do
+      for dt in [0:13] do
+        let t := Flow.Clock.representative (some [p]) [d] dt
+        expect (compare d (t+p) == compare d (dt+p) && decide (d ≤ dt) == decide (d ≤ t))
+          "sampling changed the relative expiry or tie with a newly armed clock"
   let ds := [("n",Domain.number 1 3),("ref",.key),("same",.key),("prior",.key),("fixed",.key)]
   let args := [3,987654321,987654321,-1,42]
   let compressed := Flow.Payload.canonical [42] [-1] ds args
-  expect (compressed == [3,-3,-3,-1,42]) "numeric argument, fresh key, prior key or constant changed"
+  expect (compressed == [3,-2,-2,-1,42]) "numeric argument, fresh key, prior key or constant changed"
   expect (Flow.Payload.valid (Flow.Key.pool [42] [-1] ds.length).contains ds compressed)
     "payload escaped the finite domain"
   expect (!Flow.Payload.valid (fun _ => true) ds [0,1,1,2,3] &&
     !Flow.Payload.valid (fun _ => true) ds [1,2,3,4]) "bad numeric value or arity admitted"
+  let keys := (List.range 5).map fun i => (toString i,Domain.key)
+  let patterns := Flow.Payload.rows [] [] [] keys
+  expect (patterns.length == 52 && patterns.eraseDups.length == 52) "five-key equality patterns"
+  -- Exhaust all 5^5 ways to assign five concrete names to the five slots.
+  let assignments := keys.foldl (fun rows _ =>
+    rows.flatMap (fun xs => ([10,20,30,40,50] : List Int).map (· :: xs))) [[]]
+  for raw in assignments do
+    let sample := Flow.Payload.canonical [] [] keys raw
+    expect (patterns.contains sample && sample.eraseDups.length == raw.eraseDups.length)
+      "lost equality pattern in canonical input"
+  expect (Flow.Payload.canonical [42] [-1] ds compressed == compressed)
+    "canonical assignment changed on a second pass"
   let loop : CTL.Graph := [[0,1],[]]
   let untilExit := fun b => CTL.Formula.untilOp b (.atom [0]) (.atom [1])
   expect (CTL.check [(loop,[untilExit false])]) "exit should be possible"
@@ -382,16 +401,25 @@ private def batchTests : IO Unit := IO.FS.withTempDir fun dir => do
     check AF(finished) }"
   let run := fun s => discard (Flow.analyze dir s)
   let write := IO.FS.writeFile (dir / "watch.vow")
-  write timed
+  -- Two timers start together. An ordinary message cannot commit while
+  -- either is waiting. The old millisecond enumeration exceeded 2,048.
+  write (timed.replace "1ms" "5min")
   let timers ← Flow.analyze dir pair
+  expect (timers.graphs.head!.nodes.size == 4) "shared expiry produced extra ages"
+  timers.write dir true
   let waiting := timers.graphs.head!.nodes[1]![0]!
-  for delay in [0,1,2,1000000000] do
+  for delay in [0,300000,300001,1000000000] do
     let full := Flow.Host.advance timers.model waiting delay
     let sampled := Flow.Host.atDelay timers.model waiting delay
     let raw := Flow.firstDue timers.model full
     expect (raw == Flow.firstDue timers.model sampled &&
-      raw == (if delay ≤ 1 then none else some "Left")) "priority or expiry threshold changed"
+      raw == (if delay ≤ 300000 then none else some "Left")) "priority or expiry threshold changed"
   fails "failed 1 case" (run (pair.replace "Left.Done and Right.Waiting" "Left.Waiting and Right.Done"))
+  write (timed.replace "1ms" "5min" |>.replace "in Waiting {" "in Waiting { on S.Begin -> Waiting")
+  fails "failed 1 case" (run pair)
+  write (timed.replace "Waiting emit Out.Chain" "Waiting"
+    |>.replace "after 1ms -> Done" "after 5min -> Done emit Out.Chain")
+  run (pair.replace "check AX(Left.Waiting and Right.Waiting)" "")
   write (timed.replace "1ms -> Done" "1ms -> Done emit Out.Notice")
   fails "overdue participant Right" (run (pair.replace "accept Left.S.Begin"
     "link Left.Out.Notice -> Right.S.Chain accept Left.S.Begin"))
@@ -439,7 +467,95 @@ private def batchTests : IO Unit := IO.FS.withTempDir fun dir => do
   expect (openInput.graphs.head!.nodes.size == 5) "accepted numeric range was not explored"
   openInput.write dir true
   fails "out of domain" (run (offered.replace "n = 2" "n = 4"))
+  -- A finished role must not consume the attempt budget while its peer
+  -- is still open. The host can still receive and refuse its inputs.
+  let saved := "module Watch key K type Amount = Int[1..316]
+    source S = Begin(n: Amount)
+    process P by K { state Done(n: Amount)
+      start S.Begin(n) -> Done(n)
+      otherwise reject Bad }"
+  let independent := "flow Pair {
+    use Watch as Left finish Done
+    use Watch as Right finish Done
+    accept Left.S.Begin
+    offer Right.S.Begin(n = 1)
+    check AF(finished) }"
+  write saved
+  let wide ← Flow.analyze dir independent
+  let nodes := wide.graphs.head!.nodes
+  expect (nodes.size == 634) "lost states while skipping refused inputs"
+  let some active := nodes.find? (fun pop =>
+      (pop[0]!.lookup "Left").get!.state.tag == "Done" &&
+      (pop[0]!.lookup "Right").get!.state.tag == "fresh")
+    | throw <| IO.userError "missing active peer"
+  let (count,next) ← IO.ofExcept (Flow.outgoing wide.model active)
+  expect (count == 1 && next.length == 1) "explored refused inputs on finished role"
+  let some refused := (Flow.Host.available wide.model active).find? (·.input.1 == "Left")
+    | throw <| IO.userError "lost permitted refusal"
+  expect ((← IO.ofExcept (Flow.Host.dispatch wide.model active refused)).isNone) "accepted closed input"
+  write (saved.replace "316" "3")
+  let small ← Flow.analyze dir independent
+  small.write dir true
+  let team := "flow Team { use Watch as Members finish Saved
+    accept Members.S.Add check AF(finished) }"
+  let group := fun (names : List String) =>
+    let fields := String.intercalate ", " (names.map (· ++ ": K"))
+    let args := String.intercalate ", " names
+    "module Watch key K source S = Add(" ++ fields ++ ") process Group by K {
+      state Saved(" ++ fields ++ ") start S.Add(" ++ args ++ ") -> Saved(" ++ args ++ ")
+      otherwise reject Closed }"
+  write (group ["a","b","c","d","e"])
+  let five ← Flow.analyze dir team
+  expect (five.graphs.head!.nodes.size == 53) "missing a five-key population"
+  five.write dir true
+  write (group ["a","b","c","d","e","f","g","h"])
+  fails "4140 (limit 2048)" (run team)
   IO.println "Timer ties, forced delivery, blocked expiry, infinite cascades and budgets OK"
+
+private def flowHistoryTests : IO Unit := IO.FS.withTempDir fun dir => do
+  let check := fun src => Flow.analyze "examples" src
+  let run := fun src => discard (check src)
+  let reservations ← read "reservations"
+  let budget ← check reservations
+  fails "failed 1 case" (run (reservations.replace "accept Plan.undo" ""))
+  fails "no journal" (run (reservations.replace "Plan.undo" "Plan.reverse"))
+  let pop := budget.graphs.head!.nodes
+  expect (pop.size == 7) "saved budget records"
+  let some twice := pop.toList.find? (fun p => (p[0]!.lookup "Plan").get!.stack.length == 2)
+    | throw <| IO.userError "missing undo stack"
+  let take := fun (m : Flow.Model) (p : Flow.Population) (tag : String) => do
+    let some a := (Flow.Host.available m p).find? (·.input.2.tag == tag)
+      | throw <| IO.userError s!"missing flow action {tag}"
+    let some b ← IO.ofExcept (Flow.Host.dispatch m p a)
+      | throw <| IO.userError s!"refused flow action {tag}"
+    pure b
+  let first ← take budget.model twice "undo"
+  let second ← take budget.model first.population "undo"
+  expect (second.population == pop[1]! && first.work.isEmpty && second.work.isEmpty)
+    "undo did not restore both records"
+  let published ← take budget.model twice "Owner.Publish"
+  expect ((published.population[0]!.lookup "Plan").get!.stack.isEmpty &&
+    published.work.length == 1) "publishing must clear the undo stack"
+  let recount ← read "recount"
+  let orders ← check recount
+  fails "failed 1 case" (run (recount.replace "offer Run.correct(1)" ""))
+  fails "no reversible decision" (run (recount.replace "Run.reverse" "Run.undo"))
+  fails "amount outside" (run (recount.replace "correct(1)" "correct(0)"))
+  fails "limit 2048" (run (recount.replace "offer Run.correct(1)" "accept Run.correct"))
+  let some pair := orders.graphs.head!.nodes.toList.find? (fun p => (p[0]!.lookup "Run").get!.credits == [1,1])
+    | throw <| IO.userError "missing receipt after correction"
+  let moves := (Flow.Host.available orders.model pair).filter (·.input.2.tag == "reverse")
+  expect (moves.length == 2) "identical amounts hid one receipt"
+  let reverse ← take orders.model pair "reverse"
+  let amended ← check (recount.replace "offer Run.correct(1)" "offer Run.amend(5)")
+  expect ((reverse.population[0]!.lookup "Run").get!.credits == [1] &&
+    amended.graphs.head!.nodes.any (·.all amended.model.finished)) "receipt reversal or amendment"
+  let timers ← check (← read "parallel")
+  for v in [budget,orders,timers] do
+    let file := dir / (v.name ++ ".lean")
+    IO.FS.writeFile file v.certificate
+    kernelCheck file
+  IO.println "Independent timers, private undo and journal edits OK"
 
 private def flowTests : IO Unit := do
   let review ← read "review/flow"
@@ -504,6 +620,7 @@ private def flowTests : IO Unit := do
 def main : IO Unit := do
   syntaxTests
   fieldTests
+  clockZoneTests
   extensionProofTests
   reviewTests
   applicationTests
@@ -514,6 +631,7 @@ def main : IO Unit := do
   certificateTests
   extensions
   flowTests
+  flowHistoryTests
   batchTests
   mistranslation
   let mut count := 0

@@ -3,7 +3,7 @@ import Fox.Flow.Assertion
 
 namespace Fox.Flow
 
-private def reads (m : Model) (pop : Population) (stuck : Bool) : Observation → Bool
+def reads (m : Model) (pop : Population) (stuck : Bool) : Observation → Bool
   | .deadlock => stuck && !pop.all m.finished
   | .finished none => pop.all m.finished
   | .finished (some k) => m.finished pop[k-1]!

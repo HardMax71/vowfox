@@ -107,7 +107,7 @@ async function run(action) {
     const outcome = action === "preview" ? "Recovered" : "Passed"
     if (response.status === 429 || response.status >= 500) status("Unavailable", "warning")
     else if (output.startsWith("inconclusive")) status("Inconclusive", "warning")
-    else if (response.ok && /^warning:/m.test(output)) status("Partial coverage", "warning")
+    else if (response.ok && /^warning:/m.test(output)) status("Warnings", "warning")
     else status((response.ok ? outcome : "Failed") + " in " + elapsed + "s", response.ok ? "success" : "danger")
     showResults(output, files)
   } catch {

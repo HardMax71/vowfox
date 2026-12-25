@@ -1,0 +1,11 @@
+flow Reservations {
+  use Project.Allocation as Plan finish Published
+
+  offer Plan.Owner.Open(limit = 4)
+  offer Plan.Owner.Reserve(units = 2)
+  accept Plan.Owner.Publish
+  accept Plan.undo
+
+  check always(possible(finished))
+  check EG(not finished)
+}

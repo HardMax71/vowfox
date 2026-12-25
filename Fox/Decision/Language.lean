@@ -226,7 +226,12 @@ private def expressionAt : Nat → SchemaSet → Env → Node → Check (Expr ×
     let (a,t) ← expression m env (n.arg 1)
     ensure n (t == "Bool") "not requires Bool"
     return (not' a,t)
-  ensure n (n.parts.size == 1 || n.word 1 != "is") "tag tests outside local profile"
+  if n.parts.size == 3 && n.word 1 == "is" then
+    let side := n.word 0
+    let name := (n.arg 2).text
+    discard <| lookup n (if side == "event" then m.events else m.states) name
+    let (_,actual) ← lookup n env ("@" ++ side)
+    return (.truth (name == actual), "Bool")
   let (a,t) ← expression m env (n.arg 0)
   let mut x := a
   let mut ty := t
@@ -247,7 +252,7 @@ private def expressionAt : Nat → SchemaSet → Env → Node → Check (Expr ×
       if op == "+" || op == "-" then
         ensure n (numeric m ty) "expected numeric operands"
       else
-        ensure n (ty != "" && ty != "ms") "ambiguous literal types"
+        ensure n (ty != "ms") "ambiguous literal types"
         ensure n (m.types.lookup ty != some .key || ["==","!="].contains op) "ordered key"
         ty := "Bool"
       x := .op op x y

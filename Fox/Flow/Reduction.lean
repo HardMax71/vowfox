@@ -95,12 +95,28 @@ def horizon : List Nat → Nat
   | [] => 0
   | x :: xs => max x (horizon xs)
 
-def offsets (single : Bool) (ds : List Nat) : List Nat :=
-  let last := horizon ds
-  if last == 0 then [0] else if single then [0,last] else List.range (last+1)
+-- When another timer may start, include the instant it would tie an
+-- existing deadline and the next millisecond, when the order flips.
+-- A missing plan requests exact millisecond sampling.
+abbrev Plan := Option (List Nat)
 
-def representative (single : Bool) (ds : List Nat) (dt : Nat) :=
-  if single && dt < horizon ds then 0 else min dt (horizon ds)
+def cuts (ds periods : List Nat) : List Nat :=
+  (ds ++ ds.flatMap fun d => periods.flatMap fun p =>
+    if d < p then [] else [d-p,d-p+1]).eraseDups
+
+def offsets (plan : Plan) (ds : List Nat) : List Nat :=
+  match plan with
+  | none => List.range (horizon ds + 1)
+  | some ps => (0 :: cuts ds ps).eraseDups
+
+private def floorAt (dt : Nat) : List Nat → Nat
+  | [] => 0
+  | d :: ds => if d ≤ dt then max d (floorAt dt ds) else floorAt dt ds
+
+def representative (plan : Plan) (ds : List Nat) (dt : Nat) :=
+  match plan with
+  | none => min dt (horizon ds)
+  | some ps => floorAt dt (cuts ds ps)
 
 private theorem before_horizon {ds d} (h : d ∈ ds) : d ≤ horizon ds := by
   induction ds with
@@ -111,46 +127,72 @@ private theorem before_horizon {ds d} (h : d ∈ ds) : d ≤ horizon ds := by
     · exact Nat.le_max_left ..
     · exact Nat.le_trans (ih mem) (Nat.le_max_right ..)
 
-theorem sampled (single : Bool) (ds : List Nat) (dt : Nat) :
-    representative single ds dt ∈ offsets single ds := by
-  unfold representative offsets
-  simp only [Bool.and_eq_true,beq_iff_eq,decide_eq_true_eq]
-  split <;> split <;> simp_all <;> first | omega | split <;> simp_all <;> omega
+private theorem floor_spec (dt : Nat) (xs : List Nat) :
+    floorAt dt xs ∈ 0 :: xs ∧ floorAt dt xs ≤ dt ∧
+    ∀ x ∈ xs, x ≤ dt → x ≤ floorAt dt xs := by
+  induction xs with
+  | nil => simp [floorAt]
+  | cons a xs ih =>
+    obtain ⟨mem,le,prior⟩ := ih
+    simp only [List.mem_cons] at mem
+    rw [floorAt]
+    split <;> simp only [List.mem_cons] <;> grind
 
--- With a single timer-capable participant no other clock can start
--- before this one is observed, so pre-expiry age is unobservable.
-theorem status {ds : List Nat} {single : Bool} (one : single → ds.length ≤ 1)
-    (dt : Nat) {d} (mem : d ∈ ds) :
-    let t := representative single ds dt
-    (d ≤ t ↔ d ≤ dt) ∧ (single = false → dt < d → t = dt) := by
-  have bound := before_horizon mem
-  unfold representative
-  split
-  · rename_i h
-    simp only [Bool.and_eq_true] at h
-    obtain ⟨hs,lt⟩ := h
-    have len := one hs
-    have eq : horizon ds = d := by
-      cases ds with
-      | nil => contradiction
-      | cons a ds =>
-        have : ds = [] := by simpa using len
-        subst ds
-        simp at mem
-        simp [horizon,mem]
-    simp only [decide_eq_true_eq] at lt
-    simp [hs]; omega
+theorem le (plan : Plan) (ds : List Nat) (dt : Nat) :
+    representative plan ds dt ≤ dt := by
+  cases plan with
+  | none => exact Nat.min_le_left ..
+  | some ps => exact (floor_spec dt (cuts ds ps)).2.1
+
+theorem sampled (plan : Plan) (ds : List Nat) (dt : Nat) :
+    representative plan ds dt ∈ offsets plan ds := by
+  cases plan with
+  | none => simp [representative,offsets]; omega
+  | some ps => exact List.mem_eraseDups.mpr (floor_spec dt (cuts ds ps)).1
+
+theorem fixed {plan ds t} (h : t ∈ offsets plan ds) :
+    representative plan ds t = t := by
+  have bound := le plan ds t
+  cases plan with
+  | none => simp [offsets] at h; simp [representative]; omega
+  | some ps =>
+    rcases List.mem_cons.mp (List.mem_eraseDups.mp h) with rfl | mem
+    · omega
+    · exact Nat.le_antisymm bound ((floor_spec _ _).2.2 _ mem (Nat.le_refl _))
+
+theorem status (plan : Plan) {ds : List Nat} (dt : Nat) {d} (mem : d ∈ ds) :
+    let t := representative plan ds dt
+    (d ≤ t ↔ d ≤ dt) ∧ (plan = none → dt < d → t = dt) := by
+  cases plan with
+  | none =>
+    have := before_horizon mem
+    simp only [representative]; omega
+  | some ps =>
+    have h : d ∈ cuts ds ps := List.mem_eraseDups.mpr (List.mem_append_left _ mem)
+    have spec := floor_spec dt (cuts ds ps)
+    exact ⟨⟨fun le => Nat.le_trans le spec.2.1,spec.2.2 _ h⟩,by simp⟩
+
+-- Compare the remaining time on an existing clock to a newly armed one.
+theorem crossing {ds ps : List Nat} (dt : Nat) {d p} (hd : d ∈ ds) (hp : p ∈ ps) :
+    let t := representative (some ps) ds dt
+    (d < t + p ↔ d < dt + p) ∧ (d = t + p ↔ d = dt + p) := by
+  have bound := le (some ps) ds dt
+  by_cases lt : d < p
   · dsimp; omega
+  have both : ∀ x ∈ [d-p,d-p+1], x ∈ cuts ds ps := fun x hx =>
+    List.mem_eraseDups.mpr (List.mem_append_right _ (List.mem_flatMap.mpr
+      ⟨d,hd,List.mem_flatMap.mpr ⟨p,hp,by simpa [lt] using hx⟩⟩))
+  have a := (floor_spec dt _).2.2 _ (both (d-p) (by simp))
+  have b := (floor_spec dt _).2.2 _ (both (d-p+1) (by simp))
+  simp only [representative] at bound ⊢
+  omega
 
--- Saturating time beyond the last deadline preserves all overdue lags
--- up to a common increment. In particular priorities and ties are exact.
-theorem priority {ds : List Nat} {single : Bool} (one : single → ds.length ≤ 1)
-    (dt : Nat) {a b} (ha : a ∈ ds) (hb : b ∈ ds) :
-    let t := representative single ds dt
+theorem priority (plan : Plan) {ds : List Nat} (dt : Nat) {a b} (ha : a ∈ ds) (hb : b ∈ ds) :
+    let t := representative plan ds dt
     (t+1-a < t+1-b ↔ dt+1-a < dt+1-b) ∧
     (t+1-a = t+1-b ↔ dt+1-a = dt+1-b) := by
-  have sa := (status one dt ha).1
-  have sb := (status one dt hb).1
+  have sa := (status plan dt ha).1
+  have sb := (status plan dt hb).1
   dsimp
   omega
 

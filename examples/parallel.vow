@@ -1,0 +1,8 @@
+flow Parallel {
+  use Support.Triage as A finish ReplyRequested
+  use Support.Triage as B finish ReplyRequested
+  accept A.Customer.Ask
+  accept B.Customer.Ask
+  check possible(A.WaitingForHuman and B.WaitingForAI)
+  check possible(B.WaitingForHuman and A.WaitingForAI)
+}

@@ -214,12 +214,55 @@ theorem execution (s e : Record) (a : Answer) :
   decideStep_correct typedProgram verified s e a
 "
 
+private def exampleProof (m : Program) :=
+  if m.annotations.any (·.kind == "example") then "
+theorem examplesChecked : Source.exampleCheck parsed = true := by decide +kernel
+theorem examplesVerified : Source.ExamplesVerified parsed := Source.example_sound examplesChecked
+" else ""
+
 private def journalProof (m : Program) :=
   if m.annotations.any (·.kind == "journal") then "
 theorem journalChecked : Source.journalCheck parsed = true := by decide +kernel
 
 theorem journalVerified : Source.JournalVerified parsed := Source.journal_sound journalChecked
 " else ""
+
+private def encoding (k side : String) (rows : Schema) : String := Id.run do
+  let mut code := s!"def encode{k} : {k} → Record\n"
+  for (tag,fs) in rows do
+    let fields := fs.map fun (f,_) => s!"({reprStr f}, Expr.num {side}_{f})"
+    code := code ++ s!"  | {pattern k tag side fs} => ⟨{reprStr tag}, [{String.intercalate ", " fields}]⟩\n"
+  return code
+
+private def bridge (m : Program) : String := Id.run do
+  let events := if m.timers.isEmpty then m.events else m.events ++ [("after",[])]
+  let sinks := if m.sinks.isEmpty then [("empty",[])] else m.sinks
+  let mut code := encoding "S" "state" m.states ++ encoding "E" "event" events ++ encoding "W" "msg" sinks
+  for (s,_) in m.states, i in [:m.states.length] do
+    for (e,_) in events, j in [:events.length] do
+      let info := (m.routes.find? (fun r => r.state == s && r.event == e)).map fun r =>
+        (r.domain,r.rules,r.reversible)
+      code := code ++ s!"@[local simp] private theorem route_{i}_{j} : routeData typedProgram {reprStr s} {reprStr e} = {(repr info).pretty 10000000} := by rfl\n"
+  return code ++ "
+def encodeResult : Result S W → Answer
+  | .reject reason => .reject reason
+  | .commit t ws => .commit (encodeS t) (ws.map encodeW)
+
+theorem encodedRules (s : S) (e : E) :
+    routeView typedProgram (encodeS s) (encodeE e) =
+      (model.admits s e,(model.rules s e).map (encodeArm encodeResult),model.reversible s e) := by
+  cases s <;> cases e <;>
+    simp [routeView,encodeS,encodeE,encodeW,encodeArm,encodeResult,model,admitted,rules,
+      reversible,Rule.denote,Expr.Holds,Record.assignment,evaluateAnswer,Record.evaluate,
+      Expr.val,List.lookup] <;> (try grind)
+
+theorem runEncoded (s : S) (e : E) (a : Answer) :
+    decideStep typedProgram (encodeS s) (encodeE e) = .ok a ↔
+      ∃ d, runCase s e = some d ∧ encodeResult d = a := by
+  rw [encoded_execution verified (encodedRules s e)]
+  simp only [runAgrees,sameAnswers,(translation s e).2.1]
+  grind
+"
 
 private def applicationProof (timed : Bool) :=
   let check := if timed then " && (!internalEvent e || (delayMs s).isSome)" else ""
@@ -252,8 +295,79 @@ theorem runAgrees (s : S) (e : E) (d : Result S W) :
     simp [mt (acceptsExactly s e).mpr h]
 "
 
+private def runtimeProof (m : Program) :=
+  if m.annotations.any (·.kind == "journal") then "
+theorem journalBound :
+    (Source.journalPlan parsed).toOption.map
+      (fun p => (Source.core (Journal.executable p.1),p.2)) =
+        some (Source.core journalModel,journalSpec) := by decide +kernel
+
+theorem sameJournalProgram : journalModel = Journal.executable typedProgram := by rfl
+
+theorem postJournalVerified {b id rev cmd d next}
+    (prior : Journal.Consistent journalModel journalSpec b)
+    (ok : postJournal b id rev cmd = .ok (d,next)) :
+    Journal.Consistent journalModel journalSpec next ∧
+    Journal.submit typedProgram journalSpec b id rev cmd = .ok (d,next) := by
+  obtain ⟨consistency,run⟩ := Journal.checked_sound prior ok
+  rw [sameJournalProgram,Journal.submit_executable] at run
+  exact ⟨consistency,run⟩
+" else "
+theorem machineRefines : Runtime.Refines machine model := by
+  constructor
+  · intro s e d run
+    obtain ⟨adm,answer⟩ := (runAgrees s e d).mp run
+    exact ⟨(translation s e).2.1.mpr adm,(sameAnswers s e d).mpr answer⟩
+  · intro s e
+    cases s <;> cases e <;> rfl
+
+theorem postVerified {b id rev now input ds next}
+    (prior : Reachable model b.frame) (ok : post b id rev now input = .ok (ds,next)) :
+    Reachable model next.frame ∧ Valid model next.frame ∧
+      next.outbox = b.outbox ++ ds.flatMap Result.work := by
+  have reached := Runtime.post_sound machineRefines prior ok
+  exact ⟨reached.1,allHistories reached.1,reached.2⟩
+
+theorem replayVerified {commands last batches}
+    (ok : Runtime.replay machine initial commands = .ok (last,batches)) :
+    Reachable model last.frame ∧ Valid model last.frame ∧ last.outbox = batches.flatten ∧
+    last.processed = (commands.map Runtime.Command.id).reverse ∧
+    (commands.map Runtime.Command.id).Nodup := by
+  obtain ⟨reached,work,ids,unique⟩ := Runtime.replay_sound machineRefines
+    (show Reachable model initial.frame from .initial) ok
+  exact ⟨reached,allHistories reached,work,by simpa [initial] using ids,unique⟩
+
+theorem deliveryVerified {R : Type} {encode : W → String} {save update}
+    {start receiver : R} {commands last batches delivered rows}
+    (replayed : Runtime.replay machine initial commands = .ok (last,batches))
+    (checked : Delivery.reconcile save update start (Delivery.requests encode batches)
+      delivered rows = .ok receiver) :
+    (rows.length = delivered ∨ rows.length = delivered + 1) ∧ rows.length ≤ last.outbox.length ∧
+    rows.map Delivery.request = (Delivery.requests encode batches).take rows.length ∧
+    (last.outbox.take rows.length).foldlM (fun s w => update s (encode w)) start = .ok receiver :=
+  Delivery.reconcile_outbox (replayVerified replayed).2.2.1 checked
+
+theorem resumeVerified {R : Type} {sender key} {encode : W → String} {save update}
+    {start : R} {commands last batches ack sent rows result}
+    (replayed : Runtime.replay machine initial commands = .ok (last,batches))
+    (resumed : Delivery.resume sender key encode save update start batches ack sent rows = .ok result) :
+    ((rows.map Delivery.request ++ result.pending).map (·.2.2) = last.outbox.map encode) ∧
+    (∀ w ∈ rows.map Delivery.request, ∀ retry : R → Except String R,
+      Delivery.accept result.inbox (Delivery.identify sender key w) w.2.2 retry = .ok result.inbox) ∧
+    (∀ w ∈ result.pending, result.inbox.seen (Delivery.identify sender key w) = none) := by
+  obtain ⟨_,splitWork,_,seen,pending⟩ := Delivery.resume_sound resumed
+  refine ⟨?_,fun w h retry => Delivery.duplicate (seen w h) retry,pending⟩
+  rw [splitWork,Delivery.payloads,(replayVerified replayed).2.2.1]
+"
+
 private def timedProof := "
 theorem delayAgrees (s : S) : delayMs s = originalDelay s := by cases s <;> rfl
+
+theorem storedTimer (b : Runtime.Store S W) (now : Nat) (input : Option E)
+    (admitted : validS b.frame.current = true) :
+    (Runtime.turn machine b now (Runtime.ordinary input)).map Runtime.Turn.answers =
+      runTimed b.frame.current (now - b.entered) input :=
+  Runtime.timed_turn machine validS E.E_after b now input rfl admitted
 
 theorem timedAgrees (s : S) (age : Nat) (input : Option E) (out : List (Result S W)) :
     runTimed s age input = some out ↔
@@ -265,7 +379,7 @@ theorem timedAgrees (s : S) (age : Nat) (input : Option E) (out : List (Result S
 
 -- Include the exact library definitions in the certificate. Replay also
 -- checks the companion file, so a stale certificate cannot validate an edit.
-private def includeApplication (name text : String) : String :=
+def includeApplication (name text : String) : String :=
   text ++ "\nopen " ++ name ++ "\nrun_cmd do\n" ++
     "  let actual ← IO.FS.readBinFile (((System.FilePath.mk (← Lean.getFileName)).parent.getD \".\") / " ++ reprStr (name ++ ".lean") ++ ")\n" ++
     "  unless actual == " ++ reprStr text ++ ".toUTF8 do throwError \"application file changed\"\n"
@@ -282,7 +396,7 @@ def generate (snapshot : Snapshot) (m : Program) (findings : Array Finding)
     "set_option maxHeartbeats 4000000\nset_option maxRecDepth 32768\nset_option synthInstance.maxSize 4096\n" ++
     definitions m application.isSome ++ "fox_source " ++ input ++ " using " ++ reprStr bits ++ "\n" ++
     Embedding.witness (snapshot.source :: snapshot.libraries) ++
-    proof tactic ++ evidence tactic findings ++ journalProof m ++
-    (if application.isSome then applicationProof (!m.timers.isEmpty) ++ (if m.timers.isEmpty then "" else timedProof) else "") ++ "end Generated\n"
+    proof tactic ++ evidence tactic findings ++ exampleProof m ++ journalProof m ++
+    (if application.isSome then applicationProof (!m.timers.isEmpty) ++ bridge m ++ runtimeProof m ++ (if m.timers.isEmpty then "" else timedProof) else "") ++ "end Generated\n"
 
 end Fox.Proof

@@ -17,9 +17,21 @@ process Quote by Order {
   otherwise reject AlreadyPriced
 }
 
+contracts complete otherwise reject AlreadyPriced
+
 contract ExpressPriority {
   in fresh on Cart.Submit when event.tier == Express
   must commit Quoted(service = Priority, price = event.price) requests exactly []
+}
+
+contract LargeOrder {
+  in fresh on Cart.Submit when event.tier == Regular and event.price >= 100.00
+  must commit Quoted(service = Priority, price = event.price) requests exactly []
+}
+
+contract SmallOrder {
+  in fresh on Cart.Submit when event.tier == Regular and event.price < 100.00
+  must commit Quoted(service = Standard, price = event.price) requests exactly []
 }
 
 example AtThreshold {

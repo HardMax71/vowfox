@@ -43,6 +43,11 @@ def Program.inv (m : Program) (s : String) : Expr :=
 def Program.env (m : Program) (s e : String) : Env :=
   scope "state" (m.states.lookup s).get! ++ scope "event" ((m.events.lookup e).getD [])
 
+-- These keys cannot be written as Fox identifiers. Resolve tag comparisons
+-- separately on each concrete route, including shared contracts.
+def withTags (env : Env) (s : String) (e := "") : Env :=
+  ("@state",yes,s) :: (if e == "" then env else ("@event",yes,e) :: env)
+
 def Program.fixedEnv (m : Program) (s : String) (env : Env) (n : Node) : Check Env :=
   m.fixed.mapM fun (f,t) => do
     let x ← lookup n env ((if s == "fresh" then "event." else "state.") ++ f)
@@ -93,7 +98,7 @@ private def sharedBindings (m : Program) (block : Node) : Check Unit := do
     expected := some names
 
 private def bindHandler (m : Program) (s e : String) (pat src : Node) : Check Core.Decision := do
-  let env := m.env s e
+  let env := withTags (m.env s e) s e
   let fixed ← m.fixedEnv s env src
   let env ← bindings m pat "state." (if s == "fresh" then env else fixed ++ env)
   let env ← bindings m (src.one "input") "event." env
@@ -175,11 +180,11 @@ private def attach (m : Program) (c : Node) (reasons : List String) : Check Prog
   let common := (m.env first.state first.event).filter fun f =>
     selected.all fun r => (m.env r.state r.event).contains f
   if c.kind == "cover" && !c.has "outcome" then
-    if let some test := q.find? "expr" then discard <| predicate m.toSchemaSet common test
+    if let some test := q.find? "expr" then discard <| predicate m.toSchemaSet (withTags common first.state first.event) test
     return m
   let routes ← m.routes.mapM fun r => do
     if !applies r then return r
-    let req ← claim m c r.state common
+    let req ← claim m c r.state (withTags common r.state r.event)
     ensure c (req.reason == "" || reasons.contains req.reason) s!"unknown refusal {req.reason}"
     return {r with claims := r.claims ++ [req]}
   return {m with routes}
@@ -226,7 +231,7 @@ def compile (unit : Node) : Check Program := do
       sharedTypes m n (n.one "tags").names
       for s in (n.one "tags").names do
         let fs ← lookup n m.states s
-        let test ← predicate schemas (scope "state" fs) (n.one "expr")
+        let test ← predicate schemas (withTags (scope "state" fs) s) (n.one "expr")
         let xs := (m.invs.lookup s).getD []
         m := {m with invs := (s, (n.word 1,test) :: xs) :: m.invs}
     | "contract" => if n.has "premise" then contracts := contracts ++ [n]
