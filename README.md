@@ -13,6 +13,7 @@ Vowfox is a language and compiler for business processes. Write your rules and t
 Try it in the [playground](https://vowfox-site.fly.dev/playground/) or run the [latest release](https://github.com/HardMax71/vowfox/releases/latest) on Linux x86-64.
 
 ```sh
-curl -fsSL https://github.com/HardMax71/vowfox/releases/latest/download/vow-linux-x86_64.tar.gz | tar xz
-cd vow-linux-x86_64 && ./vow check examples/limit.vow
+gh release download -R HardMax71/vowfox -p vow-linux-x86_64.tar.gz &&
+gh release verify-asset -R HardMax71/vowfox vow-linux-x86_64.tar.gz &&
+tar xzf vow-linux-x86_64.tar.gz && cd vow-linux-x86_64 && ./vow check examples/limit.vow
 ```

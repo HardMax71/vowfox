@@ -20,20 +20,27 @@ jobs:
     timeout-minutes: 45
     outputs:
       version: ${{ steps.version.outputs.tag }}
+      package: ${{ steps.packages.outputs.artifact-id }}
+      checksums: ${{ steps.digests.outputs.checksums }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          fetch-depth: 0
+          fetch-depth: 2
       - name: Identify the build
         id: version
         run: |
-          # First-parent history advances once per merge. Retrying a job
-          # produces the same version without modifying the source branch.
           version="development (${GITHUB_SHA:0:12})"
-          if [[ "$GITHUB_REF" == refs/heads/main ]]; then
-            version="v0.0.$(git rev-list --first-parent --count HEAD)-alpha"
-            echo "tag=$version" >> "$GITHUB_OUTPUT"
+          read_version() { python3 -c 'import sys,tomllib; print(tomllib.loads(sys.stdin.read())["version"])'; }
+          current=$(read_version < lakefile.toml)
+          previous=$(git show HEAD^:lakefile.toml | read_version)
+          if [[ "$current" != "$previous" ]]; then
+            [[ "$current" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+            [[ "$(printf '%s\n' "$current" "${previous%%-*}" | sort -V | tail -1)" == "$current" ]]
+            if [[ "$GITHUB_REF" == refs/heads/main && "$GITHUB_EVENT_NAME" != pull_request ]]; then
+              version="v$current"
+              echo "tag=$version" >> "$GITHUB_OUTPUT"
+            fi
           fi
           sed -i "s/Vowfox development/Vowfox $version/" Fox/CLI.lean
           echo "VOW_VERSION=Vowfox $version" >> "$GITHUB_ENV"
@@ -66,14 +73,26 @@ jobs:
         run: |
           .github/package-linux.sh
           .github/test-packages.sh
+      - name: Record the six tested files
+        if: steps.version.outputs.tag != ''
+        id: digests
+        working-directory: target
+        run: |
+          files=(vow-linux-x86_64{,.tar.gz,-full})
+          {
+            echo 'checksums<<EOF'
+            sha256sum "${files[@]}" "${files[@]/%/.sha256}"
+            echo 'EOF'
+          } >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        id: packages
         with:
           name: vow-linux-x86_64
           path: |
             target/vow-linux-x86_64
             target/vow-linux-x86_64.sha256
             target/vow-linux-x86_64.tar.gz*
-            ${{ github.ref == 'refs/heads/main' && 'target/vow-linux-x86_64-full*' || '' }}
+            ${{ steps.version.outputs.tag != '' && 'target/vow-linux-x86_64-full*' || '' }}
           compression-level: 0
           retention-days: 1
           if-no-files-found: error
@@ -127,7 +146,10 @@ jobs:
           if-no-files-found: error
 
   publish-docs:
-    if: needs.release.outputs.current == 'true'
+    if: >-
+      ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
+          needs.compiler.result == 'success' && needs.documentation.result == 'success' &&
+          (needs.compiler.outputs.version == '' || needs.release.result == 'success') }}
     needs: [documentation, compiler, release]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -146,6 +168,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
+          test "$(gh api "repos/$GH_REPO/commits/main" --jq .sha)" = "$GITHUB_SHA"
           gh run download "$GITHUB_RUN_ID" --name docs --dir target/site
           gh run download "$GITHUB_RUN_ID" --name playground --dir target/runtime
           chmod +x target/runtime/playground
@@ -165,44 +188,122 @@ jobs:
             curl --fail --retry 4 --json @- https://vowfox-site.fly.dev/api/compile |
             jq -e '.output | contains("3/3 routes fully covered")'
 
-  release:
-    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+  attest:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.compiler.outputs.version != ''
     needs: [compiler, documentation]
-    outputs:
-      current: ${{ steps.publish.outputs.current }}
     runs-on: ubuntu-24.04
     permissions:
-      contents: write
-      actions: read
+      contents: read
+      attestations: write
+      id-token: write
     steps:
-      - name: Publish the tested main commit
-        id: publish
+      - name: Prepare the digests from the tested build
         env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          TAG: ${{ needs.compiler.outputs.version }}
+          CHECKSUMS: ${{ needs.compiler.outputs.checksums }}
         run: |
-          [[ "$TAG" =~ ^v0\.0\.[0-9]+-alpha$ ]]
-          # Never move Latest or the site backwards on an old workflow rerun.
-          head=$(gh api "repos/$GH_REPO/commits/main" --jq .sha)
-          if [[ "$head" != "$GITHUB_SHA" ]]; then
-            echo "Skipping superseded main commit $GITHUB_SHA"
-            exit 0
-          fi
-          echo "current=true" >> "$GITHUB_OUTPUT"
-          if existing=$(gh release view "$TAG" --json isDraft,targetCommitish); then
-            if [[ $(jq -r .isDraft <<< "$existing") == false ]]; then
-              test "$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)" = "$GITHUB_SHA"
-              exit 0
-            fi
-            # A failed upload may leave a draft belonging to this commit.
-            test "$(jq -r .targetCommitish <<< "$existing")" = "$GITHUB_SHA"
-          else
-            gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "$TAG" \
-              --notes 'Extract the Linux x86-64 archive and run `./vow check examples/limit.vow`. The compact build includes Z3. Proofs use the Lean version in `lean-toolchain`. For offline proofs, download `vow-linux-x86_64-full` and make it executable.'
-          fi
-          gh run download "$GITHUB_RUN_ID" --name vow-linux-x86_64
+          printf '%s\n' "$CHECKSUMS" > checksums.txt
+          test "$(grep -Ec '^[0-9a-f]{64}  vow-linux-x86_64(-full|\.tar\.gz)?(\.sha256)?$' checksums.txt)" = 6
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-checksums: checksums.txt
+          create-storage-record: false
+
+  release:
+    needs: [compiler, attest]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      attestations: read
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.compiler.outputs.package }}
+          merge-multiple: true
+          digest-mismatch: error
+      - name: Verify the build, publish and check the immutable release
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.compiler.outputs.version }}
+          CHECKSUMS: ${{ needs.compiler.outputs.checksums }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          repo="repos/$GH_REPO"
           files=(vow-linux-x86_64{,.tar.gz,-full})
-          sha256sum --check "${files[@]/%/.sha256}"
-          gh release upload "$TAG" --clobber "${files[@]}" "${files[@]/%/.sha256}"
-          gh release edit "$TAG" --draft=false --latest
+          assets=("${files[@]}" "${files[@]/%/.sha256}")
+          test "$(sha256sum "${assets[@]}")" = "$CHECKSUMS"
+          for file in "${files[@]}"; do
+            sha256sum "$file" | cmp - "$file.sha256"
+          done
+
+          # GitHub can take a moment to index new attestations.
+          retry() {
+            for delay in 2 4 8 16 32; do
+              if "$@"; then return 0; fi
+              sleep "$delay"
+            done
+            "$@"
+          }
+          for file in "${files[@]}"; do
+            retry gh attestation verify "$file" -R "$GH_REPO" --deny-self-hosted-runners \
+              --signer-workflow "$GH_REPO/.github/workflows/ci.yml" \
+              --source-ref refs/heads/main --source-digest "$GITHUB_SHA"
+          done
+
+          # A tag may already exist even when no release is visible.
+          current() { test "$(gh api "$repo/commits/main" --jq .sha)" = "$GITHUB_SHA"; }
+          tag_target() {
+            gh api "$repo/git/matching-refs/tags/$TAG" |
+              jq -r --arg ref "refs/tags/$TAG" '.[] | select(.ref == $ref) | .object.sha'
+          }
+          current
+          target=$(tag_target)
+          [[ -z "$target" || "$target" == "$GITHUB_SHA" ]]
+          release=$(gh api "$repo/releases" --paginate | jq -sc --arg tag "$TAG" 'add | map(select(.tag_name == $tag)) | first')
+          if [[ "$release" == null ]]; then
+            test -z "$target"
+            release=$(gh api "$repo/releases" -f tag_name="$TAG" -f name="$TAG" -F draft=true \
+              -f target_commitish="$GITHUB_SHA" -f body="Download the Linux x86-64 archive and verify it before extracting.
+
+          \`\`\`sh
+          gh release verify-asset $TAG vow-linux-x86_64.tar.gz -R $GH_REPO
+          tar xzf vow-linux-x86_64.tar.gz
+          cd vow-linux-x86_64 && ./vow check examples/limit.vow
+          \`\`\`
+
+          The compact build includes Z3. Proofs use the Lean version in \`lean-toolchain\`. The full executable includes Lean for offline use. See the [compiler guide](https://vowfox-site.fly.dev/docs/verification/).")
+          fi
+          id=$(jq -er '.id' <<< "$release")
+          if [[ $(jq -r .draft <<< "$release") == true ]]; then
+            jq -e --arg sha "$GITHUB_SHA" '.target_commitish == $sha and .author.login == "github-actions[bot]"' <<< "$release"
+            # Resume a partial upload without deleting any existing files.
+            missing=()
+            for file in "${assets[@]}"; do
+              if ! jq -e --arg name "$file" '.assets | any(.name == $name)' <<< "$release" >/dev/null; then
+                missing+=("$file")
+              fi
+            done
+            if (( ${#missing[@]} )); then gh release upload "$TAG" "${missing[@]}"; fi
+            expected=$(printf '%s\n' "$CHECKSUMS" | LC_ALL=C sort)
+            uploaded=$(gh api "$repo/releases/$id" |
+              jq -er --arg sha "$GITHUB_SHA" --arg tag "$TAG" '
+                select(.draft and .target_commitish == $sha and .tag_name == $tag and (.prerelease | not)) |
+                select((.assets | length) == 6) |
+                .assets[] | select(.state == "uploaded") | "\(.digest | sub("^sha256:"; ""))  \(.name)"' |
+              LC_ALL=C sort)
+            test "$uploaded" = "$expected"
+            current
+            test "$(tag_target)" = "$target"
+            gh api --method PATCH "$repo/releases/$id" -F draft=false -f make_latest=false --silent
+          fi
+          retry gh api "$repo/git/ref/tags/$TAG" --silent
+          test "$(gh api "$repo/commits/$TAG" --jq .sha)" = "$GITHUB_SHA"
+          gh api "$repo/releases/$id" | jq -e '.immutable and (.draft | not) and (.prerelease | not)'
+          retry gh release verify "$TAG"
+          for file in "${assets[@]}"; do
+            retry gh release verify-asset "$TAG" "$file"
+          done
+          current
+          gh api --method PATCH "$repo/releases/$id" -f make_latest=true --silent
