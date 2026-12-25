@@ -6,12 +6,17 @@ Run Vowfox locally to keep your rules on your machine. The examples below use th
 
 The [Linux x86-64 release](https://github.com/HardMax71/vowfox/releases/latest) has two builds. The compact archive includes the examples, the Fox modules and Z3. It downloads about 68 MB and unpacks about 220 MiB on first use. Checking a process or replaying a log needs no separate Lean installation.
 
+Use a recent [GitHub CLI](https://cli.github.com/) to download a specific version. [Verify the release and the archive](https://cli.github.com/manual/gh_release_verify-asset) before extracting anything.
+
 ```sh
-base=https://github.com/HardMax71/vowfox/releases/latest/download
-curl -fsSLO "$base/vow-linux-x86_64.tar.gz"
-curl -fsSLO "$base/vow-linux-x86_64.tar.gz.sha256"
-sha256sum --check vow-linux-x86_64.tar.gz.sha256
-tar xzf vow-linux-x86_64.tar.gz
+set -e
+repo=HardMax71/vowfox
+tag=v0.0.1
+file=vow-linux-x86_64.tar.gz
+gh release download "$tag" -R "$repo" -p "$file"
+gh release verify "$tag" -R "$repo"
+gh release verify-asset "$tag" "$file" -R "$repo"
+tar xzf "$file"
 cd vow-linux-x86_64
 ./vow --version
 ./vow check examples/limit.vow examples/handoff.vow
@@ -19,9 +24,20 @@ cd vow-linux-x86_64
 
 For `prove`, `verify` and `generate`, install [Elan](https://lean-lang.org/install/) and run `elan toolchain install "$(cat lean-toolchain)"` from the extracted directory. The compact executable selects that toolchain.
 
-For offline proofs, download `vow-linux-x86_64-full` and its checksum from the same release. Run `sha256sum --check vow-linux-x86_64-full.sha256`, then `chmod +x vow-linux-x86_64-full`. Use `./vow-linux-x86_64-full` wherever the guide says `./vow`. This executable includes Lean and unpacks about 2.2 GB on first use. Both builds reuse files in your local data directory.
+For offline proofs, download `vow-linux-x86_64-full` from the same release. Verify that file with `gh release verify-asset` before running `chmod +x vow-linux-x86_64-full`. Use `./vow-linux-x86_64-full` wherever the guide says `./vow`. This executable includes Lean and unpacks about 2.2 GB on first use. Both builds reuse files in your local data directory.
 
-The [release workflow](https://github.com/HardMax71/vowfox/blob/main/.github/workflows/ci.yml) publishes a tested main build when a maintainer starts the workflow, then deploys its guide. Use the examples and compiler from the same release. If `--version` prints `v0.0.1-alpha`, download a current build before following this guide.
+### Verify where a download came from
+
+[GitHub locks the tag and assets](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases) when the release is published. A separate [build attestation](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations) identifies the workflow and source commit that produced the file. To check both against the tag, run these commands from the download directory.
+
+```sh
+sha=$(gh api "repos/$repo/commits/$tag" --jq .sha) &&
+gh attestation verify "$file" -R "$repo" --deny-self-hosted-runners \
+  --signer-workflow "$repo/.github/workflows/ci.yml" \
+  --source-ref refs/heads/main --source-digest "$sha"
+```
+
+The [release workflow](https://github.com/HardMax71/vowfox/blob/main/.github/workflows/ci.yml) compares the version in `lakefile.toml` with the latest release. When a new version is pending, the current `main` commit must pass both the compiler and documentation checks. Only the publishing job can write releases. It compares all six uploaded files with the build digests and verifies the signed release before marking it latest. The older `v0.0.1-alpha` predates these checks.
 
 ## Build from source
 
