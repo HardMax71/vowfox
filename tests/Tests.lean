@@ -5,6 +5,7 @@ import ExtensionTests
 import ApplicationTests
 import HistoryTests
 import FieldTests
+import ClockZones
 
 open Fox
 
@@ -619,6 +620,7 @@ private def flowTests : IO Unit := do
 def main : IO Unit := do
   syntaxTests
   fieldTests
+  clockZoneTests
   extensionProofTests
   reviewTests
   applicationTests

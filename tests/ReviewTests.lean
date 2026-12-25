@@ -192,9 +192,44 @@ def reviewTests : IO Unit := IO.FS.withTempDir fun dir => do
   let flow ← Flow.analyze "examples/dispatch" (← IO.FS.readFile "examples/dispatch/flow.vow")
   let app ← IO.ofExcept (Application.emitFlow flow)
   let pair ← IO.ofExcept (Application.recoverFlow app)
+  assertReview ((← Application.extractFile app none) == flow.source) "CLI selected the wrong reader"
   assertReview (pair == (flow.source,flow.files)) "changed flow snapshot"
   assertReview ((Application.recoverFlow (app.replace "Host.dispatch " "Host.other ")).toOption.isNone)
     "accepted an altered flow adapter"
+  assertReview (!(app.contains "fox_flow") && !(app.contains "flow Dispatch {"))
+    "generated flow still includes its input"
+  let changed := app.replace ".capacity \"Bench\" 1" ".capacity \"Bench\" 2"
+  let (readBack,_) ← IO.ofExcept (Extract.Flow.recover changed)
+  assertReview (readBack == flow.source.replace "capacity Bench 1" "capacity Bench 2")
+    "reader missed an executable capacity edit"
+  let noNotes := (changed.splitOn "\n-- spacing ").head!
+  let original := flow.source.replace "capacity Bench 1" "capacity Bench 2"
+  let expected ← IO.ofExcept (Parser.tokens Parser.literals (original.splitOn "\n"))
+  assertReview ((← IO.ofExcept (Extract.Flow.readModel noNotes)) == expected.map (·.value))
+    "model reader needed source notes"
+  let injected := app.replace "-- spacing [\"\"" "-- spacing [\"check deadlock\""
+  assertReview ((Extract.Flow.recover injected).toOption.isNone) "spacing inserted a rule"
+  let tampered := app.replace "private def worker_" "def worker_"
+  assertReview ((Application.recoverFlow tampered).toOption.isNone) "accepted altered participant code"
+  let file := dir / "App_Dispatch_Flow.lean"
+  IO.FS.writeFile file app
+  let proof := dir / "App_Dispatch_Flow.proof.lean"
+  IO.FS.writeFile proof (flow.certificate (some ("App_Dispatch_Flow",app)))
+  kernelCheck proof
+  -- Even a matching companion file and library snapshot cannot change
+  -- which capacity the certificate must establish from the Fox input.
+  IO.FS.writeFile file changed
+  IO.FS.writeFile proof (flow.certificate (some ("App_Dispatch_Flow",changed)))
+  expectStatus (kernelCheck proof) "inconclusive" ["Fox.Flow.bindTrees parsed","modelData boundModel"]
+  let rich := (flow.source.replace "capacity Bench 1" "// comment π\n  avoid Pack.Ready and Pack.Waiting\n  capacity Bench 1").replace
+    "check possible(Pack.Waiting)" "check 1 cases EU(not finished[1], (Pack.Waiting[1] or EX(Pack.Ready)))"
+  let typed ← IO.ofExcept (Application.FlowGenerate.render rich flow.files)
+  assertReview ((← IO.ofExcept (Extract.Flow.recover typed)).1 == rich) "lost source layout or CTL operator"
+  for name in ["shared","recount","reservations"] do
+    let src ← IO.FS.readFile ("examples/" ++ name ++ ".vow")
+    let v ← Flow.analyze "examples" src
+    let code ← IO.ofExcept (Application.emitFlow v)
+    assertReview ((← IO.ofExcept (Extract.Flow.recover code)) == (src,v.files)) "changed worker or offer"
   flow.writeReviewed dir false
   let view ← IO.FS.readFile (dir / "Dispatch-Flow.review.md")
   containsAll view ["Population 2", "no fairness", "accept Sale.Store.Purchase", "Shipping_Pack.review.md",

@@ -1,56 +1,46 @@
 import Fox.Application
-import Fox.Flow
+import Fox.Application.FlowExtract
+import Fox.Application.FlowGenerate
 
 namespace Fox.Application
 open System
 
-private def flowName (name : String) := "App_" ++ name ++ "_Flow"
-
--- The quoted arguments are the executable macro's inputs. Read the literal
--- strings as data without importing, evaluating or elaborating a user file.
-private def flowLibrary (name : String) (sources : List String) : String :=
-  let inputs := sources.map fun s => (Lean.toJson s).compress
-  "import Fox.Flow\n" ++ Flow.options ++ "\nnamespace " ++ flowName name ++ "\nfox_flow\n" ++
-    String.intercalate "\n" inputs ++ "
-def start (n : Nat) : Option Fox.Flow.Population :=
-  if n ∈ Fox.Flow.sizes claims then some (Fox.Flow.initial boundModel n) else none
-def available := Fox.Flow.Host.available boundModel
-def dispatch := Fox.Flow.Host.dispatch boundModel
-theorem dispatchStep {pop a b} (ok : dispatch pop a = .ok (some b)) :
-    Fox.Flow.Host.Step boundModel pop b.population := Fox.Flow.Host.dispatch_step ok
-end " ++ flowName name ++ "\n"
-
+-- Read the executable declarations first. Regeneration is a separate
+-- integrity check on the worker definitions, dependencies and adapter.
 def recoverFlow (text : String) : Check (String × List String) := do
-  let [_,body] := text.splitOn "\nfox_flow\n" | throw "missing flow model"
-  let lines := (body.splitOn "\n").takeWhile (·.startsWith "\"")
-  let src :: deps ← lines.mapM (fun line => do (← Lean.Json.parse line).getStr?)
-    | throw "missing flow source"
-  let doc ← Parser.parse src
-  ensure doc (doc.kind == "flow") "expected flow"
-  unless flowLibrary (doc.word 1) (src :: deps) == text do throw "unexpected flow application edit"
-  discard <| Flow.reconstruct src deps
-  return (src,deps)
+  let pair ← Extract.Flow.recover text
+  unless (← FlowGenerate.render pair.1 pair.2) == text do throw "unexpected flow application edit"
+  return pair
 
 def emitFlow (v : Flow.Verification) : Check String :=
-  let library := flowLibrary v.name (v.source :: v.files)
-  match recoverFlow library with
+  match FlowGenerate.render v.source v.files with
   | .error msg => .error msg
-  | .ok pair =>
-    if pair = (v.source,v.files) then .ok library
-    else .error "flow recovery differs from the original sources"
+  | .ok library =>
+    match recoverFlow library with
+    | .error msg => .error msg
+    | .ok pair =>
+      if pair = (v.source,v.files) then .ok library
+      else .error "flow recovery differs from the original sources"
 
 theorem flow_roundtrip {v text} (ok : emitFlow v = .ok text) :
+    Extract.Flow.recover text = .ok (v.source,v.files) ∧
     recoverFlow text = .ok (v.source,v.files) := by
   unfold emitFlow at ok
-  dsimp only at ok
   split at ok
   · contradiction
-  · rename_i pair recovered
-    split at ok
-    · rename_i same
-      cases ok
-      exact same ▸ recovered
-    · contradiction
+  split at ok
+  · contradiction
+  rename_i pair recovered
+  split at ok
+  · rename_i same
+    cases ok
+    subst pair
+    refine ⟨?_,recovered⟩
+    unfold recoverFlow at recovered
+    cases raw : Extract.Flow.recover text <;>
+      simp [raw,Bind.bind,Except.bind,Pure.pure,Except.pure] at recovered
+    (repeat' split at recovered) <;> grind
+  · contradiction
 
 private def analyzeFlow (path : FilePath) (source : String) :=
   Flow.analyzeFile (path.parent.getD ".") source path.toString
@@ -58,7 +48,7 @@ private def analyzeFlow (path : FilePath) (source : String) :=
 def generate (dir : FilePath) (source file : String) : IO String := do
   if (← IO.ofExcept (Parser.parse source)).kind != "flow" then return ← write dir source file
   let v ← analyzeFlow file source
-  let name := flowName v.name
+  let name := FlowGenerate.name v.name
   let library ← IO.ofExcept (emitFlow v)
   for (_,r) in v.participants do r.write dir true
   let app := dir / (name ++ ".lean")

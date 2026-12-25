@@ -321,9 +321,29 @@ flow Dispatch {
 
 One purchase can put an order on the bench. Can a second purchase do the same before the first parcel leaves? Change the capacity to two and run `./vow check examples/dispatch/flow.vow`. The last assertion fails. Read the two purchases in the report.
 
-Each alias has its own record. A link delivers matching fields to the next participant in the same case. Internal requests run in order before the batch completes. Unlinked requests leave the flow as work. `accept` admits every supported typed payload. An `offer` fixes a specific payload. Use `avoid` for a forbidden combination of stages and `capacity` for a shared limit.
+Each alias has its own record. A link delivers matching fields to the next participant in the same case. Internal requests run in order before the batch completes. Unlinked requests leave the flow as work. `accept` admits every supported typed payload. An `offer` fixes a specific payload.
+
+Use `avoid` to forbid a combination of stages within one case. A `capacity` counts all matching participants across all cases at the end of a batch. If an ordinary request would exceed the limit, the host refuses the whole batch. If a timer would exceed it, verification fails. The timer has to run.
 
 An assertion starts with one fresh case unless you specify a population. `possible` needs a path to the condition. `always` requires it throughout every path. Read [how flow assertions are checked](verification.md#what-does-a-flow-check-cover) before interpreting `eventually`.
+
+### Which tickets share an agent?
+
+In [Shared](../examples/shared.vow), each case has two participants, A and B. Both use the same retry rules. A single limit covers both participants in every case.
+
+```fox
+  capacity Agent 1 when A.Trying | B.Trying
+
+  offer A.Customer.Ask(ticket = "a")
+  offer B.Customer.Ask(ticket = "b")
+
+  check 2 cases always(not (A.Trying[1] and B.Trying[2]))
+  check 2 cases possible(A.Queued[1] and B.Trying[2])
+```
+
+In `B.Trying[2]`, B names the participant and `[2]` selects the second case. Indices start at one. Both offers are available in either case. The first check asks whether the two named participants can ever hold the agent together. The second asks whether B can hold it while A waits for a person.
+
+The flow offers no answers or failure reports from the agent. Only a timeout can move A into the human queue here. See [what changes when the agent reports a failure](verification.md#what-if-many-cases-share-an-agent).
 
 ### Can someone change a decision?
 

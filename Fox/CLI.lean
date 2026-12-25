@@ -39,14 +39,24 @@ private def runFile (mode file source : String) (out : Option System.FilePath)
     if let some dest := out then v.writeReviewed dest prove
     else if prove then IO.FS.withTempDir (fun dest => v.write dest true)
     let status := if prove then "proved" else "ok"
-    let counts := v.graphs.map fun g =>
-      let n := v.checks.countP (·.1 == g.size)
-      s!"{Diagnostic.quantity n "assertion"} for {Diagnostic.quantity g.size "case"}"
+    let counts := (Flow.sizes v.checks).map fun k =>
+      let n := v.checks.countP (·.1 == k)
+      s!"{Diagnostic.quantity n "assertion"} for {Diagnostic.quantity k "case"}"
     let mut lines := #[s!"{status}  {file}  ({String.intercalate ", " counts})"]
     if v.checks.isEmpty then lines := lines.push "warning: no flow assertions were written"
     lines := lines.push "  Only successful batches count. No fairness assumed."
     if verbose then
       lines := lines.push s!"  {String.intercalate ", " v.inlets}"
+      let queries := Flow.queries v.model v.checks
+      let reductions := (v.checks.zip queries).filterMap fun ((n,a),(k,_)) =>
+        if k == n then none else some (Flow.cutoffSummary a n k)
+      for summary in reductions.eraseDups do lines := lines.push ("  " ++ summary)
+      if let some tables := v.zones then
+        for k in Flow.sizes queries do
+          let some (_,cs) := tables.find? (·.1 == Flow.Zone.width v.model k) | continue
+          let scope := if Flow.Zone.factored v.model k then " per case"
+            else if (Flow.Zone.symmetry queries k).isSome then " after symmetry reduction" else ""
+          lines := lines.push s!"  {Diagnostic.quantity k "case"}, clock zones over {Diagnostic.quantity cs.size "control state"}{scope}"
       for g in v.graphs do
         lines := lines.push s!"  {Diagnostic.quantity g.size "case"}, {Diagnostic.quantity g.nodes.size "reachable configuration"}"
     return String.intercalate "\n" lines.toList

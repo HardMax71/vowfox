@@ -109,7 +109,7 @@ open Host
 
 -- Keep duplicates out of the exploration budget, including an offer
 -- that is also covered by an accept on the same inlet.
-private def inputs (m : Model) (c : Case) (keep : Endpoint → Bool) : List Delivery :=
+def inputs (m : Model) (c : Case) (keep : Endpoint → Bool) : List Delivery :=
   letI : BEq Delivery := instBEqOfDecidableEq
   let offers := (offered m c).filter fun e => keep (e.1,e.2.tag)
   let accepts := m.accepts.filter keep
@@ -119,7 +119,7 @@ private def inputs (m : Model) (c : Case) (keep : Endpoint → Bool) : List Deli
   -- A single well-formed schema enumerates each payload just once.
   if offers.isEmpty && accepts.length == 1 then xs else xs.eraseDups
 
-private theorem inputs_iff {m c e keep} :
+theorem inputs_iff {m c e keep} :
     e ∈ inputs m c keep ↔ Incoming m c e ∧ keep (e.1,e.2.tag) := by
   unfold inputs
   simp only [apply_ite (fun xs => e ∈ xs),List.mem_eraseDups,ite_self,List.mem_append,List.mem_flatMap,List.mem_map,
@@ -217,15 +217,137 @@ namespace Host
     Expiries are exposed in priority order, just as in the graph proof. -/
 def available (m : Model) (pop : Population) := attempts (windows m pop)
 
+def candidates (m : Model) (pop : Population) (pending : Option Nat) (i dt : Nat) : List Attempt :=
+  if i < pop.size then
+    let c := pop[i]!
+    match pending with
+    | some j =>
+      if i = j ∧ dt = 0 then ((firstDue m c).map fun a => Attempt.mk i c (forced a)).toList
+      else []
+    | none =>
+      let t := atDelay m c dt
+      match firstDue m t with
+      | some a => [⟨i,t,forced a⟩]
+      | none => (inputs m c (fun _ => true)).map fun e => ⟨i,t,e⟩
+  else []
+
+/-- Candidates for one zero-based case index and elapsed time. The
+    scheduler still has to check whether another case owns the clock. -/
+def availableAt (m : Model) (pop : Population) (i dt : Nat) :=
+  candidates m pop (lock m pop) i dt
+
+-- A valid sample advances every active clock by the same amount.
+-- Recover it from one clock, then compare the entire sampled case.
+def elapsed (m : Model) : Case → Case → Nat
+  | x :: xs, y :: ys =>
+    if (period m x).isSome then y.2.age - x.2.age else elapsed m xs ys
+  | _, _ => 0
+
+private theorem elapsed_same (m : Model) (c : Case) : elapsed m c c = 0 := by
+  induction c with
+  | nil => rfl
+  | cons x xs ih => simp [elapsed,ih]
+
+private theorem elapsed_advance (m : Model) (c : Case) (d : Nat) :
+    elapsed m c (advance m c d) = d ∨ ∀ t, advance m c t = c := by
+  induction c with
+  | nil => exact .inr (fun _ => rfl)
+  | cons x xs ih =>
+    cases h : period m x with
+    | some timer =>
+      left
+      simp only [advance,List.map_cons,elapsed,h,Option.isSome_some,if_true]
+      unfold period at h
+      simp [tick,h]
+    | none =>
+      have fixed (dt) : tick m dt x = x := by unfold period at h; simp [tick,h]
+      rcases ih with eq | same
+      · left; simpa [advance,elapsed,h] using eq
+      · right; intro t; simp only [advance,List.map_cons,fixed,show xs.map (tick m t) = xs from same t]
+
+private theorem resample (m : Model) (c : Case) (d : Nat) :
+    atDelay m c (elapsed m c (atDelay m c d)) = atDelay m c d := by
+  simp only [atDelay]
+  rcases elapsed_advance m c (Clock.representative (clockPlan m c) (deadlines m c) d) with eq|same
+  · rw [eq,Clock.fixed (Clock.sampled ..)]
+  · rw [same,same]
+
+theorem availableAt_permitted {m pop i dt a} (h : a ∈ availableAt m pop i dt) :
+    Permitted m pop a := by
+  unfold availableAt candidates at h
+  split at h
+  · rename_i hi
+    dsimp only at h
+    cases l : lock m pop with
+    | some j =>
+      simp only [l] at h
+      split at h
+      · rename_i eq
+        cases due : firstDue m pop[i]! <;> simp [due] at h
+        subst a
+        rcases eq with ⟨rfl,_⟩
+        simp [Permitted,l,due,forced]
+      · contradiction
+    | none =>
+      simp only [l] at h
+      split at h
+      · rename_i name due
+        obtain rfl := List.mem_singleton.mp h
+        simp only [Permitted,l]
+        exact ⟨hi,dt,rfl,by rw [firstDue_delay,due]; rfl⟩
+      · rename_i due
+        obtain ⟨e,he,rfl⟩ := List.mem_map.mp h
+        simp only [Permitted,l]
+        exact ⟨hi,dt,rfl,by rw [firstDue_delay,due]; exact (inputs_iff.mp he).1⟩
+  · contradiction
+
+def selected (m : Model) (pop : Population) (a : Attempt) :=
+  availableAt m pop a.index (elapsed m (pop[a.index]?.getD []) a.sampled)
+
+theorem selected_iff {m pop a} :
+    a ∈ selected m pop a ↔ Permitted m pop a := by
+  unfold selected
+  refine ⟨availableAt_permitted,?_⟩
+  obtain ⟨i,c,e⟩ := a
+  intro ok
+  simp only [Permitted] at ok
+  dsimp only
+  cases h : lock m pop with
+  | some j =>
+    rw [h] at ok
+    obtain ⟨rfl,rfl,name,due,rfl⟩ := ok
+    have hi : i < pop.size := by
+      unfold lock at h
+      exact (Array.findIdx?_eq_some_iff_getElem.mp h).choose
+    rw [Array.getElem?_eq_getElem hi,Option.getD_some,← getElem!_pos pop i hi]
+    simp only [availableAt,candidates,hi,if_true,h,elapsed_same,due]
+    simp [forced]
+  | none =>
+    rw [h] at ok
+    obtain ⟨hi,d,rfl,event⟩ := ok
+    rw [firstDue_delay] at event
+    rw [Array.getElem?_eq_getElem hi,Option.getD_some,← getElem!_pos pop i hi]
+    simp only [availableAt,candidates,hi,if_true,h,resample]
+    split at event <;> simp [event,forced,inputs_iff]
+
 def dispatch (m : Model) (pop : Population) (a : Attempt) : Check (Option Batch) :=
-  if a ∈ available m pop then batch m pop a.index a.sampled a.input
+  if a ∈ selected m pop a then
+    batch m pop a.index a.sampled a.input
   else .error "Input not permitted in this population"
+
+theorem dispatch_eq (m : Model) (pop : Population) (a : Attempt) :
+    dispatch m pop a = if a ∈ available m pop then batch m pop a.index a.sampled a.input
+      else .error "Input not permitted in this population" := by
+  unfold dispatch available
+  split
+  · rename_i h; rw [if_pos (attempts_iff.mpr (selected_iff.mp h))]
+  · rename_i h; rw [if_neg (mt (selected_iff.mpr ∘ attempts_iff.mp) h)]
 
 theorem dispatch_iff {m pop a b} :
     dispatch m pop a = .ok (some b) ↔
       Permitted m pop a ∧ batch m pop a.index a.sampled a.input = .ok (some b) := by
-  unfold dispatch available
-  split <;> rename_i h <;> simp [← attempts_iff,h]
+  unfold dispatch
+  split <;> rename_i h <;> simp [← selected_iff,h]
 
 theorem dispatch_step {m pop a b} (ok : dispatch m pop a = .ok (some b)) :
     Step m pop b.population :=
@@ -233,36 +355,40 @@ theorem dispatch_step {m pop a b} (ok : dispatch m pop a = .ok (some b)) :
 
 end Host
 
+-- Check the tuple count before constructing any payload product.
+def payloadLimits (m : Model) (c : Case) (skipClosed : Bool) : Check Unit := do
+  for edit in m.edits do
+    if let some j := (m.roles.lookup edit.role).get!.journal then
+      let count := edit.count j (c.lookup edit.role).get!
+      if count > 2048 then
+        throw s!"inconclusive: too many payloads for {edit.role}.{edit.kind}, {count} (limit 2048)"
+  for ep in m.accepts do
+    if skipClosed && closedPort m c ep then continue
+    let fs := schema m ep
+    let known := (Key.pool (fixedKeys m) (liveKeys c) 0).eraseDups.length
+    let mut numbers := 1
+    let mut patterns := [1]
+    for (f,d) in fs do
+      match d with
+      | .key =>
+        -- Entry i counts prefixes with i distinct new keys. Reusing
+        -- one keeps i unchanged. A fresh key increments it once.
+        let reuse := patterns.mapIdx fun i n => (known + i) * n
+        patterns := List.zipWith (· + ·) (reuse ++ [0]) (0 :: patterns)
+      | .number lo hi =>
+        if hi-lo ≥ 2048 then throw s!"inconclusive: too many values for {ep.1}.{ep.2}.{f}, {hi+1-lo} (limit 2048)"
+        numbers := numbers * (hi+1-lo)
+      | .instant => throw s!"inconclusive: unrestricted instant in {ep.1}.{ep.2}"
+      let width := numbers * patterns.sum
+      if width > 2048 then throw s!"inconclusive: too many payloads for {ep.1}.{ep.2}, {width} (limit 2048)"
+
 private def limits (m : Model) (pop : Population) : Check Unit := do
   if (lock m pop).isSome then return
   for c in pop do
     let ds := deadlines m c
     if (clockPlan m c).isNone && Clock.horizon ds > 2048 then
       throw s!"inconclusive: timed flow sample budget, horizon {Clock.horizon ds} ms (limit 2048), timer roles {(timedRoles m).map Prod.fst}"
-    for edit in m.edits do
-      if let some j := (m.roles.lookup edit.role).get!.journal then
-        let count := edit.count j (c.lookup edit.role).get!
-        if count > 2048 then
-          throw s!"inconclusive: too many payloads for {edit.role}.{edit.kind}, {count} (limit 2048)"
-    for ep in m.accepts do
-      if closedPort m c ep then continue
-      let fs := schema m ep
-      let known := (Key.pool (fixedKeys m) (liveKeys c) 0).eraseDups.length
-      let mut numbers := 1
-      let mut patterns := [1]
-      for (f,d) in fs do
-        match d with
-        | .key =>
-          -- Entry i counts prefixes with i distinct new keys. Reusing
-          -- one keeps i unchanged. A fresh key increments it once.
-          let reuse := patterns.mapIdx fun i n => (known + i) * n
-          patterns := List.zipWith (· + ·) (reuse ++ [0]) (0 :: patterns)
-        | .number lo hi =>
-          if hi-lo ≥ 2048 then throw s!"inconclusive: too many values for {ep.1}.{ep.2}.{f}, {hi+1-lo} (limit 2048)"
-          numbers := numbers * (hi+1-lo)
-        | .instant => throw s!"inconclusive: unrestricted instant in {ep.1}.{ep.2}"
-        let width := numbers * patterns.sum
-        if width > 2048 then throw s!"inconclusive: too many payloads for {ep.1}.{ep.2}, {width} (limit 2048)"
+    payloadLimits m c true
 
 private def runAttempt (m : Model) (pop : Population) (a : Attempt) :
     Check (Option (Population × String)) :=

@@ -1,4 +1,7 @@
-import Fox.Flow.Transfer
+import Fox.Flow.Builder
+import Fox.Flow.Runtime
+import Fox.Flow.Zone.Orbit
+import Fox.Flow.Zone.Cutoff
 
 namespace Fox.Flow
 
@@ -193,10 +196,144 @@ theorem host_sound {m xs as}
   have h := exact k ns g hi
   exact (h.transfer a h.initial).mp holds
 
+-- Keep source claims intact for extraction, the running application and
+-- the final theorem. Both search engines consume the same smaller queries.
+def queries (m : Model) (as : Claims) := as.map (Zone.Cutoff.reduce m)
+
+theorem queries_verified {m as} (ok : HostVerified m (queries m as)) : HostVerified m as := by
+  intro n a mem
+  have reduced := List.mem_map_of_mem (f := Zone.Cutoff.reduce m) mem
+  exact (Zone.Cutoff.reduce_sound m n a).2.mpr (ok _ _ reduced)
+
+theorem queries_total {m as} (ok : ∀ k ∈ sizes (queries m as), Zone.Cutoff.Safe m k) :
+    ∀ n ∈ sizes as, Zone.Cutoff.Safe m n := by
+  intro n hn
+  by_cases empty : as = []
+  · subst as
+    exact ok n hn
+  simp [sizes,empty] at hn
+  obtain ⟨a,mem⟩ := hn
+  apply (Zone.Cutoff.reduce_sound m n a).1
+  apply ok
+  have reduced : Zone.Cutoff.reduce m (n,a) ∈ queries m as := List.mem_map_of_mem mem
+  simp only [sizes,List.isEmpty_iff,List.ne_nil_of_mem reduced,if_false,List.mem_eraseDups]
+  exact List.mem_map_of_mem reduced
+
+theorem graph_total {m} {xs : Indexed} {as}
+    (covered : xs.map Prod.fst = sizes as)
+    (exact : ∀ k ns g, (k,ns,g) ∈ xs → Host.Exact m k ns g) :
+    ∀ n ∈ sizes as, Zone.Cutoff.Safe m n := by
+  intro n hn p hp
+  rw [← covered] at hn
+  obtain ⟨⟨k,ns,g⟩,mem,eq⟩ := List.mem_map.mp hn
+  change k = n at eq
+  subst k
+  have h := exact n ns g mem
+  exact h.total _ ((h.reachable _).mp hp)
+
+abbrev Zone.Tables := List (Nat × Array Zone.Control)
+
+def Zone.factored (m : Model) (k : Nat) := k > 1 && m.capacities.isEmpty
+
+def Zone.width (m : Model) (k : Nat) := if Zone.factored m k then 1 else k
+
+def Zone.widths (m : Model) (as : Claims) := ((sizes as).map (Zone.width m)).eraseDups
+
+def Zone.answer (s : Zone.System) (k : Nat) (a : Assertion) :=
+  if Zone.factored s.model k then Zone.Independent.evaluate s k a else Zone.evaluate s a
+
+-- All assertions for one population share a control table. Collect their
+-- indices together, including observations inside nested path formulas.
+def Zone.pinned (as : Claims) (k : Nat) :=
+  (((as.filter (·.1 == k)).flatMap fun (_,a) => Solver.observations a).flatMap Orbit.references).eraseDups
+
+def Zone.symmetry (as : Claims) (k : Nat) : Zone.Plan :=
+  if k ≤ 1 then none else
+    let pins := Zone.pinned as k
+    if pins.length + 1 < k then some pins else none
+
+@[simp] theorem Zone.symmetry_one (as : Claims) : Zone.symmetry as 1 = none := rfl
+
+theorem Zone.kept {as : Claims} {k a pins} (mem : (k,a) ∈ as) (eq : Zone.symmetry as k = some pins) :
+    ∀ o ∈ Solver.observations a, ∀ i ∈ Orbit.references o, i ∈ pins := by
+  simp [Zone.symmetry] at eq
+  obtain ⟨_,_,rfl⟩ := eq
+  intro o obs i hi
+  apply List.mem_eraseDups.mpr
+  exact List.mem_flatMap.mpr ⟨o,List.mem_flatMap.mpr ⟨(k,a),List.mem_filter.mpr ⟨mem,by simp⟩,obs⟩,hi⟩
+
+def Zone.validate (m : Model) (as : Claims) (tables : Zone.Tables) :=
+  tables.all fun (k,cs) => Zone.valid m cs k (Zone.symmetry as k)
+
+def Zone.safe (m : Model) (tables : Zone.Tables) :=
+  tables.all fun (k,cs) => (Zone.system m cs k).safe == some true
+
+theorem Zone.batches_total {m as} {tables : Zone.Tables}
+    (sizesChecked : tables.map Prod.fst = Zone.widths m as)
+    (valid : Zone.validate m as tables) (safe : Zone.safe m tables) :
+    ∀ k ∈ sizes as, ∀ p, Host.Reachable m k p → Host.Total m p := by
+  simp only [Zone.validate,Zone.safe,List.all_eq_true,Prod.forall,beq_iff_eq] at valid safe
+  intro k hk p hp
+  have width : Zone.width m k ∈ tables.map Prod.fst := by
+    rw [sizesChecked]
+    exact List.mem_eraseDups.mpr (List.mem_map_of_mem hk)
+  obtain ⟨⟨j,cs⟩,mem,eq⟩ := List.mem_map.mp width
+  change j = Zone.width m k at eq
+  subst j
+  have hv := valid _ cs mem
+  have hs := safe _ cs mem
+  unfold Zone.width at hv hs
+  by_cases active : Zone.factored m k
+  · rw [if_pos active,Zone.symmetry_one] at hv
+    rw [if_pos active] at hs
+    have sep : Zone.Independent.Local m :=
+      ⟨(Zone.valid_parts hv).1, (Bool.and_eq_true_iff.mp active).2⟩
+    exact Zone.Independent.total sep (fun _ h => Zone.total hv hs h) hp
+  · rw [if_neg active] at hv hs
+    cases eq : Zone.symmetry as k with
+    | none => rw [eq] at hv; exact Zone.total hv hs hp
+    | some pins => rw [eq] at hv; exact Zone.Orbit.total hv hs hp
+
+def Zone.check (m : Model) (tables : Zone.Tables) (as : Claims) :=
+  as.all fun (k,a) => tables.any fun (n,cs) =>
+    Zone.width m k == n && Zone.answer (Zone.system m cs n) k a == some true
+
+theorem Zone.evaluate_sound {s : Zone.System} (ok : s.Adequate) (a : Assertion)
+    (yes : Zone.evaluate s a = some true) : Host.Holds s.model a (initial s.model s.count) := by
+  have same := Zone.evaluate_iff (s := s) ok.sound.logic
+    (fun hx => (s.contains_iff ..).trans (hx _ .initial))
+    a (fun o _ v hv => ok.atom v hv o) yes
+  exact same.mp rfl
+
+theorem Zone.verified {m tables as} (valid : Zone.validate m as tables) (ok : Zone.check m tables as) :
+    HostVerified m as := by
+  intro k a mem
+  simp only [Zone.validate,List.all_eq_true,Prod.forall] at valid
+  simp only [Zone.check,List.all_eq_true,Prod.forall,List.any_eq_true,Prod.exists,
+    Bool.and_eq_true,beq_iff_eq] at ok
+  obtain ⟨j,cs,present,eq,h⟩ := ok k a mem
+  subst j
+  have hv := valid _ cs present
+  by_cases factored : Zone.factored m k
+  · simp only [Zone.answer,Zone.width,Zone.system,factored,↓reduceIte,Zone.symmetry_one] at hv h
+    have sep : Zone.Independent.Local m :=
+      ⟨(Zone.valid_parts hv).1,(Bool.and_eq_true_iff.mp factored).2⟩
+    have lt := of_decide_eq_true (Bool.and_eq_true_iff.mp factored).1
+    exact Zone.Independent.evaluate_sound sep hv (by omega) a h
+  · simp only [Zone.answer,Zone.width,Zone.system,factored,Bool.false_eq_true,if_false] at hv h
+    cases eq : Zone.symmetry as k with
+    | none =>
+      rw [eq] at hv
+      exact Zone.evaluate_sound (Zone.adequate hv) a h
+    | some pins =>
+      rw [eq] at hv
+      exact (Zone.Orbit.check_iff hv (Zone.kept mem eq) (b := true) h).mp rfl
+
 structure Analysis where
   model : Model
   graphs : List Reach
   checks : Claims
+  zones : Option Zone.Tables := none
 
 abbrev Sources := Table (Node × List Node)
 
@@ -209,8 +346,36 @@ private def bindFlow (doc : Node) (sources : Sources) : Check (Model × Claims) 
     return (k,← formula m k p.depth p)
   return (m,checks)
 
-private def discover (m : Model) (as : Claims) : Check Analysis := do
-  return ⟨m,← (sizes as).mapM (explore m),as⟩
+private def discover (m : Model) (claims : Claims) : Check Analysis := do
+  let as := queries m claims
+  -- A failed batch has its own witness. Its slots need not be the
+  -- named cases from the assertion that requested this population.
+  let context := fun (k : Nat) (msg : String) =>
+    let ns := ((claims.zip as).filterMap fun ((n,_),(j,_)) =>
+      if k == j && k < n then some (toString n) else none).eraseDups
+    if ns.isEmpty then msg else
+      msg ++ "\n  checking " ++ String.intercalate ", " ns ++ s!" cases with {k} representative slots"
+  match (sizes as).mapM (fun k => (explore m k).mapError (context k)) with
+  | .ok graphs => return ⟨m,graphs,claims,none⟩
+  | .error msg =>
+    if Zone.dense m &&
+        (msg.startsWith "inconclusive: timed flow sample budget" ||
+         msg.startsWith "inconclusive: reachable population budget" ||
+         msg.startsWith "inconclusive: batch exploration budget") then
+      for k in sizes as do
+        if k > 64 then throw s!"inconclusive: population budget, {k} cases (limit 64)"
+      let tables ← (Zone.widths m as).mapM fun width => do
+        let plan := Zone.symmetry as width
+        let cs ← (Zone.controls m width plan).mapError (context width)
+        let s := Zone.system m cs width
+        let some safe := s.safe |
+          throw (context width s!"inconclusive: clock zone budget checking batch failures for population {width}")
+        unless safe do
+          let label := if plan.isSome then " (indices in a representative ordering)" else ""
+          throw (context width s!"{s.explain} in population {width}{label}")
+        return (width,cs)
+      return ⟨m,[],claims,some tables⟩
+    throw msg
 
 def analyzeGraphs (doc : Node) (sources : Table Snapshot) : Check Analysis := do
   let trees ← sources.mapM fun (key,s) => do return (key,← s.trees)
@@ -241,6 +406,12 @@ def assertionText (n : Node) : String := Id.run do
     |>.replace " [ " "[" |>.replace " ]" "]"
   return assertion
 
+def cutoffSummary (a : Assertion) (n k : Nat) : String :=
+  let slots := (Zone.Cutoff.indices a).zipIdx.map fun (i,j) => s!"[{j+1}] = case {i+1}"
+  let count := if k == 1 then "1 slot" else s!"{k} slots"
+  let mapping := if slots.isEmpty then "" else s!" ({String.intercalate ", " slots})"
+  s!"{n} cases checked with {count}{mapping}"
+
 def analyzeFile (dir : System.FilePath) (source file : String) : IO Verification := do
   let doc ← IO.ofExcept (Parser.parse source)
   let names := (doc.all "participant").map fun n => (n.one "path").text
@@ -252,24 +423,34 @@ def analyzeFile (dir : System.FilePath) (source file : String) : IO Verification
       analyzeSnapshot (← loadSnapshot dir src) participant
     reports := (name,r) :: reports
   let graphs ← IO.ofExcept (analyzeGraphs doc (reports.map fun (name,r) => (name,r.snapshot)))
-  for n in doc.all "assertion", (k,a) in graphs.checks do
-    let g := (graphs.graphs.find? (·.size == k)).get!
-    let p := a.lower g.edges (observe graphs.model g.nodes.toList g.edges)
-    unless (CTL.eval g.edges p).contains 0 do
-      let mut notes := []
+  let symbolic := graphs.zones.map fun tables => tables.map fun (width,cs) =>
+    Zone.system graphs.model cs width
+  for n in doc.all "assertion", (size,claim) in graphs.checks do
+    let (k,a) := Zone.Cutoff.reduce graphs.model (size,claim)
+    let mut notes := if k == size then [] else [cutoffSummary claim size k]
+    if let some systems := symbolic then
+      let some s := systems.find? (·.count == Zone.width graphs.model k) |
+        throw <| IO.userError s!"inconclusive: missing clock controls for population {k}"
+      let some result := Zone.answer s k a |
+          throw <| IO.userError s!"inconclusive: line {n.line}: clock zone budget for {assertionText n} (64 rounds, 4096 additional zones or case combinations)"
+      if result then continue
+    else
+      let g := (graphs.graphs.find? (·.size == k)).get!
+      let p := a.lower g.edges (observe graphs.model g.nodes.toList g.edges)
+      if (CTL.eval g.edges p).contains 0 then continue
       if let .neg (.untilOp false _ (.neg cond)) := p then
         let ok := CTL.eval g.edges cond
         if let some j := (List.range g.nodes.size).find? (!ok.contains ·) then
           let steps := (g.paths[j]!.splitOn " -> ").drop 1
-          notes := steps.zipIdx.map fun (step,i) => s!"step {i+1}: {step}"
+          notes := notes ++ steps.zipIdx.map fun (step,i) => s!"step {i+1}: {step}"
           let cases := (populationView g.nodes[j]!).splitOn " / "
           notes := notes ++ cases.map ("reached: " ++ ·)
-      if file.isEmpty then
-        throw <| IO.userError s!"line {n.line}: failed {g.size} case assertion {assertionText n}\n{String.intercalate "\n" notes}"
-      if n.fold (fun _ line children => line > n.line || children.any id) then
-        notes := ("assertion: " ++ assertionText n) :: notes
-      let title := s!"error[flow]: assertion failed for {Diagnostic.quantity g.size "case"}"
-      throw <| IO.userError (Diagnostic.render (Diagnostic.source file source) title n.line "" "" notes)
+    if file.isEmpty then
+      throw <| IO.userError s!"line {n.line}: failed {size} case assertion {assertionText n}\n{String.intercalate "\n" notes}"
+    if n.fold (fun _ line children => line > n.line || children.any id) then
+      notes := ("assertion: " ++ assertionText n) :: notes
+    let title := s!"error[flow]: assertion failed for {Diagnostic.quantity size "case"}"
+    throw <| IO.userError (Diagnostic.render (Diagnostic.source file source) title n.line "" "" notes)
   let scope := (doc.all "inlet").map fun n => n.word 0 ++ " " ++ String.join (n.parts.toList.tail!.map Node.text)
   return ⟨graphs,doc.word 1,source,reports,scope⟩
 
@@ -279,7 +460,7 @@ def analyze (dir : System.FilePath) (source : String) : IO Verification :=
 def Analysis.indexed (v : Analysis) : Indexed :=
   v.graphs.map fun g => (g.size,g.nodes.toList,g.edges)
 
-def Analysis.data (v : Analysis) := suite v.model v.indexed v.checks
+def Analysis.data (v : Analysis) := suite v.model v.indexed (queries v.model v.checks)
 
 def bindTrees (trees : List Node) : Check (Model × Claims) := do
   let doc :: deps := trees | throw "missing flow"
@@ -311,27 +492,40 @@ def Verification.certificate (v : Verification) (application : Option (String ×
   let input := String.intercalate " " ((v.source :: files).map reprStr)
   let header := match application with
     | none => "import Fox.Flow\n" ++ options ++ "\nfox_flow " ++ input
-    | some (name,text) => Proof.includeApplication name text
-  let lines := [header,
+    | some (name,text) => Proof.includeApplication name text ++ "\nfox_evidence " ++ input
+  let common := [header,
     Embedding.witness (v.source :: files.eraseDups),
-    s!"def evidence : List (Fox.CTL.Graph × List Fox.CTL.Formula) := {repr v.data}",
     Proof.sourceDerivation,
     "theorem flowBound : (Fox.Flow.bindTrees parsed).toOption.map (fun x => (Fox.Flow.modelData x.1,x.2)) = some (Fox.Flow.modelData boundModel,claims) := by decide +kernel",
-    "theorem populations : indexed.map Prod.fst = Fox.Flow.sizes claims := by decide +kernel",
-    "theorem translated : Fox.Flow.suite boundModel indexed claims = fromText := by decide +kernel",
-    "theorem sameGraphs : indexed.map (fun x => x.2.2) = fromText.map Prod.fst := rfl",
+    "def searchClaims := Fox.Flow.queries boundModel claims",
     "theorem keyCoverage : Fox.Flow.Representatives boundModel := Fox.Flow.representatives boundModel",
     "theorem payloadCoverage : Fox.Flow.Host.PayloadCoverage boundModel := Fox.Flow.Host.payloadCoverage boundModel",
     "theorem clockCoverage : Fox.Flow.ClockCoverage boundModel := Fox.Flow.clockCoverage boundModel",
-    "theorem schedulerExact (c : Fox.Flow.Case) (dt : Nat) : Fox.Flow.firstDue boundModel (Fox.Flow.Host.advance boundModel c dt) = Fox.Flow.firstDue boundModel (Fox.Flow.Host.atDelay boundModel c dt) := Fox.Flow.Host.firstDue_delay boundModel c dt",
+    "theorem schedulerExact (c : Fox.Flow.Case) (dt : Nat) : Fox.Flow.firstDue boundModel (Fox.Flow.Host.advance boundModel c dt) = Fox.Flow.firstDue boundModel (Fox.Flow.Host.atDelay boundModel c dt) := Fox.Flow.Host.firstDue_delay boundModel c dt"]
+  let lines := if v.zones.isSome then common ++ [
+    "theorem populations : zoneControls.map Prod.fst = Fox.Flow.Zone.widths boundModel searchClaims := by decide +kernel",
+    "theorem controlsChecked : Fox.Flow.Zone.validate boundModel searchClaims zoneControls = true := by decide +kernel",
+    "theorem batchesChecked : Fox.Flow.Zone.safe boundModel zoneControls = true := by decide +kernel",
+    "theorem searchTotal : ∀ k ∈ Fox.Flow.sizes searchClaims, ∀ p, Fox.Flow.Host.Reachable boundModel k p → Fox.Flow.Host.Total boundModel p := Fox.Flow.Zone.batches_total populations controlsChecked batchesChecked",
+    "theorem zonesChecked : Fox.Flow.Zone.check boundModel zoneControls searchClaims = true := by decide +kernel",
+    "theorem searchVerified : Fox.Flow.HostVerified boundModel searchClaims := Fox.Flow.Zone.verified controlsChecked zonesChecked"]
+  else common ++ [
+    s!"def evidence : List (Fox.CTL.Graph × List Fox.CTL.Formula) := {repr v.data}",
+    "theorem populations : indexed.map Prod.fst = Fox.Flow.sizes searchClaims := by decide +kernel",
+    "theorem translated : Fox.Flow.suite boundModel indexed searchClaims = fromText := by decide +kernel",
+    "theorem sameGraphs : indexed.map (fun x => x.2.2) = fromText.map Prod.fst := rfl",
     "theorem graphChecked : Fox.Flow.checkGraphs boundModel indexed = true := by decide +kernel",
     "theorem graphExact : Fox.Flow.Exact boundModel indexed := Fox.Flow.graphs_sound graphChecked",
     "theorem hostExact : ∀ k ns g, (k,ns,g) ∈ indexed → Fox.Flow.Host.Exact boundModel k ns g := fun k ns g h => Fox.Flow.Host.exact_of_graph (graphExact k ns g h)",
+    "theorem searchTotal : ∀ k ∈ Fox.Flow.sizes searchClaims, Fox.Flow.Zone.Cutoff.Safe boundModel k := Fox.Flow.graph_total populations hostExact",
     "theorem flowCorrespondence : fromText = evidence := rfl",
     "theorem flowChecked : Fox.CTL.check fromText = true := by decide +kernel",
     "theorem flowVerified : Fox.CTL.Verified fromText := Fox.CTL.check_sound flowChecked",
-    "theorem assertionsVerified : Fox.Flow.Verified boundModel indexed claims := Fox.Flow.assertions_sound populations (translated.symm ▸ flowVerified)",
-    "theorem hostVerified : Fox.Flow.HostVerified boundModel claims := Fox.Flow.host_sound hostExact assertionsVerified"]
+    "theorem assertionsVerified : Fox.Flow.Verified boundModel indexed searchClaims := Fox.Flow.assertions_sound populations (translated.symm ▸ flowVerified)",
+    "theorem searchVerified : Fox.Flow.HostVerified boundModel searchClaims := Fox.Flow.host_sound hostExact assertionsVerified"]
+  let lines := lines ++ [
+    "theorem batchesTotal : ∀ k ∈ Fox.Flow.sizes claims, ∀ p, Fox.Flow.Host.Reachable boundModel k p → Fox.Flow.Host.Total boundModel p := Fox.Flow.queries_total searchTotal",
+    "theorem hostVerified : Fox.Flow.HostVerified boundModel claims := Fox.Flow.queries_verified searchVerified"]
   String.intercalate "\n\n" lines ++ "\n"
 
 def Verification.write (v : Verification) (dir : System.FilePath) (prove : Bool) : IO Unit := do
@@ -358,20 +552,30 @@ theorem graphs_sound {m xs} (h : checkGraphs m xs) : Exact m xs :=
 end Fox.Flow
 
 open Lean Elab Command in
-elab "fox_flow " raw:str files:str* : command => do
-  let result := Fox.Flow.reconstruct raw.getString (files.toList.map (·.getString))
+private def flowEvidence (src : String) (deps : List String) (standalone : Bool) : CommandElabM Unit := do
+  let result := Fox.Flow.reconstruct src deps
   match result with
   | .error msg => throwError "{msg}"
   | .ok v =>
-    let .ok inputs := Fox.Source.inputDeclarations (raw.getString :: files.toList.map (·.getString))
+    let .ok inputs := Fox.Source.inputDeclarations (src :: deps)
       | throwError "could not reconstruct flow inputs"
-    let roles := v.model.roles.map fun (a,r) =>
-      (a,{r with program := {r.program with annotations := []}})
-    let model := {v.model with roles}
-    for cmd in inputs ++ ["def claims : Fox.Flow.Claims := " ++ (repr v.checks).pretty 10000000,
+    let app := if standalone then
+        let roles := v.model.roles.map fun (a,r) =>
+          (a,{r with program := {r.program with annotations := []}})
+        ["def claims : Fox.Flow.Claims := " ++ (repr v.checks).pretty 10000000,
+         "def boundModel : Fox.Flow.Model := " ++ (repr {v.model with roles}).pretty 10000000]
+      else []
+    let zones := v.zones.toList.map fun cs =>
+      "def zoneControls : Fox.Flow.Zone.Tables := " ++ (repr cs).pretty 10000000
+    for cmd in inputs ++ app ++ zones ++ [
         "def fromText : Fox.CTL.Suite := " ++ (repr v.data).pretty 10000000,
-        "def indexed : Fox.Flow.Indexed := " ++ (repr v.indexed).pretty 10000000,
-        "def boundModel : Fox.Flow.Model := " ++ (repr model).pretty 10000000] do
+        "def indexed : Fox.Flow.Indexed := " ++ (repr v.indexed).pretty 10000000] do
       match Lean.Parser.runParserCategory (← getEnv) `command cmd with
       | .error msg => throwError "{msg}"
       | .ok cmd => elabCommand cmd
+
+elab "fox_flow " raw:str files:str* : command =>
+  flowEvidence raw.getString (files.toList.map (·.getString)) true
+
+elab "fox_evidence " raw:str files:str* : command =>
+  flowEvidence raw.getString (files.toList.map (·.getString)) false

@@ -19,6 +19,7 @@ def Verification.writeReviewed (v : Verification) (dir : System.FilePath) (prove
   v.write dir prove
   let doc ← IO.ofExcept (Parser.parse v.source)
   let status := if prove then "Lean checked the participant and flow certificates."
+    else if v.zones.isSome then "The checker evaluated the assertions using clock zones."
     else "The checker explored the reachable configurations and evaluated the assertions."
   let scope := if v.inlets.isEmpty then "No external inputs."
     else "External inputs — " ++ String.intercalate ", " v.inlets
@@ -32,11 +33,27 @@ def Verification.writeReviewed (v : Verification) (dir : System.FilePath) (prove
     sections := sections.push s!"[{name}]({file}) as {String.intercalate ", " aliases} — {r.reviewSummary}."
   sections := sections.push "## Assertions from fresh"
   if v.checks.isEmpty then sections := sections.push "No temporal assertions declared."
-  for n in doc.all "assertion", (k,_) in v.checks do
+  let queries := Flow.queries v.model v.checks
+  for n in doc.all "assertion", (k,a) in v.checks, (width,_) in queries do
     let assertion := assertionText n
     sections := sections.push s!"L{n.line} passed for population {k} — `{assertion}`."
-  sections := sections.push "## Reachable configurations"
-    |>.push "Case indices start at one. Key values are equality representatives scoped to a case. Each path shows one way to reach a configuration. Successors include all destinations before sink stuttering."
+    if k != width then sections := sections.push (cutoffSummary a k width ++ ".")
+  if let some tables := v.zones then
+    sections := sections.push "## Clock zones"
+      |>.push "The checker worked backward from each assertion. Each control state stores the participants’ records, including undo history and journal credits. Clock bounds describe the ages that satisfy the assertion. Some control states may be unreachable."
+    for k in sizes queries do
+      let some (_,cs) := tables.find? (·.1 == Zone.width v.model k) | continue
+      if Zone.factored v.model k then
+        sections := sections.push s!"The {k} cases share a table of {cs.size} control states. A pending expiry still blocks new work across all cases."
+      else if let some pins := Zone.symmetry queries k then
+        let kept := if pins.isEmpty then "All cases are interchangeable."
+          else "Fixed case indices are " ++ String.intercalate ", " (pins.map (fun i => toString (i+1))) ++ "."
+        sections := sections.push s!"Population {k} has {cs.size} control states after symmetry reduction. {kept} Each timer stays with its case."
+      else
+        sections := sections.push s!"Population {k} has {cs.size} control states."
+  else
+    sections := sections.push "## Reachable configurations"
+      |>.push "Case indices start at one. Key values are equality representatives scoped to a case. Each path shows one way to reach a configuration. Successors include all destinations before sink stuttering."
   for g in v.graphs do
     sections := sections.push s!"### Population {g.size} with {g.nodes.size} reachable configurations"
       |>.push (reachView v.model g)

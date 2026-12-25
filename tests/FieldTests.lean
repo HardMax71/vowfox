@@ -216,12 +216,15 @@ private def searchTests : IO Unit := do
   discard <| Flow.analyze "examples" parallel
   let three := parallel.replace "accept A.Customer.Ask" "use Support.Triage as C finish ReplyRequested
     accept A.Customer.Ask accept C.Customer.Ask"
-  try discard <| Flow.analyze "examples" three
+  let v ← Flow.analyze "examples" three
+  expectField (v.zones.isSome && v.graphs.isEmpty) "expected symbolic clock analysis"
+  expectField (v.certificate.contains "Zone.verified") "missing host proof for zones"
+  let impossible := three.replace "check possible(A.WaitingForHuman)" "check AF(finished)"
+  try discard <| Flow.analyze "examples" impossible
   catch e =>
-    expectField (e.toString.contains "limit 2048" && e.toString.contains "timer roles")
-      s!"lost independent timer {e}"
+    expectField (e.toString.contains "failed 1 case assertion") s!"wrong clock failure {e}"
     return
-  throw <| IO.userError "ignored a competing timer"
+  throw <| IO.userError "accepted an impossible clock claim"
 
 private def scalarTests : IO Unit := do
   let before ← readSource "examples/rates/before.vow"

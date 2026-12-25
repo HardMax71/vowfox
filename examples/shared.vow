@@ -1,0 +1,12 @@
+flow Shared {
+  use Support.Retry as A finish ReplyRequested | Withdrawn
+  use Support.Retry as B finish ReplyRequested | Withdrawn
+
+  capacity Agent 1 when A.Trying | B.Trying
+
+  offer A.Customer.Ask(ticket = "a")
+  offer B.Customer.Ask(ticket = "b")
+
+  check 2 cases always(not (A.Trying[1] and B.Trying[2]))
+  check 2 cases possible(A.Queued[1] and B.Trying[2])
+}

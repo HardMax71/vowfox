@@ -139,7 +139,7 @@ At 300,000 ms a confident reply still wins. At 300,001 ms the host processes exp
 
 Leaving the waiting stage depends on timer delivery. Requesting a reply after escalation also depends on a person answering. The [progress check](verification.md#will-a-customer-get-an-answer) records both assumptions.
 
-A [flow](verification.md#what-does-a-flow-check-cover) uses a finite graph for the requested number of cases. Each edge represents a successful batch. A node with no outgoing edge repeats itself for the purpose of temporal formulas. Flow checks assume no fairness.
+A [flow](verification.md#what-does-a-flow-check-cover) can use a finite graph for the requested population or a [smaller one](#how-many-cases-does-a-check-need) that preserves the answer. Each edge represents a successful batch. A node with no outgoing edge repeats itself for the purpose of temporal formulas. Flow checks assume no fairness.
 
 Does every path finish? To check `AF(finished)`, start with the set \(F\) of finished nodes. Add a node once all its successors belong to the set.
 
@@ -149,6 +149,103 @@ X_{n+1} = X_n \cup \{s \mid \operatorname{succ}(s) \subseteq X_n\}
 $$
 
 Stop when the set stops growing. The initial node must belong to it. An unfinished node with a self-loop and an exit to a finished node stays outside forever. One path finishes, so `EF(finished)` holds. Another can loop forever, so `AF(finished)` fails. [Fox.CTL](../Fox/Flow/CTL.lean) proves the connection between this computation and paths through the graph.
+
+### Clock zones
+
+In [three reviews](../examples/reviews.vow), each timer runs for five minutes. Storing the age of every ticket separately would give a different configuration for every millisecond. A **zone** describes a set of possible ages. For example, let \(x\) and \(y\) be the ages of two reviews with five- and ten-minute deadlines. Both are still on time and the first has been running at most two minutes longer than the second when
+
+$$
+0 \le x \le 300000,\qquad 0 \le y \le 600000,\qquad x-y \le 120000.
+$$
+
+A difference bound matrix stores inequalities of the form \(x_i-x_j \le c\). The reference clock \(x_0\) stays at zero. Adding the same delay to two running clocks leaves their difference unchanged. Entering a new stage resets its clock. A decision that stays in the same stage keeps its age.
+
+For a population of \(k\) cases the checker stores a union of [products of zones](../Fox/Flow/Zone/Product.lean). A product \(Z_1 \times \cdots \times Z_k\) contains a population when each case's ages satisfy the bounds in its own zone. All clock ages are nonnegative. A batch in case \(i\) advances only the clocks in \(Z_i\). The [scheduler](../Fox/Flow/Zone/Dispatch.lean) checks all cases before allowing that delay.
+
+The checker works backward from the assertion. For a set \(X\), it finds every valuation from which one successful batch can reach \(X\). A pending expiry forces zero delay in the first case with overdue work. Otherwise the chosen case can advance up to the last pending deadline's first overdue millisecond. Within that case, the timer with the greatest positive lag goes first. An earlier declaration wins a tie.
+
+A [batch](../Fox/Flow/Batch.lean) follows links before checking capacity across the population. If a participant leaves a stage and returns to it during the batch, its clock resets. An internal delivery before that reset must still respect the old deadline. Undo stacks and journal credits are part of the control state.
+
+Some combinations of records and ages would cause a failed delivery but cannot occur in a run. Let \(B\) be the states where some permitted attempt would fail. The [safety check](../Fox/Flow/Zone/Safety.lean) starts at \(B\) and adds every predecessor until the set stops growing. If the fresh population belongs to the result, the flow fails, even when it declares no assertions.
+
+For `EX(P)`, one such successor suffices. For `AX(P)`, the checker excludes every valuation with a successor outside \(P\). At a sink it uses the same repeated state as the graph checker. The [temporal proof](../Fox/Flow/Zone/Temporal.lean) connects the resulting fixed points to paths. The [scheduler proof](../Fox/Flow/Zone/Schedule.lean) checks the integer bounds and expiry order. The [host proof](../Fox/Flow/Zone/Bridge.lean) relates each symbolic step to a permitted batch in both directions.
+
+The [Lean implementation](../Fox/Flow/Zone/Matrix.lean) adapts the zone algorithms in Bengtsson and Yi's [Timed Automata, Semantics, Algorithms and Tools](https://uppaal.org/texts/by-lncs04.pdf) to Fox's integer milliseconds. For the original model and implementation, see [UPPAAL's delay and action semantics](https://docs.uppaal.org/language-reference/system-description/semantics/) and [its DBM library](https://github.com/UPPAALModelChecker/UDBM). Vowfox runs these checks in Lean without installing UPPAAL.
+
+### Independent cases
+
+Without a shared capacity, a batch reads and updates records in just one case. A case with overdue work still blocks all other cases. The [scheduler proof](../Fox/Flow/Zone/Independence.lean) shows that at most one case can have overdue work in a reachable population. It also shows how to replay each case's steps in isolation.
+
+The checker represents a group of populations as a [product](../Fox/Flow/Zone/Rectangle.lean) \(X_1 \times \cdots \times X_k\). Each \(X_i\) selects records and clock zones from the same one-case table. Unions of products keep track of alternatives. For example, “exactly one case is waiting” for two cases takes two products, one for each possible waiting case.
+
+Let \(R\) contain the states with no pending expiry. Write \(\operatorname{Reach}_1(X)\) when one case can reach some state in \(X\) from its start. The [reachability theorem](../Fox/Flow/Zone/Reach.lean) gives an exact test for \(k > 0\).
+
+$$
+\operatorname{Reach}_k(X_1 \times \cdots \times X_k)
+\iff
+\exists \ell \in \{1,\ldots,k\},\quad
+\operatorname{Reach}_1(X_\ell)
+\land \bigwedge_{j \ne \ell}\operatorname{Reach}_1(X_j \cap R).
+$$
+
+Run each case except \(\ell\) to its target with no expiry pending. Its clocks stay put while the other cases run. Run \(\ell\) last, so it may end with work overdue. Conversely, every reachable population has this form because two cases cannot both have overdue work.
+
+The [search](../Fox/Flow/Zone/Search.lean) applies this test to each product for an outer `EF` and looks for a reachable counterexample for an outer `AG`. To establish local reachability, it first tries an incoming event and, if needed, the earliest expiry. Lean checks these steps against the host rules. If the short search misses, the checker computes the backward fixed point.
+
+For `possible(deadlock)` on a single case, the checker tries a short sequence of requests and expiries. In [Reviews](../examples/reviews.vow), all three requests can time out. The flow accepts no human answers, so the reviews stay in the queue. Lean checks that the case is unfinished and has no successful next batch. If the sequence misses a deadlock, the usual zone search still runs.
+
+For [nested assertions](../Fox/Flow/Zone/Composition.lean), each backward step selects one case to act and requires every other case to have no pending expiry. A shared capacity requires a joint table because one case's records can prevent another case from starting.
+
+### How many cases does a check need?
+
+The [cutoff theorem](../Fox/Flow/Zone/Cutoff.lean) applies to both independent and shared cases. A fresh case must hold no resources. Let \(n\) be the declared population, \(r\) the number of distinct case indices in the assertion, and \(C\) the largest capacity (zero when there are no limits). For the assertions below, the search uses
+
+$$
+k=\min(n,\max(r+d,b)),\qquad
+b=\begin{cases}
+C+1 & \text{if the model admits expiry inputs},\\
+1 & \text{otherwise}.
+\end{cases}
+$$
+
+The extra slot \(d\) is one for a supported outer `AX` or `EX` and zero otherwise. The batch bound \(b\) covers errors anywhere in the population. If a timer would exceed a limit \(c\), keep its case and the other holders of that resource. Each holder accounts for at least one unit, so there are at most \(c\) others before the step. The [batch proof](../Fox/Flow/Zone/Blockers.lean) preserves that failure even if the assertion mentions none of those cases. An ordinary request that exceeds capacity is simply refused. Without timers, one selected case suffices to expose a batch error.
+
+In the [million-case version of Shared](verification.md#what-if-many-cases-share-an-agent), naming cases 1,000,000 and 2 gives \(r=2\). The single agent gives \(C=1\), so \(k=2\). A third distinct case raises \(k\) to three. The timer test is conservative. A timer anywhere in a flow reserves space for the largest capacity, even if its expiry only releases resources.
+
+#### Which paths survive a smaller search?
+
+The [projection](../Fox/Flow/Zone/Projection.lean) deletes steps of cases outside a [selection](../Fox/Flow/Zone/Selection.lean). Each retained step reads the same local records and clocks. Removing other cases can only free capacity. If the scheduler permitted the step before deletion, no other case had an overdue timer. Conversely, replay the steps at their original indices and leave the other cases fresh.
+
+The [path proof](../Fox/Flow/Zone/Simulation.lean) keeps a finite witness for `EF` or `EU`. The target still holds at the end, and every retained earlier state still satisfies the condition of `EU`. The same argument preserves a violation of `AG`. This works recursively for nested existential witnesses and nested universal safety checks over indexed states and indexed `finished`. Negation and the premise of an implication reverse the direction of the proof. At the outer level Boolean operators can combine separately supported paths, such as `EF(P) and AG(Q)`.
+
+In an independent flow without timers, an omitted case can never block another case. The [reverse simulation](../Fox/Flow/Zone/Alternation.lean) works at any intermediate state. This lets `EF`, `AG` and `EU` alternate freely over indexed predicates. For example, `AG(Pack.Waiting[2] implies EF(Pack.Ready[2]))` asks whether a waiting parcel can always be packed.
+
+Removing a step can change the very next state. In [Dispatch](../examples/dispatch/flow.vow), `AX(Pack.Waiting[1] or Pack.Waiting[2])` holds for two cases. It fails for three because case 3 can take the bench first. The [first-step proof](../Fox/Flow/Zone/Next.lean) keeps a spare slot for whichever unnamed case acted. An outer `EX` can then ask for an existential witness, and an outer `AX` can check a safety property.
+
+#### Can everyone finish?
+
+For `possible(finished)`, project a successful run onto a single case. To go back, replay that case to completion in each fresh slot. The [completion proof](../Fox/Flow/Zone/Completion.lean) checks that finished participants release every resource and leave no pending expiry. It also covers `always(not finished)`.
+
+With independent cases, `possible(deadlock)` and `always(not deadlock)` reduce to one case. A stuck case with an overdue timer blocks everyone else. Otherwise a global deadlock requires every case to be stuck and at least one unfinished. Replicating that unfinished case gives a witness for any positive population.
+
+The [compiler](../Fox/Flow.lean) computes the bound for each assertion before constructing graphs or clock zones. It renumbers selected indices in `searchClaims`. Assertions that need the same population size share a table. Lean transfers `hostVerified` and `batchesTotal` to the original population. The checker keeps the full size for other forms, including `AF`, `AG(EF(P))` with shared resources or timers, two consecutive next operators and deadlock with shared capacity.
+
+### Shared capacity and symmetry
+
+In [Shared](../examples/shared.vow), the capacity limit counts how many requests use the agent. Swapping two cases preserves that count. An assertion about case 2 can still change if the swap moves case 2. For each joint table, the checker fixes the indices mentioned in the queries that use it, including inside nested path formulas.
+
+Let \(I\) be those indices. A [permutation](../Fox/Flow/Zone/Permutation.lean) \(\pi\) maps each position in a representative row back to its original position. For records \(p\) and clock valuations \(v\), the reordered population satisfies
+
+$$
+\pi(i)=i \quad (i \in I),\qquad
+p'_j=p_{\pi(j)},\qquad v'_j=v_{\pi(j)}.
+$$
+
+The checker sorts the remaining cases by their records, including undo stacks and journal credits. It stores the permutation on the transition. When working backward, it maps the destination's clock constraints to the original positions before applying resets. Two cases with identical records may have different ages. The checker computes their decision once and keeps separate transitions and clock constraints.
+
+The scheduler processes the first case with overdue work. This rule would make the case order observable if two cases could be overdue at once. Only one case advances at a time, and an overdue case blocks the others. The [step proof](../Fox/Flow/Zone/Symmetry.lean) uses that invariant to match successful batches, refusals and failures in both orders. The [temporal proof](../Fox/Flow/Zone/Orbit.lean) covers every assertion whose case indices belong to \(I\). Lean checks each permutation and reconstructs the transitions for every position when validating the table.
+
+An outer `EF` asks whether the initial population can reach the target. The [backward search](../Fox/Flow/Zone/Search.lean) stops as soon as its growing set contains that initial population. For `AG`, the same test searches for a counterexample. To rule out a path, the set must stop growing. Nested formulas still need their complete sets because a surrounding formula may inspect other populations.
 
 ## What Lean checks
 

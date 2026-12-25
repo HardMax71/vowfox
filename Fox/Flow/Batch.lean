@@ -57,12 +57,12 @@ theorem representatives (m : Model) : Representatives m := by
   exact Key.coverage (fun _ hx => of_decide_eq_true (List.mem_filter.mp hx).2)
     (fun _ hx => of_decide_eq_true (List.mem_filter.mp hx).2) width
 
-private def overdue (m : Model) (a : String) (s : Slot) : Nat :=
+def overdue (m : Model) (a : String) (s : Slot) : Nat :=
   let p := (m.roles.lookup a).get!.program
   s.age - ((p.timers.lookup s.state.tag).getD s.age)
 
 -- Ties go to the earlier alias. Only a strictly positive lag can win.
-private def selectDue (m : Model) (top : Option String × Nat) (p : String × Slot) :=
+def selectDue (m : Model) (top : Option String × Nat) (p : String × Slot) :=
   let lag := overdue m p.1 p.2
   if lag > top.2 then (some p.1,lag) else top
 
@@ -96,7 +96,7 @@ def ordinaryMayCommit (m : Model) (c : Case) :=
 
 -- A timer can start just once if every entry from a different stage
 -- comes from fresh. Staying in the same stage preserves its age.
-private def startsOnce (r : Role) :=
+def startsOnce (r : Role) :=
   r.program.routes.all fun route => route.state == "fresh" || route.rules.all fun b =>
     match b.result with
     | .reject _ => true
@@ -131,22 +131,40 @@ theorem clockCoverage (m : Model) : ClockCoverage m := by
   rw [eq]
   exact Clock.crossing dt hd hp
 
-private def allowed (m : Model) (pop : Population) : Bool :=
+def allowed (m : Model) (pop : Population) : Bool :=
   m.capacities.all fun (_,limit,members) =>
     (pop.toList.map fun c => c.countP fun (a,s) => members.contains (a,s.state.tag)).sum ≤ limit
+
+-- List.sum recurses once per case. Scan the array directly in compiled
+-- code so a large population does not exhaust the host's call stack.
+private def scanCapacity (m : Model) (pop : Population) : Bool :=
+  m.capacities.all fun (_,limit,members) =>
+    pop.foldl (fun used c => used + c.countP fun (a,s) => members.contains (a,s.state.tag)) 0 ≤ limit
+
+@[csimp] theorem allowed_eq_scanCapacity : allowed = scanCapacity := by
+  funext m p
+  simp only [allowed,scanCapacity,List.sum_eq_foldl_nat,List.foldl_map,Array.foldl_toList]
 
 structure Batch where
   population : Population
   work : List Delivery
+  -- A linked cascade can leave a stage and later return to it.
+  reset : List String := []
+  -- Deliveries before the first reset still observe the incoming clock.
+  watch : List String := []
   deriving BEq, Inhabited
 
-private def deliverBatch (m : Model) (pop : Population) (i : Nat) (sampled : Case) (input : Delivery) :
+-- Links, journals and undo belong to the selected case. Only the final
+-- capacity check inspects the other cases.
+def localBatch (m : Model) (sampled : Case) (input : Delivery) :
     Check (Option Batch) := do
   let expiry := input.2.tag == "after"
   let mut c := sampled
   let mut queue := [input]
   let mut work := []
   let mut seen := #[]
+  let mut reset := []
+  let mut watch := []
   for _ in [:256] do
     if queue.isEmpty then break
     if seen.contains (c,queue) then throw "infinite internal cascade"
@@ -160,6 +178,7 @@ private def deliverBatch (m : Model) (pop : Population) (i : Nat) (sampled : Cas
       if external then return none
       throw s!"internal delivery {a}.{e.tag} to finished participant"
     if e.tag != "after" && overdue m a s > 0 then throw s!"delivery to overdue participant {a}"
+    if !external && e.tag != "after" && !reset.contains a then watch := a :: watch
     let trackUndo := m.edits.any (fun edit => edit.role == a && edit.kind == "undo")
     match ← s.turn r trackUndo e with
     | .reject reason =>
@@ -170,6 +189,8 @@ private def deliverBatch (m : Model) (pop : Population) (i : Nat) (sampled : Cas
         throw s!"finish hides an undo in {a}.{slot.state.tag}"
       if slot.stack.length > 256 then
         throw s!"inconclusive: undo history for {a} exceeds 256 saved records"
+      if slot.state.tag != s.state.tag || (r.journal.isSome && e.tag != "undo") then
+        reset := a :: reset
       c := c.map fun (k,v) => (k,if k == a then slot else v)
       for w in ws do
         if let some (dest,tag) := m.links.lookup (a ++ "." ++ w.tag) then
@@ -179,11 +200,20 @@ private def deliverBatch (m : Model) (pop : Population) (i : Nat) (sampled : Cas
   for forbidden in m.avoid do
     if forbidden.all (fun (a,tag) => (c.lookup a).get!.state.tag == tag) then
       throw s!"forbidden combination {repr forbidden}"
-  let next := pop.set! i (normalize c)
-  if !allowed m next then
-    if expiry then throw "capacity blocks expiry"
+  return some ⟨#[normalize c],work,reset,watch⟩
+
+def admitted (m : Model) (pop : Population) (i : Nat) (input : Delivery) (b : Batch) :
+    Check (Option Batch) := do
+  if !allowed m (pop.set! i b.population[0]!) then
+    if input.2.tag == "after" then throw "capacity blocks expiry"
     return none
-  return some ⟨next,work⟩
+  return some b
+
+def deliverBatch (m : Model) (pop : Population) (i : Nat) (sampled : Case) (input : Delivery) :
+    Check (Option Batch) := do
+  let some b ← localBatch m sampled input | return none
+  let some b ← admitted m pop i input b | return none
+  return some {b with population := pop.set! i b.population[0]!}
 
 -- The initial queue item is external unless it is an expiry. A finish
 -- refuses that input independently of the payload. Linked work still goes
@@ -191,16 +221,66 @@ private def deliverBatch (m : Model) (pop : Population) (i : Nat) (sampled : Cas
 def closedPort (m : Model) (c : Case) (ep : Endpoint) : Bool :=
   ep.2 != "after" && (m.roles.lookup ep.1).get!.finish.contains (c.lookup ep.1).get!.state.tag
 
+def Zone.dense (m : Model) : Bool :=
+  let roles := timedRoles m
+  roles.length > 1 && !(roles.length == 2 && roles.all (fun (_,r) => startsOnce r))
+
+def strip (c : Case) : Case := c.map fun (name,t) => (name,{t with age := 0})
+
+def period (m : Model) (p : String × Slot) :=
+  (m.roles.lookup p.1).get!.program.timers.lookup p.2.state.tag
+
+def retained (m : Model) (c next : Case) (reset : List String) : List Nat :=
+  (List.range next.length).filterMap fun j =>
+    if j < c.length && (period m c[j]!).isSome &&
+       (c[j]!.2.state.tag == next[j]!.2.state.tag && !reset.contains c[j]!.1) then
+      some (j+1) else none
+
+def stamp (m : Model) (c next : Case) (reset : List String) : Case :=
+  let keep := retained m (strip c) next reset
+  next.mapIdx fun j p =>
+    (p.1,{p.2 with age := if keep.contains (j+1) then c[j]!.2.age else 0})
+
+def flat (p : Population) := p.map strip
+
+-- Only capacities inspect other cases. Keep just the selected result
+-- after checking them so the same local decision can serve any index.
+def decision (m : Model) (p : Population) (i : Nat) (e : Delivery) : Check (Option Batch) :=
+  if closedPort m p[i]! (e.1,e.2.tag) then .ok none
+  else if m.capacities.isEmpty then localBatch m p[i]! e
+  else do
+    let some b ← localBatch m p[i]! e | return none
+    admitted m p i e b
+
+def watched (m : Model) (c : Case) (names : List String) : List (Nat × Nat) :=
+  if names.isEmpty then [] else
+  (List.range c.length).filterMap fun j =>
+    if names.contains c[j]!.1 then (period m c[j]!).map (j,·) else none
+
+def onTime (m : Model) (c : Case) (names : List String) :=
+  (watched m (strip c) names).all fun (j,d) => c[j]!.2.age ≤ d
+
+def applyBatch (m : Model) (p : Population) (i : Nat) (c : Case) (b : Batch) :=
+  p.set! i (stamp m c b.population[0]! b.reset)
+
 def batch (m : Model) (pop : Population) (i : Nat) (c : Case) (e : Delivery) :
     Check (Option Batch) :=
-  if closedPort m c (e.1,e.2.tag) then .ok none else deliverBatch m pop i c e
+  if closedPort m c (e.1,e.2.tag) then .ok none
+  else if Zone.dense m && (e.2.tag == "after" || (firstDue m c).isNone) then
+    match decision m ((flat pop).set! i (strip c)) i e with
+    | .error msg => .error msg
+    | .ok none => .ok none
+    | .ok (some b) =>
+      if onTime m c b.watch then .ok (some {b with population := applyBatch m pop i c b})
+      else .error "delivery to overdue participant"
+  else deliverBatch m pop i c e
 
 def initial (m : Model) (size : Nat) : Population :=
   Array.replicate size (m.roles.map fun (a,_) => (a,{}))
 
 namespace Host
 
-private def tick (m : Model) (dt : Nat) (p : String × Slot) :=
+def tick (m : Model) (dt : Nat) (p : String × Slot) :=
   let r := (m.roles.lookup p.1).get!.program
   if (r.timers.lookup p.2.state.tag).isSome then (p.1,{p.2 with age := p.2.age + dt}) else p
 
