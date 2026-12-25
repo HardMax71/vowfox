@@ -7,6 +7,8 @@ from mkdocs.structure.files import File
 ROOT = Path(__file__).resolve().parents[1]
 SITE_PAGES = {"index.md": "Home", "playground.md": "Playground"}
 EXAMPLES = {
+    "Refund limit": "limit.vow",
+    "AI handoff": "handoff.vow",
     "Refund approval": "refund.vow",
     "AI and human review": "support.vow",
     "Pricing policy": "rates/before.vow",
@@ -27,7 +29,7 @@ EXAMPLES = {
 @event_priority(100)
 def on_files(files, config):
     patterns = (
-        "docs/*.md", "examples/**/*.vow", "examples/replay/*.json",
+        "docs/*.md", "examples/**/*.vow", "examples/*.lean", "examples/replay/*.json",
         "examples/replay/*.jsonl", "spec/Fox.g4", "Fox/**/*.lean", "assets/fox.svg",
     )
     for pattern in patterns:

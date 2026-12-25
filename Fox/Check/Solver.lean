@@ -29,15 +29,21 @@ def script (qs : Array Query) (models := false) : String := Id.run do
     s := s ++ "(pop 1)\n"
   return s
 
--- Release builds carry the solver and Lean beside the native command.
--- Source builds and the playground use the tools on PATH.
+-- Both release bundles carry Z3. The compact one loads our modules
+-- with the pinned external Lean only when checking certificates.
+def proofToolchain := (include_str "../../lean-toolchain").trimAscii.toString
+
 def runtimeTool (name : String) : IO IO.Process.SpawnArgs := do
   let runtime := (← IO.appDir) / "runtime"
-  if ← runtime.isDir then
-    return {
-      cmd := (runtime / "bin" / name).toString
-      env := #[("LEAN_PATH", none), ("LEAN_SYSROOT", none)] }
-  return { cmd := name }
+  unless ← runtime.isDir do return { cmd := name }
+  let exe := runtime / "bin" / name
+  if name == "lean" && !(← exe.pathExists) then
+    return { cmd := name
+             env := #[("ELAN_TOOLCHAIN", some proofToolchain),
+                      ("LEAN_PATH", some (runtime / "lib" / "lean").toString),
+                      ("LEAN_SYSROOT", none)] }
+  return { cmd := exe.toString
+           env := #[("LEAN_PATH", none), ("LEAN_SYSROOT", none)] }
 
 private def z3 (text : String) : IO (List String) := do
   let child ← IO.Process.spawn { (← runtimeTool "z3") with args := #["-in","-smt2"], stdin := .piped, stdout := .piped, stderr := .inherit }

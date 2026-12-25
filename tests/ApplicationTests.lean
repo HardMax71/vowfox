@@ -167,6 +167,23 @@ example : late.toOption.map (·.outbox) =
 example : (late.bind fun b => post b \"late\" 2 300002 .wake) =
     .error \"Duplicate\" := by rfl
 "
+  check "handoff" "
+def openTicket : Runtime.Command E := ⟨\"open\",0,10,.event .E_Desk_Ask⟩
+def host : Runtime.Adapter Id String S W where
+  load := fun _ => initial
+  commit := fun key rev next wake =>
+    key == \"ticket\" && rev == 0 && next.revision == 1 && wake == some 300011
+example : (host.submit machine \"ticket\" openTicket).toOption.isSome = true := by rfl
+example : host.submit machine \"conflict\" openTicket = .error \"StaleRevision\" := by rfl
+def waiting := (post initial \"open\" 0 10 (.event .E_Desk_Ask)).toOption.map Prod.snd
+def lateHost : Runtime.Adapter Id String S W where
+  load := fun _ => waiting.getD initial
+  commit := fun _ rev next wake =>
+    rev == 1 && next.outbox.length == 1 && wake.isNone
+example : lateHost.submit machine \"ticket\" ⟨\"late\",1,300011,.event .E_AI_Answer⟩ =
+    .ok [.commit .S_Queued [.W_Human_Assign], .reject \"Closed\"] := by rfl
+example : lateHost.submit machine \"ticket\" openTicket = .error \"Duplicate\" := by rfl
+"
   check "printing" "
 example : postJournal {} \"bad\" 0 (.ordinary ⟨\"Desk.Start\",[]⟩) =
     .error \"InvalidInput\" := by rfl

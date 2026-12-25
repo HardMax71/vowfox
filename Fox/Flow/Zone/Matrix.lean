@@ -126,6 +126,9 @@ private def waitFor (v : Valuation) : Matrix → Nat
   | [] => 0
   | b :: bs => max (v 0 - v b.j - b.k).toNat (waitFor v bs)
 
+-- The same constructive choice used by past_iff is available to the trace reader.
+def firstDelay (v : Valuation) (z : Matrix) := waitFor v (z.filter lower)
+
 private theorem wait_le (v : Valuation) (z : Matrix) (dt : Nat) :
     waitFor v z ≤ dt ↔ ∀ b ∈ z, v 0 - v b.j - b.k ≤ dt := by
   induction z with

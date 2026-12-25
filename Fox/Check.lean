@@ -19,11 +19,22 @@ structure Report where
 
 def Report.reviewSummary (r : Report) := Review.summary r.program r.gaps
 
+-- Coverage and reachability are separate from the truth of the declared
+-- obligations. Never turn a proof of just those obligations into a green gate.
+def Report.coverageIssues (r : Report) : List String := Id.run do
+  let mut issues := r.reachability.warnings
+  if let some g := r.gaps.head? then
+    let n := (r.gaps.map (·.route.title)).eraseDups.length
+    issues := s!"incomplete step contracts on {Diagnostic.quantity n "route"}, including {g.route.title}" :: issues
+  return issues
+
 def Report.result (r : Report) (file : String) (prove verbose : Bool) : String := Id.run do
   let count := r.program.routes.length
   let covered := count - (r.gaps.map (·.route.title)).eraseDups.length
   let samples := if r.examples == 0 then "" else s!", {Diagnostic.quantity r.examples "example"} passed"
-  let status := if prove then "proved" else "ok"
+  let status := if !r.coverageIssues.isEmpty then
+      if prove then "partial proof" else "partial"
+    else if prove then "proved" else "ok"
   let mut lines := #[s!"{status}  {file}  ({covered}/{count} routes fully covered{samples})"]
   if !r.program.annotations.any (·.kind == "contract") then
     lines := lines.push "warning: no contracts were written"
@@ -83,10 +94,15 @@ def analyze (source : String) : IO Report := do
   analyzeSnapshot ⟨source,[]⟩
 
 def kernelCheck (path : System.FilePath) : IO Unit := do
+  let missing := fun detail => IO.userError
+    s!"inconclusive: could not invoke Lean on {path}\n  Install {proofToolchain} with Elan or use vow-linux-x86_64-full.\n{detail}"
   let res ← try IO.Process.output { (← runtimeTool "lean") with args := #["-DwarningAsError=true", path.toString]}
-    catch e => throw <| IO.userError s!"inconclusive: could not invoke Lean on {path}\n{e}"
+    catch e => throw (missing e.toString)
   if res.exitCode != 0 then
-    throw <| IO.userError s!"Lean did not certify {path}\n{(res.stdout ++ res.stderr).take 1500}"
+    let detail := ((res.stdout ++ res.stderr).take 1500).toString
+    if res.exitCode == 127 || detail.contains "could not execute external process 'lean'" then
+      throw (missing detail)
+    throw <| IO.userError s!"Lean did not certify {path}\n{detail}"
 
 def Report.write (r : Report) (dir : System.FilePath) (prove : Bool) : IO Unit := do
   IO.FS.createDirAll dir

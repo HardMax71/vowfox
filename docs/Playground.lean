@@ -10,6 +10,12 @@ def main (args : List String) : IO UInt32 := do
   try
     let source ← readSource file
     Diagnostic.withSource file source do
+      let doc ← IO.ofExcept (Parser.parse source)
+      if doc.kind == "flow" then
+        let names := (doc.all "participant").map fun n => (n.one "path").text
+        throw <| IO.userError s!"flows need the local compiler. Save the flow beside {String.intercalate ", " names.eraseDups} and run ./vow check {file}"
+      if doc.kind == "library" || !(doc.all "include").isEmpty then
+        throw <| IO.userError "imports need local files. Save the library beside the process and run ./vow check on the process"
       let r ← analyzeSnapshot ⟨source, []⟩ file
       if action == "preview" then
         let (name, code) ← IO.ofExcept (Application.emit source)

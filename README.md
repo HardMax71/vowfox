@@ -14,5 +14,5 @@ Try it in the [playground](https://vowfox-site.fly.dev/playground/) or run the [
 
 ```sh
 curl -fsSL https://github.com/HardMax71/vowfox/releases/latest/download/vow-linux-x86_64.tar.gz | tar xz
-cd vow-linux-x86_64 && ./vow check examples/refund.vow
+cd vow-linux-x86_64 && ./vow check examples/limit.vow
 ```

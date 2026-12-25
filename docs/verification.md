@@ -4,26 +4,24 @@ Run Vowfox locally to keep your rules on your machine. The examples below use th
 
 ## Install Vowfox
 
-The [latest Linux x86-64 release](https://github.com/HardMax71/vowfox/releases/latest) includes the example files in its archive. Run the commands in this guide from the extracted directory.
+The [Linux x86-64 release](https://github.com/HardMax71/vowfox/releases/latest) has two builds. The compact archive includes the examples, the Fox modules and Z3. It downloads about 68 MB and unpacks about 220 MiB on first use. Checking a process or replaying a log needs no separate Lean installation.
 
 ```sh
-curl -fsSL https://github.com/HardMax71/vowfox/releases/latest/download/vow-linux-x86_64.tar.gz | tar xz
+base=https://github.com/HardMax71/vowfox/releases/latest/download
+curl -fsSLO "$base/vow-linux-x86_64.tar.gz"
+curl -fsSLO "$base/vow-linux-x86_64.tar.gz.sha256"
+sha256sum --check vow-linux-x86_64.tar.gz.sha256
+tar xzf vow-linux-x86_64.tar.gz
 cd vow-linux-x86_64
-./vow check examples/refund.vow
-```
-
-If the archive contains `bin/fox`, you have the original alpha. For proofs and code generation, install [Elan](https://lean-lang.org/install/) and run `elan toolchain install "$(cat lean-toolchain)"` in the extracted directory.
-
-For a standalone executable, download the `vow-linux-x86_64` artifact from a recent [Vowfox build](https://github.com/HardMax71/vowfox/actions/workflows/ci.yml). Extract the ZIP and run the following commands there.
-
-```sh
-sha256sum --check vow-linux-x86_64.sha256
-mv vow-linux-x86_64 vow
-chmod +x vow
 ./vow --version
+./vow check examples/limit.vow examples/handoff.vow
 ```
 
-You can move `vow` anywhere. It includes Lean and Z3. On first use it unpacks about 2.2 GB into your local data directory. Later runs reuse those files. The [examples](https://github.com/HardMax71/vowfox/tree/main/examples) are also available in the repository.
+For `prove`, `verify` and `generate`, install [Elan](https://lean-lang.org/install/) and run `elan toolchain install "$(cat lean-toolchain)"` from the extracted directory. The compact executable selects that toolchain.
+
+For offline proofs, download `vow-linux-x86_64-full` and its checksum from the same release. Run `sha256sum --check vow-linux-x86_64-full.sha256`, then `chmod +x vow-linux-x86_64-full`. Use `./vow-linux-x86_64-full` wherever the guide says `./vow`. This executable includes Lean and unpacks about 2.2 GB on first use. Both builds reuse files in your local data directory.
+
+The [release workflow](https://github.com/HardMax71/vowfox/blob/main/.github/workflows/ci.yml) publishes a tested main build when a maintainer starts the workflow, then deploys its guide. Use the examples and compiler from the same release. If `--version` prints `v0.0.1-alpha`, download a current build before following this guide.
 
 ## Build from source
 
@@ -97,7 +95,7 @@ When you use `--out`, Vowfox tracks the files it published for that input in a h
 ## Read the result
 
 <span id="what-the-compiler-checks"></span>
-These examples show the current [source build](#build-from-source). Older releases print more solver details by default.
+The following examples use the [full refund process](../examples/refund.vow).
 
 With the original refund file, `./vow check examples/refund.vow` prints one line.
 
@@ -141,12 +139,14 @@ Start at line 16, column 7. The underlined condition includes the exact limit, s
 
 A process check considers every record that fits the types. A shop may still have claims open under earlier rules. A reported record might be impossible to create from a fresh claim today. Use a cover to look for a way to reach it.
 
-### Why a passing check can have warnings
+### What does partial coverage mean?
 
-Run `./vow check --out /tmp/shop examples/credit.vow`. The [bank transfer](../examples/credit.vow) passes its checks, but the contracts leave some decisions open.
+<span id="why-a-passing-check-can-have-warnings"></span>
+
+Run `./vow check --out /tmp/shop examples/credit.vow`. In the [bank transfer](../examples/credit.vow), all written claims pass. Five routes still leave some inputs or decisions open.
 
 ```text
-ok  examples/credit.vow  (1/6 routes fully covered, 1 example passed)
+partial  examples/credit.vow  (1/6 routes fully covered, 1 example passed)
 warning: contracts leave some decisions open on 4 routes
 warning: some inputs have no contract on 1 route
 ```
@@ -163,11 +163,17 @@ Each row lists the prior record, input, condition, decision, requests in order, 
 
 One pair of state and event can have both partial and missing inputs. The report gives examples of each gap. `contracts complete` makes gaps fail the check. The proof covers the obligations the process declares. Optional coverage probes in the report can expose gaps even when the file passes.
 
+Use `./vow check --strict FILE.vow` in CI. It rejects missing or partial step coverage, unreachable branches and unresolved reachability warnings. For flows, it also requires an assertion and checks the participants. Ordinary `check` lets you work on an incomplete file and reports `partial` with warnings.
+
+For a process, `prove` applies the same coverage checks by default. A flow proof needs at least one assertion and warns about participant gaps. Add `--strict` to require full participant coverage too. Use `prove --allow-partial` to certify just the written claims while a spec is incomplete. A failed requirement still fails. Use `contracts complete` to include route coverage in the certificate. Without it, the extra coverage probes are compiler diagnostics.
+
+Try replacing both payment amounts in [Billing](../examples/billing.vow) with a constant 100. The two example invoices both cost 100. The first and subsequent invoice contracts require the actual amount for every accepted bill, so a bill for 1 exposes the mistake.
+
 ### Can the process reach this rule?
 
 A route can have an exact contract even when nothing leads into its stage. The [reachability check](../Fox/Check/Reachability.lean) starts at `fresh` and follows enabled commits. It warns about unreachable states, explicit branches and named step contracts. With `--verbose` you can also see reachable stages without outgoing commits. A completed order often belongs on that list.
 
-The search stops after 2,000 probes or when a [symbolic expression grows too large](#will-a-customer-get-an-answer). Disconnected stages can still be ruled out. When the search runs out of room or may need journal adjustments, unresolved cases get an inconclusive warning. These diagnostics leave the exit status unchanged. Add a [cover](language.md#can-this-case-happen) and run `prove` to require a witness in the certificate.
+The search stops after 2,000 probes or when a [symbolic expression grows too large](#will-a-customer-get-an-answer). Disconnected stages can still be ruled out. When the search runs out of room or may need journal adjustments, unresolved cases get an inconclusive warning. These diagnostics leave the exit status of ordinary `check` unchanged. Add a [cover](language.md#can-this-case-happen) and run `prove` to require a witness in the certificate.
 
 ### Exit status
 
@@ -193,7 +199,9 @@ The first command exits with status 1. Order O1 repeats the same delivery. Order
 
 Supply one JSON object per line. Give each case a unique `key` and an `events` array in time order. Each event needs a `name`, a nonnegative `atMs` and the port's named `fields` if any. Use strings for keys and choice labels, JSON booleans for flags, and integers for whole amounts and instants. Supply a decimal with the declared number of fractional digits. A pricing input can use `{"price":100.00,"tier":"Regular"}`. Keep that precision when exporting JSON. An optional positive `weight` counts equivalent cases. The [loan](../examples/replay/loans.jsonl) and [invoice](../examples/replay/invoices.jsonl) fixtures use aggregate counts, synthetic keys and relative times.
 
-In the map, give each label a port. Use `wake` for a timer observation. The optional `expect` is `commit` by default, a destination state, `reject Reason`, or `idle` for a wake. Choose `ties` as `ordered` to trust the supplied order or `exclude` to skip tied cases. Choose `missing` as `error` or `exclude` for incomplete, unmapped or out-of-order observations. Exclusions have separate counts and reasons. If no case can be compared the result is inconclusive.
+In the map, give each label a port. Use `wake` for a timer observation. The optional `expect` is `commit` by default, a destination state, `reject Reason`, or `idle` for a wake. Choose `ties` as `ordered` to trust the supplied order or `exclude` to skip tied cases. Choose `missing` as `error` or `exclude` for incomplete, unmapped or out-of-order observations. Exclusions have separate counts and reasons. With `replay --strict`, any exclusion fails a comparison before matching cases are exported. If no case can be compared the result is inconclusive.
+
+A tie can mean two distinct events. In the [PM4Py reviewing sample](https://github.com/process-intelligence-solutions/pm4py/blob/4129361f7b1a4ddd60128a55e999cff0566e463e/tests/input_data/reviewing.csv), 98 of 100 cases contain at least two events with the same timestamp. Choosing `exclude` leaves only two cases. Use `ordered` when you can establish a reliable order from the source. Never manufacture a delivery ID from a timestamp alone.
 
 The host owns one durable record per case key. Set `caseField` to a fixed key such as `order` to check the routing of events carrying that field. Keep the same `delivery` ID within a case on a transport retry. Reusing an ID with changed content is a disagreement. A new business attempt gets a new identity and passes through the process rules. Use an [exchange](../examples/retry.vow) to refuse stale replies. Replay compares the recorded decision, not actual external delivery. It does not import journals or undo commands.
 
@@ -216,7 +224,8 @@ Apply the reported rename to the current record and saved records together. Pres
 ## Will a customer get an answer?
 
 ```sh
-./vow prove --out /tmp/support examples/support.vow examples/countdown.vow
+./vow prove --out /tmp/support examples/support.vow
+./vow prove --allow-partial --out /tmp/support examples/countdown.vow
 ```
 
 In [Support](../examples/support.vow) the first promise is to stop waiting for the agent. It depends on timer delivery. The second is to request a reply. It also depends on a person answering the ticket. Neither promise establishes that the customer received the message.
@@ -334,6 +343,19 @@ Open `Shared-Flow.review.md` in the proof directory. Each assertion lists its or
 
 Now insert `offer A.Agent.Failed(ticket = "a", attempt = 1)` after the two offers. Run `check` again. A can enter backoff, another case can take the agent, and A's retry timer can expire while the agent is busy. The checker reports `capacity blocks expiry`. A blocked timer anywhere in the population fails the flow, even if the assertions mention other tickets.
 
+### Read a timed failure
+
+In [Shared](../examples/shared.vow), replace the checks with `check 2 cases always(not deadlock)`. A trace starts by taking one request and letting it time out.
+
+```text
+   = step 1: [1] +0 ms B.Customer.Ask(ticket = "b")
+   = step 2: [1] +300001 ms B.after
+```
+
+Each delay advances the indicated case since its last step. Other cases keep their clocks. The checker reconstructs a path from the clock constraints and replays each step through the host before printing it. At the end all four participants are queued. The flow offers no human answer. For a blocked expiry, `blocked` shows the attempted input that failed after the successful steps.
+
+With a reduced population, the trace uses the representative slots printed above it. A million-case check can have a two-slot trace. Some assertions, such as a false possibility claim, have no single failing path. Reconstruction also has its own limits of 64 slots, 4,096 control states and 64 steps. Missing diagnostics never change the verification result.
+
 ### Why did the flow check stop?
 
 Start with the message and the [exit status](#exit-status). A failed assertion or a blocked expiry gives status 1. An exhausted search gives status 3 and leaves the question open.
@@ -406,6 +428,22 @@ example : runTimed (.S_WaitingForAI 1) 300001 (some (.E_Agent_Confident 2)) =
 ```
 
 Persist the ordered results together. A late refusal leaves the earlier escalation in effect. Keep the entry time on a same-stage update. A new stage starts at the time of the turn. An invalid input or an injected expiry returns `none`.
+
+### Connect your own service
+
+[HandoffHost](../examples/HandoffHost.lean) connects the [AI handoff](../examples/handoff.vow) to an in-memory ticket store. Run it from a source checkout after `lake build`.
+
+```sh
+lake exe vow generate --out target/handoff examples/handoff.vow
+lake env lean -o target/handoff/App_Help_Handoff.olean target/handoff/App_Help_Handoff.lean
+lake env bash -c 'LEAN_PATH="$PWD/target/handoff:$LEAN_PATH" lean --run examples/HandoffHost.lean'
+```
+
+The example opens a ticket, accepts the timeout before a late AI answer and retries the same delivery. Only one human assignment remains in the outbox.
+
+Supply two functions to [`Runtime.Adapter`](../Fox/Application/Runtime.lean). `load` reads one case or returns the generated `initial` store. `commit` receives the key, expected revision, next store and optional wake time. Save the store, its outbox and the wake time in one conditional transaction. A missing wake cancels the previous timer. Return false on a revision conflict. The caller gets `StaleRevision` and can reload the case.
+
+Call `adapter.submit machine key command` to process a delivery. Your application owns authentication, persistence, the scheduler and the worker that drains the committed outbox. The demo uses a single thread. In a separate Lean project use the same `lean-toolchain` and declare the Vowfox checkout as a Lake dependency so Lean can import `Fox.Application.Runtime`.
 
 ### Save a decision and its work together
 

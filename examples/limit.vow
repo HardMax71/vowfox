@@ -1,0 +1,23 @@
+module Shop.Limit
+key Claim
+type Cents = Int[1..50000]
+source Desk = Request(amount: Cents)
+
+process Refund by Claim {
+  state Auto | Review
+  start Desk.Request(amount) {
+    when amount < 5000 -> Auto
+    else -> Review
+  }
+  otherwise reject AlreadyFiled
+}
+
+contracts complete otherwise reject AlreadyFiled
+contract Small {
+  in fresh on Desk.Request when event.amount < 5000
+  must commit Auto requests exactly []
+}
+contract AtLimitOrMore {
+  in fresh on Desk.Request when event.amount >= 5000
+  must commit Review requests exactly []
+}

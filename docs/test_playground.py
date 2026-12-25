@@ -43,6 +43,31 @@ class PlaygroundTest(TestCase):
         self.assertEqual(list(response.json["files"]), ["App_Shop_Returns.lean"])
         self.assertIn("namespace App_Shop_Returns", response.json["files"]["App_Shop_Returns.lean"])
 
+    def test_first_examples_and_incomplete_rules(self):
+        for name, old, new, result, failure in (
+            ("limit", "when amount < 5000", "when amount <= 5000", "3/3", "amount = 5000"),
+            ("handoff", "after 5min -> Queued emit Human.Assign", "after 5min -> Queued", "13/13", "Human.Assign"),
+        ):
+            with self.subTest(name=name):
+                src = (ROOT / f"examples/{name}.vow").read_text()
+                for action in ("check", "preview"):
+                    r = self.client.post("/api/compile", json={"action": action, "source": src})
+                    self.assertEqual(r.status_code, 200, r.json)
+                    self.assertIn(result, r.json["output"])
+                r = self.client.post("/api/compile", json={"action": "check", "source": src.replace(old, new)})
+                self.assertEqual(r.status_code, 422, r.json)
+                self.assertIn(failure, r.json["output"])
+        r = self.client.post("/api/compile", json={"action": "check", "source": SOURCE.split("contracts complete")[0]})
+        self.assertIn("partial  example.vow", r.json["output"])
+
+    def test_multi_file_hint(self):
+        for path in ("shared.vow", "dispatch/sale.vow"):
+            with self.subTest(path=path):
+                src = (ROOT / "examples" / path).read_text()
+                r = self.client.post("/api/compile", json={"action": "check", "source": src})
+                self.assertEqual(r.status_code, 422, r.json)
+                self.assertIn("./vow check", r.json["output"])
+
     def test_refund_walkthrough(self):
         response = self.client.post("/api/compile", json={"action": "check", "source": SOURCE})
         self.assertEqual(response.status_code, 200, response.json)

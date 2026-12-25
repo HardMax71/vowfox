@@ -20,6 +20,25 @@ process Invoices by Account {
   otherwise reject Closed
 }
 
+contracts complete otherwise reject Closed
+
+contract FirstInvoice {
+  in fresh on Supplier.Bill
+  must commit Open(seen = members(event.id))
+    requests exactly [Ledger.Post(id = event.id, amount = event.amount)]
+}
+
+contract AnotherInvoice {
+  in Open on Supplier.Bill when not contains(state.seen, event.id) and size(state.seen) < 2
+  must commit Open(seen = insert(state.seen, event.id))
+    requests exactly [Ledger.Post(id = event.id, amount = event.amount)]
+}
+
+contract NoRoom {
+  in Open on Supplier.Bill when not contains(state.seen, event.id) and size(state.seen) == 2
+  must reject Full
+}
+
 contract OneEntryPerInvoice {
   in Open on Supplier.Bill when contains(state.seen, event.id)
   must reject Duplicate

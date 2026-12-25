@@ -30,6 +30,26 @@ process Approvals by Proposal {
   otherwise reject Closed
 }
 
+contracts complete otherwise reject Closed
+
+contract OpenBallot {
+  in fresh on Desk.Open when event.first != event.second and event.first != event.third and event.second != event.third
+  must commit Voting(roster = members(event.first, event.second, event.third), votes = empty(event.first))
+    requests exactly []
+}
+contract InvalidRoster {
+  in fresh on Desk.Open when event.first == event.second or event.first == event.third or event.second == event.third
+  must reject BadRoster
+}
+contract FirstVote {
+  in Voting on Review.Vote when size(state.votes) == 0 and contains(state.roster, event.who)
+  must commit Voting(roster = state.roster, votes = insert(state.votes, event.who)) requests exactly []
+}
+contract WithdrawVote {
+  in Voting on Review.Withdraw
+  must commit Voting(roster = state.roster, votes = remove(state.votes, event.who)) requests exactly []
+}
+
 invariant FullRoster { in Voting always size(state.roster) == 3 }
 invariant AwaitingSecond { in Voting always size(state.votes) <= 1 }
 contract ApproveOnce { per case at most 1 Decisions.Approve }
@@ -43,7 +63,7 @@ contract EligibleOnly {
   must reject Ineligible
 }
 contract SecondApproval {
-  in Voting on Review.Vote when size(state.votes) == 1
+  in Voting on Review.Vote when size(state.votes) >= 1
     and contains(state.roster, event.who) and not contains(state.votes, event.who)
   must commit Approved requests exactly [Decisions.Approve]
 }
