@@ -9,33 +9,18 @@
   <link rel="icon" href="/assets/fox.svg">
   <link rel="describedby" href="/llms.txt">
   {{#if file}}<link rel="alternate" type="text/markdown" href="/{{file}}">{{/if}}
-  <link rel="stylesheet" href="/assets/generated/fonts.css">
-  <link rel="stylesheet" href="/assets/system.css">
-  <link rel="stylesheet" href="/assets/site.css">
-  <script type="module" src="/assets/generated/site.js"></script>
-  {{#if samples}}
-  <link rel="stylesheet" href="/assets/generated/samples.css">
-  <script type="module" src="/assets/generated/samples.js"></script>
-  {{/if}}
-  {{#if inline}}
-  <link rel="stylesheet" href="/assets/generated/inline.css">
-  <script type="module" src="/assets/generated/inline.js"></script>
-  {{/if}}
-  {{#if playground}}
-  <link rel="stylesheet" href="/assets/generated/controls.css">
-  <script type="module" src="/assets/generated/controls.js"></script>
-  <script type="module" src="/assets/generated/playground.js"></script>
-  {{/if}}
+  <script type="module" src="/src/site.ts"></script>
+  {{#if inline}}<script type="module" src="/src/inline.ts"></script>{{/if}}
+  {{#if playground}}<script type="module" src="/src/playground.ts"></script>{{/if}}
 </head>
 <body data-md-color-scheme="default">
-  <script src="/assets/generated/init.js" {{#if dev}}data-reload{{/if}}></script>
   <a class="skip" href="#main">Skip to content</a>
   <header class="md-header">
     <nav class="md-header__inner" aria-label="Main">
       <button id="menu" class="md-header__button" aria-label="Navigation" aria-expanded="false" aria-controls="sections">{{{icon "menu"}}}</button>
       <a class="brand" href="/"><img src="/assets/fox.svg" alt="">Vowfox</a>
       <div class="md-header__title">
-        {{#each sections}}<a class="docs-section" href="{{url}}" {{#if active}}aria-current="true"{{/if}}>{{label}}</a>{{/each}}
+        {{#each sections}}<a class="docs-section" href="{{url}}" {{#if (eq label @root.section)}}aria-current="true"{{/if}}>{{label}}</a>{{/each}}
         <a href="/playground/" {{#if playground}}aria-current="page"{{/if}}>Playground</a>
       </div>
       <button class="md-header__button" id="search" aria-label="Search">{{{icon "search"}}}</button>
@@ -47,14 +32,14 @@
     <form method="dialog"><input type="search" placeholder="Search guides and examples" aria-label="Search" autofocus><button>Close</button></form>
     <div id="results" aria-live="polite"></div>
   </dialog>
-  <main id="main" {{#if article}}class="reading"{{/if}}>
+  <main id="main" {{#if section}}class="reading"{{/if}}>
     <nav id="sections" class="md-nav md-nav--primary" aria-label="Guides">
       {{#each sections}}<h2>{{label}}</h2>
-      {{#each groups}}{{#if title}}<h3>{{title}}</h3>{{/if}}
-      {{#each links}}<a class="md-nav__link" href="{{url}}" {{#if current}}aria-current="page"{{/if}}>{{label}}</a>{{/each}}
+      {{#each groups}}{{#unless (eq title ../label)}}<h3>{{title}}</h3>{{/unless}}
+      {{#each links}}<a class="md-nav__link" href="{{url}}" {{#if (eq file @root.file)}}aria-current="page"{{/if}}>{{label}}</a>{{/each}}
       {{/each}}{{/each}}
     </nav>
-    {{#if article}}
+    {{#if section}}
     <article class="md-typeset">
       {{{content}}}
       <nav class="neighbors" aria-label="Related pages">

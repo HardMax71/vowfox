@@ -1,4 +1,19 @@
+import "./fonts.css"
+import "../theme/assets/system.css"
+import "../theme/assets/site.css"
+import "@awesome.me/webawesome/dist/components/copy-button/copy-button.js"
+import { html, render } from "lit"
 import { elements } from "./elements.ts"
+
+function applyScheme(scheme: string) {
+  document.body.dataset.mdColorScheme = scheme
+  for (const element of document.querySelectorAll(".wa-brand-orange")) {
+    element.classList.toggle("wa-dark", scheme === "slate")
+    element.classList.toggle("wa-light", scheme === "default")
+  }
+}
+applyScheme(localStorage.getItem("scheme")
+  || (matchMedia("(prefers-color-scheme: dark)").matches ? "slate" : "default"))
 
 const find = elements(document)
 const moved = document.querySelector("#moved")
@@ -13,7 +28,7 @@ if (moved && location.hash) {
 
 find("button", "#palette").onclick = () => {
   const scheme = document.body.dataset.mdColorScheme === "slate" ? "default" : "slate"
-  document.body.dataset.mdColorScheme = scheme
+  applyScheme(scheme)
   localStorage.setItem("scheme", scheme)
 }
 
@@ -25,17 +40,6 @@ if (current) {
   nav.scrollTop = current.offsetTop - nav.clientHeight / 2
 }
 
-for (const block of document.querySelectorAll("pre > code")) {
-  const copy = document.createElement("button")
-  copy.textContent = "Copy"
-  copy.onclick = async () => {
-    await navigator.clipboard.writeText(block.textContent ?? "")
-    copy.textContent = "Copied"
-    setTimeout(() => { copy.textContent = "Copy" }, 1300)
-  }
-  block.parentElement?.append(copy)
-}
-
 async function makeSearch() {
   const [{ create, insertMultiple, search }, res] = await Promise.all([
     import("@orama/orama"), fetch("/search.json"),
@@ -44,15 +48,7 @@ async function makeSearch() {
   await insertMultiple(db, await res.json())
   return async (term: string) => {
     const result = await search(db, { term, properties: ["title", "body"], boost: { title: 3 }, limit: 12 })
-    return result.hits.map(({ document: item }) => {
-      const link = document.createElement("a")
-      link.href = item.url
-      link.textContent = item.title
-      const summary = document.createElement("small")
-      summary.textContent = item.body.slice(0, 170)
-      link.append(summary)
-      return link
-    })
+    return result.hits.map(({ document: item }) => html`<a href=${item.url}>${item.title}<small>${item.body.slice(0, 170)}</small></a>`)
   }
 }
 let engine: ReturnType<typeof makeSearch> | undefined
@@ -71,14 +67,14 @@ document.addEventListener("keydown", event => {
 })
 input.oninput = async () => {
   const term = input.value.trim()
-  if (!term) return results.replaceChildren()
+  if (!term) return render("", results)
   try {
     engine ??= makeSearch()
     const hits = await (await engine)(term)
-    if (input.value.trim() === term) results.replaceChildren(...(hits.length ? hits : ["No matches"]))
+    if (input.value.trim() === term) render(hits.length ? hits : "No matches", results)
   } catch {
     engine = undefined
-    results.textContent = "Search is unavailable. Try again."
+    render("Search is unavailable. Try again.", results)
   }
 }
 results.onclick = () => dialog.close()

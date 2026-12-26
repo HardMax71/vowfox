@@ -1,13 +1,16 @@
 import { spawn } from "node:child_process"
 import { once } from "node:events"
 import { constants, existsSync } from "node:fs"
-import { access, mkdtemp, open, readdir, readFile, rm, stat, writeFile } from "node:fs/promises"
+import { access, mkdtempDisposable, open, readdir, readFile, stat, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { serve } from "@hono/node-server"
 import { serveStatic } from "@hono/node-server/serve-static"
 import { Hono } from "hono"
 import { bodyLimit } from "hono/body-limit"
+import { HTTPException } from "hono/http-exception"
+import { validator } from "hono/validator"
+import { z } from "zod"
 
 const root = resolve(import.meta.dirname, "..")
 const compiler = resolve(process.env.VOW_BIN ?? join(root, ".lake/build/bin/playground"))
@@ -21,46 +24,52 @@ function reply(status: number, output: string, files: Record<string, string> = {
   })
 }
 
-async function compile(dir: string, action: string, name: string, source: string): Promise<Response> {
+const submission = z.object({
+  action: z.enum(["check", "preview"], { error: "Choose check or preview." }),
+  name: z.string().regex(/^[a-zA-Z][a-zA-Z0-9_-]{0,62}\.vow$/, "Use a simple .vow filename.").default("example.vow"),
+  source: z.string().refine(s => s.trim() && s.isWellFormed(), "Enter a Fox process first."),
+})
+
+async function compile({ action, name, source }: z.infer<typeof submission>) {
+  await using temp = await mkdtempDisposable(join(tmpdir(), "vow-"))
+  const { path: dir } = temp
   await writeFile(join(dir, name), source)
-  const log = await open(join(dir, "log"), "w+")
-  try {
-    const args = [compiler, action, name]
-    if (existsSync(prlimit)) args.unshift(prlimit, "--as=469762048", "--fsize=" + (limit + 1), "--core=0", "--")
-    const child = spawn(args[0], args.slice(1), {
-      cwd: dir, env: { HOME: dir, PATH: path, LANG: "C.UTF-8" },
-      detached: true, stdio: ["ignore", log.fd, log.fd],
-    })
-    let expired = false
-    const timeout = setTimeout(() => {
-      expired = true
-      // The solver belongs to the same process group as the checker.
-      if (child.pid) {
-        try { process.kill(-child.pid, "SIGKILL") } catch { child.kill("SIGKILL") }
-      }
-    }, 15_000)
-    const [code] = await once(child, "close").finally(() => clearTimeout(timeout))
-    if (expired) return reply(504, "The check exceeded 15 seconds. Try a smaller example or use the CLI.")
-    const out = join(dir, "out")
-    const names = code === 0 && existsSync(out) ? (await readdir(out)).filter(n => n.endsWith(".lean")).sort() : []
-    let size = (await log.stat()).size
-    for (const n of names) size += (await stat(join(out, n))).size
-    if (size > limit) return reply(413, "Output exceeds 1 MiB. Build this file locally.")
-    const output = (await readFile(join(dir, "log"), "utf8")).replaceAll(dir, ".")
-    if (code !== 0 && !(code === 1 && output.startsWith("error[")) &&
-        !(code === 3 && output.startsWith("inconclusive["))) {
-      return reply(500, "The compiler stopped unexpectedly. Try a smaller file or use the CLI.")
+  await using log = await open(join(dir, "log"), "w+")
+  const args = [compiler, action, name]
+  if (existsSync(prlimit)) args.unshift(prlimit, "--as=469762048", "--fsize=" + (limit + 1), "--core=0", "--")
+  const child = spawn(args[0], args.slice(1), {
+    cwd: dir, env: { HOME: dir, PATH: path, LANG: "C.UTF-8" },
+    detached: true, stdio: ["ignore", log.fd, log.fd],
+  })
+  let expired = false
+  const timeout = setTimeout(() => {
+    expired = true
+    // The solver belongs to the same process group as the checker.
+    if (child.pid) {
+      try { process.kill(-child.pid, "SIGKILL") } catch { child.kill("SIGKILL") }
     }
-    const files: Record<string, string> = {}
-    for (const n of names) files[n] = await readFile(join(out, n), "utf8")
-    return reply(code === 0 ? 200 : 422, output, files)
-  } finally {
-    await log.close()
+  }, 15_000)
+  const [code] = await once(child, "close").finally(() => clearTimeout(timeout))
+  if (expired) return reply(504, "The check exceeded 15 seconds. Try a smaller example or use the CLI.")
+  const out = join(dir, "out")
+  const names = code === 0 && existsSync(out) ? (await readdir(out)).filter(n => n.endsWith(".lean")).sort() : []
+  let size = (await log.stat()).size
+  for (const n of names) size += (await stat(join(out, n))).size
+  if (size > limit) return reply(413, "Output exceeds 1 MiB. Build this file locally.")
+  const output = (await readFile(join(dir, "log"), "utf8")).replaceAll(dir, ".")
+  if (code !== 0 && !(code === 1 && output.startsWith("error[")) &&
+      !(code === 3 && output.startsWith("inconclusive["))) {
+    return reply(500, "The compiler stopped unexpectedly. Try a smaller file or use the CLI.")
   }
+  const files: Record<string, string> = {}
+  for (const n of names) files[n] = await readFile(join(out, n), "utf8")
+  return reply(code === 0 ? 200 : 422, output, files)
 }
 
 export function playground(slots = 2) {
   const app = new Hono()
+  app.onError(error => error instanceof HTTPException ? reply(error.status, error.message)
+    : reply(503, "Cannot start the compiler. Check the server's VOW_BIN setting."))
   app.get("/api/health", async () => {
     try {
       await access(compiler, constants.X_OK)
@@ -81,27 +90,16 @@ export function playground(slots = 2) {
   })
   app.post("/api/compile", bodyLimit({
     maxSize: 96 * 1024, onError: () => reply(413, "Request too large."),
+  }), validator("json", body => {
+    const result = submission.safeParse(body)
+    return result.success ? result.data : reply(400, result.error.issues[0].message)
   }), async c => {
-    let body: unknown
-    try { body = await c.req.json() } catch { return reply(400, "Invalid JSON.") }
-    if (!body || typeof body !== "object" || !("action" in body) ||
-        (body.action !== "check" && body.action !== "preview")) return reply(400, "Choose check or preview.")
-    const name = "name" in body ? body.name : "example.vow"
-    if (typeof name !== "string" || !/^[a-zA-Z][a-zA-Z0-9_-]{0,62}\.vow$/.test(name))
-      return reply(400, "Use a simple .vow filename.")
-    if (!("source" in body) || typeof body.source !== "string" || !body.source.trim() || !body.source.isWellFormed())
-      return reply(400, "Enter a Fox process first.")
-    if (Buffer.byteLength(body.source) > 32768)
+    const request = c.req.valid("json")
+    if (Buffer.byteLength(request.source) > 32768)
       return reply(413, "Source exceeds 32 KiB. Try a smaller example or use the CLI.")
     if (!slots) return reply(429, "Both compiler slots are busy. Try again in a few seconds.")
     slots--
-    try {
-      const dir = await mkdtemp(join(tmpdir(), "vow-"))
-      try { return await compile(dir, body.action, name, body.source) }
-      finally { await rm(dir, { recursive: true, force: true }) }
-    } catch {
-      return reply(503, "Cannot start the compiler. Check the server's VOW_BIN setting.")
-    } finally { slots++ }
+    return compile(request).finally(() => { slots++ })
   })
   const site = join(root, "target/site")
   if (existsSync(site)) app.use("*", serveStatic({

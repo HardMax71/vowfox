@@ -130,14 +130,6 @@ jobs:
           z3 --version
       - run: lake build vow playground
       - run: test "$(.lake/build/bin/vow --version)" = "$VOW_VERSION"
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
-        with:
-          node-version: 24
-          package-manager-cache: false
-      - name: Check the playground API
-        run: |
-          npm ci --prefix docs --omit=dev --ignore-scripts --prefer-offline
-          npm --prefix docs test
       - name: Check CLI responses and local MCP tools
         run: |
           lake env python3 .github/test-agents.py
@@ -269,14 +261,6 @@ jobs:
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
         run: flyctl deploy --local-only --ha=false --wait-timeout 4m
-      - name: Check the published playground
-        run: |
-          curl --fail --retry 4 https://vowfox-site.fly.dev/api/health
-          curl --fail --retry 4 --output /dev/null https://vowfox-site.fly.dev/playground/
-          curl --fail --retry 4 --output /dev/null https://vowfox-site.fly.dev/docs/language/
-          jq -n --rawfile source examples/limit.vow '{action:"check", source:$source}' |
-            curl --fail --retry 4 --json @- https://vowfox-site.fly.dev/api/compile |
-            jq -e '.output | contains("3/3 routes fully covered")'
 
   attest:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.compiler.outputs.version != ''

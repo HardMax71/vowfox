@@ -1,23 +1,22 @@
+import "@awesome.me/webawesome/dist/components/badge/badge.js"
+import "@awesome.me/webawesome/dist/components/button/button.js"
+import { html, render } from "lit"
+
 export type Variant = HTMLElementTagNameMap["wa-badge"]["variant"]
 export type Action = "check" | "preview"
 interface Report { output: string, files: Record<string, string> }
-
-export function withRefundBug(source: string) {
-  return source.replace("when amount <", "when amount <=")
-}
-
-function reportLine(line: string) {
-  const span = document.createElement("span")
-  if (/^error\[|^ *\| *\^/.test(line)) span.className = "error"
-  else if (/^inconclusive\[|^warning:|^partial  /.test(line)) span.className = "warning"
-  else if (/^ *-->/.test(line)) span.className = "location"
-  else if (/^ok  |^ *= help:/.test(line)) span.className = "success"
-  span.textContent = line
-  return span
-}
+const styles = [
+  ["error", /^error\[|^ *\| *\^/],
+  ["warning", /^inconclusive\[|^warning:|^partial  /],
+  ["location", /^ *-->/],
+  ["success", /^ok  |^ *= help:/],
+] as const
 
 export function renderReport(report: HTMLElement, output: string) {
-  report.replaceChildren(...output.split(/(?<=\n)/).map(reportLine))
+  render(output.split(/(?<=\n)/).map(line => {
+    const style = styles.find(([, pattern]) => pattern.test(line))?.[0]
+    return html`<span class=${style ?? ""}>${line}</span>`
+  }), report)
 }
 
 export async function compile(action: Action, name: string, source: string): Promise<Report & {status: string, variant: Variant}> {

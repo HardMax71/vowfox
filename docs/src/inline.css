@@ -38,3 +38,4 @@
   background: var(--subtle);
   border-radius: var(--radius-control);
 }
+wa-intersection-observer { min-width: 0 }

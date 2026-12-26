@@ -23,5 +23,4 @@ root = "Tests"
 
 [[lean_exe]]
 name = "playground"
-srcDir = "docs"
-root = "Playground"
+root = "Fox.CLI.Playground"

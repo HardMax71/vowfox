@@ -5,7 +5,7 @@ import { type Diagnostic, setDiagnostics } from "@codemirror/lint"
 import { EditorState } from "@codemirror/state"
 import { EditorView, keymap } from "@codemirror/view"
 import { tags } from "@lezer/highlight"
-import grammar from "../../spec/Fox.g4"
+import grammar from "../../spec/Fox.g4?raw"
 
 const vow = foxLanguage(grammar)
 

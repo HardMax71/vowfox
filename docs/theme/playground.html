@@ -8,11 +8,11 @@
       <wa-select id="example" value="0" aria-label="Example">
         {{#each examples}}<wa-option value="{{@index}}">{{title}}</wa-option>{{/each}}
       </wa-select>
-      <wa-button id="reset" appearance="plain"><span slot="start">{{{icon "sync"}}}</span>Reset</wa-button>
+      <wa-button id="reset" appearance="plain"><span slot="start">{{{icon "refresh"}}}</span>Reset</wa-button>
     </div>
     <div class="wa-cluster wa-gap-xs">
       <wa-button id="preview" appearance="outlined" disabled><span slot="start">{{{icon "code"}}}</span>Preview Lean</wa-button>
-      <wa-button id="check" variant="brand" disabled><span slot="start">{{{icon "play"}}}</span>Check <small slot="end">Ctrl + Enter</small></wa-button>
+      <wa-button id="check" variant="brand" disabled><span slot="start">{{{icon "player-play"}}}</span>Check <small slot="end">Ctrl + Enter</small></wa-button>
     </div>
   </div>
   <wa-split-panel position="56">
@@ -33,7 +33,7 @@
             <wa-badge id="status" appearance="outlined" role="status">Connecting</wa-badge>
             <wa-copy-button id="copy-output" copy-label="Copy report" from="result"></wa-copy-button>
           </div>
-          <pre id="result" class="report">Connecting to the compiler...</pre>
+          <pre id="result" class="report"></pre>
           <wa-button id="jump" appearance="outlined" size="s" hidden></wa-button>
           <wa-details summary="How to read the result">
             <div class="md-typeset">

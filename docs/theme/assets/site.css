@@ -48,9 +48,9 @@ a:hover, .md-typeset a, .neighbors a, .md-copyright a { color: var(--link) }
 .neighbors { border-top: 1px solid var(--line); padding-top: var(--space-4); justify-content: space-between }
 .md-typeset { overflow-wrap: anywhere }
 .md-typeset code { background: var(--subtle); padding: .1em .3em }
-.md-typeset pre { position: relative }
+.md-typeset .highlight { position: relative }
 .md-typeset pre > code { display: block; overflow: auto }
-.md-typeset pre > button { position: absolute; top: .25rem; right: .25rem; background: var(--subtle); font: var(--caption) var(--sans) }
+.md-typeset .highlight wa-copy-button { position: absolute; top: .25rem; right: .25rem; background: var(--subtle); font: var(--caption) var(--sans) }
 .md-typeset table { display: block; max-width: 100%; overflow-x: auto; border: 1px solid var(--line); border-spacing: 0; text-align: left }
 .md-typeset td { border-top: 1px solid var(--line); vertical-align: top; min-width: 6rem }
 .md-typeset th { background: var(--subtle) }
@@ -162,11 +162,7 @@ dialog input { flex: 1; min-width: 0 }
 }
 .actions + .wa-cluster { margin-top: var(--space-4) }
 
-.tok-keyword, .tok-operator { color: var(--link); font-weight: var(--semibold) }
-.tok-typeName, .tok-className, .tok-definition { color: var(--syntax) }
-.tok-number, .tok-string { color: var(--success) }
-.tok-comment { color: var(--muted); font-style: italic }
-.samples:not(:defined) wa-tab { display: none }
-.samples:not(:defined) wa-tab-panel { display: block }
-.samples { margin-block: var(--space-4) }
 :is(.inline-playground, .workbench) svg.icon { width: var(--icon); height: var(--icon); vertical-align: middle }
+.shiki { overflow: auto; padding: var(--space-4); border-radius: var(--radius-panel); background: var(--subtle) !important }
+.md-typeset .shiki > code { padding: 0; background: transparent }
+[data-md-color-scheme=slate] .shiki span { color: var(--shiki-dark) !important }

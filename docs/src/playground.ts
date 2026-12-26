@@ -1,5 +1,13 @@
+import { html, render } from "lit"
+import saveAs from "file-saver"
 import { elements } from "./elements.ts"
-import { type Variant, compile, renderReport, withRefundBug } from "./compiler.ts"
+import "@awesome.me/webawesome/dist/components/details/details.js"
+import "@awesome.me/webawesome/dist/components/select/select.js"
+import "@awesome.me/webawesome/dist/components/split-panel/split-panel.js"
+import "@awesome.me/webawesome/dist/components/tab-group/tab-group.js"
+import "./playground.css"
+import { type Variant, compile, renderReport } from "./compiler.ts"
+import { bugExamples, withRefundBug } from "./examples.ts"
 import { EditorView, leanState, showDiagnostic, sourceState } from "./editor.ts"
 
 const find = elements(document)
@@ -16,7 +24,7 @@ const editor = new EditorView({ parent: find("div", "#editor"), root: document }
 const lean = new EditorView({ parent: find("div", "#lean"), root: document })
 const drafts = examples.map(item => item.source)
 let generated: Record<string, string> = {}
-let running = false
+
 let revision = 0
 
 const narrow = matchMedia("(max-width: 48em)")
@@ -44,12 +52,7 @@ function showResults(output: string, artifacts: Record<string, string> = {}) {
   const hasFiles = names.length > 0
   find("wa-tab", "[panel=files]").disabled = !hasFiles
   tabs.active = hasFiles ? "files" : "messages"
-  files.replaceChildren(...names.map(name => {
-    const option = document.createElement("wa-option")
-    option.textContent = name
-    option.value = name
-    return option
-  }))
+  render(names.map(name => html`<wa-option value=${name}>${name}</wa-option>`), files)
   if (hasFiles) {
     files.value = names[0]
     showFile(names[0])
@@ -59,8 +62,9 @@ function showResults(output: string, artifacts: Record<string, string> = {}) {
 
 function changed(source: string) {
   revision++
-  const item = examples[Number(selection.value)]
-  drafts[Number(selection.value)] = source
+  const index = Number(selection.value)
+  const item = examples[index]
+  drafts[index] = source
   find("wa-copy-button", "#copy-source").value = source
   find("code", "#filename").textContent = item.name + (source === item.source ? "" : " *")
   status("Ready")
@@ -75,12 +79,12 @@ function openExample(reset = false) {
 }
 
 async function run(action: "check" | "preview") {
-  if (running) return
+  if (check.loading || preview.loading) return
   const button = action === "check" ? check : preview
   const submitted = revision
   const { name } = examples[Number(selection.value)]
   const source = editor.state.doc.toString()
-  running = check.disabled = preview.disabled = button.loading = true
+  check.disabled = preview.disabled = button.loading = true
   status(action === "check" ? "Checking" : "Preparing", "brand")
   showResults("Checking " + name + "…")
   try {
@@ -89,16 +93,12 @@ async function run(action: "check" | "preview") {
     status(result.status, result.variant)
     showResults(result.output, result.files)
   } finally {
-    running = check.disabled = preview.disabled = button.loading = false
+    check.disabled = preview.disabled = button.loading = false
   }
 }
 
 function download(name: string, text: string) {
-  const link = document.createElement("a")
-  link.href = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }))
-  link.download = name
-  link.click()
-  setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+  saveAs(new Blob([text], { type: "text/plain;charset=utf-8" }), name)
 }
 
 check.onclick = () => run("check")
@@ -112,12 +112,12 @@ files.addEventListener("change", () => showFile(String(files.value)))
 async function start() {
   await selection.updateComplete
   const params = new URLSearchParams(location.search)
-  const bug = params.get("bug")
-  const name = bug === "refunds" ? "refund" : bug === "limit" ? "limit" : params.get("example") || "limit"
+  const bug = bugExamples.get(params.get("bug") ?? "")
+  const name = bug ?? params.get("example") ?? "limit"
   const index = examples.findIndex(item => item.name === name + ".vow")
   if (index >= 0) {
     selection.value = String(index)
-    if (bug === "refunds" || bug === "limit") drafts[index] = withRefundBug(drafts[index])
+    if (bug) drafts[index] = withRefundBug(drafts[index])
   }
   openExample()
   run("check")

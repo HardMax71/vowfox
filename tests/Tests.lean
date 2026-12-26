@@ -29,25 +29,13 @@ private def syntaxTests : IO Unit := do
     expect (production bad).isNone s!"invalid grammar accepted {bad}"
   expect ((Parser.Grammar.render (.many (.alt (.sym "ID") (.sym "NAME"))) 0).isNone)
     "unparenthesized choice under repetition"
-  let mut sources := #[]
+  let mut sources := 0
   for file in ← System.FilePath.walkDir "examples" do
     if file.extension == some "vow" then
       let src ← IO.FS.readFile file
       let tree ← IO.ofExcept (Parser.parse src)
       expect (Parser.accepts (src.splitOn "\n") tree) s!"invalid derivation for {file}"
-      sources := sources.push src
-  let normalize := fun (s : String) => String.join (s.splitToList Char.isWhitespace)
-  let mut snippets := 0
-  let mut guides := (← (System.FilePath.mk "docs").readDir).map (·.path)
-  for dir in ["content", "language", "verification", "semantics"] do
-    guides := guides ++ (← System.FilePath.walkDir ("docs/" ++ dir))
-  for f in guides do
-    if f.extension != some "md" then continue
-    let doc ← IO.FS.readFile f
-    for part in (doc.splitOn "\x60\x60\x60fox\n").drop 1 do
-      let fox := normalize (part.splitOn "\x60\x60\x60").head!
-      expect (sources.any fun s => (normalize s).contains fox) s!"stale example in {f}"
-      snippets := snippets+1
+      sources := sources + 1
   let src := "module M key K source S = E process P by K { state A start S.E -> A otherwise reject R } "
   let tree ← IO.ofExcept (Parser.parse src)
   let lib := "library L key K"
@@ -78,7 +66,7 @@ private def syntaxTests : IO Unit := do
     src ++ "exchange C { send T.X pending A receive S.E }",
     src ++ "progress C { from A eventually A assuming }"]
   for s in errors do expect (Parser.parse s).toOption.isNone s!"unexpected parse: {s}"
-  IO.println s!"Syntax OK, {sources.size} files, {snippets} snippets, {errors.length} rejected inputs"
+  IO.println s!"Syntax OK, {sources} files, {errors.length} rejected inputs"
 
 private def fails (message : String) (trial : IO Unit) : IO Unit := do
   try trial

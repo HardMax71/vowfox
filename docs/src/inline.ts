@@ -1,7 +1,9 @@
+import type {} from "@awesome.me/webawesome/dist/events/intersect.js"
+import "@awesome.me/webawesome/dist/components/intersection-observer/intersection-observer.js"
 import { elements } from "./elements.ts"
-import "./theme.ts"
 import "@awesome.me/webawesome/dist/components/radio-group/radio-group.js"
-import { type Variant, compile, renderReport, withRefundBug } from "./compiler.ts"
+import { type Variant, compile, renderReport } from "./compiler.ts"
+import { withRefundBug } from "./examples.ts"
 import "./inline.css"
 
 async function mount(panel: HTMLElement) {
@@ -51,12 +53,7 @@ async function mount(panel: HTMLElement) {
   function display(text: string) {
     editor.setState(sourceState(text, edited, run, "Fox source for " + name))
     const pos = editor.state.doc.line(Math.min(Number(line), editor.state.doc.lines)).from
-    editor.dispatch({ selection: { anchor: pos } })
-    // Scroll within the editor only. The reader may still be above this example.
-    editor.requestMeasure({
-      read: view => view.lineBlockAt(view.state.selection.main.head).top - view.scrollDOM.clientHeight / 3,
-      write: (top, view) => { view.scrollDOM.scrollTop = top },
-    })
+    editor.dispatch({ selection: { anchor: pos }, effects: EditorView.scrollIntoView(pos, { y: "center" }) })
     edited(text)
   }
 
@@ -83,29 +80,25 @@ async function mount(panel: HTMLElement) {
     showDiagnostic(editor, result.output, jump)
   }
 
-  if (choices) choices.addEventListener("change", select)
+  choices?.addEventListener("change", select)
   check.onclick = run
   reset.onclick = () => display(variants[version])
   select()
   find("div", ".actions-row").hidden = false
 
   // Keep the excerpt in Markdown and when the editor cannot load.
-  const excerpt = panel.previousElementSibling
+  const excerpt = panel.parentElement?.previousElementSibling
   const snippet = excerpt?.matches(".highlight") && excerpt.querySelector("code")
   const compact = (text: string) => text.replace(/\s+/g, "")
   if (excerpt instanceof HTMLElement && snippet && compact(source).includes(compact(snippet.textContent))) excerpt.hidden = true
 }
 
-const upcoming = new IntersectionObserver(entries => {
-  for (const { target, isIntersecting } of entries) {
-    if (!(target instanceof HTMLElement) || !isIntersecting) continue
-    upcoming.unobserve(target)
-    mount(target).catch(() => {
-      // The standalone link is always available, even if an asset failed to load.
-      target.querySelector(".source")?.setAttribute("hidden", "")
-      target.querySelector("wa-radio-group")?.setAttribute("hidden", "")
-    })
-  }
-}, { rootMargin: "400px" })
-
-for (const panel of document.querySelectorAll(".inline-playground")) upcoming.observe(panel)
+for (const observer of document.querySelectorAll("wa-intersection-observer")) observer.addEventListener("wa-intersect", event => {
+  const entry = event.detail?.entry
+  if (!entry?.isIntersecting || !(entry.target instanceof HTMLElement)) return
+  const panel = entry.target
+  if (panel.matches(".inline-playground")) mount(panel).catch(() => {
+    panel.querySelector(".source")?.setAttribute("hidden", "")
+    panel.querySelector("wa-radio-group")?.setAttribute("hidden", "")
+  })
+})

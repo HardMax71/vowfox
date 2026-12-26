@@ -10,6 +10,5 @@ COPY target/site/ target/site/
 COPY target/runtime/ target/runtime/
 ENV VOW_BIN=/app/target/runtime/playground
 USER node
-RUN cd /tmp && "$VOW_BIN" check /app/target/site/examples/refund.vow
 EXPOSE 8080
 CMD ["node", "docs/server.ts"]

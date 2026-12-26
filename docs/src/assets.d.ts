@@ -1,4 +1,3 @@
-declare module "*.g4" {
-  const grammar: string
-  export default grammar
+declare module "file-saver" {
+  export default function saveAs(file: Blob, filename: string): void
 }

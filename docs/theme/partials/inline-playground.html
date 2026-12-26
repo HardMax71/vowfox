@@ -1,3 +1,4 @@
+<wa-intersection-observer root-margin="400px" once>
 <div class="inline-playground wa-brand-orange" data-search-exclude data-name="{{name}}" data-line="{{ line }}">
   <div class="wa-split wa-gap-xs">
     {{#if bug}}
@@ -20,7 +21,7 @@
     <div class="wa-split wa-gap-xs">
       <div class="wa-cluster wa-gap-xs">
         <wa-button size="s" variant="brand" data-check>
-          <span slot="start" class="md-icon">{{{icon "play"}}}</span>Check
+          <span slot="start" class="md-icon">{{{icon "player-play"}}}</span>Check
         </wa-button>
         <wa-button size="s" appearance="plain" data-reset disabled>Reset</wa-button>
         <wa-copy-button copy-label="Copy source"></wa-copy-button>
@@ -33,3 +34,4 @@
   </div>
   <script type="application/json">{{{json source}}}</script>
 </div>
+</wa-intersection-observer>
