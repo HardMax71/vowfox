@@ -2,6 +2,7 @@ import { globSync } from "node:fs"
 import { resolve } from "node:path"
 import { getRequestListener } from "@hono/node-server"
 import { defineConfig } from "vite"
+import { svelte } from "@sveltejs/vite-plugin-svelte"
 import { buildPages, pages, downloads } from "./build.ts"
 import { playground } from "./server.ts"
 
@@ -14,7 +15,7 @@ export default defineConfig({
     outDir: resolve("../target/site"), emptyOutDir: true,
     rolldownOptions: { input: globSync(pages + "/**/*.html") },
   },
-  plugins: [{
+  plugins: [svelte({ configFile: resolve("svelte.config.ts") }), {
     name: "vowfox-guides",
     configureServer(server) {
       const api = getRequestListener(playground().fetch)

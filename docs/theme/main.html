@@ -10,10 +10,9 @@
   <link rel="describedby" href="/llms.txt">
   {{#if file}}<link rel="alternate" type="text/markdown" href="/{{file}}">{{/if}}
   <script type="module" src="/src/site.ts"></script>
-  {{#if inline}}<script type="module" src="/src/inline.ts"></script>{{/if}}
-  {{#if playground}}<script type="module" src="/src/playground.ts"></script>{{/if}}
+  {{#if interactive}}<script type="module" src="/src/Example.element.svelte"></script>{{/if}}
 </head>
-<body data-md-color-scheme="default">
+<body data-md-color-scheme="default" class="wa-brand-orange">
   <a class="skip" href="#main">Skip to content</a>
   <header class="md-header">
     <nav class="md-header__inner" aria-label="Main">
@@ -23,15 +22,11 @@
         {{#each sections}}<a class="docs-section" href="{{url}}" {{#if (eq label @root.section)}}aria-current="true"{{/if}}>{{label}}</a>{{/each}}
         <a href="/playground/" {{#if playground}}aria-current="page"{{/if}}>Playground</a>
       </div>
-      <button class="md-header__button" id="search" aria-label="Search">{{{icon "search"}}}</button>
+      <doc-search></doc-search>
       <button class="md-header__button" id="palette" aria-label="Switch color scheme">{{{icon "moon"}}}{{{icon "sun"}}}</button>
       <a class="md-header__button github" href="{{repo}}" aria-label="GitHub">{{{icon "brand-github"}}}</a>
     </nav>
   </header>
-  <dialog aria-label="Search documentation">
-    <form method="dialog"><input type="search" placeholder="Search guides and examples" aria-label="Search" autofocus><button>Close</button></form>
-    <div id="results" aria-live="polite"></div>
-  </dialog>
   <main id="main" {{#if section}}class="reading"{{/if}}>
     <nav id="sections" class="md-nav md-nav--primary" aria-label="Guides">
       {{#each sections}}<h2>{{label}}</h2>

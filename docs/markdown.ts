@@ -1,20 +1,15 @@
 import { readFileSync } from "node:fs"
-import { foxPatterns } from "./src/fox.ts"
-import { bugExamples } from "./src/examples.ts"
+import { foxRules } from "./src/languages.ts"
 import { load } from "cheerio"
 import GithubSlugger from "github-slugger"
-import type { TemplateDelegate } from "handlebars"
 import katex from "katex"
 import { Marked, type Tokens } from "marked"
 import { createHighlighter } from "shiki"
 
-type Example = { title: string, name: string, source: string }
+export type Example = { title: string, name: string, source: string, bug?: string, automatic?: string }
 export const route = (file: string) => file === "index.md" ? "/" : "/" + file.replace(/\.md$/, "/")
 const themes = { light: "github-light", dark: "github-dark" }
-const scopes = { comment: "comment", string: "string", number: "constant.numeric", typeName: "entity.name.type",
-  keyword: "keyword.control", operator: "keyword.operator" }
-const fox = foxPatterns(readFileSync("../spec/Fox.g4", "utf8"))
-const patterns = Object.entries(scopes).map(([key, name]) => ({ name, match: fox[key as keyof typeof fox].source }))
+const patterns = foxRules(readFileSync("../spec/Fox.g4", "utf8")).map(({ name, regex }) => ({ name, match: regex.source }))
 const highlighter = await createHighlighter({
   themes: Object.values(themes), langs: ["shellscript", "lean4", "json", "python", "scala", "rust",
     { name: "fox", scopeName: "source.fox", repository: {}, patterns }],
@@ -44,7 +39,7 @@ const parser = new Marked({
   },
 })
 
-export function render(file: string, source: string, examples: Example[], panel: TemplateDelegate) {
+export function render(file: string, source: string, examples: Example[]) {
   const $ = load(parser.parse(source, { async: false }), null, false)
   const title = $("h1").first().text()
   const front = ["index.md", "playground.md"].includes(file)
@@ -68,14 +63,19 @@ export function render(file: string, source: string, examples: Example[], panel:
   editors.each((_, el) => {
     const { href, title: focus } = el.attribs
     const params = new URLSearchParams(href.split("?")[1])
-    const broken = params.has("bug")
-    const key = broken ? bugExamples.get(params.get("bug")!) : params.get("example")
-    const example = examples.find(e => e.name === key + ".vow")
+    const bug = params.get("bug")
+    const example = examples.find(e => bug ? e.bug === bug : e.name === params.get("example") + ".vow")
     if (!example) throw Error(`Unknown playground example in ${file}: ${href}`)
     const line = example.source.split(focus)[0].split("\n").length
-    const bug = Array.from(bugExamples).find(([, name]) => name === key)?.[0]
-    $(el).parent().replaceWith(panel({ ...example, label: $(el).text(), url: href, line, broken,
-      bug: broken || focus.startsWith("when amount <") ? bug : undefined }))
+    const panel = $('<fox-example class="inline-playground" data-search-exclude></fox-example>').attr({
+      examples: JSON.stringify([example]), line: String(line), label: $(el).text(), link: href,
+      ...(example.automatic && (bug || focus.startsWith("when amount <")) ? { variants: "" } : {}),
+    })
+    const paragraph = $(el).parent()
+    const excerpt = paragraph.prev("pre.shiki")
+    const compact = (text: string) => text.replace(/\s+/g, "")
+    if (excerpt.length && compact(example.source).includes(compact(excerpt.text()))) excerpt.addClass("excerpt")
+    paragraph.replaceWith(panel.append($(el).clone()))
   })
   $("pre.shiki").wrap('<div class="highlight"></div>').each((i, el) => {
     $(el).find("code").attr("id", "sample-" + i)

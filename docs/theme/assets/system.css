@@ -101,9 +101,8 @@ body[data-md-color-scheme=slate] {
   --wa-color-danger-on-quiet: var(--danger);
   --wa-color-warning-on-quiet: var(--warning);
   --wa-transition-normal: var(--transition);
-  font-size: var(--ui);
 }
-wa-button[size=s], wa-select[size=s] { --wa-form-control-height: var(--space-8) }
+fox-example { display: block; font-size: var(--ui) }
 wa-tab { line-height: var(--normal) }
 wa-tab::part(tab) { height: calc(var(--bar-height) - 1px); padding: 0 var(--space-4); align-items: center }
 wa-tab-group { --track-width: 1px; --indicator-color: var(--brand) }
@@ -125,7 +124,7 @@ body, .md-typeset { font: var(--regular) var(--body)/var(--reading) var(--sans) 
 .md-typeset h3 { font-size: var(--lead) }
 .md-typeset h4 { font-size: var(--body) }
 .md-typeset strong, .md-typeset table:not([class]) th { font-weight: var(--semibold) }
-.md-typeset :is(code, kbd, pre), #result, .workbench :is(code, .cm-scroller) {
+.md-typeset :is(code, kbd, pre), .report, .workbench :is(code, .cm-scroller) {
   font: var(--code);
   font-variant-ligatures: none;
 }
@@ -141,9 +140,9 @@ body, .md-typeset { font: var(--regular) var(--body)/var(--reading) var(--sans) 
   margin-block: var(--space-3);
 }
 .md-typeset math[display="block"] { min-width: max-content; margin: 0 }
-.md-typeset small, .md-copyright, wa-button small { font-size: var(--caption) }
+.md-typeset small, .md-copyright, fox-example button small { font-size: var(--caption) }
 .md-typeset a:not([class]):hover { text-decoration: underline; text-underline-offset: .15em }
-.md-typeset .md-button {
+:is(.md-typeset, .workbench) .md-button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -155,8 +154,8 @@ body, .md-typeset { font: var(--regular) var(--body)/var(--reading) var(--sans) 
   color: var(--ink);
   font: var(--semibold) var(--ui)/var(--normal) var(--sans);
 }
-.md-typeset .md-button--primary { background: var(--ink); border-color: var(--ink); color: var(--canvas) }
-.md-typeset .md-button:is(:focus-visible, :hover) { background: var(--link); border-color: var(--link); color: var(--canvas) }
+:is(.md-typeset, .workbench) .md-button--primary { background: var(--ink); border-color: var(--ink); color: var(--canvas) }
+:is(.md-typeset, .workbench) .md-button:is(:focus-visible, :hover) { background: var(--link); border-color: var(--link); color: var(--canvas) }
 :where(a, button, input):focus-visible { outline: 2px solid var(--link); outline-offset: 3px }
 :is(.md-typeset, .workbench) .md-icon { display: inline-flex; vertical-align: middle }
 :is(.md-typeset, .workbench) .md-icon svg, .md-header__button svg { width: var(--icon); height: var(--icon) }

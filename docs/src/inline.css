@@ -1,6 +1,5 @@
-@import "./editor.css";
-
 .inline-playground {
+  --control-height: var(--space-8);
   --pane: clamp(10rem, 34dvh, 15rem);
   container-type: inline-size;
   margin-block: var(--space-4);
@@ -11,17 +10,12 @@
   color: var(--ink);
   font-size: var(--ui);
 }
-.inline-playground [hidden], .md-typeset .highlight[hidden] { display: none }
-.inline-playground wa-radio-group::part(form-control-label) { margin: 0 }
-.inline-playground wa-radio-group::part(form-control) {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
+.inline-playground:has(.source) > a, .highlight:has(.excerpt):has(+ fox-example .source) { display: none }
+.choices { display: flex; align-items: center; gap: var(--space-1); flex-wrap: wrap }
+.choices button { border-radius: var(--radius-control); border: 1px solid var(--line); padding: var(--space-1) var(--space-2) }
+.choices button[aria-pressed=true] { color: var(--canvas); background: var(--ink) }
 @container (max-width: 18rem) {
-  wa-radio-group:not([hidden]) + a .original-label { display: none }
-  wa-radio-group:not([hidden]) + a { padding: var(--space-2) }
+  .choices + a .original-label { display: none }
 }
 .inline-playground .source {
   margin: var(--space-3) calc(-1 * var(--space-3));
@@ -38,4 +32,3 @@
   background: var(--subtle);
   border-radius: var(--radius-control);
 }
-wa-intersection-observer { min-width: 0 }

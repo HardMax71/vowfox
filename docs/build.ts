@@ -6,7 +6,7 @@ import { parse } from "yaml"
 import { render, route } from "./markdown.ts"
 
 type Files = Record<string, string>
-type Site = { url: string, description: string, nav: Record<string, Record<string, Files>>, examples: Files, redirects: Files }
+type Site = { url: string, description: string, nav: Record<string, Record<string, Files>>, examples: Files, refundBugs: Files, redirects: Files }
 export const pages = resolve("../target/pages")
 export const downloads = resolve("../target/downloads")
 const read = (file: string) => readFileSync(file, "utf8")
@@ -54,12 +54,15 @@ export function buildPages() {
   const start = { title: "Start here", links: links({ Home: "index.md", Playground: "playground.md" }) }
   const groups = [start, ...sections.flatMap(s => s.groups)]
   const guides = sections.flatMap(s => s.groups.flatMap(g => g.links.map(l => ({ ...l, section: s.label }))))
-  const examples = Object.entries(config.examples).map(([title, path]) =>
-    ({ title, name: basename(path), source: read("../examples/" + path) }))
-  const panel = template("partials/inline-playground.html")
+  const examples = Object.entries(config.examples).map(([title, path]) => {
+    const source = read("../examples/" + path)
+    const bug = config.refundBugs[path]
+    const automatic = bug && source.replace("when amount <", "when amount <=")
+    return { title, name: basename(path), source, bug, automatic }
+  })
   const main = template("main.html")
   const documents = [...guides, ...start.links].map(({ file, url }, i) => {
-    const page = render(file, markdown(file), examples, panel)
+    const page = render(file, markdown(file), examples)
     return { ...page, file, url, canonical: new URL(url, config.url).href, section: guides[i]?.section,
       previous: guides[i - 1], next: guides[i + 1], playground: file === "playground.md" }
   })
@@ -70,7 +73,7 @@ export function buildPages() {
     }
     const content = page.section ? page.content : template(page.playground ? "playground.html" : "home.html")({ ...page, examples })
     write(page.url + "index.html", main({
-      ...config, ...page, content, sections, description: page.description ?? config.description,
+      ...config, ...page, content, sections, interactive: page.inline || page.playground, description: page.description ?? config.description,
       moved: moved.size && Object.fromEntries(moved),
     }))
   }

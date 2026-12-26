@@ -2,7 +2,8 @@
   "compilerOptions": {
     "target": "ES2024",
     "types": ["node", "vite/client"],
-    "module": "NodeNext",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
     "allowImportingTsExtensions": true,
     "noEmit": true,
     "strict": true,
@@ -11,5 +12,5 @@
     "erasableSyntaxOnly": true,
     "skipLibCheck": true
   },
-  "include": ["*.ts", "src/*.ts"]
+  "include": ["*.ts", "src/*.ts", "src/*.svelte"]
 }

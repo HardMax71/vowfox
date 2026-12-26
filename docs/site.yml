@@ -63,6 +63,9 @@ nav:
     Lean certificates:
       Find a theorem: docs/verification/certificates.md
       Profile a proof: docs/verification/profile.md
+refundBugs:
+  limit.vow: limit
+  refund.vow: refunds
 examples:
   Refund limit: limit.vow
   AI handoff: handoff.vow

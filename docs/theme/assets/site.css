@@ -22,7 +22,7 @@ a:hover, .md-typeset a, .neighbors a, .md-copyright a { color: var(--link) }
 .brand img { width: var(--space-8) }
 .md-header .md-header__title { gap: var(--space-6); margin: 0 auto 0 var(--space-8); font: var(--semibold) var(--ui)/var(--normal) var(--sans) }
 .md-header a[aria-current], button:hover { color: var(--link) }
-.md-header__button { padding: .55rem; display: flex }
+.md-header__button { padding: .55rem; display: flex; font-size: var(--icon) }
 #menu, [data-md-color-scheme=default] #palette svg:last-child, [data-md-color-scheme=slate] #palette svg:first-child { display: none }
 
 .reading {
