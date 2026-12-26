@@ -127,6 +127,46 @@ sed 's/"missing": "error"/"missing": "exclude"/' examples/replay/fulfillment.jso
 reject 'replay excluded 1 case under --strict' replay --strict \
   examples/replay/fulfillment.vow "$tmp/skip.json" "$tmp/missing.jsonl"
 
+# Undo retries restore one draft, and publication clears all prior drafts.
+"$bin" replay --strict --out "$tmp/back" examples/budget.vow examples/replay/budget.{json,jsonl} |
+  grep -F '1 matched, 0 disagreed, 0 excluded, 1 duplicate'
+draft="$tmp/back/Project_Allocation.replay.vow"
+grep -F 'at 4ms undo -> Draft(limit = 50, used = 20)' "$draft"
+grep -F 'at 7ms undo -> reject NothingToUndo' "$draft"
+"$bin" check --strict "$draft"
+sed 's/"units":20}}/"units":25}}/' examples/replay/budget.jsonl > "$tmp/bad-draft.jsonl"
+reject 'observed [Planning.Apply(units = 20)]' replay --strict \
+  examples/budget.vow examples/replay/budget.json "$tmp/bad-draft.jsonl"
+
+# A new submission reaches the journal even if it repeats an accepted ID.
+journal=(examples/printing.vow examples/replay/printing.json)
+log=examples/replay/printing.jsonl
+"$bin" replay --strict --out "$tmp/book" "${journal[@]}" "$log" |
+  grep -F '1 matched, 0 disagreed, 0 excluded, 1 duplicate'
+book="$tmp/book/Print_Orders.replay.vow"
+grep -F 'history Recorded1' "$book"
+grep -F '"b" at 2 correct "a" by Press to 2 -> Printing(job = "J", total = 12, left = 10)' "$book"
+grep -F '"b" at 2 correct "a" by Press to 2 -> reject Duplicate' "$book"
+"$bin" check --strict "$book"
+"$bin" replay --strict --out "$tmp/again" "$book" examples/replay/printing.json "$log"
+grep -F 'history Recorded2' "$tmp/again/Print_Orders.replay.vow"
+sed 's/"revision":0,//' "$log" > "$tmp/bad.jsonl"
+reject 'missing journal revision' replay "${journal[@]}" "$tmp/bad.jsonl"
+sed 's/"id":"open",//' "$log" > "$tmp/bad.jsonl"
+reject 'missing journal id' replay "${journal[@]}" "$tmp/bad.jsonl"
+sed 's/"id":"open"/"id":"bad id"/' "$log" > "$tmp/bad.jsonl"
+reject 'invalid key in id' replay "${journal[@]}" "$tmp/bad.jsonl"
+sed 's/"receipt":"a"/"receipt":"bad id"/' "$log" > "$tmp/bad.jsonl"
+reject 'invalid key in receipt' replay "${journal[@]}" "$tmp/bad.jsonl"
+sed 's/"actor":"Press"/"actor":"Other"/' "$log" > "$tmp/bad.jsonl"
+reject 'unknown authority Other' replay "${journal[@]}" "$tmp/bad.jsonl"
+sed 's/"atMs":5,"name":"fix","id":"b","revision":2/"atMs":5,"name":"fix","id":"b","revision":4/' "$log" > "$tmp/bad.jsonl"
+reject 'delivery ID reused' replay "${journal[@]}" "$tmp/bad.jsonl"
+sed 's/"reject Duplicate"/"Printing"/' "$log" > "$tmp/bad.jsonl"
+reject 'expected Printing, observed reject Duplicate' replay "${journal[@]}" "$tmp/bad.jsonl"
+sed 's/"name":"void","id":"v"/"name":"void","id":"b"/' "$log" > "$tmp/bad.jsonl"
+reject 'observed reject ConflictingId' replay "${journal[@]}" "$tmp/bad.jsonl"
+
 # Compile the generated module unchanged, then link the user callbacks.
 lake env "$bin" generate --out target/handoff examples/handoff.vow
 "$bin" extract --against examples/handoff.vow target/handoff/App_Help_Handoff.lean > "$tmp/recovered.vow"

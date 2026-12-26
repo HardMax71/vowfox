@@ -1,0 +1,10 @@
+{
+  "ties": "ordered",
+  "missing": "error",
+  "events": [
+    {"label": "opened", "port": "Owner.Open"},
+    {"label": "reserved", "port": "Owner.Reserve", "expect": "recorded"},
+    {"label": "back", "port": "undo", "expect": "recorded"},
+    {"label": "published", "port": "Owner.Publish"}
+  ]
+}

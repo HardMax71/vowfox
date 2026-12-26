@@ -330,8 +330,83 @@ theorem selected_iff {m pop a} :
     simp only [availableAt,candidates,hi,if_true,h,resample]
     split at event <;> simp [event,forced,inputs_iff]
 
+-- Dispatch checks one candidate without enumerating its domain. Rebuild
+-- the message too, so names, field order and literal syntax must match.
+private def rawValues (e : Delivery) := e.2.fields.map fun (_,v) =>
+  match v with | .num x => x | _ => 0
+
+private theorem values_message {m ep xs fixed live prior}
+    (mem : xs ∈ Payload.rows fixed live prior (schema m ep)) :
+    rawValues (message m ep xs) = xs := by
+  suffices ∀ ds, xs ∈ Payload.rows fixed live prior ds →
+      rawValues (ep.1,⟨ep.2,ds.zipWith (fun field x => (field.1,Expr.num x)) xs⟩) = xs from
+    this _ mem
+  intro ds
+  clear mem
+  induction ds generalizing xs prior with
+  | nil => simp [Payload.rows,rawValues]
+  | cons hd ds ih =>
+    obtain ⟨_,d⟩ := hd
+    intro mem
+    rw [Payload.rows] at mem
+    obtain ⟨x,_,rest⟩ := List.mem_flatMap.mp mem
+    obtain ⟨_,ys,rfl⟩ := List.mem_map.mp rest
+    exact congrArg (x :: ·) (ih ys)
+
+def incoming (m : Model) (c : Case) (e : Delivery) :=
+  letI : BEq Delivery := instBEqOfDecidableEq
+  decide (e ∈ offered m c) || m.accepts.any fun ep =>
+    let xs := rawValues e
+    Payload.fits (fixedKeys m) (liveKeys c) [] (schema m ep) xs &&
+      decide (message m ep xs = e)
+
+theorem incoming_iff {m c e} : incoming m c e ↔ Incoming m c e := by
+  simp only [incoming,Bool.or_eq_true,decide_eq_true_eq,List.any_eq_true,Bool.and_eq_true,
+    ← Payload.mem_rows,Incoming]
+  apply or_congr_right
+  apply exists_congr
+  intro ep
+  apply and_congr_right
+  intro _
+  constructor
+  · rintro ⟨mem,eq⟩
+    obtain ⟨xs,valid,h⟩ := Payload.represented.mp mem
+    exact ⟨xs,valid,by rw [h,eq]⟩
+  · rintro ⟨xs,valid,rfl⟩
+    have mem := (Payload.represented (fixed := fixedKeys m) (live := liveKeys c)
+      (ys := Payload.canonical (fixedKeys m) (liveKeys c) (schema m ep) xs)).mpr ⟨xs,valid,rfl⟩
+    rw [values_message mem]
+    exact ⟨mem,rfl⟩
+
+def permits (m : Model) (pop : Population) (pending : Option Nat) (a : Attempt) : Bool :=
+  if a.index < pop.size then
+    let c := pop[a.index]!
+    let dt := elapsed m c a.sampled
+    match pending with
+    | some j => decide (a.index = j ∧ dt = 0) &&
+      decide (a ∈ ((firstDue m c).map fun name => Attempt.mk a.index c (name,⟨"after",[]⟩)).toList)
+    | none =>
+      let t := atDelay m c dt
+      match firstDue m t with
+      | some name => decide (a = ⟨a.index,t,(name,⟨"after",[]⟩)⟩)
+      | none => decide (a.sampled = t) && incoming m c a.input
+  else false
+
+theorem permits_iff {m pop a} : permits m pop (lock m pop) a ↔ Permitted m pop a := by
+  rw [← selected_iff]
+  obtain ⟨i,t,e⟩ := a
+  unfold permits selected availableAt candidates
+  dsimp only
+  by_cases hi : i < pop.size
+  · rw [Array.getElem?_eq_getElem hi,Option.getD_some,← getElem!_pos pop i hi,if_pos hi,if_pos hi]
+    cases lock m pop with
+    | some j => simp [forced]
+    | none =>
+      cases firstDue m (atDelay m pop[i]! (elapsed m pop[i]! t)) <;> simp [forced,inputs_iff,incoming_iff] <;> grind
+  · simp [hi]
+
 def dispatch (m : Model) (pop : Population) (a : Attempt) : Check (Option Batch) :=
-  if a ∈ selected m pop a then
+  if permits m pop (lock m pop) a then
     batch m pop a.index a.sampled a.input
   else .error "Input not permitted in this population"
 
@@ -340,14 +415,14 @@ theorem dispatch_eq (m : Model) (pop : Population) (a : Attempt) :
       else .error "Input not permitted in this population" := by
   unfold dispatch available
   split
-  · rename_i h; rw [if_pos (attempts_iff.mpr (selected_iff.mp h))]
-  · rename_i h; rw [if_neg (mt (selected_iff.mpr ∘ attempts_iff.mp) h)]
+  · rename_i h; rw [if_pos (attempts_iff.mpr (permits_iff.mp h))]
+  · rename_i h; rw [if_neg (mt (permits_iff.mpr ∘ attempts_iff.mp) h)]
 
 theorem dispatch_iff {m pop a b} :
     dispatch m pop a = .ok (some b) ↔
       Permitted m pop a ∧ batch m pop a.index a.sampled a.input = .ok (some b) := by
   unfold dispatch
-  split <;> rename_i h <;> simp [← selected_iff,h]
+  split <;> rename_i h <;> simp [← permits_iff,h]
 
 theorem dispatch_step {m pop a b} (ok : dispatch m pop a = .ok (some b)) :
     Step m pop b.population :=

@@ -8,11 +8,11 @@
 
 ### What changed
 
-Vowfox can now prove that numbered retries use distinct keys and stay within the request limit. In the [shipment cancellation example](https://github.com/HardMax71/vowfox/blob/@TAG@/examples/replay/fulfillment.vow), raising the limit to eight attempts used to exhaust the search. With the rules and contracts extended to 64 attempts, `check --strict` now passes. Very long retries can still exhaust the separate search for a path to the final refusal.
+The [checkout flow](https://github.com/HardMax71/vowfox/blob/@TAG@/examples/advanced/checkout.vow) accepts 99,999 prices. Vowfox now checks them in five configurations. Lean verifies that the same decisions hold across each price range, including whether the payment matches the amount on hold. At 30 minutes a matching payment starts shipping. One millisecond later the shop releases the stock and sends the payment to review.
 
-A shop can refuse a bank receipt for the wrong amount and accept the corrected receipt under the same event name. Set `"expect":"recorded"` in the [event map](https://github.com/HardMax71/vowfox/blob/@TAG@/examples/replay/fulfillment.json) and supply an `outcome` for each event. The [eight sample orders](https://github.com/HardMax71/vowfox/blob/@TAG@/examples/replay/fulfillment.jsonl) cover late replies, duplicate deliveries and handoff to a person.
+The [numeric search](https://github.com/HardMax71/vowfox/blob/@TAG@/docs/verification/limits.md#what-if-a-price-has-99999-possible-values) handles one participant and one case after reduction, with at most one key and one bounded number per event or state. Linked flows and arithmetic updates still use explicit search.
 
-If you have saved proofs for processes with retries or flows that use them, run `vow prove` or `vow generate` again. The new checks can change the evidence that `vow verify` expects.
+`vow replay` now checks [undo and journal corrections](https://github.com/HardMax71/vowfox/blob/@TAG@/docs/verification/replay.md#replay-an-undo). It distinguishes a retried delivery from a new submission with a reused command ID. Use `--out` to save matching cases as Fox examples or histories that Lean can check.
 
 ### Try the compact archive
 
@@ -22,8 +22,9 @@ After downloading the archive, use the [GitHub CLI](https://cli.github.com/) to 
 gh release verify-asset @TAG@ vow-linux-x86_64.tar.gz -R HardMax71/vowfox &&
 tar xzf vow-linux-x86_64.tar.gz &&
 cd vow-linux-x86_64 &&
-./vow replay --strict examples/replay/fulfillment.vow \
-  examples/replay/fulfillment.json examples/replay/fulfillment.jsonl
+./vow check --strict --verbose examples/advanced/checkout.vow &&
+./vow replay --strict examples/printing.vow \
+  examples/replay/printing.json examples/replay/printing.jsonl
 ```
 
 For proofs and code generation with a compact build, install [Elan](https://lean-lang.org/install/) and the [matching Lean toolchain](https://github.com/HardMax71/vowfox/blob/@TAG@/lean-toolchain). From the extracted directory, run `elan toolchain install "$(cat lean-toolchain)"`.

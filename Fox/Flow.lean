@@ -1,4 +1,5 @@
 import Fox.Flow.Builder
+import Fox.Flow.Numeric.Generate
 import Fox.Flow.Runtime
 import Fox.Flow.Zone.Trace
 import Fox.Flow.Zone.Cutoff
@@ -235,6 +236,22 @@ theorem graph_total {m} {xs : Indexed} {as}
 
 abbrev Zone.Tables := List (Nat × Array Zone.Control)
 
+theorem numeric_sound {m as ns g R}
+    (covered : sizes as = [1])
+    (cert : Numeric.Certificate m ns g R)
+    (ok : Verified m [(1,ns,g)] as) :
+    (∀ n ∈ sizes as, Zone.Cutoff.Safe m n) ∧ HostVerified m as := by
+  constructor
+  · intro n hn
+    rw [covered,List.mem_singleton] at hn
+    subst n
+    exact cert.total
+  · intro k a mem
+    obtain ⟨_,_,hi,holds⟩ := ok k a mem
+    simp only [List.mem_singleton,Prod.mk.injEq] at hi
+    obtain ⟨rfl,rfl,rfl⟩ := hi
+    exact (cert.bisim.transfer _ cert.initial).mp holds
+
 def Zone.factored (m : Model) (k : Nat) := k > 1 && m.capacities.isEmpty
 
 def Zone.width (m : Model) (k : Nat) := if Zone.factored m k then 1 else k
@@ -336,6 +353,7 @@ structure Analysis where
   graphs : List Reach
   checks : Claims
   zones : Option Zone.Tables := none
+  numeric : Option Numeric.Plan := none
 
 abbrev Sources := Table (Node × List Node)
 
@@ -358,12 +376,18 @@ private def discover (m : Model) (claims : Claims) (doc : Node) : Check Analysis
     if ns.isEmpty then msg else
       msg ++ "\n  checking " ++ String.intercalate ", " ns ++ s!" cases with {k} representative slots"
   match (sizes as).mapM (fun k => (explore m k).mapError (context k)) with
-  | .ok graphs => return ⟨m,graphs,claims,none⟩
+  | .ok graphs => return ⟨m,graphs,claims,none,none⟩
   | .error msg =>
-    if Zone.dense m &&
-        (msg.startsWith "inconclusive: timed flow sample budget" ||
-         msg.startsWith "inconclusive: reachable population budget" ||
-         msg.startsWith "inconclusive: batch exploration budget") then
+    let graphLimit := msg.startsWith "inconclusive: reachable population budget" ||
+      msg.startsWith "inconclusive: batch exploration budget"
+    if sizes as == [1] && m.roles.length == 1 && m.edits.isEmpty &&
+        (graphLimit || msg.startsWith "inconclusive: too many") &&
+        m.accepts.any (fun ep => (Host.schema m ep).any fun (_,d) =>
+          match d with | .number .. => true | _ => false) then
+      let plan ← Numeric.discover m
+      let graph : Reach := ⟨1,plan.nodes.map (·.sample),(plan.rows.map (·.edges)).toList,plan.nodes.map (·.path)⟩
+      return ⟨m,[graph],claims,none,some plan⟩
+    if Zone.dense m && (graphLimit || msg.startsWith "inconclusive: timed flow sample budget") then
       for k in sizes as do
         -- Independent products can need one predecessor per case, each
         -- containing a column for every case.
@@ -384,7 +408,7 @@ private def discover (m : Model) (claims : Claims) (doc : Node) : Check Analysis
           let msg := context width s!"{s.explain} in population {width}{label}"
           throw (msg ++ "\n  no concrete failure trace within the diagnostic budget")
         return (width,cs)
-      return ⟨m,[],claims,some tables⟩
+      return ⟨m,[],claims,some tables,none⟩
     throw msg
 
 def analyzeGraphs (doc : Node) (sources : Table Snapshot) : Check Analysis := do
@@ -538,16 +562,22 @@ def Verification.certificate (v : Verification) (application : Option (String ×
     s!"def evidence : List (Fox.CTL.Graph × List Fox.CTL.Formula) := {repr v.data}",
     "theorem populations : indexed.map Prod.fst = Fox.Flow.sizes searchClaims := by decide +kernel",
     "theorem translated : Fox.Flow.suite boundModel indexed searchClaims = fromText := by decide +kernel",
-    "theorem sameGraphs : indexed.map (fun x => x.2.2) = fromText.map Prod.fst := rfl",
+    "theorem sameGraphs : indexed.map (fun x => x.2.2) = fromText.map Prod.fst := rfl"] ++
+    (if let some plan := v.numeric then [plan.evidence v.model] else [
     "theorem graphChecked : Fox.Flow.checkGraphs boundModel indexed = true := by decide +kernel",
     "theorem graphExact : Fox.Flow.Exact boundModel indexed := Fox.Flow.graphs_sound graphChecked",
     "theorem hostExact : ∀ k ns g, (k,ns,g) ∈ indexed → Fox.Flow.Host.Exact boundModel k ns g := fun k ns g h => Fox.Flow.Host.exact_of_graph (graphExact k ns g h)",
-    "theorem searchTotal : ∀ k ∈ Fox.Flow.sizes searchClaims, Fox.Flow.Zone.Cutoff.Safe boundModel k := Fox.Flow.graph_total populations hostExact",
+    "theorem searchTotal : ∀ k ∈ Fox.Flow.sizes searchClaims, Fox.Flow.Zone.Cutoff.Safe boundModel k := Fox.Flow.graph_total populations hostExact"]) ++ [
     "theorem flowCorrespondence : fromText = evidence := rfl",
     "theorem flowChecked : Fox.CTL.check fromText = true := by decide +kernel",
     "theorem flowVerified : Fox.CTL.Verified fromText := Fox.CTL.check_sound flowChecked",
-    "theorem assertionsVerified : Fox.Flow.Verified boundModel indexed searchClaims := Fox.Flow.assertions_sound populations (translated.symm ▸ flowVerified)",
-    "theorem searchVerified : Fox.Flow.HostVerified boundModel searchClaims := Fox.Flow.host_sound hostExact assertionsVerified"]
+    "theorem assertionsVerified : Fox.Flow.Verified boundModel indexed searchClaims := Fox.Flow.assertions_sound populations (translated.symm ▸ flowVerified)"] ++
+    (if v.numeric.isSome then [
+      "theorem numericVerified : (∀ k ∈ Fox.Flow.sizes searchClaims, Fox.Flow.Zone.Cutoff.Safe boundModel k) ∧ Fox.Flow.HostVerified boundModel searchClaims := Fox.Flow.numeric_sound (by decide +kernel) NumericGraph.certified assertionsVerified",
+      "theorem searchTotal : ∀ k ∈ Fox.Flow.sizes searchClaims, Fox.Flow.Zone.Cutoff.Safe boundModel k := numericVerified.1",
+      "theorem searchVerified : Fox.Flow.HostVerified boundModel searchClaims := numericVerified.2"]
+    else [
+    "theorem searchVerified : Fox.Flow.HostVerified boundModel searchClaims := Fox.Flow.host_sound hostExact assertionsVerified"])
   let lines := lines ++ [
     "theorem batchesTotal : ∀ k ∈ Fox.Flow.sizes claims, ∀ p, Fox.Flow.Host.Reachable boundModel k p → Fox.Flow.Host.Total boundModel p := Fox.Flow.queries_total searchTotal",
     "theorem hostVerified : Fox.Flow.HostVerified boundModel claims := Fox.Flow.queries_verified searchVerified"]

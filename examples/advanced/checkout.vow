@@ -1,0 +1,10 @@
+flow Checkout {
+  use Shop.Checkout as Cart finish Shipping | Review
+  accept Cart.Shop.Hold
+  accept Cart.Checkout.Paid
+  check possible(Cart.Shipping)
+  check possible(Cart.Review)
+  check always(not deadlock)
+  check always(Cart.Released implies AX(Cart.Review))
+  check eventually(finished)
+}

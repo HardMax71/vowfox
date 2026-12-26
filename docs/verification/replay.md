@@ -44,10 +44,45 @@ In the map, give each label a port. Use `wake` for a timer observation. The defa
 
 With `recorded`, each event needs a concrete `outcome`. Supply the destination state, a refusal the port can return, or `idle` on a wake. The event after an overdue timer records its own outcome and both sets of requests. A fixed mapping refuses an `outcome` field. On a duplicate delivery, repeat the original outcome with an empty request list.
 
+## Replay an undo
+
+An owner reserves 20 units, then another 5. A third reservation exceeds the budget. The owner undoes the last successful reservation, and the same undo arrives a second time. Publication must apply exactly 20 units.
+
+```sh
+./vow replay --strict --out /tmp/drafts examples/budget.vow \
+  examples/replay/budget.json examples/replay/budget.jsonl
+```
+
+[Map the button](../../examples/replay/budget.json) to `undo` with no fields. Give the [two deliveries](../../examples/replay/budget.jsonl) the same `delivery` ID. A refusal leaves the undo stack alone. Publication clears it, so a later undo returns `reject NothingToUndo`. The exported example contains one successful undo.
+
+## Check a corrected receipt
+
+A print shop starts a run of 12 copies. The press reports 8 left, then corrects the credit on receipt `a` from 4 copies to 2. That leaves 10 to print. The [event map](../../examples/replay/printing.json) reads the recorded outcome for each correction.
+
+```json
+{"atMs":4,"name":"fix","id":"b","revision":2,"fields":{"actor":"Press","receipt":"a","amount":2},"outcome":"Printing","delivery":"d"}
+```
+
+```sh
+./vow replay --strict --out /tmp/jobs examples/printing.vow \
+  examples/replay/printing.json examples/replay/printing.jsonl
+./vow check --strict /tmp/jobs/Print_Orders.replay.vow
+```
+
+Give every event in a [journal](../language/receipts.md#correct-one-entry-in-a-journal) its command `id` and expected `revision`, including ordinary inputs. Start at revision zero. A successful post advances it by one. Use the same key syntax for IDs and receipt references as for other Fox keys.
+
+| Mapped port | Required fields | Effect |
+| --- | --- | --- |
+| `amend` | `actor`, `amount` | Set a new total. |
+| `correct` | `actor`, `receipt`, `amount` | Replace the credit on a receipt. |
+| `reverse` | `actor`, `receipt` | Remove the credit on a receipt. |
+
+Use the source name for `actor` and a whole number for `amount`. In the [log](../../examples/replay/printing.jsonl), the retry of delivery `d` at 5 ms never reaches the journal. At 6 ms the same command arrives as a new submission, so the journal returns `reject Duplicate`. Changing an accepted command while keeping its ID gives `reject ConflictingId`. The exported `history` records submissions, including refusals. Replay checks the supplied actor against the rule. The host authenticates the actor.
+
 ## Choose which events to include
 
 Choose `ties` as `ordered` to trust the supplied order or `exclude` to skip tied cases. Choose `missing` as `error` or `exclude` for incomplete, unmapped or out-of-order observations. Exclusions have separate counts and reasons. With `replay --strict`, any exclusion fails a comparison before matching cases are exported. If no case can be compared the result is inconclusive.
 
-The host owns one durable record per case key. Set `caseField` to a fixed key such as `order` to check the routing of events carrying that field. Keep the same `delivery` ID within a case on a transport retry. Reusing an ID with changed content is a disagreement. A new business attempt gets a new identity and passes through the process rules. Use an [exchange](../../examples/retry.vow) to refuse stale replies. Replay does not import journals or undo commands.
+The host owns one durable record per case key. Set `caseField` to a fixed key such as `order` to check the routing of events carrying that field. Keep the same `delivery` ID within a case on a transport retry. Reusing an ID with changed content is a disagreement. A new business attempt gets a new identity and passes through the process rules. Use an [exchange](../../examples/retry.vow) to refuse stale replies.
 
 [Replay eight cancellations and shipments](recorded-cases.md) or [see why excluding tied timestamps matters](recorded-cases.md#what-do-tied-timestamps-hide).

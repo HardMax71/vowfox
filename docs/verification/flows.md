@@ -34,10 +34,20 @@ A refused external event, a blocked attempt and an idle wake-up add no step. A s
 
 Use `Pack.Waiting[2]` to select the second case. `finished` covers the population and `finished[2]` covers one case. A participant can finish only where no ordinary commit, timer, commitment or exchange remains pending.
 
+## Check the price of a late payment
+
+In the [checkout flow](../../examples/advanced/checkout.vow) the shop holds one item for 30 minutes. A matching payment can start shipping. Once the hold expires, the only successful next step sends a matching payment to review.
+
+```sh
+./vow prove --strict --verbose --out /tmp/checkout examples/advanced/checkout.vow
+```
+
+The flow admits `Hold` and `Paid`. Its five configurations cover [every price](limits.md#what-if-a-price-has-99999-possible-values) in the declared range. Add `accept Cart.Checkout.Pending` before the checks and run again. A pending notification can repeat while the hold stays open. With no fairness assumption, `eventually(finished)` now fails. Even the original check says nothing about when the bank will respond.
+
 ## Include changes after a decision
 
 [Flow edits](../language/flows.md#can-someone-change-a-decision) are separate steps. Each participant keeps its own undo stack, up to 256 saved records. A reversible commit saves the previous record and an irreversible commit clears the stack. The checker refuses to mark a stage as finished while an exposed undo is available.
 
-For journals, the [participant](../../Fox/Flow/Participant.lean) keeps the amounts on live receipts in order. Receipt 1 is the newest live receipt in that revision. Equal amounts still have separate positions. The graph considers fresh, authorized submissions at the current revision. The host must map positions to actual receipt IDs and authenticate the actor. To check IDs, revisions and retries in an actual log, use `Audit.replayJournal`.
+For journals, the [participant](../../Fox/Flow/Participant.lean) keeps the amounts on live receipts in order. Receipt 1 is the newest live receipt in that revision. Equal amounts still have separate positions. The graph considers fresh, authorized submissions at the current revision. The host must map positions to actual receipt IDs and authenticate the actor. For a log that includes refusals, [replay the recorded submissions](replay.md#check-a-corrected-receipt). Use `Audit.replayJournal` for an accepted command log in Lean.
 
 [Compare timed flows](shared.md) or [investigate a search that stopped](limits.md).

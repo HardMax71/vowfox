@@ -1,0 +1,13 @@
+{
+  "caseField": "job",
+  "ties": "ordered",
+  "missing": "error",
+  "events": [
+    {"label": "start", "port": "Desk.Start"},
+    {"label": "count", "port": "Press.Count"},
+    {"label": "amend", "port": "amend", "expect": "recorded"},
+    {"label": "fix", "port": "correct", "expect": "recorded"},
+    {"label": "void", "port": "reverse", "expect": "recorded"},
+    {"label": "done", "port": "Press.Complete", "expect": "Done"}
+  ]
+}

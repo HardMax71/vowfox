@@ -121,6 +121,11 @@ def expectResult (m : Program) (env : Env) (n : Node) (d : Answer) : Check Unit 
     pure (Result.commit state work)
   ensure t (expected == d) s!"example mismatch\n  = expected: {concreteAnswer expected}\n  =    found: {concreteAnswer d}"
 
+def undoAnswer (f : Frame Record) : Answer :=
+  match f.stack with
+  | [] => .reject "NothingToUndo"
+  | prior :: _ => .commit prior []
+
 def replay (m : Program) (n : Node) : Check Unit := do
   let mut env : Env := []
   for i in [:n.parts.size] do
@@ -149,10 +154,7 @@ def replay (m : Program) (n : Node) : Check Unit := do
     let old := f.current.tag
     if st.has "undo" then
       ensure st (m.annotations.any (·.kind == "undo")) "undo not enabled"
-      let d : Answer := match f.stack with
-        | [] => .reject "NothingToUndo"
-        | prior :: _ => .commit prior []
-      expectResult m env (st.one "result") d
+      expectResult m env (st.one "result") (undoAnswer f)
       f := undo f
     else
       let e ← sample m env m.events (st.one "request")
