@@ -1,0 +1,7 @@
+flow Refunds {
+  use Shop.Limit as Desk finish Auto | Review
+  accept Desk.Desk.Request
+  check possible(Desk.Auto)
+  check possible(Desk.Review)
+  check AX(finished)
+}

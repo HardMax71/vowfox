@@ -21,6 +21,8 @@ This shop holds one item for 30 minutes from the reservation. It checks the sess
 
 The file checks that each session can request at most one shipment, one release and one review. It includes a late payment without a prior timer wake-up. The shop processes the overdue timer before the payment.
 
+The [checkout flow](../../../docs/verification/flows.md#check-the-price-of-a-late-payment) follows a hold through payment or expiry for all 99,999 prices. It also shows how repeated pending notifications can keep a case open.
+
 The application creates the hold before processing notifications. It checks the Checkout Session’s payment status. A completed checkout with payment still processing maps to `Pending`. A confirmed payment maps to `Paid`. Stripe’s `checkout.session.async_payment_failed` event maps to `Failed`.
 
 The time that counts here is when the shop handles the update. The host must process one decision at a time for the same session and wake expired holds. [Saving the decision and its requests together](../../../docs/verification/service.md) matters when two workers handle the same payment.

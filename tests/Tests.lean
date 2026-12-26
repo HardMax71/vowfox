@@ -445,7 +445,15 @@ private def batchTests : IO Unit := IO.FS.withTempDir fun dir => do
   IO.FS.writeFile (dir / "other.vow") (typed.replace "module Watch" "module Other")
   fails "nominal types" (run (pair.replace "Watch as Right" "Other as Right"))
   write (typed.replace "key K" "type T = Int[0..5000] key K" |>.replace "x: K" "x: T")
-  fails "inconclusive" (run self)
+  -- Neither accepted port can commit from Waiting. The timer must fire
+  -- even when the ignored input ranges over 5,001 different values.
+  fails "failed 1 case assertion EG" (run self)
+  let forced ← Flow.analyze dir (self.replace "EG(not finished)" "AF(finished)")
+  expect (forced.numeric.isSome && forced.graphs.head!.nodes.size == 3) "missed forced expiry"
+  IO.FS.writeFile (dir / "Forced.lean") forced.certificate
+  kernelCheck (dir / "Forced.lean")
+  write (typed.replace "key K" "type T = Int[0..5000] key K" |>.replace "x: K" "x: T, y: T")
+  fails "at most one key and one bounded number" (run self)
   write "module Watch key K type Count = Int[1..3]
     source S = Begin(n: Count, keyId: K)
     process P by K {
@@ -561,6 +569,81 @@ private def flowHistoryTests : IO Unit := IO.FS.withTempDir fun dir => do
     kernelCheck file
   IO.println "Independent timers, private undo and journal edits OK"
 
+-- Compare both directions of the edge relation for each concrete price.
+private def compareNumeric (v : Flow.Analysis) : IO Unit := do
+  expect v.numeric.isNone "expected exhaustive search"
+  let g := v.graphs.head!
+  let plan ← IO.ofExcept (Flow.Numeric.discover v.model)
+  let mut indices := #[]
+  for pop in g.nodes do
+    let s := pop[0]!.head!.2.state
+    let some i := plan.nodes.findIdx? fun n =>
+        let y := n.shape.number s
+        n.shape.tag == s.tag && n.range.lo ≤ y && y ≤ n.range.hi
+      | throw <| IO.userError "missing interval"
+    indices := indices.push i
+  expect (indices.toList.eraseDups.length == plan.nodes.size) "unreachable interval"
+  for i in [:g.nodes.size] do
+    let edges := (g.edges[i]!.map (fun j => indices[j]!)).eraseDups.mergeSort
+    expect (edges == plan.rows[indices[i]!]!.edges.mergeSort) s!"interval changed successors of {i}"
+
+private def numericFlowTests : IO Unit := IO.FS.withTempDir fun dir => do
+  let refund ← read "refunds"
+  let limit ← read "limit"
+  let v ← Flow.analyze "examples" refund
+  expect (v.numeric.isSome && v.graphs.head!.nodes.size == 3) "wide refund range"
+  let bad := refund.replace "possible(Desk.Review)" "always(not Desk.Review)"
+  fails "amount = 5000" (discard <| Flow.analyze "examples" bad)
+  let check := fun src => Flow.reconstruct refund [src]
+  let .error msg := check (limit.replace "when amount <" "when amount + 1 <")
+    | throw <| IO.userError "unsafe partition of arithmetic guard"
+  expect (msg.contains "inconclusive") "arithmetic guard must fall back safely"
+  let large ← IO.ofExcept (check (limit.replace "50000" "1000000000"))
+  let p := Flow.initial large.model 1
+  let a : Flow.Host.Attempt := ⟨0,p[0]!,("Desk",⟨"Desk.Request",[("amount",.num 1000000000)]⟩)⟩
+  let some batch ← IO.ofExcept (Flow.Host.dispatch large.model p a)
+    | throw <| IO.userError "refused upper bound"
+  expect (batch.population[0]!.head!.2.state.tag == "Review") "wrong branch at upper bound"
+  for fs in [[],[("amount",Expr.num 0)],[("amount",.num 1000000001)],[("other",.num 1)],
+      [("amount",.op "+" (.num 1) (.num 1))],[("amount",.num 1),("amount",.num 2)]] do
+    let bad := {a with input := ("Desk",⟨"Desk.Request",fs⟩)}
+    fails "not permitted" (discard <| IO.ofExcept (Flow.Host.dispatch large.model p bad))
+  let path := dir / "Refunds.lean"
+  IO.FS.writeFile path v.certificate
+  kernelCheck path
+  -- Keep the source, claims and graph intact, but falsify one interval.
+  let damaged := v.certificate.replace "y ≤ 4999" "y ≤ 5000"
+  expect (damaged != v.certificate) "stale numeric mutation"
+  IO.FS.writeFile path damaged
+  fails "Lean did not certify" (kernelCheck path)
+  let source ← read "advanced/checkout"
+  let checkout ← Flow.analyze "examples/advanced" source
+  expect (checkout.numeric.isSome && checkout.graphs.head!.nodes.size == 5) "wide timed checkout"
+  let prices ← read "advanced/stripe"
+  let scale := fun hi => Flow.reconstruct source
+    [(((prices.replace "999.99" hi).replace "49.00" "0.03").replace "4.90" "0.02")]
+  compareNumeric (← IO.ofExcept (scale "0.07"))
+  -- Both prices fit the payload limit. One exceeds the configuration
+  -- budget and the other exceeds the cumulative attempt budget.
+  for hi in ["20.00","2.00"] do
+    let compact ← IO.ofExcept (scale hi)
+    expect (compact.numeric.isSome && compact.graphs.head!.nodes.size == 5) s!"checkout through {hi}"
+  let c := Flow.initial checkout.model 1
+  let post := fun (c : Flow.Population) (tag : String) (key amount : Int) =>
+    IO.ofExcept (Flow.Host.dispatch checkout.model c
+      ⟨0,c[0]!,("Cart",⟨tag,[("session",.num key),("amount",.num amount)]⟩)⟩)
+  let some held ← post c "Shop.Hold" (-1) 4900 | throw <| IO.userError "hold refused"
+  for (key,n) in [(-2,4900),(-1,490)] do
+    expect (← post held.population "Checkout.Paid" key n).isNone "mismatched payment"
+  let some paid ← post held.population "Checkout.Paid" (-1) 4900 | throw <| IO.userError "payment refused"
+  expect (paid.population[0]!.head!.2.state.tag == "Shipping") "matching payment"
+  let wrong := source.replace "always(not deadlock)" "always(not Cart.Review)"
+  fails "+1800001 ms" (discard <| Flow.analyze "examples/advanced" wrong)
+  let path := dir / "Checkout.lean"
+  IO.FS.writeFile path checkout.certificate
+  kernelCheck path
+  IO.println "Numeric intervals, matching payments, expiry and changed evidence OK"
+
 private def flowTests : IO Unit := do
   let review ← read "review/flow"
   let dispatch ← read "dispatch/flow"
@@ -624,6 +707,7 @@ private def flowTests : IO Unit := do
 def main : IO Unit := do
   syntaxTests
   fieldTests
+  numericFlowTests
   clockZoneTests
   extensionProofTests
   reviewTests

@@ -30,6 +30,8 @@ structure Entry where
   delivery : Option String := none
   requests : Option (List Request) := none
   outcome : Option String := none
+  id : Option String := none
+  revision : Option Nat := none
   deriving Inhabited
 
 structure Trace where
@@ -70,17 +72,29 @@ instance : FromJson Request where
 
 instance : FromJson Entry where
   fromJson? j := do
-    fieldsOnly j ["atMs","name","fields","delivery","requests","outcome"]
+    fieldsOnly j ["atMs","name","fields","delivery","requests","outcome","id","revision"]
     return ⟨← readAs j "atMs", ← readAs j "name", ← fallback j "fields" (Json.mkObj []),
-      ← fallback j "delivery" none, ← observation j "requests", ← observation j "outcome"⟩
+      ← fallback j "delivery" none, ← observation j "requests", ← observation j "outcome",
+      ← observation j "id", ← observation j "revision"⟩
 
 instance : FromJson Trace where
   fromJson? j := do
     fieldsOnly j ["key","events","weight"]
     return ⟨← readAs j "key", ← readAs j "events", ← fallback j "weight" 1⟩
 
+private def journaled (m : Program) := m.annotations.any (·.kind == "journal")
+private def adjustment (port : String) := ["amend","correct","reverse"].contains port
+
+private def journalRefusal (port value : String) :=
+  ["reject Duplicate","reject ConflictingId","reject StaleRevision"].contains value ||
+  (adjustment port && (["reject Unauthorized","reject NotPending","reject InvalidBalance"].contains value ||
+    (port != "reverse" && value == "reject Unchanged") ||
+    (port != "amend" && ["reject UnknownReceipt","reject ReversedReceipt"].contains value)))
+
 private def checkOutcome (m : Program) (port value : String) : Check Unit := do
-  unless (port == "wake" && value == "idle") ||
+  unless (port == "undo" && value == "reject NothingToUndo") ||
+      (journaled m && journalRefusal port value) ||
+      (port == "wake" && value == "idle") ||
       ((m.states.lookup value).isSome && value != "fresh") ||
       (value.startsWith "reject " && port != "wake" &&
         m.routes.any (fun r => r.event == port && r.rules.any (fun b =>
@@ -99,8 +113,6 @@ private def expectedOutcome (m : Program) (rule : Mapping) (row : Entry) : Check
 def validate (m : Program) (cfg : Config) : Check Unit := do
   unless ["ordered","exclude"].contains cfg.ties do throw "ties must be ordered or exclude"
   unless ["error","exclude"].contains cfg.missing do throw "missing must be error or exclude"
-  if m.annotations.any (fun n => ["journal","undo"].contains n.kind) then
-    throw "unsupported replay of journals or undo"
   if let some f := cfg.caseField then
     unless (m.fixed.lookup f).bind (fun t => m.types.lookup t) == some .key do
       throw "caseField must name a fixed key"
@@ -109,7 +121,9 @@ def validate (m : Program) (cfg : Config) : Check Unit := do
   for rule in cfg.events do
     if rule.label.isEmpty || labels.contains rule.label then throw s!"empty or duplicate label {rule.label}"
     labels := rule.label :: labels
-    unless (m.events.lookup rule.port).isSome || rule.port == "wake" do
+    unless (m.events.lookup rule.port).isSome || (rule.port == "wake" && !journaled m) ||
+        (rule.port == "undo" && m.annotations.any (·.kind == "undo")) ||
+        (adjustment rule.port && journaled m) do
       throw s!"unknown mapped port {rule.port}"
     unless rule.expect == "commit" || rule.expect == "recorded" do
       checkOutcome m rule.port rule.expect
@@ -128,6 +142,11 @@ private def decode (field : String) (dom : Node) (x : Json) : Check Int := do
   unless n.exponent == bound.exponent do throw s!"wrong decimal scale for {field}"
   return n.mantissa
 
+private def quotedKey (field text : String) : Check String := do
+  unless !text.isEmpty && text.toList.all (fun c => c.isAlphanum || "_@.-".toList.contains c) do
+    throw s!"invalid key in {field}"
+  return "\"" ++ text ++ "\""
+
 private def message (types : Table Node) (m : Program) (keys : Keys) (schema : Schema) (port : String) (raw : Json) :
     Check (Record × Keys) := do
   let some fields := schema.lookup port | throw s!"unknown port {port}"
@@ -140,10 +159,7 @@ private def message (types : Table Node) (m : Program) (keys : Keys) (schema : S
     let d := (m.types.lookup ty).get!
     let v ← if let some dom := types.lookup ty then decode field dom x else match d with
       | .key => do
-        let text ← x.getStr?
-        unless !text.isEmpty && text.toList.all (fun c => c.isAlphanum || "_@.-".toList.contains c) do
-          throw s!"invalid key in {port}.{field}"
-        let quoted := "\"" ++ text ++ "\""
+        let quoted ← quotedKey s!"{port}.{field}" (← x.getStr?)
         let id := keyValue quoted
         seen := (id,quoted) :: seen
         pure id
@@ -177,19 +193,49 @@ private def outcome : Answer → String
   | .reject name => "reject " ++ name
   | .commit s _ => s.tag
 
+private def command (types : Table Node) (m : Program) (keys : Keys) (port : String)
+    (row : Entry) : Check (Journal.Command × Keys) := do
+  if journaled m then
+    let some id := row.id | throw "missing journal id"
+    discard <| quotedKey "id" id
+    if row.revision.isNone then throw "missing journal revision"
+  else if row.id.isSome || row.revision.isSome then
+    throw "id and revision require a journal"
+  if adjustment port then
+    fieldsOnly row.fields (match port with
+      | "amend" => ["actor","amount"]
+      | "reverse" => ["actor","receipt"]
+      | _ => ["actor","receipt","amount"])
+    let actor ← readAs row.fields "actor"
+    unless m.events.any (fun (tag,_) => tag.startsWith (actor ++ ".")) do
+      throw s!"unknown authority {actor}"
+    let receipt ← if port == "amend" then pure ""
+      else do quotedKey "receipt" (← readAs row.fields "receipt")
+    let amount ← if port == "reverse" then pure 0 else readAs row.fields "amount"
+    return (.adjust port actor receipt amount,keys)
+  let inputs := ("wake",[]) :: ("undo",[]) :: m.events
+  let (e,seen) ← message types m keys inputs port row.fields
+  return (.ordinary e,seen)
+
+private def describeCommand (m : Program) (keys : Keys) : Journal.Command → String
+  | .ordinary e => render m keys m.events e
+  | .adjust kind actor target amount =>
+    let receipt := if kind == "amend" then "" else " " ++ target
+    let qty := if kind == "reverse" then "" else s!" to {amount}"
+    s!"{kind}{receipt} by {actor}{qty}"
+
 structure Observation where
   steps : List String := []
   mismatch : Option String := none
   retries : Nat := 0
   deriving Inhabited
 
-def observe (m : Program) (cfg : Config) (trace : Trace) (types : Table Node := []) : Check Observation := do
+private def compareTrace (journal : Option Journal.Spec) (m : Program) (cfg : Config) (trace : Trace) (types : Table Node := []) : Check Observation := do
   if trace.events.isEmpty then throw "missing events"
   let mut prev := none
   let mut fields := []
   let mut keys := []
-  let mut deliveries : Table (Record × String) := []
-  let inputs := ("wake",[]) :: m.events
+  let mut deliveries : Table (Journal.Command × Option String × Option Nat × String) := []
   let mut retries := 0
   -- Validate the complete projection before attributing a process deviation.
   for row in trace.events do
@@ -199,7 +245,7 @@ def observe (m : Program) (cfg : Config) (trace : Trace) (types : Table Node := 
     prev := some row.atMs
     let some rule := cfg.events.find? (·.label == row.name) | throw s!"unmapped event {row.name}"
     let decision ← expectedOutcome m rule row
-    let (e,seen) ← message types m keys inputs rule.port row.fields
+    let (cmd,seen) ← command types m keys rule.port row
     keys := seen
     let mut work := #[]
     for request in row.requests.getD [] do
@@ -208,63 +254,79 @@ def observe (m : Program) (cfg : Config) (trace : Trace) (types : Table Node := 
       keys := seen
     if let some id := row.delivery then
       if id == "" || rule.port == "wake" then throw "invalid delivery ID"
-    fields := (row,decision,e,row.requests.map (fun _ => work.toList)) :: fields
+    fields := (row,decision,rule.port,cmd,row.requests.map (fun _ => work.toList)) :: fields
   let mismatch := fun (expected observed : List Record) =>
     let format := Diagnostic.displayFields m.sinks types
     let showWork := fun (ws : List Record) =>
       "[" ++ String.intercalate ", " (ws.map fun w => render m keys m.sinks w format) ++ "]"
     s!"expected requests {showWork expected}, observed {showWork observed}"
-  let mut state : Record := {tag := "fresh"}
+  let mut frame : Frame Record := ⟨{tag := "fresh"},[]⟩
+  let mut book : Journal.Book := {}
   let mut entered := 0
   let mut steps := []
-  for (row,decision,e,expected) in fields.reverse do
+  for (row,decision,port,cmd,expected) in fields.reverse do
     let now := row.atMs
-    let prefixLine := s!"  at {now}ms {render m keys m.events e}"
+    let mut stage := if journal.isSome then book.state.tag else frame.current.tag
+    let id := "\"" ++ row.id.getD "" ++ "\""
+    let rev := row.revision.getD 0
+    let position := if journal.isSome then s!"{id} at {rev}" else s!"at {now}ms"
+    let prefixLine := s!"  {position} {describeCommand m keys cmd}"
     if let some field := cfg.caseField then
-      if (e.fields.lookup field).isSome then
-        if (← row.fields.getObjVal? field) != .str trace.key then
+      if let .ordinary e := cmd then
+        if (e.fields.lookup field).isSome then
+          if (← row.fields.getObjVal? field) != .str trace.key then
+            return ⟨(prefixLine :: steps).reverse,
+              some s!"{stage} / {port}, {field} disagrees with case key",retries⟩
+    if let some delivery := row.delivery then
+      let content := (cmd,row.id,row.revision,decision)
+      if let some old := deliveries.lookup delivery then
+        if old != content then
           return ⟨(prefixLine :: steps).reverse,
-            some s!"{state.tag} / {e.tag}, {field} disagrees with case key",retries⟩
-    if let some id := row.delivery then
-      if let some old := deliveries.lookup id then
-        if old != (e,decision) then
-          return ⟨(prefixLine :: steps).reverse,
-            some s!"{state.tag} / {e.tag}, delivery ID reused with different content",retries⟩
+            some s!"{stage} / {port}, delivery ID reused with different content",retries⟩
         retries := retries + 1
         if let some ws := expected then
           unless ws.isEmpty do
             return ⟨(prefixLine :: steps).reverse,
-              some s!"{state.tag} / {e.tag}, duplicate delivery, {mismatch ws []}",retries⟩
+              some s!"{stage} / {port}, duplicate delivery, {mismatch ws []}",retries⟩
         continue
-      deliveries := (id,e,decision) :: deliveries
-    let mut before := ""
-    let mut observed := "idle"
-    let mut work := []
-    if (m.timers.lookup state.tag).any (now - entered > ·) then
-      let d ← decideStep m state {tag := "after"}
-      observed := outcome d
-      state := d.after state
-      entered := now
-      before := describe m keys d
-      work := d.work
-    let stage := state.tag
-    let mut result := if before.isEmpty then "idle" else before
-    if e.tag != "wake" then
-      let d ← decideStep m state e
-      observed := outcome d
-      work := work ++ d.work
-      result := (if before.isEmpty then "" else before ++ " then ") ++ describe m keys d
-      state := d.after state
-      if state.tag != stage then entered := now
+      deliveries := (delivery,content) :: deliveries
+    let mut answers : List Answer := []
+    if let some j := journal then
+      let (d,next) ← Journal.submitChecked m j book id rev cmd
+      book := next
+      answers := [d]
+    else
+      let .ordinary e := cmd | throw "adjustment requires a journal"
+      if (m.timers.lookup stage).any (now - entered > ·) then
+        let d ← decideStep m frame.current {tag := "after"}
+        frame := applyResult frame false d
+        stage := frame.current.tag
+        entered := now
+        answers := [d]
+      if port == "undo" then
+        answers := answers ++ [undoAnswer frame]
+        frame := undo frame
+      else if port != "wake" then
+        let d ← decideStep m frame.current e
+        frame := applyResult frame (← m.route stage port).reversible d
+        answers := answers ++ [d]
+      if frame.current.tag != stage then entered := now
+    let observed := (answers.getLast?.map outcome).getD "idle"
+    let work := answers.flatMap Result.work
+    let result := if answers.isEmpty then "idle" else String.intercalate " then " (answers.map (describe m keys))
     let line := s!"{prefixLine} -> {result}"
     steps := line :: steps
     if decision != observed && !(decision == "commit" && observed != "idle" &&
         !observed.startsWith "reject ") then
-      return ⟨steps.reverse,some s!"{stage} / {e.tag}, expected {decision}, observed {observed}",retries⟩
+      return ⟨steps.reverse,some s!"{stage} / {port}, expected {decision}, observed {observed}",retries⟩
     if let some ws := expected then
       unless ws == work do
-        return ⟨steps.reverse,some s!"{stage} / {e.tag}, {mismatch ws work}",retries⟩
+        return ⟨steps.reverse,some s!"{stage} / {port}, {mismatch ws work}",retries⟩
   return ⟨steps.reverse,none,retries⟩
+
+def observe (m : Program) (cfg : Config) (trace : Trace) (types : Table Node := []) : Check Observation := do
+  validate m cfg
+  compareTrace (← Journal.resolve m (← Duty.collect m)) m cfg trace types
 
 structure Summary where
   matched : Nat := 0
@@ -283,6 +345,7 @@ private def count (s : Summary) (label : String) (weight : Nat) (path : List Str
 
 def collect (m : Program) (cfg : Config) (file : System.FilePath) (types : Table Node := []) : IO Summary := do
   IO.ofExcept (validate m cfg)
+  let journal ← IO.ofExcept (do Journal.resolve m (← Duty.collect m))
   let mut totals : Summary := {}
   let mut seen : Std.HashSet String := {}
   let mut samples : Std.HashSet String := {}
@@ -297,7 +360,7 @@ def collect (m : Program) (cfg : Config) (file : System.FilePath) (types : Table
       throw <| IO.userError s!"log line {n}: duplicate or empty case key, or zero weight"
     seen := seen.insert trace.key
     let weight := trace.weight
-    match observe m cfg trace types with
+    match compareTrace journal m cfg trace types with
     | .error msg =>
       if cfg.missing == "error" && msg != "tied timestamps" then
         throw <| IO.userError s!"log line {n}: {msg}"
@@ -326,7 +389,8 @@ def run (file config log : System.FilePath) (dir : Option System.FilePath) (stri
     IO.ofExcept (Json.parse (← readSource config) >>= fromJson?)
   let s ← Diagnostic.withSource log.toString "" do
     collect checked.program cfg log (Scalar.literalTypes (← IO.ofExcept snapshot.surface))
-  IO.println s!"{s.matched} matched, {s.deviations} disagreed, {s.skipped} excluded, {s.retries} duplicate deliveries"
+  let label := if s.retries == 1 then "delivery" else "deliveries"
+  IO.println s!"{s.matched} matched, {s.deviations} disagreed, {s.skipped} excluded, {s.retries} duplicate {label}"
   for (reason,n,steps) in s.reasons do
     IO.println s!"{n} × {reason}"
     for line in steps do IO.println line
@@ -338,8 +402,16 @@ def run (file config log : System.FilePath) (dir : Option System.FilePath) (stri
       return 1
     IO.println "warning: replay only covers the included cases"
   if let some out := dir.filter (fun _ => !s.examples.isEmpty) then
-    let fixtures := s.examples.mapIdx fun i lines =>
-      "example Recorded" ++ toString (i+1) ++ " {\n" ++ lines ++ "\n}\n"
+    let kind := if journaled checked.program then "history" else "example"
+    -- A previous replay or a named contract may already use Recorded1.
+    let used := Std.HashSet.ofList (checked.program.annotations.flatMap fun n =>
+      n.words ++ (n.one "cancellation").words)
+    let mut fixtures := #[]
+    let mut i := 1
+    for lines in s.examples do
+      while used.contains s!"Recorded{i}" do i := i+1
+      fixtures := fixtures.push (kind ++ s!" Recorded{i}" ++ " {\n" ++ lines ++ "\n}\n")
+      i := i+1
     let (raw,libs) ← IO.ofExcept snapshot.trees
     let notes ← IO.ofExcept (Generate.notes snapshot)
     let base ← if !notes.isEmpty || (raw :: libs).any Boolean.present then do
@@ -353,7 +425,8 @@ def run (file config log : System.FilePath) (dir : Option System.FilePath) (stri
     let dest := out / (checked.program.name.replace "." "_" ++ ".replay.vow")
     if ← dest.pathExists then throw <| IO.userError s!"refusing to overwrite {dest}"
     IO.FS.writeFile dest text
-    IO.println s!"{fixtures.size} distinct matching examples in {dest}"
+    let label := if fixtures.size == 1 then kind else if kind == "history" then "histories" else "examples"
+    IO.println s!"{fixtures.size} distinct matching {label} in {dest}"
   if s.deviations > 0 then return 1
   if s.matched == 0 then throw <| IO.userError "inconclusive: no cases compared"
   return 0

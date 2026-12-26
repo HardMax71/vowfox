@@ -13,7 +13,7 @@ Use a recent [GitHub CLI](https://cli.github.com/) to download a specific versio
 ```sh
 set -e
 repo=HardMax71/vowfox
-tag=v0.0.3
+tag=v0.0.4
 file=vow-linux-x86_64.tar.gz
 gh release download "$tag" -R "$repo" -p "$file"
 gh release verify "$tag" -R "$repo"
@@ -41,7 +41,7 @@ gh attestation verify "$file" -R "$repo" --deny-self-hosted-runners \
 
 The [release workflow](https://github.com/HardMax71/vowfox/blob/main/.github/workflows/ci.yml) compares the version in `lakefile.toml` with the latest release. When a new version is pending, the current `main` commit must pass both the compiler and documentation checks. Only the publishing job can write releases. It compares all six uploaded files with the build digests and verifies the signed release before marking it latest. When the [download instructions](https://github.com/HardMax71/vowfox/blob/main/.github/release-notes.md) change without a version bump, the job updates only the description of the matching latest release. The older `v0.0.1-alpha` predates these checks.
 
-When upgrading to v0.0.3, regenerate proofs for processes with retries and any flows that use them. The checker can now ask different questions about the same source. Run `prove` or `generate` again before [verifying the new certificate](verification/commands.md#run-a-check).
+In v0.0.4, the [checkout flow](verification/flows.md#check-the-price-of-a-late-payment) covers 99,999 prices in five configurations. The [replay guide](verification/replay.md#replay-an-undo) shows how to check an undo or a corrected receipt against a recorded log. If you have certificates from an earlier version, use the matching compiler to verify them or run `prove` or `generate` again with the new compiler.
 
 ## Build from source
 

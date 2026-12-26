@@ -34,11 +34,19 @@ With overlapping timers, the checker can also use [clock zones](../semantics/tim
 
 After applying the [case cutoff](../semantics/cutoffs.md#how-many-cases-does-a-check-need), the graph search allows 2,000 configurations, 100,000 batch attempts per graph and 256 deliveries per batch. [Storage limits](#why-did-the-flow-check-stop) also apply to wide populations. If the checker exhausts the available searches, the result is inconclusive.
 
-Each accepted endpoint has a budget of 2,048 distinct payloads per configuration. For keys, what matters is which values are equal. With no saved keys or fixed offers, five key fields have 52 possible equality patterns. Eight have 4,140 and exceed the budget. The checker keeps every numeric value in range. An unrestricted instant also exceeds the budget. An `offer` fixes a payload and narrows the claim.
+The explicit search gives each accepted endpoint a budget of 2,048 distinct payloads per configuration. For keys, what matters is which values are equal. With no saved keys or fixed offers, five key fields have 52 possible equality patterns. Eight have 4,140 and exceed the budget. An unrestricted instant also exceeds the budget. An `offer` fixes a payload and narrows the claim.
 
 Suppose an order needs a quantity and a separate approval. The first can save any amount from 1 through 316 and finish. The second can accept one fixed offer and finish. Either can go first. There are 634 configurations, including the fresh case. Once the first participant finishes, the [successor check](../../Fox/Flow/Host.lean) rules out all 316 further inputs to it together, even while the second participant is still active. The host can still receive and refuse those inputs.
 
 The [graph checker](../../Fox/Flow/Graph.lean) compares destinations in traversal order when possible. If several inputs reach the same destination, it checks membership in both directions.
+
+## What if a price has 99,999 possible values?
+
+The [refund flow](../../examples/refunds.vow) accepts amounts from 1 to 50,000 cents. The only decision is whether the amount is below 5,000. The [numeric search](../../Fox/Flow/Numeric/Search.lean) splits at 5,000 and 5,001, keeping the boundary itself separate. It finds three configurations, fresh, automatic approval and review.
+
+[Checkout](../../examples/advanced/checkout.vow) saves a price from 0.01 to 999.99. A later payment must match the saved price and session. The checker considers equal and unequal amounts within the same interval. Two different intervals can never match. The [certificate](certificates.md#flows-and-timers) checks every value in each interval and proves that each reported successor is possible for every saved amount in that interval.
+
+When the explicit search exceeds its payload, configuration or batch attempt budget, the numeric search can handle a single participant and one case after cutoff. It accepts open ports only. Each state and event may contain one key and one bounded number. Guards may compare a field with a constant or test fields for equality or inequality. Saved fields must be copies or constants. The search allows 128 distinct boundaries and keeps the graph limits above. Arithmetic updates, linked requests, offers, journal posts and undo still need the explicit search. An unsupported reduction leaves the result inconclusive.
 
 ## Check the memory and search budgets
 

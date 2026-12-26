@@ -89,6 +89,8 @@ private def runFile (mode file source : String) (out : Option System.FilePath)
           let scope := if Flow.Zone.factored v.model k then " per case"
             else if (Flow.Zone.symmetry queries k).isSome then " after symmetry reduction" else ""
           lines := lines.push s!"  {Diagnostic.quantity k "case"}, clock zones over {Diagnostic.quantity cs.size "control state"}{scope}"
+      if v.numeric.isSome then
+        lines := lines.push "  Numeric intervals cover all accepted amounts, including matches with saved values."
       for g in v.graphs do
         lines := lines.push s!"  {Diagnostic.quantity g.size "case"}, {Diagnostic.quantity g.nodes.size "reachable configuration"}"
     return String.intercalate "\n" lines.toList ++ detail

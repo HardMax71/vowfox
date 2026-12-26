@@ -156,7 +156,14 @@ structure Batch where
 
 -- Links, journals and undo belong to the selected case. Only the final
 -- capacity check inspects the other cases.
-def localBatch (m : Model) (sampled : Case) (input : Delivery) :
+def turnAt (m : Model) (c : Case) (e : Delivery) :=
+  let trackUndo := m.edits.any (fun edit => edit.role == e.1 && edit.kind == "undo")
+  (c.lookup e.1).get!.turn (m.roles.lookup e.1).get! trackUndo e.2
+
+-- Expose the first decision separately so a proof can substitute its
+-- symbolic result before reducing the rest of the cascade.
+def cascade (m : Model) (sampled : Case) (input : Delivery)
+    (first : Unit → Check (Result Slot Record)) :
     Check (Option Batch) := do
   let expiry := input.2.tag == "after"
   let mut c := sampled
@@ -179,8 +186,7 @@ def localBatch (m : Model) (sampled : Case) (input : Delivery) :
       throw s!"internal delivery {a}.{e.tag} to finished participant"
     if e.tag != "after" && overdue m a s > 0 then throw s!"delivery to overdue participant {a}"
     if !external && e.tag != "after" && !reset.contains a then watch := a :: watch
-    let trackUndo := m.edits.any (fun edit => edit.role == a && edit.kind == "undo")
-    match ← s.turn r trackUndo e with
+    match ← if seen.size == 1 then first () else turnAt m c (a,e) with
     | .reject reason =>
       if external then return none
       throw s!"internal refusal {a}.{e.tag} {reason}"
@@ -201,6 +207,9 @@ def localBatch (m : Model) (sampled : Case) (input : Delivery) :
     if forbidden.all (fun (a,tag) => (c.lookup a).get!.state.tag == tag) then
       throw s!"forbidden combination {repr forbidden}"
   return some ⟨#[normalize c],work,reset,watch⟩
+
+def localBatch (m : Model) (sampled : Case) (input : Delivery) :=
+  cascade m sampled input (fun _ => turnAt m sampled input)
 
 def admitted (m : Model) (pop : Population) (i : Nat) (input : Delivery) (b : Batch) :
     Check (Option Batch) := do

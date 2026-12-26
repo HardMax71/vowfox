@@ -125,7 +125,7 @@ private def describe (m : Model) (b : Batch) : Update :=
 
 private def run (s : Runtime m) (a : Attempt) : Check (Option Update) :=
   let old := s.population[a.index]?.getD []
-  if a ∈ s.availableAt a.index (elapsed m old a.sampled) then
+  if permits m s.population s.nextDue a then
     match proposal m a.sampled a.input with
     | .error msg => .error msg
     | .ok none => .ok none
@@ -140,11 +140,11 @@ private def run (s : Runtime m) (a : Attempt) : Check (Option Update) :=
 
 private theorem run_eq (s : Runtime m) (a : Attempt) :
     s.run a = (Host.dispatch m s.population a).map (Option.map (describe m)) := by
-  simp only [run,availableAt_eq,Host.dispatch,selected]
+  simp only [run,s.priority,Host.dispatch]
   split
   · rename_i h
     obtain ⟨n,hp⟩ := s.reached
-    have ok : Permitted m s.population a := selected_iff.mp h
+    have ok : Permitted m s.population a := permits_iff.mp h
     obtain ⟨i,c,e⟩ := a
     have hi := (access ok).1
     dsimp only
