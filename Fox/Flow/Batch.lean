@@ -71,9 +71,11 @@ def firstDue (m : Model) (c : Case) : Option String :=
 
 -- One offset per distinct expiry. Keep every alias in the case itself:
 -- firstDue still breaks ties in declaration order.
+-- Unpack the age before doing arithmetic. Otherwise a symbolic amount
+-- in the same slot can force kernel reduction one millisecond at a time.
 def deadlines (m : Model) (c : Case) : List Nat :=
-  (c.filterMap fun (a,s) =>
-    ((m.roles.lookup a).get!.program.timers.lookup s.state.tag).map (fun d => d+1-s.age)).eraseDups
+  (c.filterMap fun (a,⟨⟨tag,_⟩,age,_,_⟩) =>
+    ((m.roles.lookup a).get!.program.timers.lookup tag).map (fun d => d+1-age)).eraseDups
 
 -- A role starts fresh (which cannot have a timer). Only an external
 -- inlet or a link into the role can deliver its first event.
@@ -160,11 +162,20 @@ def turnAt (m : Model) (c : Case) (e : Delivery) :=
   let trackUndo := m.edits.any (fun edit => edit.role == e.1 && edit.kind == "undo")
   (c.lookup e.1).get!.turn (m.roles.lookup e.1).get! trackUndo e.2
 
+-- Record proposals only on request. Capacity is checked after the last
+-- linked turn, so a recorded proposal alone does not establish a commit.
+structure TurnLog where
+  participant : String
+  prior : Record
+  event : Record
+  answer : Result Slot Record
+
 -- Expose the first decision separately so a proof can substitute its
 -- symbolic result before reducing the rest of the cascade.
-def cascade (m : Model) (sampled : Case) (input : Delivery)
-    (first : Unit → Check (Result Slot Record)) :
-    Check (Option Batch) := do
+def cascadeWithTrace (m : Model) (sampled : Case) (input : Delivery)
+    (first : Unit → Check (Result Slot Record)) (record : Bool) :
+    Check (Option Batch × Array TurnLog) := do
+  let mut trace := #[]
   let expiry := input.2.tag == "after"
   let mut c := sampled
   let mut queue := [input]
@@ -182,13 +193,15 @@ def cascade (m : Model) (sampled : Case) (input : Delivery)
     let r := (m.roles.lookup a).get!
     let s := (c.lookup a).get!
     if r.finish.contains s.state.tag then
-      if external then return none
+      if external then return (none,trace)
       throw s!"internal delivery {a}.{e.tag} to finished participant"
     if e.tag != "after" && overdue m a s > 0 then throw s!"delivery to overdue participant {a}"
     if !external && e.tag != "after" && !reset.contains a then watch := a :: watch
-    match ← if seen.size == 1 then first () else turnAt m c (a,e) with
+    let answer ← if seen.size == 1 then first () else turnAt m c (a,e)
+    if record then trace := trace.push ⟨a,s.state,e,answer⟩
+    match answer with
     | .reject reason =>
-      if external then return none
+      if external then return (none,trace)
       throw s!"internal refusal {a}.{e.tag} {reason}"
     | .commit slot ws =>
       if !slot.stack.isEmpty && r.finish.contains slot.state.tag then
@@ -206,7 +219,11 @@ def cascade (m : Model) (sampled : Case) (input : Delivery)
   for forbidden in m.avoid do
     if forbidden.all (fun (a,tag) => (c.lookup a).get!.state.tag == tag) then
       throw s!"forbidden combination {repr forbidden}"
-  return some ⟨#[normalize c],work,reset,watch⟩
+  return (some ⟨#[normalize c],work,reset,watch⟩,trace)
+
+def cascade (m : Model) (sampled : Case) (input : Delivery)
+    (first : Unit → Check (Result Slot Record)) : Check (Option Batch) :=
+  (cascadeWithTrace m sampled input first false).map Prod.fst
 
 def localBatch (m : Model) (sampled : Case) (input : Delivery) :=
   cascade m sampled input (fun _ => turnAt m sampled input)
@@ -289,9 +306,11 @@ def initial (m : Model) (size : Nat) : Population :=
 
 namespace Host
 
-def tick (m : Model) (dt : Nat) (p : String × Slot) :=
-  let r := (m.roles.lookup p.1).get!.program
-  if (r.timers.lookup p.2.state.tag).isSome then (p.1,{p.2 with age := p.2.age + dt}) else p
+def tick (m : Model) (dt : Nat) : String × Slot → String × Slot
+  | (a,⟨⟨tag,fields⟩,age,stack,credits⟩) =>
+    let r := (m.roles.lookup a).get!.program
+    if (r.timers.lookup tag).isSome then (a,⟨⟨tag,fields⟩,age + dt,stack,credits⟩)
+    else (a,⟨⟨tag,fields⟩,age,stack,credits⟩)
 
 def advance (m : Model) (c : Case) (dt : Nat) : Case := c.map (tick m dt)
 
@@ -310,7 +329,6 @@ theorem closedPort_delay (m : Model) (c : Case) (dt : Nat) (ep : Endpoint) :
     obtain ⟨name,slot⟩ := p
     simp only [advance,List.map_cons,closedPort] at ih ⊢
     rw [tick]
-    dsimp only
     split <;> simp only [List.lookup_cons] <;> split <;> first | rfl | exact ih
 
 -- Raw lags are obtained from sampled lags by adding the same constant
@@ -332,6 +350,7 @@ private theorem lag (m : Model) (c : Case) (dt : Nat) (p : String × Slot) (hp :
     have status : d+1-p.2.age ≤ t ↔ d+1-p.2.age ≤ dt := (Clock.status _ dt mem).1
     change overdue m p.1 (tick m dt p).2 = shift (dt-t) (overdue m p.1 (tick m t p).2)
     simp [overdue,tick,timer,shift]
+    generalize p.2.age = a at status ⊢
     split <;> omega
 
 theorem firstDue_delay (m : Model) (c : Case) (dt : Nat) :

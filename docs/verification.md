@@ -15,7 +15,7 @@ Use a recent [GitHub CLI](https://cli.github.com/) to download a specific versio
 ```sh
 set -e
 repo=HardMax71/vowfox
-tag=v0.0.5
+tag=v0.0.6
 file=vow-linux-x86_64.tar.gz
 gh release download "$tag" -R "$repo" -p "$file"
 gh release verify "$tag" -R "$repo"
@@ -43,7 +43,7 @@ gh attestation verify "$file" -R "$repo" --deny-self-hosted-runners \
 
 The [release workflow](https://github.com/HardMax71/vowfox/blob/main/.github/workflows/ci.yml) compares the version in `lakefile.toml` with the latest release. When a new version is pending, the current `main` commit must pass both the compiler and documentation checks. Only the publishing job can write releases. It compares all ten uploaded files with the build digests and verifies the signed release before marking it latest. When the [download instructions](https://github.com/HardMax71/vowfox/blob/main/.github/release-notes.md) change without a version bump, the job updates only the description of the matching latest release. The older `v0.0.1-alpha` predates these checks.
 
-In v0.0.5, you can [compare a proposed policy with the approved version](verification/commands.md#compare-two-policies) or [replay several orders sharing a packing bench](verification/replay.md#replay-a-linked-flow). If you have certificates from an earlier version, use the matching compiler to verify them or run `prove` or `generate` again with the new compiler.
+In v0.0.6, you can [trace a decision to its rule](verification/commands.md#find-the-rule-behind-each-answer), [save a failing replay](verification/replay.md#reproduce-a-disagreement) and [check two carts with independent prices](verification/flows.md#what-changes-with-two-carts). If you have certificates from an earlier version, use the matching compiler to verify them or run `prove` or `generate` again with the new compiler.
 
 ## Use a coding agent
 
@@ -64,6 +64,8 @@ Agents with shell access can use [JSON output](verification/results.md#read-json
 ```
 
 The first run downloads the Python dependencies. The five tools accept source text by filename. For example, call `check` with `entry` set to `limit.vow` and `files` mapping that name to the file contents. Include sibling dependencies. Each call runs in a fresh temporary directory with a 90-second limit. `check` defaults to strict coverage, `prove` discards its temporary certificate, `diff` takes separate before and after file sets, `decide` returns proposed work and `replay` requires exact observations. Pass the original JSON Lines text as `log` to preserve decimal places. Keep customer data out of prompts and use redacted cases.
+
+Set `explain` to `true` on [`decide`](verification/commands.md#find-the-rule-behind-each-answer) for source locations. On [replay](verification/replay.md#which-branches-did-the-log-exercise), set `coverage` to `true` to find untested branches and [blocked flow attempts](verification/replay.md#which-attempts-used-the-bench). To save a [reproducible failure](verification/replay.md#reproduce-a-disagreement), run the CLI locally.
 
 ## Build from source
 

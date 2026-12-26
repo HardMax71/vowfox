@@ -50,6 +50,30 @@ Start with `{"state":"fresh","event":{"port":"Desk.Request","fields":{"amount":5
 
 `decide` requires complete process coverage and checks the supplied state against its invariants. The caller owns persistence and delivery IDs. Use [replay](replay.md) to check a sequence, journal receipts or a linked flow.
 
+### Find the rule behind each answer
+
+Add `--explain` to see which rules ran. Each entry in `explanations` corresponds to the answer at the same position in `answers`. The late reply above takes two steps.
+
+| Starting state | Event | Rule | Applicable contract |
+| --- | --- | --- | --- |
+| Waiting | after | Line 13 queues the ticket for a human. | Timeout, line 22 |
+| Queued | AI.Answer | Line 15 refuses further replies. | Default refusal, line 18 |
+
+The branch `index` starts at 1 within each state and event. Two branches on one line have different indices. Compare positions only within the same source revision. An idle wake has no answers. Undo uses the saved stack and has no handler line.
+
+### Compare independent requests
+
+Use `--batch` to check the process once and evaluate one JSON request per line. Here the two replies start from the same state.
+
+```sh
+./vow decide --batch --explain examples/handoff.vow --input - <<'JSON'
+{"state":"Waiting","ageMs":300000,"event":"AI.Answer"}
+{"state":"Waiting","ageMs":300001,"event":"AI.Answer"}
+JSON
+```
+
+The first reply closes the case. The second queues human review. Each JSON result includes its one-based `inputLine`. A malformed request gets its own error and later requests still run. The exit code is the highest one in the batch. An invalid policy or an empty input produces one diagnostic without an input line. Use [replay](replay.md) for events that share state.
+
 ## Compare two policies
 
 Suppose an edit lets a $50 refund through and changes the contract to agree. Each file passes independently. Compare the proposal with the original.

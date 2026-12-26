@@ -12,7 +12,7 @@ The [advanced examples](content/advanced-examples.md) cover Shopify cancellation
 | --- | --- | --- |
 | Could a $50 refund bypass the manager? | [Set the approval limit](semantics.md) | [Read a counterexample](verification/results.md#when-a-rule-breaks-a-contract) |
 | Who answers a customer when AI is unsure or silent? | [Handoff after five minutes](language/timers.md) | [Deadlines and progress](verification/progress.md) |
-| Could a late reply trigger a refund for a parcel that shipped? | [Match the cancellation](language/timers.md#which-cancellation-did-the-warehouse-confirm) | [Replay eight orders](verification/recorded-cases.md) |
+| Could a late reply trigger a refund for a parcel that shipped? | [Match the cancellation](language/timers.md#which-cancellation-did-the-warehouse-confirm) | [Replay the orders](verification/recorded-cases.md) |
 | Can two orders use one packing bench? | [Link a sale to packing](language/flows.md) | [Check two purchases](verification/flows.md) |
 | Can a supervisor release an old drawing after an amendment? | [Check the revision](language/decisions.md) | [Drawing revisions](content/playground.md?example=manufacturing) |
 | Does a regular order worth 100.00 qualify for priority shipping? | [Write a pricing policy](language/values.md) | [Check the exact threshold](semantics.md#why-a-decimal-threshold-is-exact) |

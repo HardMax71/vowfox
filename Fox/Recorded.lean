@@ -1,4 +1,6 @@
+import Fox.Recorded.Repro
 import Fox.Check
+import Fox.Check.Branch
 import Fox.Application.Generate
 import Lean.Data.Json
 
@@ -228,9 +230,13 @@ structure Observation where
   steps : List String := []
   mismatch : Option String := none
   retries : Nat := 0
+  failedEvent : Option Nat := none
+  hits : Branch.Hits := {}
+  context : List (String × List String) := []
   deriving Inhabited
 
-private def compareTrace (journal : Option Journal.Spec) (m : Program) (cfg : Config) (trace : Trace) (types : Table Node := []) : Check Observation := do
+private def compareTrace (journal : Option Journal.Spec) (m : Program) (cfg : Config) (trace : Trace) (types : Table Node := [])
+    (coverage := false) : Check Observation := do
   if trace.events.isEmpty then throw "missing events"
   let mut prev := none
   let mut fields := []
@@ -264,7 +270,8 @@ private def compareTrace (journal : Option Journal.Spec) (m : Program) (cfg : Co
   let mut book : Journal.Book := {}
   let mut entered := 0
   let mut steps := []
-  for (row,decision,port,cmd,expected) in fields.reverse do
+  let mut hits : Branch.Hits := {}
+  for (row,decision,port,cmd,expected) in fields.reverse, i in [:trace.events.size] do
     let now := row.atMs
     let mut stage := if journal.isSome then book.state.tag else frame.current.tag
     let id := "\"" ++ row.id.getD "" ++ "\""
@@ -276,29 +283,35 @@ private def compareTrace (journal : Option Journal.Spec) (m : Program) (cfg : Co
         if (e.fields.lookup field).isSome then
           if (← row.fields.getObjVal? field) != .str trace.key then
             return ⟨(prefixLine :: steps).reverse,
-              some s!"{stage} / {port}, {field} disagrees with case key",retries⟩
+              some s!"{stage} / {port}, {field} disagrees with case key",retries,some (i+1),{},[]⟩
     if let some delivery := row.delivery then
       let content := (cmd,row.id,row.revision,decision)
       if let some old := deliveries.lookup delivery then
         if old != content then
           return ⟨(prefixLine :: steps).reverse,
-            some s!"{stage} / {port}, delivery ID reused with different content",retries⟩
+            some s!"{stage} / {port}, delivery ID reused with different content",retries,some (i+1),{},[]⟩
         retries := retries + 1
         if let some ws := expected then
           unless ws.isEmpty do
             return ⟨(prefixLine :: steps).reverse,
-              some s!"{stage} / {port}, duplicate delivery, {mismatch ws []}",retries⟩
+              some s!"{stage} / {port}, duplicate delivery, {mismatch ws []}",retries,some (i+1),{},[]⟩
         continue
       deliveries := (delivery,content) :: deliveries
     let mut answers : List Answer := []
     if let some j := journal then
       let (d,next) ← Journal.submitChecked m j book id rev cmd
+      -- Journal.submit handles repeats, stale revisions and corrections
+      -- without entering a Fox handler.
+      if coverage && (book.accepted.lookup id).isNone && rev == book.accepted.length then
+        if let .ordinary e := cmd then
+          hits := hits.insert (← Branch.hit m book.state e d)
       book := next
       answers := [d]
     else
       let .ordinary e := cmd | throw "adjustment requires a journal"
       if (m.timers.lookup stage).any (now - entered > ·) then
         let d ← decideStep m frame.current {tag := "after"}
+        if coverage then hits := hits.insert (← Branch.hit m frame.current {tag := "after"} d)
         frame := applyResult frame false d
         stage := frame.current.tag
         entered := now
@@ -308,6 +321,7 @@ private def compareTrace (journal : Option Journal.Spec) (m : Program) (cfg : Co
         frame := undo frame
       else if port != "wake" then
         let d ← decideStep m frame.current e
+        if coverage then hits := hits.insert (← Branch.hit m frame.current e d)
         frame := applyResult frame (← m.route stage port).reversible d
         answers := answers ++ [d]
       if frame.current.tag != stage then entered := now
@@ -316,35 +330,54 @@ private def compareTrace (journal : Option Journal.Spec) (m : Program) (cfg : Co
     let result := if answers.isEmpty then "idle" else String.intercalate " then " (answers.map (describe m keys))
     let line := s!"{prefixLine} -> {result}"
     steps := line :: steps
+    let failure := fun (reason : String) =>
+      let context := answers.map fun d => (outcome d,(Result.work d).map (·.tag))
+      Observation.mk steps.reverse (some s!"{stage} / {port}, {reason}") retries (some (i+1)) {} context
     if decision != observed && !(decision == "commit" && observed != "idle" &&
         !observed.startsWith "reject ") then
-      return ⟨steps.reverse,some s!"{stage} / {port}, expected {decision}, observed {observed}",retries⟩
+      return failure s!"expected {decision}, observed {observed}"
     if let some ws := expected then
       unless ws == work do
-        return ⟨steps.reverse,some s!"{stage} / {port}, {mismatch ws work}",retries⟩
-  return ⟨steps.reverse,none,retries⟩
+        return failure (mismatch ws work)
+  return {steps := steps.reverse, retries, hits}
 
 def observe (m : Program) (cfg : Config) (trace : Trace) (types : Table Node := []) : Check Observation := do
   validate m cfg
   compareTrace (← Journal.resolve m (← Duty.collect m)) m cfg trace types
+
+structure Witness where
+  weight : Nat
+  steps : List String
+  logLine : Nat
+  event : Option Nat
+  raw : Option Json := none
+  deriving Inhabited
 
 structure Summary where
   matched : Nat := 0
   deviations : Nat := 0
   skipped : Nat := 0
   retries : Nat := 0
-  reasons : Table (Nat × List String) := []
+  reasons : Table Witness := []
+  hits : Branch.Hits := {}
   examples : Array String := #[]
   unobserved : Nat := 0
   deriving Inhabited
 
-def count (s : Summary) (label : String) (weight : Nat) (path : List String) : Summary :=
-  let (n,witness) := (s.reasons.lookup label).getD (0,path)
-  let shortest := if path.length < witness.length then path else witness
-  {s with reasons := (label,n+weight,shortest) :: s.reasons.filter (·.1 != label)}
+def Summary.failures (s : Summary) : List Repro.Failure :=
+  s.reasons.filterMap fun (reason,w) => do
+    return ⟨w.logLine,← w.event,reason,← w.raw⟩
+
+def count (s : Summary) (label : String) (weight : Nat) (path : List String) (logLine : Nat)
+    (event : Option Nat := none) (raw : Option Json := none) : Summary :=
+  let current : Witness := ⟨0,path,logLine,event,raw⟩
+  let prev := (s.reasons.lookup label).getD current
+  let shortest := if event.getD path.length < prev.event.getD prev.steps.length then current else prev
+  let witness := {shortest with weight := prev.weight + weight}
+  {s with reasons := (label,witness) :: s.reasons.filter (·.1 != label)}
 
 def collect (m : Program) (cfg : Config) (file : System.FilePath) (types : Table Node := [])
-    (exact := false) : IO Summary := do
+    (exact := false) (coverage := false) (retain := false) : IO Summary := do
   IO.ofExcept (validate m cfg)
   if exact then
     for rule in cfg.events do
@@ -360,7 +393,8 @@ def collect (m : Program) (cfg : Config) (file : System.FilePath) (types : Table
     let row ← stream.getLine
     if row.isEmpty then break
     n := n+1
-    let trace : Trace ← IO.ofExcept ((Json.parse row >>= fromJson?).mapError fun msg => s!"log line {n}: {msg}")
+    let raw ← IO.ofExcept ((Json.parse row).mapError fun msg => s!"log line {n}: {msg}")
+    let trace : Trace ← IO.ofExcept ((fromJson? raw).mapError fun msg => s!"log line {n}: {msg}")
     if trace.key.isEmpty || seen.contains trace.key || trace.weight == 0 then
       throw <| IO.userError s!"log line {n}: duplicate or empty case key, or zero weight"
     if exact then
@@ -369,16 +403,19 @@ def collect (m : Program) (cfg : Config) (file : System.FilePath) (types : Table
           throw <| IO.userError s!"log line {n}, event {i+1}: --exact needs requests, use [] for no work"
     seen := seen.insert trace.key
     let weight := trace.weight
-    match compareTrace journal m cfg trace types with
+    match compareTrace journal m cfg trace types coverage with
     | .error msg =>
       if cfg.missing == "error" && msg != "tied timestamps" then
         throw <| IO.userError s!"log line {n}: {msg}"
-      totals := count {totals with skipped := totals.skipped + weight} ("excluded " ++ msg) weight []
+      totals := count {totals with skipped := totals.skipped + weight} ("excluded " ++ msg) weight [] n
     | .ok r =>
       totals := {totals with retries := totals.retries + weight * r.retries}
       if let some reason := r.mismatch then
-        totals := count {totals with deviations := totals.deviations + weight} reason weight r.steps
+        totals := count {totals with deviations := totals.deviations + weight} reason weight r.steps n r.failedEvent
+          (if retain then some raw else none)
       else
+        -- Credit only whole matching cases, regardless of case weight.
+        if coverage then totals := {totals with hits := totals.hits.union r.hits}
         let missing := trace.events.countP (·.requests.isNone)
         totals := {totals with
           matched := totals.matched + weight
@@ -394,6 +431,8 @@ structure Comparison where
   checksWork : Bool
   strict : Bool
   exported : Option (Nat × String × String) := none
+  coverage : Option Branch.Coverage := none
+  repro : Option Repro.Bundle := none
 
 def Comparison.exitCode (r : Comparison) : UInt32 :=
   if r.summary.deviations > 0 then 1
@@ -404,12 +443,19 @@ def Comparison.lines (r : Comparison) : List String := Id.run do
   let s := r.summary
   let label := if s.retries == 1 then "delivery" else "deliveries"
   let mut lines := [s!"{s.matched} matched, {s.deviations} disagreed, {s.skipped} excluded, {s.retries} duplicate {label}"]
-  for (reason,n,steps) in s.reasons do
-    lines := lines ++ [s!"{n} × {reason}"] ++ steps
+  for (reason,w) in s.reasons do
+    let atEvent := (w.event.map (fun i => s!", event {i}")).getD ""
+    lines := lines ++ [s!"{w.weight} × {reason} (log line {w.logLine}{atEvent})"] ++ w.steps
+  if let some c := r.coverage then
+    lines := lines ++ [s!"matching cases exercised {c.covered.size}/{c.total} explicit branches and {Diagnostic.quantity c.defaults.size "default route"}"]
+    lines := lines ++ c.missed.toList.map fun b =>
+      s!"  missed line {b.line}: {b.state} / {b.event}, branch {b.index} ({b.kind})"
   if r.checksWork && s.unobserved > 0 then
     lines := lines ++ [s!"warning: no request list recorded for {Diagnostic.quantity s.unobserved "event"} in matching cases"]
   if s.skipped > 0 && s.matched + s.deviations > 0 && !r.strict then
     lines := lines ++ ["warning: replay only covers the included cases"]
+  if let some bundle := r.repro then
+    lines := lines ++ [s!"{Diagnostic.quantity bundle.cases.size "reproduction"} in {bundle.dir}, see manifest.json"]
   if let some (n,label,dest) := r.exported then
     lines := lines ++ [s!"{n} distinct matching {label} in {dest}"]
   return lines
@@ -420,19 +466,39 @@ def Comparison.error? (r : Comparison) : Option String :=
     some s!"error[coverage]: replay excluded {Diagnostic.quantity r.summary.skipped "case"} under --strict"
   else none
 
+private def reproduce (m : Program) (cfg : Config) (types : Table Node) (snapshot : Snapshot)
+    (mapping : String) (s : Summary) (opts : Repro.Options) (exact strict : Bool) : IO (Option Repro.Bundle) := do
+  let journal ← IO.ofExcept (do Journal.resolve m (← Duty.collect m))
+  let run : Repro.Replay := fun raw => do
+    let r ← compareTrace journal m cfg (← fromJson? raw) types
+    return r.mismatch.bind fun msg => r.failedEvent.map (msg,·,(Lean.toJson r.context).compress)
+  let fields : Repro.Fields := fun work name => do
+    if work then return Repro.keyFields m m.sinks name
+    let some rule := cfg.events.find? (·.label == name) | throw s!"unmapped event {name}"
+    if adjustment rule.port then return ["receipt"]
+    return Repro.keyFields m m.events rule.port
+  Repro.exportFailures opts snapshot.source snapshot.libraries mapping s.failures run fields false exact strict
+
 def compareLog (file config log : System.FilePath) (dir : Option System.FilePath)
-    (strict exact : Bool) (sink : Diagnostic.Sink := none) (source : Option String := none) : IO Comparison := do
+    (strict exact : Bool) (sink : Diagnostic.Sink := none) (source : Option String := none)
+    (coverage := false) (repro : Option Repro.Options := none) : IO Comparison := do
   let src ← match source with
     | some text => pure text
     | none => readSource file
   let (snapshot,checked) ← Diagnostic.withSource file.toString src (sink := sink) do
     let snapshot ← loadSnapshot (file.parent.getD ".") src
     return (snapshot, ← analyzeSnapshot snapshot file.toString (sink := sink))
-  let cfg ← Diagnostic.withSource config.toString "" (sink := sink) do
-    IO.ofExcept (Json.parse (← readSource config) >>= fromJson?)
+  let (mapping,cfg) ← Diagnostic.withSource config.toString "" (sink := sink) do
+    let text ← readSource config
+    return (text,← IO.ofExcept (Json.parse text >>= fromJson? (α := Config)))
+  let root ← IO.ofExcept snapshot.surface
   let s ← Diagnostic.withSource log.toString "" (sink := sink) do
-    collect checked.program cfg log (Scalar.literalTypes (← IO.ofExcept snapshot.surface)) exact
-  let result : Comparison := ⟨s,!checked.program.sinks.isEmpty,strict || exact,none⟩
+    collect checked.program cfg log (Scalar.literalTypes root) exact coverage repro.isSome
+  let report := if coverage then some (Branch.coverage checked.program root s.hits) else none
+  let bundle ← match repro with
+    | none => pure none
+    | some opts => reproduce checked.program cfg (Scalar.literalTypes root) snapshot mapping s opts exact strict
+  let result : Comparison := ⟨s,!checked.program.sinks.isEmpty,strict || exact,none,report,bundle⟩
   if result.error?.isSome || (exact && result.exitCode != 0) then return result
   if let some out := dir.filter (fun _ => !s.examples.isEmpty) then
     let kind := if journaled checked.program then "history" else "example"

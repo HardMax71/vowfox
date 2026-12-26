@@ -13,6 +13,50 @@ The [shipping process](../../examples/replay/orders.vow) requests one shipment p
 
 The first command exits with status 1. Order O1 repeats the same delivery. Order O2 has a new delivery ID and the process refuses it. Replay groups the first disagreement in each case by stage, port and outcome, with a shortest observed prefix for each group. The output file contains only distinct matching examples. Choose a new directory for another run.
 
+The shortest example in each group includes its log line and the event that first disagreed. In JSON, look for `logLine` and `event` under `reasons`. Both start at 1. Count retries when locating the original event, even when the displayed sequence omits them. An excluded case may have no event number.
+
+## Reproduce a disagreement
+
+An invoice was cleared before the goods arrived. Which events does a developer need to see to reproduce the problem? Try the [invoice log](../../examples/replay/invoices.jsonl).
+
+```sh
+./vow replay --strict --repro /tmp/invoice-repro --redact \
+  examples/replay/invoices.vow examples/replay/invoices.json examples/replay/invoices.jsonl
+```
+
+Replay exits with status 1. Fourteen cases have only the invoice when someone tries to clear it. Three have only the goods receipt. The new directory contains one example of each disagreement, with the original weights. Both stop at the attempt to clear the invoice.
+
+```sh
+./vow replay --strict /tmp/invoice-repro/model.vow \
+  /tmp/invoice-repro/mapping.json /tmp/invoice-repro/failures.jsonl
+```
+
+You can copy the directory to another machine with the same version of `vow`. Run the command in `manifest.json` from that directory. The bundle includes the model, imported sources and event map. `--repro` requires a new directory and writes nothing when there are no disagreements. Use `--out` separately to export matching process examples.
+
+Replay starts with the shortest recorded prefix in each group and tries removing earlier events. Each removal must reproduce the disagreement at the same original event. The manifest lists the original line, event and retained event positions, all starting at 1. For a flow, replay adjusts each case's delays to preserve the times of the retained events.
+
+Each example has a budget of 128 trials. When `oneMinimal` is true, removing any one more event would lose that reproduction. A different sequence of deletions might still produce a shorter example.
+
+`--redact` replaces case keys, key fields, delivery IDs, journal IDs and receipt references in the exported log. Equal identifiers stay equal within a case. Replay checks the renamed example before writing it. Review the files before sharing them. Amounts, times, role names, source files, the event map and terminal output can still contain sensitive information.
+
+## Which branches did the log exercise?
+
+Run the four [handoff cases](../../examples/replay/handoff.jsonl) with branch coverage.
+
+```sh
+./vow replay --coverage --exact examples/handoff.vow \
+  examples/replay/handoff.json examples/replay/handoff.jsonl
+```
+
+```text
+4 matched, 0 disagreed, 0 excluded, 1 duplicate delivery
+matching cases exercised 4/4 explicit branches and 1 default route
+```
+
+The four branches open a ticket, accept an answer, escalate uncertainty and handle expiry. A late answer takes the expiry branch and then the default refusal in `Queued`. Each branch counts once across matching cases. A shared handler counts once per state and event. A retry, an idle wake, undo and journal corrections add no branches of their own. Excluded and disagreeing cases contribute nothing, even when their first few events match.
+
+Use `--json` for `branchCoverage.hits`, `missed` and `defaults`. The first two lists cover the explicit handlers. The last lists default routes that ran. A missed branch may be unreachable under the mapping. Coverage leaves the replay exit code unchanged. For a [linked flow](#replay-a-linked-flow), inspect each participant separately. [Contract coverage](results.md) asks whether the requirements specify the decisions for every valid input.
+
 ## Describe a case
 
 Supply one JSON object per line. Give each case a unique `key` and an `events` array in time order. Each event needs a `name`, a nonnegative `atMs` and the port's named `fields` if any. Use strings for keys and choice labels, JSON booleans for flags, and integers for whole amounts and instants. Supply a decimal with the declared number of fractional digits. A pricing input can use `{"price":100.00,"tier":"Regular"}`. Keep that precision when exporting JSON. An optional positive `weight` counts equivalent cases. The [loan](../../examples/replay/loans.jsonl) and [invoice](../../examples/replay/invoices.jsonl) fixtures use aggregate counts, synthetic keys and relative times.
@@ -72,7 +116,20 @@ A [flow map](../../examples/replay/dispatch.json) uses the participant alias in 
 
 Number cases from 1. Measure `afterMs` from the last committed batch for that case. A blocked attempt leaves the case unchanged. Use `commit` or `blocked` for the outcome. Exact replay compares all participant stage names for that case and every external request in order. Internal links run within the batch. The [checkout log](../../examples/replay/checkout.jsonl) shows a payment at 30 minutes and a separate late payment. When a timer is due, record the `Cart.wake` batch before the late payment. Flow replay counts populations and does not export histories with `--out`.
 
+### Which attempts used the bench?
+
+```sh
+./vow replay --coverage --exact examples/dispatch/flow.vow \
+  examples/replay/dispatch.json examples/replay/dispatch.jsonl
+```
+
+Four batches commit. When the second order tries to take the occupied bench, both participants propose work and the host rolls it back. A later attempt to pack the wrong parcel reaches a refusal in `Pack`. The two attempts both say `blocked` in the log. Only the refusal exercised a decision that stood.
+
+With `--json`, `branchCoverage.blocked` counts attempts by cause. Look under `participants.Pack` for `commits`, `refusals`, `rolledBack` and `missed`. The packing example reaches all four explicit branches across both participants, including the internal request to prepare a parcel. A branch seen only in a rollback stays in `missed`. A call to a finished participant runs no handler. Each alias has its own counts, even when two aliases use the same process. Only whole matching populations contribute.
+
 ## Replay an undo
+
+The budget and printing logs below include specific outcomes and complete request lists. You can also use `--exact` with these files.
 
 An owner reserves 20 units, then another 5. A third reservation exceeds the budget. The owner undoes the last successful reservation, and the same undo arrives a second time. Publication must apply exactly 20 units.
 
@@ -88,7 +145,7 @@ An owner reserves 20 units, then another 5. A third reservation exceeds the budg
 A print shop starts a run of 12 copies. The press reports 8 left, then corrects the credit on receipt `a` from 4 copies to 2. That leaves 10 to print. The [event map](../../examples/replay/printing.json) reads the recorded outcome for each correction.
 
 ```json
-{"atMs":4,"name":"fix","id":"b","revision":2,"fields":{"actor":"Press","receipt":"a","amount":2},"outcome":"Printing","delivery":"d"}
+{"atMs":4,"name":"fix","id":"b","revision":2,"fields":{"actor":"Press","receipt":"a","amount":2},"outcome":"Printing","delivery":"d","requests":[]}
 ```
 
 ```sh

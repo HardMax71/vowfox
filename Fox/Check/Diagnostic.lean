@@ -179,6 +179,13 @@ def historyError (src : Source) (m : Program) (msg : String) : Issue := Id.run d
     return render src s!"error[{decl.kind}]: {why}" decl.line name "" notes [("trace",toJson steps)]
   return problem src msg
 
+-- Keep the declared scale in both diagnostics and replay logs.
+def fixedDecimal (n : Int) (places : Nat) : String :=
+  if places == 0 then toString n else
+    let digits := toString n.natAbs
+    let padded := String.ofList (List.replicate (places+1-digits.length) '0') ++ digits
+    (if n < 0 then "-" else "") ++ s!"{padded.dropEnd places}.{padded.takeEnd places}"
+
 -- Solver assignments use minor units and ordinal tags. Present each
 -- field at its declared scale and use the label from its original type.
 def displayFields (schemas : Schema) (types : Table Node) : Display :=
@@ -190,10 +197,7 @@ def displayFields (schemas : Schema) (types : Table Node) : Display :=
       if n < 0 then return toString n
       return dom.names[n.toNat]?.getD (toString n)
     let some d := Decimal.literal (dom.word 2) | return toString n
-    let places := d.exponent
-    let digits := toString n.natAbs
-    let padded := String.ofList (List.replicate (places+1-digits.length) '0') ++ digits
-    return (if n < 0 then "-" else "") ++ s!"{padded.dropEnd places}.{padded.takeEnd places}"}
+    return fixedDecimal n d.exponent}
 
 def display (m : Program) (tree : Node) : Display :=
   displayFields (m.states ++ m.events ++ m.sinks) (Scalar.literalTypes tree)
@@ -219,10 +223,7 @@ private def input (format : Display) (m : Program) (r : Route) (env : Assignment
   record "state" r.state m.states ++ " + " ++ event
 
 private def contractLine (m : Program) (name : String) : Nat :=
-  let decl := m.annotations.find? fun a =>
-    if name == "fallback" then a.kind == "completeness"
-    else a.kind == "contract" && a.word 1 == name
-  (decl.map Node.line).getD 0
+  (Review.contractLine m name).getD 0
 
 private def diagnosticLine (unit : Node) (r : Route) (rule : Rule) (index : Nat) :=
   (Review.stage unit r rule index).2

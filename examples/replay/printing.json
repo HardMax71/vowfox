@@ -3,8 +3,8 @@
   "ties": "ordered",
   "missing": "error",
   "events": [
-    {"label": "start", "port": "Desk.Start"},
-    {"label": "count", "port": "Press.Count"},
+    {"label": "start", "port": "Desk.Start", "expect": "Printing"},
+    {"label": "count", "port": "Press.Count", "expect": "Printing"},
     {"label": "amend", "port": "amend", "expect": "recorded"},
     {"label": "fix", "port": "correct", "expect": "recorded"},
     {"label": "void", "port": "reverse", "expect": "recorded"},

@@ -16,17 +16,23 @@ def Result.json (r : Result) (file : String) : Json :=
   r.details.mergeObj (Json.mkObj [("file",toJson file),("status",toJson r.status),
     ("exitCode",toJson r.code.toNat),("diagnostics",.arr r.errors)])
 
-def capture (file : String) (run : Diagnostic.Sink → IO Result) : IO Result := do
+def attempt (file : String) (run : Diagnostic.Sink → IO α) : IO (Except Result α) := do
   let sink ← IO.mkRef #[]
-  try run (some sink)
+  try return .ok (← run (some sink))
   catch e =>
     let fallback := Diagnostic.problem (Diagnostic.source file "") e.toString
     let errors ← sink.get
     let stderr := if Diagnostic.formatted e.toString then e.toString else fallback.text
     let pending := stderr.startsWith "inconclusive["
-    return {text := "", stderr, code := if pending then 3 else 1
-            status := if pending then "inconclusive" else "failed"
-            errors := if errors.isEmpty then #[fallback.data] else errors}
+    return .error {
+      text := "", stderr, code := if pending then 3 else 1
+      status := if pending then "inconclusive" else "failed"
+      errors := if errors.isEmpty then #[fallback.data] else errors}
+
+def capture (file : String) (run : Diagnostic.Sink → IO Result) : IO Result := do
+  match ← attempt file run with
+  | .error problem => return problem
+  | .ok result => return result
 
 def status (issues : List String) (certified : Bool) :=
   if !issues.isEmpty then "partial" else if certified then "proved" else "ok"
@@ -57,8 +63,15 @@ def flowInfo (v : Flow.Verification) (issues : List String) : Json :=
 
 def replayResult (r : Recorded.Comparison) : Result :=
   let s := r.summary
-  let reasons := s.reasons.map fun (message,count,steps) =>
-    Json.mkObj [("message",toJson message),("count",toJson count),("trace",toJson steps)]
+  let reasons := s.reasons.map fun (message,w) =>
+    Json.mkObj [("message",toJson message),("count",toJson w.weight),("trace",toJson w.steps),
+      ("logLine",toJson w.logLine),("event",toJson w.event)]
+  let coverage := match r.coverage with
+    | none => []
+    | some c => [("branchCoverage",toJson c)]
+  let extras := match r.repro with
+    | none => coverage
+    | some b => ("repro",toJson b) :: coverage
   let missing := if r.checksWork then s.unobserved else 0
   let status := if r.exitCode == 3 then "inconclusive" else if r.exitCode != 0 then "failed"
     else if missing > 0 || s.skipped > 0 then "partial" else "ok"
@@ -67,9 +80,9 @@ def replayResult (r : Recorded.Comparison) : Result :=
     ("code",toJson "replay"),("message",toJson (r.error?.getD "recorded decisions disagree")),
     ("reasons",toJson reasons)]]
   {text := String.intercalate "\n" r.lines, status, code := r.exitCode, errors, stderr
-   details := Json.mkObj [("matched",toJson s.matched),("disagreed",toJson s.deviations),
+   details := Json.mkObj (extras ++ [("matched",toJson s.matched),("disagreed",toJson s.deviations),
      ("excluded",toJson s.skipped),("duplicates",toJson s.retries),("missingRequests",toJson missing),
-     ("reasons",toJson reasons),("exported",toJson (r.exported.map (·.2.2)))]}
+     ("reasons",toJson reasons),("exported",toJson (r.exported.map (·.2.2)))])}
 
 -- Parse every .vow file in the project. Broken documents are entries too,
 -- so a typo cannot quietly remove a process from CI.

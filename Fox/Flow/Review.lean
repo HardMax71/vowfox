@@ -2,7 +2,16 @@ import Fox.Flow
 
 namespace Fox.Flow
 
-private def reachView (m : Model) (g : Reach) : String := Id.run do
+private def intervalLabels (n : Numeric.Node) : Zone.Trace.Labels := fun alias r =>
+  match n.parts.find? (·.name == alias) with
+  | none => concreteRecord r
+  | some p =>
+    let fmt : Display := { field := fun _ field value =>
+      if p.shape.fields.lookup field == some .key || p.range.lo == p.range.hi then toString value
+      else s!"{p.range.lo}..{p.range.hi}" }
+    fmt.record r
+
+private def reachView (m : Model) (g : Reach) (plan : Option Numeric.Plan) : String := Id.run do
   let mut lines := #["| ID | Cases | Status | Successor IDs | One shortest path |",
     "| --- | --- | --- | --- | --- |"]
   for pop in g.nodes, targets in g.edges, i in [:g.nodes.size] do
@@ -10,7 +19,10 @@ private def reachView (m : Model) (g : Reach) : String := Id.run do
       else if targets.isEmpty then "deadlock" else "active"
     let succ := if targets.isEmpty then "none" else String.intercalate ", " (targets.map toString)
     let path := g.paths[i]!.replace "|" "\\|"
-    lines := lines.push s!"| {i} | {populationView pop} | {status} | {succ} | {path} |"
+    let cases := match plan with
+      | none => populationView pop
+      | some numeric => populationView pop (intervalLabels numeric.nodes[i]!)
+    lines := lines.push s!"| {i} | {cases} | {status} | {succ} | {path} |"
   return String.intercalate "\n" lines.toList
 
 def Verification.writeReviewed (v : Verification) (dir : System.FilePath) (prove : Bool) : IO Unit := do
@@ -54,14 +66,11 @@ def Verification.writeReviewed (v : Verification) (dir : System.FilePath) (prove
   else
     sections := sections.push "## Reachable configurations"
       |>.push "Case indices start at one. Key values are equality representatives scoped to a case. Each path shows one way to reach a configuration. Successors include all destinations before sink stuttering."
-  if let some plan := v.numeric then
-    sections := sections.push "Amounts on paths are witnesses. The following inclusive ranges cover the other saved values represented by each configuration."
-    for n in plan.nodes, i in [:plan.nodes.size] do
-      if n.shape.scalar then
-        sections := sections.push s!"ID {i} holds {n.range.lo} through {n.range.hi} in storage units."
+  if v.numeric.isSome then
+    sections := sections.push "Each range includes both endpoints in storage units. Amounts on a path show one example."
   for g in v.graphs do
     sections := sections.push s!"### Population {g.size} with {g.nodes.size} reachable configurations"
-      |>.push (reachView v.model g)
+      |>.push (reachView v.model g v.numeric)
   sections := sections.push "## Flow snapshot" |>.push (Review.sourceBlock v.source)
   IO.FS.createDirAll dir
   IO.FS.writeFile report (String.intercalate "\n\n" sections.toList ++ "\n")

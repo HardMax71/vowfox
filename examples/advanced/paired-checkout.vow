@@ -1,0 +1,14 @@
+flow PairedCheckout {
+  use Shop.Checkout as Cart finish Shipping | Review
+  use Shop.Checkout as Second finish Shipping | Review
+  accept Cart.Shop.Hold
+  accept Cart.Checkout.Paid
+  accept Second.Shop.Hold
+  accept Second.Checkout.Paid
+  check possible(Cart.Held and Second.Held)
+  check possible(Cart.Shipping and Second.Shipping)
+  check possible(Cart.Review and Second.Review)
+  check always(not deadlock)
+  check always(Cart.Released implies AF(Cart.Review))
+  check eventually(finished)
+}

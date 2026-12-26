@@ -1,3 +1,4 @@
+import Fox.CLI.FlowCoverage
 import Fox.CLI.Decision
 import Fox.CLI.Output
 
@@ -72,8 +73,10 @@ private def stages (c : Case) := Json.mkObj (c.map fun (name,s) => (name,toJson 
 private structure Observations where
   incomplete : Nat := 0
   missingRequests : Nat := 0
+  counts : FlowCoverage.Counts := {}
+  context : String := ""
 
-private def scenario (v : Verification) (cfg : Table Endpoint) (raw : Json) (exact : Bool) :
+private def scenario (v : Verification) (cfg : Table Endpoint) (raw : Json) (exact coverage : Bool) :
     Check (Option String × List String × Observations) := do
   fieldsOnly raw ["key","cases","events"]
   let size : Nat ← readAs raw "cases"
@@ -98,27 +101,55 @@ private def scenario (v : Verification) (cfg : Table Endpoint) (raw : Json) (exa
     let states? ← observation (α := Json) row "states"
     if expected.isNone || states?.isNone then
       if exact then throw s!"event {index+1}: --exact needs states and requests"
-      observations := {incomplete := observations.incomplete + 1
+      observations := {observations with
+                       incomplete := observations.incomplete + 1
                        missingRequests := observations.missingRequests + (if expected.isNone then 1 else 0)}
     let wanted ← (expected.getD []).mapM fun w => do delivery v (← endpoint w.port) w.fields true
     let result ← submit v.model pop (k-1) dt e
     let actual := if result.isSome then "commit" else "blocked"
     let work := (result.map Batch.work).getD []
-    if let some committed := result then pop := committed.population
-    let tags := stages pop[k-1]!
-    trace := trace.push s!"  event {index+1}, case {k} +{dt} ms {name} -> {actual} {tags.compress}"
-    if outcome != actual then return (some s!"{name}: expected {outcome}, observed {actual}",trace.toList,observations)
-    if let some saved := states? then
-      if saved != tags then return (some s!"{name}: expected states {saved.compress}, observed {tags.compress}",trace.toList,observations)
-    if expected.isSome && wanted != work then
+    let next := (result.map Batch.population).getD pop
+    let tags := stages next[k-1]!
+    let mismatch := outcome != actual || states?.any (· != tags) || (expected.isSome && wanted != work)
+    let mut detail := actual
+    if coverage || mismatch then
+      let c := Host.advance v.model pop[k-1]! dt
+      let (decision,turns) ← FlowCoverage.inspect v.model pop (k-1) c e result
+      detail := decision.describe
+      if coverage then
+        observations := {observations with counts := ← FlowCoverage.record v.model decision turns observations.counts}
+    trace := trace.push s!"  event {index+1}, case {k} +{dt} ms {name} -> {detail} {tags.compress}"
+    if mismatch then
       let describe := fun ws : List Delivery => String.intercalate ", " (ws.map fun (a,w) => a ++ "." ++ concreteRecord w)
-      return (some s!"{name}: expected requests [{describe wanted}], observed [{describe work}]",trace.toList,observations)
+      let reason := if outcome != actual then s!"{name}: expected {outcome}, observed {detail}"
+        else if states?.any (· != tags) then s!"{name}: expected states {states?.get!.compress}, observed {tags.compress} ({detail})"
+        else s!"{name}: expected requests [{describe wanted}], observed [{describe work}] ({detail})"
+      let ports := work.map fun (a,w) => a ++ "." ++ w.tag
+      let context := (toJson (stages pop[k-1]!,detail,tags,ports)).compress
+      return (some reason,trace.toList,{observations with context})
+    pop := next
   return (none,[],observations)
 
-def replay (v : Verification) (mapping log : String) (exact : Bool) (sink : Diagnostic.Sink) : IO CLI.Result := do
-  let cfg ← Diagnostic.withSource mapping "" (sink := sink) do
-    IO.ofExcept (Json.parse (← readSource mapping) >>= config v)
+private def reproduce (v : Verification) (cfg : Table Endpoint) (mapping : String)
+    (s : Summary) (opts : Repro.Options) (exact : Bool) : IO (Option Repro.Bundle) := do
+  let run : Repro.Replay := fun raw => do
+    let (msg,steps,obs) ← scenario v cfg raw exact false
+    return msg.map (·,steps.length,obs.context)
+  let fields : Repro.Fields := fun work name => do
+    let ep ← if work then endpoint name else do
+      let some ep := cfg.lookup name | throw s!"unmapped event {name}"
+      pure ep
+    let (m,_) ← participant v ep.1
+    return Repro.keyFields m (if work then m.sinks else m.events) ep.2
+  Repro.exportFailures opts v.source v.files mapping s.failures run fields true exact false
+
+def replay (v : Verification) (mapping log : String) (exact coverage : Bool) (sink : Diagnostic.Sink)
+    (repro : Option Repro.Options := none) : IO CLI.Result := do
+  let (text,cfg) ← Diagnostic.withSource mapping "" (sink := sink) do
+    let text ← readSource mapping
+    return (text,← IO.ofExcept (Json.parse text >>= config v))
   let mut totals : Summary := {}
+  let mut counts : FlowCoverage.Counts := {}
   let mut incomplete := 0
   let mut seen : Std.HashSet String := {}
   let mut n := 0
@@ -127,21 +158,31 @@ def replay (v : Verification) (mapping log : String) (exact : Bool) (sink : Diag
     let line ← stream.getLine
     if line.isEmpty then break
     n := n+1
-    let (key,(mismatch,steps,missing)) ← Diagnostic.withSource log "" (sink := sink) do
-      let task : Check (String × Option String × List String × Observations) := do
+    let (key,raw,(mismatch,steps,missing)) ← Diagnostic.withSource log "" (sink := sink) do
+      let task : Check (String × Json × Option String × List String × Observations) := do
         let raw ← Json.parse line
         let key : String ← readAs raw "key"
         if key.isEmpty || seen.contains key then throw "empty or duplicate scenario key"
-        return (key,← scenario v cfg raw exact)
+        return (key,raw,← scenario v cfg raw exact coverage)
       IO.ofExcept (task.mapError fun msg => s!"line {n}: {msg}")
     seen := seen.insert key
     if let some msg := mismatch then
-      totals := count {totals with deviations := totals.deviations + 1} msg 1 steps
+      totals := count {totals with deviations := totals.deviations + 1} msg 1 steps n (some steps.length)
+        (if repro.isSome then some raw else none)
     else
+      if coverage then counts := counts.merge missing.counts
       incomplete := incomplete + missing.incomplete
       totals := {totals with matched := totals.matched + 1
                              unobserved := totals.unobserved + missing.missingRequests}
-  let result := replayResult ⟨totals,true,true,none⟩
+  let bundle ← match repro with
+    | none => pure none
+    | some opts => reproduce v cfg text totals opts exact
+  let mut result := replayResult {summary := totals, checksWork := true, strict := true, repro := bundle}
+  if coverage then
+    let (text,report) ← IO.ofExcept (FlowCoverage.report v counts)
+    result := {result with
+      text := result.text ++ "\n" ++ text
+      details := result.details.setObjVal! "branchCoverage" report}
   let info := result.details.setObjVal! "incompleteEvents" (toJson incomplete)
   if incomplete == totals.unobserved then return {result with details := info}
   return {result with details := info, status := if result.code == 0 then "partial" else result.status

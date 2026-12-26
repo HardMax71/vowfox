@@ -24,4 +24,8 @@ Use `vow diff --json OLD.vow NEW.vow` before accepting a process change. Review 
 
 For a proposed decision, pipe `{"state":"Waiting","ageMs":300001,"event":"AI.Answer"}` into `vow decide --json examples/handoff.vow --input -`. Inspect the whole turn. A rejection can follow a timeout that queued work. The CLI sends nothing. Never dispatch work on the strength of a simulated decision alone.
 
+With v0.0.6 or later, use `decide --explain` to locate the rule and contracts for each answer. Use `decide --batch` for independent JSON Lines requests, never to carry state forward. Use `replay --exact --coverage` for process and flow logs. For flows, inspect `branchCoverage.participants` by alias. A rolled-back proposal earns no coverage. Follow `reasons[].logLine` and `event` back to the original input. A missed branch tells you which decision the matching cases did not exercise. Check whether the mapping permits it.
+
+For a local reproduction, add `--repro DIR` with a new directory. Use the command in `manifest.json` there and expect exit 1. Add `--redact` to replace log identifiers. Review the bundle before sharing. The model, event map, numeric data, times and command output can still identify a case.
+
 Report the files checked, counterexamples, exclusions and assumptions. Exit 1 means failure or a diff with changes, 2 means invalid usage and 3 means inconclusive. Treat `partial` as incomplete even with exit 0. Claim a full proof only for `status: proved` with `certified: true`. A proof covers the stated model and requirements. Keep missing business requirements visible.

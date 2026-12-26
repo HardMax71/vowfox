@@ -2,9 +2,9 @@
   "ties": "ordered",
   "missing": "error",
   "events": [
-    {"label": "opened", "port": "Owner.Open"},
+    {"label": "opened", "port": "Owner.Open", "expect": "Draft"},
     {"label": "reserved", "port": "Owner.Reserve", "expect": "recorded"},
     {"label": "back", "port": "undo", "expect": "recorded"},
-    {"label": "published", "port": "Owner.Publish"}
+    {"label": "published", "port": "Owner.Publish", "expect": "Published"}
   ]
 }

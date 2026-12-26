@@ -430,19 +430,59 @@ theorem dispatch_step {m pop a b} (ok : dispatch m pop a = .ok (some b)) :
 
 end Host
 
+def payloadLimit := 2048
+
+-- Keep the measured resource with the failure until the CLI has located
+-- the responsible input or assertion. The proof checker needs only the
+-- success case and continues to return plain Check values.
+inductive Resource where
+  | fieldValues | payloads | participantRecords | horizonMs
+  | configurations | configurationSlots | attempts | rowAttempts | candidateSlots
+  | controlStates | controlSlots | decisions | predecessorSlots
+  deriving BEq, Lean.ToJson
+
+inductive Search where
+  | explicit | zones
+  deriving BEq, Lean.ToJson
+
+structure Budget where
+  search : Search := .explicit
+  resource : Resource
+  count : Nat
+  limit : Nat
+  endpoint : Option Endpoint := none
+  field : Option String := none
+  factors : List (String × Nat) := []
+
+structure SearchError where
+  message : String
+  budget : Option Budget := none
+  width : Option Nat := none
+  safetyControls : Option Nat := none
+
+abbrev SearchResult := Except SearchError
+
+def SearchError.note (e : SearchError) (msg : String) : SearchError :=
+  {e with message := e.message ++ "\n  " ++ msg}
+
+def SearchError.exhausted (msg : String) (budget : Budget) : SearchError :=
+  {message := "inconclusive: " ++ msg, budget := some budget}
+
 -- Check the tuple count before constructing any payload product.
-def payloadLimits (m : Model) (c : Case) (skipClosed : Bool) : Check Unit := do
+def payloadLimits (m : Model) (c : Case) (skipClosed : Bool) : SearchResult Unit := do
   for edit in m.edits do
     if let some j := (m.roles.lookup edit.role).get!.journal then
       let count := edit.count j (c.lookup edit.role).get!
-      if count > 2048 then
-        throw s!"inconclusive: too many payloads for {edit.role}.{edit.kind}, {count} (limit 2048)"
+      if count > payloadLimit then
+        throw <| SearchError.exhausted s!"too many payloads for {edit.role}.{edit.kind}, {count} (limit {payloadLimit})"
+          {resource := .payloads, count, limit := payloadLimit, endpoint := some (edit.role,edit.kind)}
   for ep in m.accepts do
     if skipClosed && closedPort m c ep then continue
     let fs := schema m ep
     let known := (Key.pool (fixedKeys m) (liveKeys c) 0).eraseDups.length
     let mut numbers := 1
     let mut patterns := [1]
+    let mut factors := []
     for (f,d) in fs do
       match d with
       | .key =>
@@ -451,28 +491,41 @@ def payloadLimits (m : Model) (c : Case) (skipClosed : Bool) : Check Unit := do
         let reuse := patterns.mapIdx fun i n => (known + i) * n
         patterns := List.zipWith (· + ·) (reuse ++ [0]) (0 :: patterns)
       | .number lo hi =>
-        if hi-lo ≥ 2048 then throw s!"inconclusive: too many values for {ep.1}.{ep.2}.{f}, {hi+1-lo} (limit 2048)"
-        numbers := numbers * (hi+1-lo)
-      | .instant => throw s!"inconclusive: unrestricted instant in {ep.1}.{ep.2}"
+        let n := hi+1-lo
+        if n > payloadLimit then
+          throw <| SearchError.exhausted s!"too many values for {ep.1}.{ep.2}.{f}, {n} (limit {payloadLimit})"
+            {resource := .fieldValues, count := n, limit := payloadLimit, endpoint := some ep, field := some f}
+        numbers := numbers * n
+        factors := (f,n) :: factors
+      | .instant => throw {message := s!"inconclusive: unrestricted instant in {ep.1}.{ep.2}"}
       let width := numbers * patterns.sum
-      if width > 2048 then throw s!"inconclusive: too many payloads for {ep.1}.{ep.2}, {width} (limit 2048)"
+      if width > payloadLimit then
+        if patterns.length > 1 then factors := ("key patterns",patterns.sum) :: factors
+        throw <| SearchError.exhausted s!"too many payloads for {ep.1}.{ep.2}, {width} (limit {payloadLimit})"
+          {resource := .payloads, count := width, limit := payloadLimit, endpoint := some ep,
+           field := some f, factors := factors.reverse}
 
 -- Bound work before constructing a population or a list of candidate
 -- populations. A wide terminal row needs only the initial records.
-def populationLimit (m : Model) (size : Nat) : Check Unit := do
+def populationBudget (m : Model) (size : Nat) : SearchResult Unit := do
   let records := size * max 1 m.roles.length
   if records > 100000 then
-    throw s!"inconclusive: population budget, {records} participant records in {size} slots (limit 100000)"
+    throw <| SearchError.exhausted s!"population budget, {records} participant records in {size} slots (limit 100000)"
+      {resource := .participantRecords, count := records, limit := 100000}
+
+def populationLimit (m : Model) (size : Nat) : Check Unit :=
+  (populationBudget m size).mapError (·.message)
 
 def candidateSlots := 6400000
 
-private def limits (m : Model) (pop : Population) : Check Unit := do
+private def limits (m : Model) (pop : Population) : SearchResult Unit := do
   if (lock m pop).isSome then return
   let mut slots := 0
   for c in pop do
     let ds := deadlines m c
     if (clockPlan m c).isNone && Clock.horizon ds > 2048 then
-      throw s!"inconclusive: timed flow sample budget, horizon {Clock.horizon ds} ms (limit 2048), timer roles {(timedRoles m).map Prod.fst}"
+      throw <| SearchError.exhausted s!"timed flow sample budget, horizon {Clock.horizon ds} ms (limit 2048), timer roles {(timedRoles m).map Prod.fst}"
+        {resource := .horizonMs, count := Clock.horizon ds, limit := 2048}
     payloadLimits m c true
     -- Narrow rows already fit the ordinary 100,000-attempt budget.
     if pop.size * 100000 > candidateSlots then
@@ -481,7 +534,8 @@ private def limits (m : Model) (pop : Population) : Check Unit := do
         let count := if (firstDue m t).isSome then 1 else ordinary
         slots := slots + count * pop.size
         if slots > candidateSlots then
-          throw s!"inconclusive: batch exploration budget, candidate populations exceed {candidateSlots} slots"
+          throw <| SearchError.exhausted s!"batch exploration budget, candidate populations exceed {candidateSlots} slots"
+            {resource := .candidateSlots, count := slots, limit := candidateSlots}
 
 private def runAttempt (m : Model) (pop : Population) (a : Attempt) :
     Check (Option (Population × String)) :=
@@ -496,13 +550,15 @@ private def runAttempt (m : Model) (pop : Population) (a : Attempt) :
 
 -- A failing attempt invalidates the whole row. A refusal contributes
 -- no edge. The path labels are only used by the diagnostic search.
-def outgoing (m : Model) (pop : Population) :
-    Check (Nat × List (Population × String)) := do
+private def searchRow (m : Model) (pop : Population) :
+    SearchResult (Nat × List (Population × String)) := do
   limits m pop
   let ws := windows m pop true
   let count : Nat := (ws.map fun w => w.events.length).sum
-  if count > 100000 then throw s!"inconclusive: batch exploration budget, {count} attempts in one row (limit 100000)"
-  let results ← (attempts ws).mapM (runAttempt m pop)
+  if count > 100000 then
+    throw <| SearchError.exhausted s!"batch exploration budget, {count} attempts in one row (limit 100000)"
+      {resource := .rowAttempts, count, limit := 100000}
+  let results ← ((attempts ws).mapM (runAttempt m pop)).mapError fun msg => {message := msg}
   return (count,results.filterMap id)
 
 -- Check each endpoint once on a terminal row. In particular, do not
@@ -513,11 +569,14 @@ private def closed (m : Model) (pop : Population) :=
       (firstDue m t).isNone && m.accepts.all (closedPort m t) &&
         (offered m pop[i]!).all (fun e => closedPort m t (e.1,e.2.tag))
 
+def outgoing (m : Model) (pop : Population) : Check (Nat × List (Population × String)) :=
+  (searchRow m pop).mapError (·.message)
+
 -- A row with no running timers can be tested for universal refusal
 -- without constructing the payload product or sampling long deadlines.
-def exploreRow (m : Model) (pop : Population) : Check (Nat × List (Population × String)) :=
+def exploreRow (m : Model) (pop : Population) : SearchResult (Nat × List (Population × String)) :=
   if m.edits.isEmpty && pop.all (fun c => (deadlines m c).isEmpty) && closed m pop then .ok (0,[])
-  else outgoing m pop
+  else searchRow m pop
 
 private theorem closed_refuses {m pop a} (done : closed m pop) (ha : Permitted m pop a) :
     batch m pop a.index a.sampled a.input = .ok none := by
@@ -565,9 +624,9 @@ theorem successors_spec {m pop ys} (ok : successors m pop = .ok ys) :
     rintro ⟨a,ha,_,hb,_⟩
     rw [closed_refuses done ha] at hb
     cases hb
-  unfold outgoing at ok
+  unfold outgoing searchRow at ok
   cases lim : limits m pop <;>
-    simp [lim,Bind.bind,Except.bind,Pure.pure,Except.pure] at ok
+    simp [lim,Bind.bind,Except.bind,Pure.pure,Except.pure,Except.mapError] at ok
   by_cases large : 100000 < ((windows m pop true).map fun w => w.events.length).sum
   · simp [large] at ok
   cases done : (attempts (windows m pop true)).mapM (runAttempt m pop) <;>

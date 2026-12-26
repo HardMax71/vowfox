@@ -44,6 +44,20 @@ In the [checkout flow](../../examples/advanced/checkout.vow) the shop holds one 
 
 The flow admits `Hold` and `Paid`. Its five configurations cover [every price](limits.md#what-if-a-price-has-99999-possible-values) in the declared range. Add `accept Cart.Checkout.Pending` before the checks and run again. A pending notification can repeat while the hold stays open. With no fairness assumption, `eventually(finished)` now fails. Even the original check says nothing about when the bank will respond.
 
+### What changes with two carts?
+
+In [PairedCheckout](../../examples/advanced/paired-checkout.vow), one case contains two carts. Suppose the first hold expires before either cart receives a payment. The second cart can take a payment while the first is still waiting for review.
+
+```fox
+  check always(Cart.Released implies AF(Cart.Review))
+```
+
+`AF` allows other steps before review. Replacing it with `AX` asks for review on the very next successful step. That stronger check fails because the second cart can act first. The [61 configurations](limits.md#what-if-a-price-has-99999-possible-values) cover both shared and distinct session keys.
+
+```sh
+./vow prove --strict --out /tmp/paired examples/advanced/paired-checkout.vow
+```
+
 ## Include changes after a decision
 
 [Flow edits](../language/flows.md#can-someone-change-a-decision) are separate steps. Each participant keeps its own undo stack, up to 256 saved records. A reversible commit saves the previous record and an irreversible commit clears the stack. The checker refuses to mark a stage as finished while an exposed undo is available.

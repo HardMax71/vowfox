@@ -107,9 +107,10 @@ grep -F '98 × excluded tied timestamps' "$tmp/log"
 # Recheck the exported decisions, including the timer before a late stop.
 fulfillment=(examples/replay/fulfillment.vow examples/replay/fulfillment.json)
 "$bin" replay --strict --out "$tmp/fulfillment" "${fulfillment[@]}" examples/replay/fulfillment.jsonl |
-  grep -F '8 matched, 0 disagreed, 0 excluded, 2 duplicate'
+  grep -F '9 matched, 0 disagreed, 0 excluded, 2 duplicate'
 exported="$tmp/fulfillment/Orders_Fulfillment.replay.vow"
-"$bin" check --strict "$exported" | grep -F '8 examples passed'
+# Check the embedded source too. Nine histories exceeded Lean's default stack.
+lake env "$bin" prove --strict "$exported" | grep -F '9 examples passed'
 grep -F 'emit Desk.Investigate(order = "D", attempt = 1) then Refunding' "$exported"
 
 # A refund with the wrong amount must fail even when the outcome matches.

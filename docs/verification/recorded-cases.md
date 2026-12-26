@@ -6,7 +6,7 @@ A customer cancels a paid order. The warehouse may have shipped it already. The 
 
 The [fulfillment process](../../examples/replay/fulfillment.vow) models one parcel and one payment per order. It assumes the warehouse accepts the shipment request immediately. [Shopify distinguishes two cases](https://help.shopify.com/en/manual/fulfillment/fulfilling-orders/app-fulfillment#canceling-fulfillments). A merchant can cancel directly before acceptance. This example starts with the second case, where the warehouse must respond to a cancellation request.
 
-The [event map](../../examples/replay/fulfillment.json) reads the shop's decisions from [eight synthetic orders](../../examples/replay/fulfillment.jsonl). Each order records the exact warehouse, review and payment requests. The shop allows two cancellation attempts and gives each five minutes. These limits and the full refund rule belong to this example.
+The [event map](../../examples/replay/fulfillment.json) reads the shop's decisions from [nine synthetic orders](../../examples/replay/fulfillment.jsonl). Each order records the exact warehouse, review and payment requests. The shop allows two cancellation attempts and gives each five minutes. These limits and the full refund rule belong to this example.
 
 ```sh
 ./vow replay --strict --out /tmp/fulfillment examples/replay/fulfillment.vow \
@@ -14,7 +14,7 @@ The [event map](../../examples/replay/fulfillment.json) reads the shop's decisio
 ./vow check --strict /tmp/fulfillment/Orders_Fulfillment.replay.vow
 ```
 
-Expect eight matches, two duplicate deliveries and no exclusions.
+Expect nine matches, two duplicate deliveries and no exclusions.
 
 | Order | What to look for |
 | --- | --- |
@@ -26,6 +26,21 @@ Expect eight matches, two duplicate deliveries and no exclusions.
 | F | After two refusals the shop declines another cancellation and accepts shipment. |
 | G | Shipment closes an open review. A later confirmation cannot trigger a refund. |
 | H | An ordinary order ships without a cancellation. |
+| I | Two stale replies arrive while a person reviews the second attempt. Only the current refusal closes the review. The parcel ships without a refund. |
+
+Add [`--coverage --exact`](replay.md#which-branches-did-the-log-exercise) to the replay command. Orders A through H cover 19 of 27 explicit branches. Order I adds three more. The five remaining branches refuse a shipping or payment confirmation for the wrong order. The mapping checks `order` against the case key before the handler runs, so a wrong-order event fails that check first.
+
+Test the handler directly with a parcel for another order. The decision should be `reject WrongOrder`, with no new work.
+
+```sh
+lake exe vow decide --explain examples/replay/fulfillment.vow --input - <<'JSON'
+{
+  "state":"Review",
+  "fields":{"order":"I","amount":"42.00","attempt":2},
+  "event":{"port":"Depot.Shipped","fields":{"order":"X"}}
+}
+JSON
+```
 
 [Shopify documents that webhooks can arrive out of order](https://shopify.dev/docs/apps/build/webhooks). A delivery ID identifies a transport retry. The pair `(order, attempt)` identifies a cancellation and its review across distinct messages. The integration must supply that pair and authenticate the sender. The process assumes a stop confirmation is accurate. It cannot settle conflicting evidence about where the parcel is.
 

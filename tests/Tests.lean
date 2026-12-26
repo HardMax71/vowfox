@@ -576,16 +576,85 @@ private def compareNumeric (v : Flow.Analysis) : IO Unit := do
   let plan ← IO.ofExcept (Flow.Numeric.discover v.model)
   let mut indices := #[]
   for pop in g.nodes do
-    let s := pop[0]!.head!.2.state
-    let some i := plan.nodes.findIdx? fun n =>
-        let y := n.shape.number s
-        n.shape.tag == s.tag && n.range.lo ≤ y && y ≤ n.range.hi
+    let some i := plan.nodes.findIdx? (·.contains pop)
       | throw <| IO.userError "missing interval"
     indices := indices.push i
   expect (indices.toList.eraseDups.length == plan.nodes.size) "unreachable interval"
   for i in [:g.nodes.size] do
     let edges := (g.edges[i]!.map (fun j => indices[j]!)).eraseDups.mergeSort
     expect (edges == plan.rows[indices[i]!]!.edges.mergeSort) s!"interval changed successors of {i}"
+
+-- Different participants need different cuts. Reusing the cart's single
+-- interval here would lose the desk's review branch.
+private def numericThresholds (prices : String) : IO Unit := do
+  let limit ← read "limit"
+  let mixed := "flow Mixed {
+    use Shop.Limit as Desk finish Auto | Review
+    use Shop.Checkout as Cart finish Shipping | Review
+    accept Desk.Desk.Request
+    accept Cart.Shop.Hold
+    accept Cart.Checkout.Paid
+    check possible(Cart.Shipping and Desk.Review)
+    check possible(Cart.Review and Desk.Auto)
+    check eventually(finished) }"
+  let v ← IO.ofExcept (Flow.reconstruct mixed [limit,prices])
+  expect (v.numeric.isSome && v.graphs.head!.nodes.size == 15) "mixed numeric thresholds"
+  let small := (limit.replace "50000" "4").replace "5000" "3"
+  compareNumeric (← IO.ofExcept (Flow.reconstruct mixed [small,prices]))
+  let triple := "flow Triple {
+    use Shop.Limit as A finish Auto | Review
+    use Shop.Limit as B finish Auto | Review
+    use Shop.Limit as C finish Auto | Review
+    accept A.Desk.Request
+    accept B.Desk.Request
+    accept C.Desk.Request
+    check AF(finished) }"
+  compareNumeric (← IO.ofExcept (Flow.reconstruct triple [small]))
+
+-- Match payments against the addressed participant even when both carts
+-- share the same session. A tied expiry must drain before the next payment.
+private def pairedPayments (m : Flow.Model) : IO Unit := do
+  let send := fun (p : Flow.Population) (delay : Nat) (who tag : String) (fields : Values) =>
+    IO.ofExcept (Flow.Host.dispatch m p
+      ⟨0,Flow.Host.atDelay m p[0]! delay,(who,⟨tag,fields⟩)⟩)
+  let fields := fun (id price : Int) => [("session",Expr.num id),("amount",Expr.num price)]
+  let commit := fun (r : IO (Option Flow.Batch)) => do
+    let some b ← r | throw <| IO.userError "unexpected refusal"
+    pure b
+  let left ← commit (send (Flow.initial m 1) 0 "Cart" "Shop.Hold" (fields (-1) 4900))
+  for id in [-1,-2] do
+    let both ← commit (send left.population 0 "Second" "Shop.Hold" (fields id 490))
+    let pay := fun p delay n => send p delay "Second" "Checkout.Paid" (fields id n)
+    expect (← pay both.population 0 4900).isNone "used the other cart's amount"
+    let paid ← commit (pay both.population 1800000 490)
+    expect ((paid.population[0]!.lookup "Second").get!.state.tag == "Shipping") "deadline inclusive"
+    let first ← commit (send both.population 1800001 "Cart" "after" [])
+    fails "not permitted" (discard <| pay first.population 0 490)
+    let second ← commit (send first.population 0 "Second" "after" [])
+    let late ← commit (pay second.population 0 490)
+    expect (late.work == [("Second",⟨"Desk.Reconcile",fields id 490⟩)]) "wrong review request"
+    expect ((late.population[0]!.lookup "Cart").get!.state.tag == "Released") "wrong cart changed"
+
+private def pairedNumericTests (dir : System.FilePath) (prices : String) : IO Unit := do
+  let source ← read "advanced/paired-checkout"
+  let small := ((prices.replace "999.99" "0.03").replace "49.00" "0.03").replace "4.90" "0.02"
+  compareNumeric (← IO.ofExcept (Flow.reconstruct source [small]))
+  numericThresholds small
+  let capped := (source.replace "accept Cart.Shop.Hold"
+    "capacity Reservations 1 when Cart.Held | Second.Held\n  accept Cart.Shop.Hold").replace
+    "possible(Cart.Held and Second.Held)" "always(not (Cart.Held and Second.Held))"
+  compareNumeric (← IO.ofExcept (Flow.reconstruct capped [small]))
+  let pair ← Flow.analyze "examples/advanced" source
+  expect (pair.numeric.isSome && pair.graphs.head!.nodes.size == 61) "two wide checkout prices"
+  pairedPayments pair.model
+  pair.writeReviewed dir false
+  let view ← IO.FS.readFile (dir / "PairedCheckout-Flow.review.md")
+  expect (view.contains "Cart.Held(session = -1, amount = 1..99999), Second.Held(session = -2, amount = 1..99999)")
+    "each participant needs its own range in the review"
+  let path := dir / "Pair.lean"
+  IO.FS.writeFile path pair.certificate
+  kernelCheck path
+  IO.println "Paired amounts, shared and distinct keys, capacity and simultaneous expiry OK"
 
 private def numericFlowTests : IO Unit := IO.FS.withTempDir fun dir => do
   let refund ← read "refunds"
@@ -642,6 +711,7 @@ private def numericFlowTests : IO Unit := IO.FS.withTempDir fun dir => do
   let path := dir / "Checkout.lean"
   IO.FS.writeFile path checkout.certificate
   kernelCheck path
+  pairedNumericTests dir prices
   IO.println "Numeric intervals, matching payments, expiry and changed evidence OK"
 
 private def flowTests : IO Unit := do

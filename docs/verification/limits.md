@@ -36,6 +36,19 @@ After applying the [case cutoff](../semantics/cutoffs.md#how-many-cases-does-a-c
 
 The explicit search gives each accepted endpoint a budget of 2,048 distinct payloads per configuration. For keys, what matters is which values are equal. With no saved keys or fixed offers, five key fields have 52 possible equality patterns. Eight have 4,140 and exceed the budget. An unrestricted instant also exceeds the budget. An `offer` fixes a payload and narrows the claim.
 
+`check --json` identifies the exhausted resource under `diagnostics[].budget`. For example, a payment has a ticket key and an amount from 1 through 1,025. Before a ticket is open, one representative key covers every possible identity. After the process saves a ticket, a payment can carry that key or a different one. The search now needs 2,050 combinations. If the numeric search cannot handle the flow, replay the steps in `notes` to find where the extra combinations arose.
+
+```json
+{
+  "search": "explicit", "resource": "payloads",
+  "endpoint": "Left.S.Begin", "field": "amount",
+  "factors": {"amount": 1025, "key patterns": 2},
+  "count": 2050, "limit": 2048
+}
+```
+
+The diagnostic points to the `accept` line. The factors include fields up to the one that crossed the limit. A count of 2,001 configurations points to the `check` line for that population. This is the first configuration beyond the limit. The full graph may be larger.
+
 Suppose an order needs a quantity and a separate approval. The first can save any amount from 1 through 316 and finish. The second can accept one fixed offer and finish. Either can go first. There are 634 configurations, including the fresh case. Once the first participant finishes, the [successor check](../../Fox/Flow/Host.lean) rules out all 316 further inputs to it together, even while the second participant is still active. The host can still receive and refuse those inputs.
 
 The [graph checker](../../Fox/Flow/Graph.lean) compares destinations in traversal order when possible. If several inputs reach the same destination, it checks membership in both directions.
@@ -46,7 +59,15 @@ The [refund flow](../../examples/refunds.vow) accepts amounts from 1 to 50,000 c
 
 [Checkout](../../examples/advanced/checkout.vow) saves a price from 0.01 to 999.99. A later payment must match the saved price and session. The checker considers equal and unequal amounts within the same interval. Two different intervals can never match. The [certificate](certificates.md#flows-and-timers) checks every value in each interval and proves that each reported successor is possible for every saved amount in that interval.
 
-When the explicit search exceeds its payload, configuration or batch attempt budget, the numeric search can handle a single participant and one case after cutoff. It accepts open ports only. Each state and event may contain one key and one bounded number. Guards may compare a field with a constant or test fields for equality or inequality. Saved fields must be copies or constants. The search allows 128 distinct boundaries and keeps the graph limits above. Arithmetic updates, linked requests, offers, journal posts and undo still need the explicit search. An unsupported reduction leaves the result inconclusive.
+[Two carts](../../examples/advanced/paired-checkout.vow) can hold different prices, even when they share a session key. Each cart has 99,999 possible prices. The search keeps a separate price interval for each cart, tracks which keys match and keeps the timer order. It finds 61 configurations. A payment must match the cart it addresses. If both holds expire together, the host releases both before it accepts another payment.
+
+The checker tries numeric search when explicit search exceeds its payload, configuration or batch attempt budget. The [case cutoff](../semantics/cutoffs.md) must leave one case. That case can contain several participants and shared capacity limits.
+
+* Use `accept` for external inputs. Each state and event can have at most one key and one bounded number.
+* Compare fields with constants or test two fields for equality or inequality. Copy a value or store a constant in the next state. Each participant can have up to 128 distinct numeric boundaries.
+* The [clock plan](../semantics/time.md) can handle one timed participant or two whose timers can start only once. The numeric search cannot combine intervals with clock zones.
+
+Arithmetic updates, linked requests, fixed offers, journals and undo still need another search. If none can finish, `check --json` reports the exhausted budget and explains the restriction in `notes`. Replacing an accepted input with a fixed offer narrows the claim to that one payload.
 
 ## Check the memory and search budgets
 
@@ -62,3 +83,5 @@ A wide population can fit when few states are reachable. For example, a terminal
 | Independent [products of case sets](../semantics/independent.md#independent-cases) | 4,096 products. For \(k\) cases the predecessor calculation reserves \(k^2\) slots, up to 262,144. |
 
 Identical records in one clock row share the cost of a decision. A budget message means the search stopped before it could decide the assertion.
+
+For clock zones, `search` is `zones`. For example, if the full set of 513 independent cases is needed, `resource` is `predecessorSlots`, `count` is 263,169 and `limit` is 262,144. A fixed point search can also stop while checking batch safety or an assertion. In that case the diagnostic gives both bounds as `roundLimit` and `extraLimit`. The solver does not distinguish which one it reached. All these cases return exit code 3.

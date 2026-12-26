@@ -154,7 +154,7 @@ private def decisionLimit := 100000
 -- still gets its own guard, resets and destination order. checkRow
 -- independently recomputes moves at every position without this cache.
 private def expand (m : Model) (p : Population) (attempts seen : Nat) :
-    Check (Nat × Array Move) := do
+    SearchResult (Nat × Array Move) := do
   let mut count := attempts
   let mut cache : List (Case × List (Matrix × Batch)) := []
   let mut out := #[]
@@ -167,21 +167,23 @@ private def expand (m : Model) (p : Population) (attempts seen : Nat) :
       let events := entries m c
       count := count + events.length
       if count > decisionLimit then
-        throw s!"inconclusive: clock zone decision budget (limit {decisionLimit}), {seen} control states"
+        throw <| SearchError.exhausted s!"clock zone decision budget, {count} decisions (limit {decisionLimit}), {seen} control states"
+          {resource := .decisions, count, limit := decisionLimit}
       hits := events.filterMap fun (e,g) =>
         match decision m p i e with
         | .ok (some b) => some (g,b)
         | _ => none
       cache := (c,hits) :: cache
     if (out.size + hits.length) * p.size > candidateSlots then
-      throw s!"inconclusive: clock zone candidate populations exceed {candidateSlots} slots"
+      throw <| SearchError.exhausted s!"clock zone candidate populations exceed {candidateSlots} slots"
+        {resource := .candidateSlots, count := (out.size + hits.length) * p.size, limit := candidateSlots}
     for (g,b) in hits do out := out.push (move m p i g b)
   return (count,out)
 
-def controls (m : Model) (count := 1) (plan : Plan := none) : Check (Array Control) := do
-  unless dense m do throw "inconclusive: clock zones require overlapping timers"
-  if count == 0 then throw "empty population"
-  populationLimit m count
+def searchControls (m : Model) (count : Nat) (plan : Plan) : SearchResult (Array Control) := do
+  unless dense m do throw {message := "inconclusive: clock zones require overlapping timers"}
+  if count == 0 then throw {message := "empty population"}
+  populationBudget m count
   let mut seen := #[flat (initial m count)]
   let mut index : Index := (∅ : Index).insert seen[0]! 0
   let mut all := #[]
@@ -190,7 +192,7 @@ def controls (m : Model) (count := 1) (plan : Plan := none) : Check (Array Contr
   -- queue separately and check closure before accepting a table.
   for _ in [:decisionLimit+2] do
     if all.size == seen.size then
-      unless valid m all count plan do throw "inconclusive: incomplete clock transitions"
+      unless valid m all count plan do throw {message := "inconclusive: incomplete clock transitions"}
       return all
     let p := seen[all.size]!
     let (used,next) ← expand m p attempts seen.size
@@ -201,13 +203,20 @@ def controls (m : Model) (count := 1) (plan : Plan := none) : Check (Array Contr
       let dest := reorder o t.target
       let j := index.getD dest seen.size
       if j == seen.size then
-        if seen.size > decisionLimit || (seen.size+1)*count > candidateSlots + count then
-          throw s!"inconclusive: clock zone table budget (limit {decisionLimit} new states or {candidateSlots} new slots)"
+        if seen.size > decisionLimit then
+          throw <| SearchError.exhausted s!"clock zone table budget, {seen.size} new states (limit {decisionLimit})"
+            {resource := .controlStates, count := seen.size, limit := decisionLimit}
+        if seen.size * count > candidateSlots then
+          throw <| SearchError.exhausted s!"clock zone table budget, {seen.size * count} new slots (limit {candidateSlots})"
+            {resource := .controlSlots, count := seen.size * count, limit := candidateSlots}
         index := index.insert dest j
         seen := seen.push dest
       edges := Edge.mk t.index j t.guard t.retain o :: edges
     all := all.push ⟨p,p.map (timers m),edges.reverse.eraseDups⟩
-  throw s!"inconclusive: clock zone decision budget (limit {decisionLimit})"
+  throw {message := s!"inconclusive: clock zone decision budget (limit {decisionLimit})"}
+
+def controls (m : Model) (count := 1) (plan : Plan := none) : Check (Array Control) :=
+  (searchControls m count plan).mapError (·.message)
 
 -- At zero delay the first overdue case owns the scheduler. Otherwise
 -- every case must be ready before a single case can advance.
