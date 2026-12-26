@@ -1,22 +1,14 @@
-{% extends "main.html" %}
-{% block container %}
 <div class="md-content home" data-md-component="content">
   <section class="intro md-typeset">
     <div>
       <h1>Check your<br>business rules</h1>
-      <p>{{ page.meta.description }}</p>
+      <p>{{description}}</p>
       <div class="actions">
-        <a class="md-button md-button--primary" href="{{ 'get-started/' | url }}">Get started</a>
-        <a class="guide" href="{{ 'playground/' | url }}">Open playground <span class="md-icon">{% include ".icons/octicons/arrow-right-16.svg" %}</span></a>
+        <a class="md-button md-button--primary" href="/get-started/">Get started</a>
+        <a class="guide" href="/playground/">Open playground <span class="md-icon">{{{icon "arrow-right"}}}</span></a>
       </div>
     </div>
-    <img class="illustration" src="{{ 'assets/leap.svg' | url }}" width="620" height="420" alt="">
+    <img class="illustration" src="/assets/leap.svg" width="620" height="420" alt="">
   </section>
-  <article class="refund-example md-typeset">{{ page.content }}</article>
+  <article class="refund-example md-typeset">{{{content}}}</article>
 </div>
-<script>
-  if (location.hash && !document.getElementById(location.hash.slice(1))) {
-    location.replace("{{ 'get-started/' | url }}" + location.hash);
-  }
-</script>
-{% endblock %}

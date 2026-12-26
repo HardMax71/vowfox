@@ -67,34 +67,6 @@ body[data-md-color-scheme=slate] {
   --warning: #ffd18a;
 }
 
-body[data-md-color-scheme][data-md-color-primary][data-md-color-accent] {
-  --md-default-fg-color: var(--ink);
-  --md-default-fg-color--light: var(--muted);
-  --md-default-fg-color--lightest: var(--line);
-  --md-default-bg-color: var(--canvas);
-  --md-typeset-color: var(--ink);
-  --md-typeset-a-color: var(--link);
-  --md-accent-fg-color: var(--link);
-  --md-code-fg-color: var(--ink);
-  --md-code-bg-color: var(--subtle);
-  --md-code-hl-keyword-color: var(--link);
-  --md-code-hl-function-color: var(--syntax);
-  --md-code-hl-special-color: var(--danger);
-  --md-code-hl-number-color: var(--success);
-  --md-code-hl-constant-color: var(--syntax);
-  --md-code-hl-generic-color: var(--muted);
-  --md-code-hl-operator-color: var(--link);
-  --md-code-hl-punctuation-color: var(--muted);
-  --md-code-hl-name-color: var(--ink);
-  --md-code-hl-variable-color: var(--syntax);
-  --md-code-hl-string-color: var(--success);
-  --md-code-hl-comment-color: var(--muted);
-  --md-footer-bg-color: var(--subtle);
-  --md-footer-bg-color--dark: var(--subtle);
-  --md-footer-fg-color: var(--ink);
-  --md-footer-fg-color--light: var(--muted);
-  --md-footer-fg-color--lighter: var(--muted);
-}
 
 :is(.wa-light, .wa-dark) {
   --wa-font-family-body: var(--sans);
@@ -152,15 +124,15 @@ body, .md-typeset { font: var(--regular) var(--body)/var(--reading) var(--sans) 
 .md-typeset h2 { font-size: var(--section) }
 .md-typeset h3 { font-size: var(--lead) }
 .md-typeset h4 { font-size: var(--body) }
-.md-typeset strong, .md-typeset table:not([class]) th, .md-nav__title, .md-nav__link--active { font-weight: var(--semibold) }
+.md-typeset strong, .md-typeset table:not([class]) th { font-weight: var(--semibold) }
 .md-typeset :is(code, kbd, pre), #result, .workbench :is(code, .cm-scroller) {
   font: var(--code);
   font-variant-ligatures: none;
 }
 .md-typeset :is(code, kbd) { border-radius: var(--radius-small) }
 .md-typeset pre > code { border-radius: var(--radius-panel); padding: var(--space-4) var(--space-8) var(--space-4) var(--space-4) }
-.md-typeset table:not([class]), .md-nav, .md-search__input, .md-search-result__teaser { font-size: var(--ui); line-height: var(--normal) }
-.md-typeset table:not([class]) { border-radius: var(--radius-panel); overflow: hidden }
+.md-typeset table:not([class]), .md-nav { font-size: var(--ui); line-height: var(--normal) }
+.md-typeset table:not([class]) { border-radius: var(--radius-panel) }
 .md-typeset table:not([class]) :is(th,td) { padding: var(--space-3) var(--space-4) }
 .md-typeset .katex:has(> math[display="block"]) {
   display: block;
@@ -169,8 +141,7 @@ body, .md-typeset { font: var(--regular) var(--body)/var(--reading) var(--sans) 
   margin-block: var(--space-3);
 }
 .md-typeset math[display="block"] { min-width: max-content; margin: 0 }
-.md-typeset small, .md-copyright, .md-footer__direction, wa-button small { font-size: var(--caption) }
-.md-footer__title { font-size: var(--body) }
+.md-typeset small, .md-copyright, wa-button small { font-size: var(--caption) }
 .md-typeset a:not([class]):hover { text-decoration: underline; text-underline-offset: .15em }
 .md-typeset .md-button {
   display: inline-flex;

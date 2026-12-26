@@ -1,5 +1,5 @@
 import "@awesome.me/webawesome/dist/components/details/details.js"
-import "./theme"
+import "./theme.ts"
 import "@awesome.me/webawesome/dist/components/select/select.js"
 import "@awesome.me/webawesome/dist/components/split-panel/split-panel.js"
 import "@awesome.me/webawesome/dist/components/tab-group/tab-group.js"

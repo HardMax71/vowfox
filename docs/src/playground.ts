@@ -1,20 +1,21 @@
-import { compile, renderReport, withRefundBug } from "./compiler"
-import { EditorView, leanState, showDiagnostic, sourceState } from "./editor"
+import { elements } from "./elements.ts"
+import { type Variant, compile, renderReport, withRefundBug } from "./compiler.ts"
+import { EditorView, leanState, showDiagnostic, sourceState } from "./editor.ts"
 
-const find = selector => document.querySelector(selector)
-const examples = JSON.parse(find("#examples").textContent)
-const selection = find("#example")
-const report = find("#result")
+const find = elements(document)
+const examples: { name: string, source: string }[] = JSON.parse(find("script", "#examples").textContent)
+const selection = find("wa-select", "#example")
+const report = find("pre", "#result")
 const tabs = find("wa-tab-group")
-const files = find("#file")
-const check = find("#check")
-const preview = find("#preview")
-const jump = find("#jump")
+const files = find("wa-select", "#file")
+const check = find("wa-button", "#check")
+const preview = find("wa-button", "#preview")
+const jump = find("wa-button", "#jump")
 // The panes use shadow slots, but both editors live in the document.
-const editor = new EditorView({ parent: find("#editor"), root: document })
-const lean = new EditorView({ parent: find("#lean"), root: document })
+const editor = new EditorView({ parent: find("div", "#editor"), root: document })
+const lean = new EditorView({ parent: find("div", "#lean"), root: document })
 const drafts = examples.map(item => item.source)
-let generated = {}
+let generated: Record<string, string> = {}
 let running = false
 let revision = 0
 
@@ -22,26 +23,26 @@ const narrow = matchMedia("(max-width: 48em)")
 function resize() { find("wa-split-panel").orientation = narrow.matches ? "vertical" : "horizontal" }
 resize()
 narrow.addEventListener("change", resize)
-if (/Mac|iPhone|iPad/.test(navigator.platform)) find("#check small").textContent = "Cmd + Enter"
+if (/Mac|iPhone|iPad/.test(navigator.platform)) find("small", "#check small").textContent = "Cmd + Enter"
 
-function status(text, variant = "neutral") {
-  find("#status").variant = variant
-  find("#status").textContent = text
+function status(text: string, variant: Variant = "neutral") {
+  find("wa-badge", "#status").variant = variant
+  find("wa-badge", "#status").textContent = text
 }
 
-function showFile(name) {
+function showFile(name: string) {
   const code = generated[name]
   if (typeof code !== "string") return
   lean.setState(leanState(code))
-  find("#copy-lean").value = code
+  find("wa-copy-button", "#copy-lean").value = code
 }
 
-function showResults(output, artifacts = {}) {
+function showResults(output: string, artifacts: Record<string, string> = {}) {
   renderReport(report, output)
   generated = artifacts
   const names = Object.keys(artifacts)
   const hasFiles = names.length > 0
-  find("wa-tab[panel=files]").disabled = !hasFiles
+  find("wa-tab", "[panel=files]").disabled = !hasFiles
   tabs.active = hasFiles ? "files" : "messages"
   files.replaceChildren(...names.map(name => {
     const option = document.createElement("wa-option")
@@ -56,28 +57,28 @@ function showResults(output, artifacts = {}) {
   showDiagnostic(editor, output, jump)
 }
 
-function changed(source) {
+function changed(source: string) {
   revision++
-  const item = examples[selection.value]
-  drafts[selection.value] = source
-  find("#copy-source").value = source
-  find("#filename").textContent = item.name + (source === item.source ? "" : " *")
+  const item = examples[Number(selection.value)]
+  drafts[Number(selection.value)] = source
+  find("wa-copy-button", "#copy-source").value = source
+  find("code", "#filename").textContent = item.name + (source === item.source ? "" : " *")
   status("Ready")
   showResults(source === item.source ? "Choose Check to test this example." : "Your changes haven't been checked yet.")
 }
 
 function openExample(reset = false) {
-  const index = selection.value
+  const index = Number(selection.value)
   const source = reset ? examples[index].source : drafts[index]
   editor.setState(sourceState(source, text => queueMicrotask(() => changed(text)), () => run("check")))
   changed(source)
 }
 
-async function run(action) {
+async function run(action: "check" | "preview") {
   if (running) return
   const button = action === "check" ? check : preview
   const submitted = revision
-  const { name } = examples[selection.value]
+  const { name } = examples[Number(selection.value)]
   const source = editor.state.doc.toString()
   running = check.disabled = preview.disabled = button.loading = true
   status(action === "check" ? "Checking" : "Preparing", "brand")
@@ -92,7 +93,7 @@ async function run(action) {
   }
 }
 
-function download(name, text) {
+function download(name: string, text: string) {
   const link = document.createElement("a")
   link.href = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }))
   link.download = name
@@ -102,11 +103,11 @@ function download(name, text) {
 
 check.onclick = () => run("check")
 preview.onclick = () => run("preview")
-find("#reset").onclick = () => openExample(true)
-find("#save-source").onclick = () => download(examples[selection.value].name, editor.state.doc.toString())
-find("#save-lean").onclick = () => download(files.value, generated[files.value])
+find("wa-button", "#reset").onclick = () => openExample(true)
+find("wa-button", "#save-source").onclick = () => download(examples[Number(selection.value)].name, editor.state.doc.toString())
+find("wa-button", "#save-lean").onclick = () => download(String(files.value), generated[String(files.value)])
 selection.addEventListener("change", () => openExample())
-files.addEventListener("change", () => showFile(files.value))
+files.addEventListener("change", () => showFile(String(files.value)))
 
 async function start() {
   await selection.updateComplete
