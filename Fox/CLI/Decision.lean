@@ -68,14 +68,41 @@ private def stateOf (m : Program) (types : Table Node) (keys : Keys) (tag : Stri
   unless (m.inv tag).holds (pair.1.assignment "state") do throw s!"state violates an invariant of {tag}"
   return pair
 
-def decide (r : Report) (raw : Json) : Check Json := do
+structure DecisionPolicy where
+  program : Program
+  root : Node
+  types : Table Node
+  machine : Runtime.Machine Record Record Record
+
+def prepareDecision (r : Report) : Check DecisionPolicy := do
   let m := r.program
   if journaled m then throw "unsupported journal decision without a receipt history, use replay"
-  let types := Scalar.literalTypes (← r.snapshot.surface)
+  let root ← r.snapshot.surface
+  return ⟨m,root,Scalar.literalTypes root,runtime m⟩
+
+private def explainTurn (policy : DecisionPolicy) (s e : Record) (age : Nat)
+    (answers : List Answer) : Check Json := do
+  let mut prior := s
+  let mut details := #[]
+  for a in answers, i in [:answers.length] do
+    let expired := i == 0 && Timed.due policy.machine.delay s age
+    let cause := if expired then {tag := "after"} else e
+    let reason ← if cause.tag == "undo" then
+        pure <| Json.mkObj [("kind",toJson "undo"),("state",toJson prior.tag),
+          ("event",toJson "undo"),("contracts",.arr #[])]
+      else Branch.explain policy.program policy.root prior cause a
+    let why := match i, policy.machine.delay s with
+      | 0, some d => reason.mergeObj (Json.mkObj [("ageMs",toJson age),("deadlineMs",toJson d)])
+      | _, _ => reason
+    details := details.push why
+    if let .commit next _ := a then prior := next
+  return .arr details
+
+def decide (policy : DecisionPolicy) (explain : Bool) (raw : Json) : Check Json := do
+  let ⟨m,_,types,machine⟩ := policy
   fieldsOnly raw ["state","fields","ageMs","event","stack"]
   let state ← readAs raw "state"
   let (s,seen) ← stateOf m types [] state (← fallback raw "fields" (Json.mkObj []))
-  let machine := runtime m
   let age ← if (m.timers.lookup state).isSome then readAs raw "ageMs" else fallback raw "ageMs" 0
   let mut keys := seen
   let mut stack := #[]
@@ -110,9 +137,11 @@ def decide (r : Report) (raw : Json) : Check Json := do
   let last := answers.back?.getD (Json.mkObj [("decision",toJson "idle")])
   let final := t.frame.current
   let elapsed := age - t.entered
-  return (last.mergeObj (← stored final)).mergeObj (Json.mkObj [
+  let result := (last.mergeObj (← stored final)).mergeObj (Json.mkObj [
     ("ageMs",toJson elapsed),("wakeInMs",toJson ((machine.delay final).map (fun d => d + 1 - elapsed))),
     ("stack",toJson (← t.frame.stack.mapM stored)),("answers",.arr answers),
     ("requests",toJson (← (t.answers.flatMap Result.work).mapM request))])
+  if explain then return result.setObjVal! "explanations" (← explainTurn policy s e age t.answers)
+  return result
 
 end Fox.CLI

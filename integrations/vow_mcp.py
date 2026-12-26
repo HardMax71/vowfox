@@ -76,9 +76,9 @@ def prove(files: dict[str, str], entry: str) -> Object:
 
 
 @server.tool()
-def decide(files: dict[str, str], entry: str, request: Object) -> Object:
-    """Evaluate one process turn. Return new state and requests without sending them."""
-    return run("decide", project(files, entry), "--input", "input.json",
+def decide(files: dict[str, str], entry: str, request: Object, explain: bool = False) -> Object:
+    """Simulate one process turn. Set explain to include the rules and contracts for each answer."""
+    return run("decide", *(["--explain"] if explain else []), project(files, entry), "--input", "input.json",
                projects={"project": files}, data={"input.json": json.dumps(request)})
 
 
@@ -90,9 +90,14 @@ def diff(before: dict[str, str], after: dict[str, str], entry: str) -> Object:
 
 
 @server.tool()
-def replay(files: dict[str, str], entry: str, mapping: Object, log: str) -> Object:
-    """Replay exact outcomes and requests. Supply the original JSON Lines text to preserve decimal scale."""
-    return run("replay", "--exact", project(files, entry), "map.json", "log.jsonl",
+def replay(files: dict[str, str], entry: str, mapping: Object, log: str,
+           coverage: bool = False) -> Object:
+    """Replay exact outcomes and requests. Keep the original JSON Lines text for decimals.
+
+    Set coverage to see missed branches per process or flow participant and blocked batches.
+    """
+    return run("replay", "--exact", *(["--coverage"] if coverage else []),
+               project(files, entry), "map.json", "log.jsonl",
                projects={"project": files}, data={"map.json": json.dumps(mapping),
                "log.jsonl": log})
 

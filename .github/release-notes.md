@@ -10,9 +10,11 @@
 
 ### What changed
 
-Compare a policy with its approved version using `vow diff`. If an edit lets a $50 refund through and changes the contract to match, both files can pass. The comparison shows the $50 input, both answers and the previous contract it breaks.
+[Two carts](https://github.com/HardMax71/vowfox/blob/@TAG@/examples/advanced/paired-checkout.vow) can each hold any of 99,999 prices. Vowfox now checks them together in 61 configurations. Lean verifies the payment rules and timer order, including simultaneous expiries. The [compiler guide](https://github.com/HardMax71/vowfox/blob/@TAG@/docs/verification/limits.md#what-if-a-price-has-99999-possible-values) explains when this reduction applies.
 
-Use `vow check --strict --json DIR` to check a project or `vow decide` to try an event. [Exact replay](https://github.com/HardMax71/vowfox/blob/@TAG@/docs/verification/replay.md#require-complete-observations) compares outcomes and ordered requests. It also handles linked flows, including two orders competing for one packing bench.
+Use `vow decide --explain` to find the rule and contracts behind each answer. Add `--batch` to try independent requests from a JSON Lines file. When a search stops at a limit, `vow check --json` reports which budget ran out.
+
+Use `vow replay --coverage` to see which branches a log exercised for each participant. Save a smaller failing case with [`--repro DIR`](https://github.com/HardMax71/vowfox/blob/@TAG@/docs/verification/replay.md#reproduce-a-disagreement). Review the files before sharing them. Even with `--redact`, the bundle keeps amounts, times and model text.
 
 Each archive includes a [Vowfox skill](https://github.com/HardMax71/vowfox/tree/@TAG@/skills/vowfox) and an optional [local MCP server](https://github.com/HardMax71/vowfox/blob/@TAG@/integrations/vow_mcp.py).
 
@@ -24,8 +26,8 @@ After downloading the archive, use the [GitHub CLI](https://cli.github.com/) to 
 gh release verify-asset @TAG@ vow-linux-x86_64.tar.gz -R HardMax71/vowfox &&
 tar xzf vow-linux-x86_64.tar.gz &&
 cd vow-linux-x86_64 &&
-./vow check --strict --json examples/dispatch &&
-./vow replay --exact examples/dispatch/flow.vow \
+./vow check --strict examples/advanced/paired-checkout.vow &&
+./vow replay --coverage --exact examples/dispatch/flow.vow \
   examples/replay/dispatch.json examples/replay/dispatch.jsonl
 ```
 

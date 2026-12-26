@@ -40,6 +40,17 @@ with subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=T
         mapping = json.loads(Path("examples/replay/limit.json").read_text())
         log = Path("examples/replay/limit.jsonl").read_text()
         assert call("replay", dict(base, mapping=mapping, log=log), 6)["matched"] == 3
+        explained = call("decide", dict(base, request={"state": "fresh", "event": event}, explain=True), 9)
+        assert explained["explanations"][0]["contracts"][0]["name"] == "AtLimitOrMore"
+        covered = call("replay", dict(base, mapping=mapping, log=log, coverage=True), 10)
+        assert covered["branchCoverage"]["covered"] == 2
+        flow = {p.name: p.read_text() for p in Path("examples/dispatch").glob("*.vow")}
+        args = dict(files=flow, entry="flow.vow", coverage=True,
+                    mapping=json.loads(Path("examples/replay/dispatch.json").read_text()),
+                    log=Path("examples/replay/dispatch.jsonl").read_text())
+        report = call("replay", args, 11)["branchCoverage"]
+        assert report["blocked"] == {"capacity": 1, "refusal": 1, "finished": 0}
+        assert report["participants"]["Pack"]["covered"] == 3
         assert call("prove", base, 7)["status"] == "proved"
         for name in ("../escape.vow", "/outside.vow", "--help", "data.lean"):
             bad = {"entry": name, "files": {name: source}}

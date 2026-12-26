@@ -90,25 +90,30 @@ structure Reach where
   paths : Array String
   deriving Inhabited
 
-private def explore (m : Model) (size : Nat) : Check Reach := do
-  if size == 0 then throw "empty population"
-  populationLimit m size
+private def explore (m : Model) (size : Nat) : SearchResult Reach := do
+  if size == 0 then throw {message := "empty population"}
+  populationBudget m size
   let mut nodes := #[initial m size]
   let mut paths := #["fresh"]
   let mut edges := #[]
   let mut count := 0
   while edges.size < nodes.size do
     let j := edges.size
-    let (attempts,results) ← (exploreRow m nodes[j]!).mapError fun msg => s!"{msg}\n  {paths[j]!}"
+    let (attempts,results) ← (exploreRow m nodes[j]!).mapError (·.note paths[j]!)
     count := count + attempts
-    if count > 100000 then throw s!"inconclusive: batch exploration budget, {count} attempts (limit 100000), {nodes.size} configurations\n  {paths[j]!}"
+    if count > 100000 then
+      throw <| SearchError.exhausted s!"batch exploration budget, {count} attempts (limit 100000), {nodes.size} configurations\n  {paths[j]!}"
+        {resource := .attempts, count, limit := 100000}
     let mut succ := []
     for (pop,label) in results do
       let dest := nodes.idxOf pop
       if dest == nodes.size then
-        if nodes.size ≥ 2000 then throw s!"inconclusive: reachable population budget, {nodes.size+1} configurations (limit 2000)\n  {paths[j]!} -> {label}"
+        if nodes.size ≥ 2000 then
+          throw <| SearchError.exhausted s!"reachable population budget, {nodes.size+1} configurations (limit 2000)\n  {paths[j]!} -> {label}"
+            {resource := .configurations, count := nodes.size+1, limit := 2000}
         if (nodes.size+1) * size > 128000 then
-          throw s!"inconclusive: reachable population budget, {nodes.size+1} configurations of {size} cases exceed 128000 slots"
+          throw <| SearchError.exhausted s!"reachable population budget, {nodes.size+1} configurations of {size} cases exceed 128000 slots"
+            {resource := .configurationSlots, count := (nodes.size+1)*size, limit := 128000}
         nodes := nodes.push pop
         paths := paths.push s!"{paths[j]!} -> {label}"
       unless succ.contains dest do succ := dest :: succ
@@ -366,7 +371,66 @@ private def bindFlow (doc : Node) (sources : Sources) : Check (Model × Claims) 
     return (k,← formula m k p.depth p)
   return (m,checks)
 
-private def discover (m : Model) (claims : Claims) (doc : Node) : Check Analysis := do
+-- Use the same eligibility check in search and in the explanation of
+-- an exhausted payload budget. The numeric plan can have further limits.
+private def numericBlocker (m : Model) (as : Claims) : Option String := Id.run do
+  if sizes as != [1] then return some "numeric partitioning requires one case after cutoff"
+  if !m.edits.isEmpty then return some "numeric partitioning excludes undo and journal edits"
+  if Zone.dense m then return some "numeric partitioning requires a finite clock plan without clock zones"
+  unless m.accepts.any (fun ep => (Host.schema m ep).any fun (_,d) =>
+      match d with | .number .. => true | _ => false) do
+    return some "numeric partitioning needs a bounded numeric input"
+  return none
+
+-- Report the stop recorded by the search. Recomputing the product from
+-- the initial case would miss live keys and could blame a closed port.
+private def budgetIssue? (m : Model) (claims : Claims) (doc : Node) (file source : String)
+    (err : SearchError) : Option Diagnostic.Issue := do
+  let b ← err.budget
+  let mut line := doc.line
+  let mut focus := ""
+  let mut fields := [("search",Lean.toJson b.search),("resource",Lean.toJson b.resource),
+                     ("count",Lean.toJson b.count),("limit",Lean.toJson b.limit)]
+  let mut notes := ((err.message.splitOn "\n").drop 1).map (·.trimAscii.toString)
+  if let some ep := b.endpoint then
+    focus := ep.1 ++ "." ++ ep.2
+    fields := ("endpoint",Lean.toJson focus) :: fields
+    if let some field := b.field then fields := ("field",Lean.toJson field) :: fields
+    if let some inlet := (doc.all "inlet").find? fun n =>
+        if n.has "endpoint" then
+          let a := n.one "endpoint"
+          n.has "accept" && (a.word 0,(a.one "port").text) == ep
+        else !n.has "request" && (n.word 1,n.word 3) == ep then
+      line := inlet.line
+    unless b.factors.isEmpty do
+      let factors := b.factors.map fun (name,n) => (name,Lean.toJson n)
+      fields := ("factors",Lean.Json.mkObj factors) :: fields
+      let terms := b.factors.map fun (name,n) => s!"{name} ({n})"
+      notes := ("combinations through this field: " ++ String.intercalate " × " terms) :: notes
+  else if let some width := err.width then
+    fields := ("slots",Lean.toJson width) :: fields
+    for n in doc.all "assertion", (k,_) in queries m claims do
+      let slots := if b.search == .zones && b.resource != .predecessorSlots then Zone.width m k else k
+      if slots == width then
+        line := n.line
+        focus := "check"
+        break
+  let title := (err.message.splitOn "\n").headD ""
+  let headline := "inconclusive[budget]: " ++ (title.dropPrefix "inconclusive: ").toString
+  return Diagnostic.render (Diagnostic.source file source) headline line focus "" notes
+    [("budget",Lean.Json.mkObj fields)]
+
+-- The fixed point solver returns none for either bound. Report both
+-- limits without inferring which one it reached.
+private def clockIssue (file source : String) (line slots controls : Nat)
+    (phase title : String) (notes : List String) : Diagnostic.Issue :=
+  let budget := Lean.Json.mkObj [("search",Lean.toJson "zones"),("resource",Lean.toJson phase),
+    ("slots",Lean.toJson slots),("controls",Lean.toJson controls),
+    ("roundLimit",Lean.toJson 64),("extraLimit",Lean.toJson 4096)]
+  Diagnostic.render (Diagnostic.source file source) ("inconclusive[budget]: " ++ title) line "" ""
+    (notes ++ ["limit of 64 rounds and 4096 additional zones or case combinations"]) [("budget",budget)]
+
+private def discover (m : Model) (claims : Claims) (doc : Node) : SearchResult Analysis := do
   let as := queries m claims
   -- A failed batch has its own witness. Its slots need not be the
   -- named cases from the assertion that requested this population.
@@ -375,48 +439,62 @@ private def discover (m : Model) (claims : Claims) (doc : Node) : Check Analysis
       if k == j && k < n then some (toString n) else none).eraseDups
     if ns.isEmpty then msg else
       msg ++ "\n  checking " ++ String.intercalate ", " ns ++ s!" cases with {k} representative slots"
-  match (sizes as).mapM (fun k => (explore m k).mapError (context k)) with
+  let atWidth := fun (k : Nat) (e : SearchError) => {e with width := some k, message := context k e.message}
+  match (sizes as).mapM (fun k => (explore m k).mapError (atWidth k)) with
   | .ok graphs => return ⟨m,graphs,claims,none,none⟩
-  | .error msg =>
-    let graphLimit := msg.startsWith "inconclusive: reachable population budget" ||
-      msg.startsWith "inconclusive: batch exploration budget"
-    if sizes as == [1] && m.roles.length == 1 && m.edits.isEmpty &&
-        (graphLimit || msg.startsWith "inconclusive: too many") &&
-        m.accepts.any (fun ep => (Host.schema m ep).any fun (_,d) =>
-          match d with | .number .. => true | _ => false) then
-      let plan ← Numeric.discover m
+  | .error err =>
+    let some budget := err.budget | throw err
+    let graphLimit := match budget.resource with
+      | .configurations | .configurationSlots | .attempts | .rowAttempts | .candidateSlots => true
+      | _ => false
+    let payload := budget.resource == .payloads || budget.resource == .fieldValues
+    let blocked := numericBlocker m as
+    if blocked.isNone && (graphLimit || payload) then
+      let plan ← (Numeric.discover m).mapError fun why =>
+        if why.startsWith "inconclusive: " then err.note (why.dropPrefix "inconclusive: ").toString
+        else {message := why}
       let graph : Reach := ⟨1,plan.nodes.map (·.sample),(plan.rows.map (·.edges)).toList,plan.nodes.map (·.path)⟩
       return ⟨m,[graph],claims,none,some plan⟩
-    if Zone.dense m && (graphLimit || msg.startsWith "inconclusive: timed flow sample budget") then
+    if Zone.dense m && (graphLimit || budget.resource == .horizonMs) then
       for k in sizes as do
         -- Independent products can need one predecessor per case, each
         -- containing a column for every case.
         if Zone.factored m k && k*k > 262144 then
-          throw s!"inconclusive: clock zone product budget, {k} cases require more than 262144 predecessor slots"
+          throw <| atWidth k <| SearchError.exhausted s!"clock zone product budget, {k} cases require {k*k} predecessor slots (limit 262144)"
+            {search := .zones, resource := .predecessorSlots, count := k*k, limit := 262144}
       let tables ← (Zone.widths m as).mapM fun width => do
         let plan := Zone.symmetry as width
-        let cs ← (Zone.controls m width plan).mapError (context width)
+        let cs ← (Zone.searchControls m width plan).mapError fun e =>
+          atWidth width {e with budget := e.budget.map fun b => {b with search := .zones}}
         let s := Zone.system m cs width
         let some safe := s.safe |
-          throw (context width s!"inconclusive: clock zone budget checking batch failures for population {width}")
+          throw <| atWidth width {message := s!"inconclusive: clock zone budget checking batch failures for population {width}",
+                                  safetyControls := some cs.size}
         unless safe do
           let showRecord := Zone.Trace.labels m doc
           if let some (reason,path) := Zone.Trace.fault s plan showRecord then
             let msg := context width s!"{reason} in population {width}"
-            throw (String.intercalate "\n  " (msg :: path.lines showRecord))
+            throw {message := String.intercalate "\n  " (msg :: path.lines showRecord)}
           let label := if plan.isSome then " (indices in a representative ordering)" else ""
           let msg := context width s!"{s.explain} in population {width}{label}"
-          throw (msg ++ "\n  no concrete failure trace within the diagnostic budget")
+          throw {message := msg ++ "\n  no concrete failure trace within the diagnostic budget"}
         return (width,cs)
       return ⟨m,[],claims,some tables,none⟩
-    throw msg
+    if payload || graphLimit then
+      if let some why := blocked then throw (err.note why)
+    throw err
+
+private def prepareGraphs (doc : Node) (sources : Table Snapshot) : Check (Model × Claims) := do
+  let trees ← sources.mapM fun (key,s) => do return (key,← s.trees)
+  bindFlow doc trees
+
+private def graphError (doc : Node) (msg : String) : String :=
+  let lines := (doc.all "inlet" ++ doc.all "assertion").map (fun n => toString n.line)
+  msg ++ "\n  flow " ++ doc.word 1 ++ ", input and assertion lines " ++ String.intercalate ", " lines
 
 def analyzeGraphs (doc : Node) (sources : Table Snapshot) : Check Analysis := do
-  let trees ← sources.mapM fun (key,s) => do return (key,← s.trees)
-  let (m,as) ← bindFlow doc trees
-  (discover m as doc).mapError fun msg =>
-    let lines := (doc.all "inlet" ++ doc.all "assertion").map (fun n => toString n.line)
-    msg ++ "\n  flow " ++ doc.word 1 ++ ", input and assertion lines " ++ String.intercalate ", " lines
+  let (m,as) ← prepareGraphs doc sources
+  (discover m as doc).mapError fun e => graphError doc e.message
 
 structure Verification extends Analysis where
   name : String
@@ -458,7 +536,18 @@ def analyzeFile (dir : System.FilePath) (source file : String)
       let saved := evidenceDir.map fun d => d / (name.replace "." "_" ++ ".lean")
       analyzeSnapshot (← loadSnapshot dir src) participant saved sink
     reports := (name,r) :: reports
-  let graphs ← IO.ofExcept (analyzeGraphs doc (reports.map fun (name,r) => (name,r.snapshot)))
+  let (m,as) ← IO.ofExcept (prepareGraphs doc (reports.map fun (name,r) => (name,r.snapshot)))
+  let graphs ← match discover m as doc with
+    | .ok g => pure g
+    | .error err => do
+      if !file.isEmpty then
+        if let some issue := budgetIssue? m as doc file source err then Diagnostic.fail sink issue
+        if let some controls := err.safetyControls then
+          let parts := err.message.splitOn "\n"
+          let title := ((parts.headD "").dropPrefix "inconclusive: ").toString
+          Diagnostic.fail sink <| clockIssue file source doc.line (err.width.getD 1) controls "batchSafety"
+            title ((parts.drop 1).map (·.trimAscii.toString))
+      throw <| IO.userError (graphError doc err.message)
   let symbolic := graphs.zones.map fun tables => tables.map fun (width,cs) =>
     Zone.system graphs.model cs width
   for n in doc.all "assertion", (size,claim) in graphs.checks do
@@ -467,8 +556,10 @@ def analyzeFile (dir : System.FilePath) (source file : String)
     if let some systems := symbolic then
       let some s := systems.find? (·.count == Zone.width graphs.model k) |
         throw <| IO.userError s!"inconclusive: missing clock controls for population {k}"
-      let some result := Zone.answer s k a |
-          throw <| IO.userError s!"inconclusive: line {n.line}: clock zone budget for {assertionText n} (64 rounds, 4096 additional zones or case combinations)"
+      let some result := Zone.answer s k a | do
+        let title := s!"clock zone budget for {assertionText n}"
+        if file.isEmpty then throw <| IO.userError s!"inconclusive: line {n.line}: {title} (64 rounds, 4096 additional zones or case combinations)"
+        Diagnostic.fail sink <| clockIssue file source n.line k s.cs.size "assertion" title notes
       if result then continue
       let plan := Zone.symmetry (queries graphs.model graphs.checks) k
       let path := if k > 64 || s.cs.size > 4096 then none
@@ -530,7 +621,7 @@ def modelData (m : Model) :=
 def reconstruct (source : String) (files : List String) : Check Analysis := do
   let doc ← Parser.parse source
   let (m,as) ← bindTrees (doc :: (← files.mapM Parser.parse))
-  discover m as doc
+  (discover m as doc).mapError (·.message)
 
 def Verification.files (v : Verification) :=
   (v.participants.flatMap fun (_,r) => r.snapshot.source :: r.snapshot.libraries).eraseDups

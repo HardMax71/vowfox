@@ -166,8 +166,11 @@ theorem stamped_age (m : Model) (c t : Case) (reset : List String) (d : Nat) :
       · obtain ⟨_,hc,active⟩ := info j h
         have tick : (Host.advance m c d)[j]!.2.age = c[j]!.2.age + d := by
           rw [entry _ _ _ _ hc]
-          simp only [Host.tick,period] at *
-          rw [if_pos active]
+          simp only [Host.tick]
+          split
+          · rfl
+          · rename_i off
+            exact (off active).elim
         simp only [keep,List.contains_iff_mem] at h
         simp only [List.getElem!_eq_getElem?_getD] at tick
         simp [h,tick,advance,age]

@@ -19,10 +19,10 @@ private def usage := "./vow parse FILE.vow ...
 ./vow prove [--allow-partial | --strict] [--verbose] [--out DIR] FILE.vow ...
 ./vow verify [--allow-partial | --strict] FILE.vow CERTIFICATE.lean
 ./vow migrate BEFORE.vow MAP.vow AFTER.vow
-./vow replay [--strict | --exact] [--out DIR] FILE.vow MAP.json LOG.jsonl
+./vow replay [--strict | --exact] [--coverage] [--out DIR | --repro DIR [--redact]] FILE.vow MAP.json LOG.jsonl
 ./vow generate [--allow-partial | --strict] --out DIR FILE.vow
 ./vow extract [--against FILE.vow] FILE.lean
-./vow decide FILE.vow --input REQUEST.json|-
+./vow decide [--explain] [--batch] FILE.vow --input REQUEST|-
 ./vow diff BEFORE.vow AFTER.vow
 
 Add --json for one JSON object per input file. Read a process or flow
@@ -124,8 +124,8 @@ private def help (mode : String) : String :=
   let synopsis := ((usage.splitOn "\n").find? (·.startsWith ("./vow " ++ mode ++ " "))).getD usage
   let detail := match mode with
     | "check" => "Directories include processes and flows recursively. Use --strict for complete coverage.\nExample: ./vow check --strict --json examples/dispatch"
-    | "replay" => "Use --strict to reject exclusions. --exact also requires a concrete outcome and requests on every event.\nExample: ./vow replay --exact examples/limit.vow examples/replay/limit.json examples/replay/limit.jsonl"
-    | "decide" => "Supply state, fields, event and ageMs for timed states. Use wake to poll a timer.\nExample: echo '{\"state\":\"Waiting\",\"ageMs\":300001,\"event\":\"AI.Answer\"}' | ./vow decide examples/handoff.vow --input -"
+    | "replay" => "Use --strict to reject exclusions. --exact also requires a concrete outcome and requests on every event. --coverage lists untested branches per process or flow participant.\n--repro writes failing cases, mapping and source to a new directory. --redact replaces log identifiers only.\nExample: ./vow replay --exact examples/limit.vow examples/replay/limit.json examples/replay/limit.jsonl"
+    | "decide" => "Supply state, fields, event and ageMs for timed states. Use wake to poll a timer. --explain identifies the rules and contracts for each answer. --batch reads independent JSON lines and returns one result per line.\nExample: echo '{\"state\":\"Waiting\",\"ageMs\":300001,\"event\":\"AI.Answer\"}' | ./vow decide examples/handoff.vow --input -"
     | "diff" => "Compare one-step decisions, contracts and deadlines. Exit 1 for a change, 3 if inconclusive. No certificate is generated."
     | "parse" => "Check syntax only. Use - for stdin."
     | "verify" => "Have Lean recheck saved evidence against the current files without Z3."
@@ -136,8 +136,7 @@ private def help (mode : String) : String :=
     | _ => ""
   synopsis ++ "\n" ++ detail ++ "\nAdd --json for structured results."
 
-private def emit (mode file : String) (json : Bool) (run : Diagnostic.Sink → IO CLI.Result) : IO UInt32 := do
-  let result ← capture file run
+private def printResult (mode file : String) (json : Bool) (result : CLI.Result) : IO UInt32 := do
   if json then
     IO.println (((result.json file).setObjVal! "command" (toJson mode)).compress)
   else
@@ -145,6 +144,45 @@ private def emit (mode file : String) (json : Bool) (run : Diagnostic.Sink → I
       if mode == "extract" then IO.print result.text else IO.println result.text
     unless result.stderr.isEmpty do Diagnostic.printError result.stderr
   return result.code
+
+private def emit (mode file : String) (json : Bool) (run : Diagnostic.Sink → IO CLI.Result) : IO UInt32 := do
+  printResult mode file json (← capture file run)
+
+private def decisions (file request : String) (batch explain json : Bool) : IO UInt32 := do
+  let print := printResult "decide" file (json || batch)
+  let prepared ← attempt file fun sink => do
+    let r ← checkedProcess file sink
+    requireCoverage sink (processInfo r) file r.coverageIssues false
+    IO.ofExcept (prepareDecision r)
+  match prepared with
+  | .error problem => print problem
+  | .ok policy =>
+    let evaluate := fun (src : IO String) => capture request fun sink => do
+      let data ← Diagnostic.withSource request "" (sink := sink) do
+        IO.ofExcept (Json.parse (← src) >>= CLI.decide policy explain)
+      return {text := data.compress,details := data}
+    unless batch do return ← print (← evaluate (inputText request))
+    let stream ← attempt request fun _ => do
+      if request == "-" then return ← IO.getStdin
+      return IO.FS.Stream.ofHandle (← IO.FS.Handle.mk request .read)
+    match stream with
+    | .error problem => print problem
+    | .ok input =>
+      let mut n := 0
+      let mut code : UInt32 := 0
+      repeat
+        match ← attempt request (fun _ => input.getLine) with
+        | .error problem => return max code (← print problem)
+        | .ok line =>
+          if line.isEmpty then break
+          n := n+1
+          let row ← evaluate (pure line)
+          let result := {row with details := row.details.setObjVal! "inputLine" (toJson n)}
+          code := max code (← print result)
+          (← IO.getStdout).flush
+      if n == 0 then
+        return ← print (← capture request fun _ => throw (IO.userError "empty decision batch"))
+      return code
 
 private def badArgs (json : Bool) (mode := "") : IO UInt32 := do
   let msg := help mode
@@ -190,14 +228,13 @@ private def execute (args : List String) (json : Bool) : IO UInt32 := do
               details := Json.mkObj [("beforeFile",toJson oldFile),("changes",.arr (changes.map (·.details))),
                 ("scope",toJson "typed steps"),("certified",toJson false)]}
   if mode == "decide" then
-    let [file,"--input",request] := rest | return ← usageError
-    if file == "-" && request == "-" then return ← usageError
-    return ← output file json fun sink => do
-      let r ← checkedProcess file sink
-      requireCoverage sink (processInfo r) file r.coverageIssues false
-      let data ← Diagnostic.withSource request "" (sink := sink) do
-        IO.ofExcept (Json.parse (← inputText request) >>= CLI.decide r)
-      return {text := data.compress,details := data}
+    let [file,"--input",request] := (rest.erase "--explain").erase "--batch" | return ← usageError
+    if (file == "-" && request == "-") || file.startsWith "--" || request.startsWith "--" then
+      return ← usageError
+    return ← decisions file request (rest.contains "--batch") (rest.contains "--explain") json
+  let coverage := rest.contains "--coverage"
+  if coverage && mode != "replay" then return ← usageError
+  let rest := rest.erase "--coverage"
   let strict := rest.contains "--strict"
   let exact := rest.contains "--exact"
   let partialOK := rest.contains "--allow-partial"
@@ -213,11 +250,18 @@ private def execute (args : List String) (json : Bool) : IO UInt32 := do
       Diagnostic.withSource file source (runFile mode file source none false strict partialOK sink (some cert)) sink
   let verbose := rest.contains "--verbose"
   if verbose && !["check","prove"].contains mode then return ← usageError
+  let redact := rest.contains "--redact"
+  let (repro,rest) := match rest.erase "--redact" with
+    | "--repro" :: dir :: files => (some ({dir := dir,redact} : Repro.Options),files)
+    | files => (none, files)
+  if (redact && repro.isNone) || (repro.isSome && mode != "replay") ||
+      repro.any (fun o => o.dir.toString.isEmpty || o.dir.toString.startsWith "--") then return ← usageError
   let (out, files) := match rest.erase "--verbose" with
     | "--out" :: dir :: files => (some (System.FilePath.mk dir), files)
     | files => (none, files)
   if files.any (·.startsWith "--") || out.any (·.toString.startsWith "--") then return ← usageError
   if mode == "replay" then
+    if repro.isSome && out.isSome then return ← usageError
     let [file,config,log] := files | return ← usageError
     return ← output file json fun sink => do
       let source ← readSource file
@@ -225,8 +269,8 @@ private def execute (args : List String) (json : Bool) : IO UInt32 := do
         if out.isSome then throw <| IO.userError "unsupported --out for linked flow replay"
         let v ← Diagnostic.withSource file source (sink := sink) do
           Flow.analyzeFile ((System.FilePath.mk file).parent.getD ".") source file (sink := sink)
-        return ← FlowReplay.replay v config log exact sink
-      return replayResult (← Recorded.compareLog file config log out strict exact sink (some source))
+        return ← FlowReplay.replay v config log exact coverage sink repro
+      return replayResult (← Recorded.compareLog file config log out strict exact sink (some source) coverage repro)
   if !["parse","check","prove","generate"].contains mode || files.isEmpty ||
       (mode == "parse" && out.isSome) || (mode == "generate" && (out.isNone || files.length != 1)) ||
       files.count "-" > 1 || (files.contains "-" && !["parse","check"].contains mode) then

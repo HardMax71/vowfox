@@ -47,22 +47,35 @@ theorem tuples_iff {fixed live prior ds p} :
       · rintro ⟨_,⟨_,⟨i,hi,rfl⟩,ys,mem,rfl⟩,ok⟩
         exact ⟨lo+i,by omega,ys,mem,ok⟩
 
+-- The host refuses every ordinary input to a finished participant.
+-- Prove those refusals once, without expanding the payloads in each row.
+def Active (m : Model) (p : Population) (a : Attempt) : Prop :=
+  Permitted m p a ∧ ¬closedPort m a.sampled (a.input.1,a.input.2.tag)
+
+def ports (m : Model) (c : Case) := m.accepts.filter fun ep => !closedPort m c ep
+
 def choices (m : Model) (c : Case) (a : Attempt) :=
   oneOf (Clock.offsets (clockPlan m c) (deadlines m c)) fun d =>
     let t := advance m c d
     match firstDue m t with
     | some name => a = ⟨0,t,(name,⟨"after",[]⟩)⟩
-    | none => oneOf m.accepts fun ep =>
+    | none => oneOf (ports m c) fun ep =>
       tuples (fixedKeys m) (liveKeys c) [] (schema m ep) fun row =>
         a = ⟨0,t,message m ep row⟩
 
 theorem choices_iff {m c a} (clear : lock m #[c] = none) (only : offered m c = []) :
-    choices m c a ↔ Permitted m #[c] a := by
+    choices m c a ↔ Active m #[c] a := by
   have incoming (e : Delivery) :
-      (oneOf m.accepts fun ep => tuples (fixedKeys m) (liveKeys c) [] (schema m ep)
-        fun row => e = message m ep row) ↔ Incoming m c e := by
-    simp only [oneOf_iff,tuples_iff,Payload.represented,Incoming,only,List.not_mem_nil,false_or]
-    grind
+      (oneOf (ports m c) fun ep => tuples (fixedKeys m) (liveKeys c) [] (schema m ep)
+        fun row => e = message m ep row) ↔
+      Incoming m c e ∧ ¬closedPort m c (e.1,e.2.tag) := by
+    simp only [oneOf_iff,tuples_iff,Payload.represented,Incoming,only,List.not_mem_nil,false_or,
+      ports,List.mem_filter,Bool.not_eq_true,Bool.not_eq_true']
+    constructor
+    · rintro ⟨ep,⟨mem,h⟩,_,⟨raw,hv,rfl⟩,rfl⟩
+      exact ⟨⟨ep,mem,raw,hv,rfl⟩,h⟩
+    · rintro ⟨⟨ep,mem,raw,hv,rfl⟩,h⟩
+      exact ⟨ep,⟨mem,h⟩,_,⟨raw,hv,rfl⟩,rfl⟩
   unfold choices
   rw [oneOf_iff]
   constructor
@@ -72,18 +85,21 @@ theorem choices_iff {m c a} (clear : lock m #[c] = none) (only : offered m c = [
     split at h
     · rename_i name due
       subst a
-      simp only [Permitted,clear,show #[c][0]! = c by rfl]
-      exact ⟨Nat.zero_lt_succ _,d,eq,by rw [due]⟩
+      simp only [Active,Permitted,clear,show #[c][0]! = c by rfl]
+      exact ⟨⟨Nat.zero_lt_succ _,d,eq,by rw [due]⟩,by simp [closedPort]⟩
     · rename_i due
       simp only [oneOf_iff,tuples_iff,Payload.represented] at h
       obtain ⟨ep,mem,_,⟨raw,hv,rfl⟩,rfl⟩ := h
-      simp only [Permitted,clear,show #[c][0]! = c by rfl]
-      refine ⟨Nat.zero_lt_succ _,d,eq,?_⟩
-      rw [due]
-      exact .inr ⟨ep,mem,raw,hv,rfl⟩
+      obtain ⟨mem,opened⟩ := List.mem_filter.mp mem
+      simp only [Active,Permitted,clear,show #[c][0]! = c by rfl]
+      refine ⟨⟨Nat.zero_lt_succ _,d,eq,?_⟩,?_⟩
+      · rw [due]
+        exact .inr ⟨ep,mem,raw,hv,rfl⟩
+      · rw [← eq,closedPort_delay]
+        simpa [message] using opened
   · obtain ⟨i,t,e⟩ := a
-    simp only [Permitted,clear]
-    rintro ⟨hi,d,ht,he⟩
+    simp only [Active,Permitted,clear]
+    rintro ⟨⟨hi,d,ht,he⟩,opened⟩
     have : i = 0 := by simpa using hi
     subst i
     change atDelay m c d = t at ht
@@ -103,7 +119,23 @@ theorem choices_iff {m c a} (clear : lock m #[c] = none) (only : offered m c = [
       change firstDue m (advance m c r) = _ at due
       rw [due]
       simp only [Host.Attempt.mk.injEq,show atDelay m c d = advance m c r by rfl,true_and]
-      exact (incoming _).mpr he
+      rw [closedPort_delay] at opened
+      exact (incoming _).mpr ⟨he,opened⟩
+
+-- With several timers, the first expiry can leave another overdue.
+-- No delay or external input is permitted until all of them have run.
+theorem forced_iff {m c a name} (locked : lock m #[c] = some 0)
+    (first : firstDue m c = some name) :
+    Active m #[c] a ↔ a = ⟨0,c,(name,⟨"after",[]⟩)⟩ := by
+  have eq : Permitted m #[c] a ↔ a = ⟨0,c,(name,⟨"after",[]⟩)⟩ := by
+    obtain ⟨i,t,e⟩ := a
+    simp [Permitted,locked,Attempt.mk.injEq]
+    intro hi
+    subst i
+    simp [first]
+  rw [Active,eq,and_iff_left_of_imp]
+  rintro rfl
+  simp [closedPort]
 
 def run (m : Model) (p : Population) (a : Attempt) :=
   (batch m p a.index a.sampled a.input).map (Option.map Batch.population)
@@ -116,6 +148,19 @@ structure Row (m : Model) (R : Nat → Population → Prop) (p : Population) (js
   realize : ∀ j ∈ js, ∃ a, Permitted m p a ∧ ∃ q, R j q ∧ run m p a = .ok (some q)
 
 variable {m : Model} {p q : Population} {js : List Nat} {R : Nat → Population → Prop}
+
+theorem Row.ofActive
+    (cover : ∀ a, Active m p a → Covered R js (run m p a))
+    (realize : ∀ j ∈ js, ∃ a, Active m p a ∧ ∃ q, R j q ∧ run m p a = .ok (some q)) :
+    Row m R p js := by
+  constructor
+  · intro a ha
+    by_cases h : closedPort m a.sampled (a.input.1,a.input.2.tag)
+    · exact .inl (by simp [run,batch,h,Except.map])
+    exact cover a ⟨ha,h⟩
+  · intro j hj
+    obtain ⟨a,ha,rest⟩ := realize j hj
+    exact ⟨a,ha.1,rest⟩
 
 theorem run_step : Step m p q ↔ ∃ a, Permitted m p a ∧ run m p a = .ok (some q) := by
   apply exists_congr
@@ -168,23 +213,42 @@ theorem Certificate.total (h : Certificate m ns g R) (p) (hp : Host.Reachable m 
     obtain ⟨j,_,hj⟩ := (h.rows hi).project step
     exact ⟨j,hj⟩
 
-theorem sameView (m : Model) (name tag : String) (fs gs : Values) (b : Bool) (a : Observation) :
-    reads m #[[(name,{state := ⟨tag,fs⟩})]] b a =
-    reads m #[[(name,{state := ⟨tag,gs⟩})]] b a := by
+-- The flow language observes participant tags and deadlock. Amounts,
+-- keys and clocks affect the step relation, checked separately by Row.
+def tags (c : Case) := c.map fun (name,s) => (name,s.state.tag)
+
+private theorem finished_tags (m : Model) (c : Case) :
+    m.finished c = (tags c).all (fun (a,t) => (m.roles.lookup a).get!.finish.contains t) := by
+  simp [Model.finished,tags,Function.comp_def]
+
+private theorem lookup_tags (c : Case) (a : String) :
+    (c.lookup a).get!.state.tag = ((tags c).lookup a).getD (default : Slot).state.tag := by
+  induction c with
+  | nil => rfl
+  | cons p xs ih =>
+    obtain ⟨name,s⟩ := p
+    simp only [tags,List.map_cons,List.lookup_cons] at ih ⊢
+    split <;> first | rfl | exact ih
+
+theorem sameView (m : Model) (c d : Case) (eq : tags c = tags d) (b : Bool) (a : Observation) :
+    reads m #[c] b a = reads m #[d] b a := by
+  have done : m.finished c = m.finished d := by rw [finished_tags,finished_tags m d,eq]
   cases a with
-  | deadlock => simp [reads,Model.finished]
+  | deadlock => simp [reads,done]
   | finished idx =>
     cases idx with
-    | none => simp [reads,Model.finished]
+    | none => simp [reads,done]
     | some k =>
-      cases k <;> first | rfl | skip
+      change m.finished #[c][k-1]! = m.finished #[d][k-1]!
+      cases k <;> try exact done
       rename_i k
-      cases k <;> rfl
+      cases k <;> first | exact done | rfl
   | state k role tag =>
-    cases k <;> try rename_i k
-    all_goals try cases k
-    all_goals simp [reads,List.lookup] <;> split <;> rfl
-
+    have same : (c.lookup role).get!.state.tag = (d.lookup role).get!.state.tag := by
+      rw [lookup_tags,lookup_tags d,eq]
+    cases k with
+    | zero => simp [reads,same]
+    | succ k => cases k <;> simp [reads,same]
 
 -- Take the decision out of the cascade before reducing the remaining
 -- closed control structure. The work list still passes through batch.

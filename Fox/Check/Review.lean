@@ -62,13 +62,16 @@ def stage (unit : Node) (r : Route) (b : Rule) (index : Nat) : String × Nat := 
     return ("else",b.line)
   return ("handler",b.line)
 
+def contractLine (m : Program) (name : String) : Option Nat :=
+  let decl := m.annotations.find? fun a =>
+    if name == "fallback" then a.kind == "completeness"
+    else a.kind == "contract" && a.word 1 == name
+  decl.map Node.line
+
 private def claimName (m : Program) (c : Claim) : String :=
-  let loc := m.annotations.find? fun a =>
-    if c.label == "fallback" then a.kind == "completeness"
-    else a.kind == "contract" && a.word 1 == c.label
   let name := if c.label == "fallback" then "contract fallback" else c.label
   let note := if c.exact then "" else " (partial)"
-  let line := (loc.map fun a => s!" L{a.line}").getD ""
+  let line := ((contractLine m c.label).map fun n => s!" L{n}").getD ""
   name ++ note ++ line
 
 def protection (cs : List Claim) :=

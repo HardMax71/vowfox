@@ -69,7 +69,7 @@ An attempt starts with one send and a fresh combination of key values. A matchin
 
 A customer asks the shop to stop a paid order. The warehouse can refuse the first attempt and the shop can try again. A delayed answer to the first request must leave the second open. If the warehouse stays silent for five minutes, the shop asks a person to investigate.
 
-In [Fulfillment](../../examples/replay/fulfillment.vow), the warehouse request stays open through `Cancelling` and `Review`. Entering `Review` starts a second exchange with the help desk. Both exchanges use the same order and attempt number. If the warehouse answers during review, the process must send `Desk.Close` for that review. A person who confirms the stop completes the review directly. [Replay the eight sample orders](../verification/recorded-cases.md#replay-a-cancellation) to see which replies lead to refunds.
+In [Fulfillment](../../examples/replay/fulfillment.vow), the warehouse request stays open through `Cancelling` and `Review`. Entering `Review` starts a second exchange with the help desk. Both exchanges use the same order and attempt number. If the warehouse answers during review, the process must send `Desk.Close` for that review. A person who confirms the stop completes the review directly. [Replay the sample orders](../verification/recorded-cases.md#replay-a-cancellation) to see which replies lead to refunds.
 
 ## Will the work finish?
 

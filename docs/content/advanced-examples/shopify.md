@@ -23,4 +23,4 @@ The shop allows two attempts. If the warehouse declines the first one, the shop 
 
 In [sample order D](../../../docs/verification/recorded-cases.md#replay-a-cancellation), the stop confirmation arrives just after the deadline. The desk opens an investigation first. The confirmation then closes the investigation and requests a refund. The shop refuses a later confirmation from the reviewer.
 
-Vowfox checks that the process requests at most one shipment, two stops and one refund per order. The host must deliver the timer. The example assumes one parcel per order and trusts the warehouse or reviewer to confirm where it is. The [eight sample orders](../../../examples/replay/fulfillment.jsonl) cover both outcomes, including a parcel that shipped before the stop took effect.
+Vowfox checks that the process requests at most one shipment, two stops and one refund per order. The host must deliver the timer. The example assumes one parcel per order and trusts the warehouse or reviewer to confirm where it is. The [sample orders](../../../examples/replay/fulfillment.jsonl) cover both outcomes, including a parcel that shipped before the stop took effect.
