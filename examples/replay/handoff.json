@@ -1,0 +1,10 @@
+{
+  "ties": "ordered",
+  "missing": "error",
+  "events": [
+    {"label":"ask","port":"Desk.Ask","expect":"Waiting"},
+    {"label":"answer","port":"AI.Answer","expect":"recorded"},
+    {"label":"unsure","port":"AI.Unsure","expect":"Queued"},
+    {"label":"timer","port":"wake","expect":"recorded"}
+  ]
+}

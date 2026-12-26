@@ -51,6 +51,7 @@ pack "$name"
 mkdir "$stage/$name"
 cp "target/$name" "$stage/$name/vow"
 cp -R examples LICENSE lean-toolchain "$app/licenses" "$stage/$name/"
+.github/bundle-agents.sh "$stage/$name"
 tar -C "$stage" -czf "target/$name.tar.gz" "$name"
 (cd target && sha256sum "$name.tar.gz" > "$name.tar.gz.sha256")
 

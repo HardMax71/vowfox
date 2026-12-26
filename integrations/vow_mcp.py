@@ -1,0 +1,101 @@
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["mcp==2.4.1"]
+# ///
+"""Local stdio tools for a trusted Vowfox executable. No project filesystem access."""
+
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import signal
+import subprocess
+import tempfile
+from typing import Any
+
+from mcp.server import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
+
+server = MCPServer("Vowfox")
+binary = shutil.which(os.environ.get("VOW_BIN", "vow"))
+if not binary:
+    raise SystemExit("Set VOW_BIN to the Vowfox executable or add vow to PATH.")
+VOW = str(Path(binary).resolve())
+Object = dict[str, Any]
+
+
+def run(command: str, *args: str, projects: dict[str, dict[str, str]],
+        data: dict[str, str] | None = None) -> Object:
+    with tempfile.TemporaryDirectory(prefix="vow-") as directory:
+        root = Path(directory)
+        for folder, files in projects.items():
+            (root / folder).mkdir()
+            for name, source in files.items():
+                if not re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_.-]*\.vow", name):
+                    raise ToolError("Supply sibling .vow files using plain filenames.")
+                with (root / folder / name).open("x", encoding="utf-8") as f:
+                    f.write(source)
+        for name, content in (data or {}).items():
+            (root / name).write_text(content, encoding="utf-8")
+        with subprocess.Popen([VOW, command, "--json", *args], cwd=root,
+                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, start_new_session=True) as proc:
+            try:
+                output, _ = proc.communicate(timeout=90)
+            except subprocess.TimeoutExpired:
+                os.killpg(proc.pid, signal.SIGKILL)
+                proc.communicate()
+                raise ToolError("Vowfox exceeded 90 seconds. No result established.") from None
+        try:
+            result = json.loads(output)
+        except ValueError:
+            raise ToolError("Invalid response. Check VOW_BIN and the Vowfox version.") from None
+        if proc.returncode != result["exitCode"] or proc.returncode not in (0, 1, 3):
+            raise ToolError("Unexpected Vowfox response. Check the installed version.")
+        return result
+
+
+def project(files: dict[str, str], entry: str, folder: str = "project") -> str:
+    if entry not in files:
+        raise ToolError("Include the entry in files.")
+    return f"{folder}/{entry}"
+
+
+@server.tool()
+def check(files: dict[str, str], entry: str, strict: bool = True) -> Object:
+    """Check a Fox process or flow. Supply filename-to-source pairs including dependencies."""
+    return run("check", *(["--strict"] if strict else []), project(files, entry),
+               projects={"project": files})
+
+
+@server.tool()
+def prove(files: dict[str, str], entry: str) -> Object:
+    """Run Lean on a fully covered Fox process or flow. Return the result without saving files."""
+    return run("prove", project(files, entry), projects={"project": files})
+
+
+@server.tool()
+def decide(files: dict[str, str], entry: str, request: Object) -> Object:
+    """Evaluate one process turn. Return new state and requests without sending them."""
+    return run("decide", project(files, entry), "--input", "input.json",
+               projects={"project": files}, data={"input.json": json.dumps(request)})
+
+
+@server.tool()
+def diff(before: dict[str, str], after: dict[str, str], entry: str) -> Object:
+    """Compare process decisions and requirements in two projects with the same entry name."""
+    return run("diff", project(before, entry, "before"), project(after, entry, "after"),
+               projects={"before": before, "after": after})
+
+
+@server.tool()
+def replay(files: dict[str, str], entry: str, mapping: Object, log: str) -> Object:
+    """Replay exact outcomes and requests. Supply the original JSON Lines text to preserve decimal scale."""
+    return run("replay", "--exact", project(files, entry), "map.json", "log.jsonl",
+               projects={"project": files}, data={"map.json": json.dumps(mapping),
+               "log.jsonl": log})
+
+
+if __name__ == "__main__":
+    server.run(transport="stdio")

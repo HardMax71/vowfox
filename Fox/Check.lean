@@ -68,7 +68,7 @@ def validate (qs : Array Finding) : IO Unit := do
   if !failed.isEmpty then
     throw <| IO.userError (String.intercalate "\n" (failed.toList.map Finding.describe))
 
-private def analyzeWith (snapshot : Snapshot) (file : String) (saved : Option Ask) : IO Report := do
+private def analyzeWith (snapshot : Snapshot) (file : String) (saved : Option Ask) (sink : Diagnostic.Sink) : IO Report := do
   let (unit,_) ← IO.ofExcept snapshot.resolve
   let m ← IO.ofExcept (compile unit)
   let p ← IO.ofExcept (plan m)
@@ -77,17 +77,21 @@ private def analyzeWith (snapshot : Snapshot) (file : String) (saved : Option As
   unless failures.isEmpty do
     if saved.isSome then throw <| IO.userError s!"saved evidence disagrees with {failures[0]!.query.label}"
     let display := Diagnostic.display m (← IO.ofExcept snapshot.surface)
-    let render := if file.isEmpty then Review.diagnose m unit
-                  else Diagnostic.finding display (Diagnostic.source file snapshot.source) m unit p
-    throw <| IO.userError (← Review.failures m failures render)
+    if file.isEmpty then
+      let errors ← Review.failures m failures (Review.diagnose m unit)
+      throw <| IO.userError (String.intercalate "\n\n" errors.toList)
+    let issue := Diagnostic.finding display (Diagnostic.source file snapshot.source) m unit p
+    Diagnostic.raiseMany sink (← Review.failures m failures issue)
   let (paths, checks) ← try checkPaths m p.exchanges (Review.historyContext m) (saved.getD solveHistory)
     catch e =>
       if file.isEmpty then throw e
-      throw <| IO.userError (Diagnostic.historyError (Diagnostic.source file snapshot.source) m e.toString)
+      Diagnostic.fail sink (Diagnostic.historyError (Diagnostic.source file snapshot.source) m e.toString)
   validate checks
-  let (examples,histories) ← IO.ofExcept <| (p.traces m).mapError fun msg =>
-    if file.isEmpty then Review.traceError snapshot m msg
-    else Diagnostic.traceError (Diagnostic.source file snapshot.source) m msg
+  let (examples,histories) ← match p.traces m with
+    | .ok pair => pure pair
+    | .error msg =>
+      if file.isEmpty then throw <| IO.userError (Review.traceError snapshot m msg)
+      else Diagnostic.fail sink (Diagnostic.traceError (Diagnostic.source file snapshot.source) m msg)
   let covers ← IO.ofExcept <| (Review.coverTraces m p.exchanges checks).mapError
     ("inconclusive: could not replay cover evidence, " ++ ·)
   let probes ← IO.mkRef #[]
@@ -99,10 +103,11 @@ private def analyzeWith (snapshot : Snapshot) (file : String) (saved : Option As
   let reachability ← Reachability.inspect m (ask := ask)
   return ⟨snapshot, m, localChecks ++ checks, paths, examples, p.duties, histories, gaps, covers, reachability, ← probes.get⟩
 
-def analyzeSnapshot (snapshot : Snapshot) (file := "") (certificate : Option System.FilePath := none) : IO Report :=
+def analyzeSnapshot (snapshot : Snapshot) (file := "") (certificate : Option System.FilePath := none)
+    (sink : Diagnostic.Sink := none) : IO Report :=
   match certificate with
-  | none => analyzeWith snapshot file none
-  | some path => Proof.replay path fun ask => analyzeWith snapshot file (some ask)
+  | none => analyzeWith snapshot file none sink
+  | some path => Proof.replay path fun ask => analyzeWith snapshot file (some ask) sink
 
 def Report.certificate (r : Report) (app : Option (String × String) := none) :=
   Proof.generate r.snapshot r.program r.findings app r.probes

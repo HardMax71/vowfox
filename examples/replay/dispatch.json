@@ -1,0 +1,6 @@
+{
+  "events": [
+    {"label":"buy","port":"Sale.Store.Purchase"},
+    {"label":"packed","port":"Pack.Warehouse.Packed"}
+  ]
+}

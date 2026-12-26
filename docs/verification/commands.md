@@ -20,9 +20,48 @@ Run these commands from the [release directory](../verification.md#install-vowfo
 | `prove` | Lean checked a certificate for the supplied files and the obligations derived from them. |
 | `verify` | Lean rechecked the saved evidence against the current files, including dependencies and companion libraries. This command runs without Z3. |
 | `replay` | The mapped outcomes and any recorded request lists agree on every included case. Check the warnings for missing data. |
+| `decide` | One event was evaluated against a supplied state. The answer can include a refusal. |
+| `diff` | The two checked processes agree within the comparison below. |
 | `migrate` | Two checked processes differ only by the specified state renames. |
 | `generate` | Vowfox recovered the rules from the generated library and Lean checked the library's decisions. |
 | `extract` | The library fits the supported format. Add `--against` to compare it with a particular source. |
+
+## Check a project
+
+```sh
+./vow check --strict --json examples/dispatch
+./vow check --strict --json - < examples/limit.vow
+```
+
+A directory check visits processes and flows in filename order, including nested directories. It skips hidden directories, `target`, `node_modules` and symlinks during discovery. It checks libraries through their importers. Run `migrate` separately for migration maps. Invalid files still get a diagnostic. For `parse -` and `check -`, keep dependencies in the working directory. Use [one JSON result per file](results.md#read-json-output) to handle mixed results.
+
+## Try one decision
+
+The [handoff](../../examples/handoff.vow) accepts an answer at exactly five minutes. Try one millisecond later.
+
+```sh
+echo '{"state":"Waiting","ageMs":300001,"event":"AI.Answer"}' |
+  ./vow decide --json examples/handoff.vow --input -
+```
+
+The timeout commits `Queued` and requests `Human.Assign`. Then the late answer receives `reject Closed`. The top-level `decision` describes the last answer. Read `answers` in order and `requests` for all work in the turn. No requests are sent.
+
+Start with `{"state":"fresh","event":{"port":"Desk.Request","fields":{"amount":5000}}}` for the [refund limit](../../examples/limit.vow). For later calls, carry over the returned `state`, `fields` and undo `stack`. Add elapsed milliseconds to `ageMs` for a timed state. `wakeInMs` gives the delay until expiry, or `null` for an untimed state. Use `"wake"` for a timer poll and `"undo"` for a reversible process. Decimal fields accept strings such as `"42.00"` and return strings to preserve scale.
+
+`decide` requires complete process coverage and checks the supplied state against its invariants. The caller owns persistence and delivery IDs. Use [replay](replay.md) to check a sequence, journal receipts or a linked flow.
+
+## Compare two policies
+
+Suppose an edit lets a $50 refund through and changes the contract to agree. Each file passes independently. Compare the proposal with the original.
+
+```sh
+sed 's/< 5000/<= 5000/g; s/>= 5000/> 5000/g' examples/limit.vow |
+  ./vow diff --json examples/limit.vow -
+```
+
+The command exits with 1 and reports `changed`. At 5,000 cents the old decision was `Review`, the new one is `Auto`, and the old `AtLimitOrMore` contract fails. A change can also remove exact coverage without altering any decision.
+
+Vowfox compares typed steps, ordered requests, undo eligibility and deadlines. It checks Z3's examples with the interpreter. It also flags edits to requirement declarations, even equivalent rewrites. A schema change stops the decision comparison. An `unchanged` result covers individual typed inputs, including states that might never be reached. Use `prove` for a Lean certificate and replay the approved histories separately.
 
 ## Choose what to save
 

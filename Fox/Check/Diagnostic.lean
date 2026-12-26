@@ -1,6 +1,38 @@
 import Fox.Check.Review
+import Lean.Data.Json
 
 namespace Fox.Diagnostic
+open Lean (Json toJson)
+
+-- Each command owns its collector. Nested checks report the originating
+-- file, including an imported flow participant. Text stays on the IO error.
+structure Issue where
+  text : String
+  data : Json
+
+abbrev Sink := Option (IO.Ref (Array Json))
+
+def raiseMany (sink : Sink) (xs : Array Issue) : IO α := do
+  if let some ref := sink then ref.modify (· ++ xs.map Issue.data)
+  throw <| IO.userError (String.intercalate "\n\n" (xs.toList.map Issue.text))
+
+def fail (sink : Sink) (x : Issue) : IO α := raiseMany sink #[x]
+
+def fieldsJson (r : Record) : Json :=
+  Json.mkObj (r.fields.map fun (name,value) => (name,toJson (value.val [])))
+
+def recordJson (r : Record) : Json :=
+  Json.mkObj [("tag",toJson r.tag),("fields",fieldsJson r)]
+
+def answerJson : Answer → Json
+  | .reject reason => Json.mkObj [("decision",toJson "reject"),("reason",toJson reason)]
+  | .commit state work => Json.mkObj [
+    ("decision",toJson "commit"),("state",recordJson state),("requests",toJson (work.map recordJson))]
+
+def inputJson (m : Program) (r : Route) (env : Assignment) : Json :=
+  let record (scope tag : String) (schema : Schema) :=
+    recordJson ((Record.mk tag (variables scope ((schema.lookup tag).getD []))).evaluate env)
+  Json.mkObj [("state",record "state" r.state m.states),("event",record "event" r.event m.events)]
 
 structure Source where
   file : String
@@ -12,8 +44,8 @@ def source (file text : String) : Source :=
 private def spaces (n : Nat) := String.ofList (List.replicate n ' ')
 
 -- Fox syntax uses ASCII. Expand tabs before computing the caret position.
-private def excerpt (src : Source) (line : Nat) (focus label : String) : String := Id.run do
-  let some raw := src.lines[line-1]? | return "  --> " ++ src.file
+private def excerpt (src : Source) (line : Nat) (focus label : String) : String × Nat × Nat := Id.run do
+  let some raw := src.lines[line-1]? | return ("  --> " ++ src.file,0,0)
   let safe := (raw.replace "\t" "    ").replace "\r" ""
   let text := (safe.map fun c => if c.toNat < 32 then ' ' else c).trimAsciiEnd.toString
   let code := text.trimAsciiStart.toString
@@ -25,12 +57,20 @@ private def excerpt (src : Source) (line : Nat) (focus label : String) : String 
   let number := spaces (gutter.length - (toString line).length) ++ toString line
   let carets := String.ofList (List.replicate width '^')
   let caption := if label.isEmpty then "" else " " ++ label
-  return s!"{gutter}--> {src.file}:{line}:{offset+1}\n{gutter} |\n{number} | {text}\n{gutter} | {spaces offset}{carets}{caption}"
+  return (s!"{gutter}--> {src.file}:{line}:{offset+1}\n{gutter} |\n{number} | {text}\n{gutter} | {spaces offset}{carets}{caption}",offset+1,width)
 
 def render (src : Source) (title : String) (line : Nat := 0) (focus label : String := "")
-    (notes : List String := []) : String :=
-  let loc := if line == 0 then "  --> " ++ src.file else excerpt src line focus label
-  String.intercalate "\n" (title :: loc :: notes.map ("   = " ++ ·))
+    (notes : List String := []) (extra : List (String × Json) := []) : Issue :=
+  let (loc,col,width) := if line == 0 then ("  --> " ++ src.file,0,0) else excerpt src line focus label
+  let text := String.intercalate "\n" (title :: loc :: notes.map ("   = " ++ ·))
+  let level := if title.startsWith "inconclusive[" then "inconclusive" else "error"
+  let parts := ((title.dropPrefix (level ++ "[")).toString.splitOn "]: ")
+  let data := Json.mkObj ([
+    ("severity",toJson level),("code",toJson (parts.headD "input")),
+    ("message",toJson (String.intercalate "]: " (parts.drop 1))),("file",toJson src.file),
+    ("line",if line > 0 then toJson line else .null),("column",if col > 0 then toJson col else .null),
+    ("width",if width > 0 then toJson width else .null),("notes",toJson notes)] ++ extra)
+  ⟨text,data⟩
 
 def quantity (n : Nat) (noun : String) := s!"{n} {noun}{if n == 1 then "" else "s"}"
 
@@ -50,8 +90,7 @@ private def unclosed (src : Source) : Option Parser.Token := do
   stack.head?
 
 -- Parser and type errors already carry a line. Keep any subsequent trace intact.
-def formatError (src : Source) (msg : String) : String := Id.run do
-  if msg.startsWith "error[" || msg.startsWith "inconclusive[" then return msg
+def problem (src : Source) (msg : String) : Issue := Id.run do
   let status := Review.failureStatus msg
   let lines := msg.splitOn "\n"
   let (line,title) := splitLine (((lines.headD "").dropPrefix "inconclusive: ").toString)
@@ -74,13 +113,21 @@ def formatError (src : Source) (msg : String) : String := Id.run do
           detail := key ++ "`" ++ token ++ "`"
           if key == "unexpected " || key == "invalid token " then kind := "syntax"
   let level := if status == "inconclusive" then "inconclusive" else "error"
-  let header := render src s!"{level}[{kind}]: {detail}" line focus
-  return String.intercalate "\n" (header :: lines.drop 1)
+  let issue := render src s!"{level}[{kind}]: {detail}" line focus
+  return { issue with text := String.intercalate "\n" (issue.text :: lines.drop 1)
+                      data := issue.data.setObjVal! "notes" (toJson (lines.drop 1)) }
 
-def withSource (file text : String) (action : IO α) : IO α := do
+def formatted (msg : String) := msg.startsWith "error[" || msg.startsWith "inconclusive["
+
+def formatError (src : Source) (msg : String) : String :=
+  if formatted msg then msg else (problem src msg).text
+
+def withSource (file text : String) (action : IO α) (sink : Sink := none) : IO α := do
   if file.isEmpty then return ← action
   try action
-  catch err => throw <| IO.userError (formatError (source file text) err.toString)
+  catch err =>
+    if formatted err.toString then throw err
+    fail sink (problem (source file text) err.toString)
 
 -- Keep redirected output and the playground free of terminal escapes.
 private def highlight (msg : String) : String :=
@@ -93,24 +140,27 @@ private def highlight (msg : String) : String :=
     else if trimmed.startsWith "= help:" then style "32" line
     else line
 
-def failure (file : String) (err : IO.Error) : IO UInt32 := do
-  let msg := formatError ⟨file, #[]⟩ err.toString
+def printError (msg : String) : IO Unit := do
   let color := (← (← IO.getStderr).isTty) && (← IO.getEnv "NO_COLOR").isNone &&
     (← IO.getEnv "TERM") != some "dumb"
   IO.eprintln (if color then highlight msg else msg)
+
+def failure (file : String) (err : IO.Error) : IO UInt32 := do
+  let msg := formatError ⟨file, #[]⟩ err.toString
+  printError msg
   return if msg.startsWith "inconclusive[" then 3 else 1
 
-def traceError (src : Source) (m : Program) (msg : String) : String := Id.run do
+def traceError (src : Source) (m : Program) (msg : String) : Issue := Id.run do
   let lines := msg.splitOn "\n"
   let (line,title) := splitLine (lines.headD "")
-  let some decl := m.annotations.reverse.find? (·.line ≤ line) | return formatError src msg
-  unless ["example","history"].contains decl.kind do return formatError src msg
+  let some decl := m.annotations.reverse.find? (·.line ≤ line) | return problem src msg
+  unless ["example","history"].contains decl.kind do return problem src msg
   let reason := if title == "example mismatch" then "the rule returned a different result" else title
   let notes := (lines.drop 1).map (fun s => (s.dropPrefix "  = ").toString)
   return render src s!"error[{decl.kind}]: {reason} in `{decl.word 1}`" line "" "" notes
 
-def historyError (src : Source) (m : Program) (msg : String) : String := Id.run do
-  if Review.failureStatus msg == "inconclusive" then return formatError src msg
+def historyError (src : Source) (m : Program) (msg : String) : Issue := Id.run do
+  if Review.failureStatus msg == "inconclusive" then return problem src msg
   let lines := msg.splitOn "\n"
   let title := lines.headD ""
   for decl in m.annotations do
@@ -126,8 +176,8 @@ def historyError (src : Source) (m : Program) (msg : String) : String := Id.run 
       else why
     let steps := (lines.drop 1).filter (·.startsWith "    ")
     let notes := steps.zipIdx.map fun (step,i) => s!"step {i+1}: {step.trimAscii}"
-    return render src s!"error[{decl.kind}]: {why}" decl.line name "" notes
-  return formatError src msg
+    return render src s!"error[{decl.kind}]: {why}" decl.line name "" notes [("trace",toJson steps)]
+  return problem src msg
 
 -- Solver assignments use minor units and ordinal tags. Present each
 -- field at its declared scale and use the label from its original type.
@@ -193,7 +243,7 @@ private def contractHelp (c : Claim) (b : Rule) (env : Assignment) : List String
   return []
 
 private def journalError (src : Source) (m : Program) (j : Journal.Spec)
-    (state mode : String) (env : Assignment) : String := Id.run do
+    (state mode : String) (env : Assignment) : Issue := Id.run do
   let decl := (m.annotations.find? (·.kind == "journal")).getD default
   let line := ((decl.find? mode).map Node.line).getD decl.line
   let value := fun k => (env.lookup k).getD 0
@@ -225,7 +275,7 @@ private def extensionHelp (p : Plan) (r : Route) (b : Rule) (kind name : String)
         return [s!"help: leaving `{r.state}` without a reply requires `{port}`"]
   return []
 
-def finding (format : Display) (src : Source) (m : Program) (unit : Node) (p : Plan) (f : Finding) : String := Id.run do
+def finding (format : Display) (src : Source) (m : Program) (unit : Node) (p : Plan) (f : Finding) : Issue := Id.run do
   let label := f.query.label
   let fallback := render src ("error[check]: " ++ f.describe)
   let some r := m.routes.find? (fun r => label.startsWith (r.title ++ " ")) | do
@@ -269,12 +319,19 @@ def finding (format : Display) (src : Source) (m : Program) (unit : Node) (p : P
     -- Multiple rules can share a source line. Only show an answer that actually fails.
     let some (bad,_) := enabled.find? (fun (b,_) =>
       b.line == num && !(c.met b.result).holds f.values) | return fallback
+    let actual := evaluateAnswer f.values bad.result
+    let wanted := if c.reason != "" then answerJson (.reject c.reason)
+      else if let (some fs,some ws) := (c.fields,c.work) then
+        answerJson (evaluateAnswer f.values (.commit ⟨c.target,fs⟩ ws))
+      else Json.mkObj [("constraint",toJson (expected format c f.values))]
     let loc := contractLine m name
     let title := if name == "fallback" then "rule violates the default refusal"
                  else s!"rule violates `{name}`"
     return render src ("error[contract]: " ++ title) line focus ""
       ([sample, "expected: " ++ expected format c f.values, "   found: " ++ showResult bad,
         s!"contract: {src.file}:{loc}"] ++ contractHelp c bad f.values ++ scope)
+      [("contract",toJson name),("contractLine",toJson loc),("input",inputJson m r f.values),
+       ("expected",wanted),("actual",answerJson actual)]
   if issue == "guard overlap" then
     let matchingRules := enabled.map fun (b,i) => s!"line {diagnosticLine unit r b i}: {showResult b}"
     return render src "error[guard]: more than one rule matches this input" line focus ""

@@ -447,16 +447,16 @@ def cutoffSummary (a : Assertion) (n k : Nat) : String :=
   s!"{n} cases checked with {count}{mapping}"
 
 def analyzeFile (dir : System.FilePath) (source file : String)
-    (evidenceDir : Option System.FilePath := none) : IO Verification := do
+    (evidenceDir : Option System.FilePath := none) (sink : Diagnostic.Sink := none) : IO Verification := do
   let doc ← IO.ofExcept (Parser.parse source)
   let names := (doc.all "participant").map fun n => (n.one "path").text
   let sources ← dependencies dir names
   let mut reports := []
   for (name,path,src) in sources do
     let participant := if file.isEmpty then "" else path.toString
-    let r ← Diagnostic.withSource participant src do
+    let r ← Diagnostic.withSource participant src (sink := sink) do
       let saved := evidenceDir.map fun d => d / (name.replace "." "_" ++ ".lean")
-      analyzeSnapshot (← loadSnapshot dir src) participant saved
+      analyzeSnapshot (← loadSnapshot dir src) participant saved sink
     reports := (name,r) :: reports
   let graphs ← IO.ofExcept (analyzeGraphs doc (reports.map fun (name,r) => (name,r.snapshot)))
   let symbolic := graphs.zones.map fun tables => tables.map fun (width,cs) =>
@@ -498,7 +498,9 @@ def analyzeFile (dir : System.FilePath) (source file : String)
     if n.fold (fun _ line children => line > n.line || children.any id) then
       notes := ("assertion: " ++ assertionText n) :: notes
     let title := s!"error[flow]: assertion failed for {Diagnostic.quantity size "case"}"
-    throw <| IO.userError (Diagnostic.render (Diagnostic.source file source) title n.line "" "" notes)
+    Diagnostic.fail sink (Diagnostic.render (Diagnostic.source file source) title n.line "" "" notes
+      [("cases",Lean.toJson size),("assertion",Lean.toJson (assertionText n)),
+       ("trace",Lean.toJson (notes.filter (·.startsWith "step ")))])
   let scope := (doc.all "inlet").map fun n => n.word 0 ++ " " ++ String.join (n.parts.toList.tail!.map Node.text)
   return ⟨graphs,doc.word 1,source,reports,scope⟩
 

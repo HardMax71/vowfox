@@ -99,12 +99,20 @@ A route can have an exact contract even when nothing leads into its stage. The [
 
 The search stops after 2,000 probes or when a [symbolic expression grows too large](progress.md#find-one-sequence-of-events). Disconnected stages can still be ruled out. When the search runs out of room or may need journal adjustments, unresolved cases get an inconclusive warning. These diagnostics leave the exit status of ordinary `check` unchanged. Add a [cover](../language/contracts.md#can-this-case-happen) and run `prove` to require a witness in the certificate.
 
+## Read JSON output
+
+Add `--json` to get one object per input on standard output, including failed checks. Each object has `command`, `file`, `status`, `exitCode` and `diagnostics`. A process check adds coverage counts, gaps, warnings, assumptions and timer durations. A failed strict coverage check puts that information under the diagnostic's `report`. Flow checks include the populations, explored graphs and participants.
+
+For the broken limit rule, a contract diagnostic identifies the rule and contract lines, the input, the expected answer and the actual answer. Positions start at 1. Numeric counterexamples use the model's storage units, including scaled integers for decimals and numeric identifiers for keys. For a flow assertion, inspect `cases` and `trace`.
+
+A successful draft check can still say `partial`. For a fully covered Lean proof require both `status` equal to `proved` and `certified` equal to `true`. For [policy comparisons](commands.md#compare-two-policies), distinguish `changed` from `failed`. Both exit with 1.
+
 ## Exit status
 
 | Exit status | Meaning |
 | --- | --- |
 | 0 | The selected command succeeded. |
-| 1 | The compiler rejected the input or found a failed obligation. |
+| 1 | The compiler rejected the input, found a failed obligation or detected a policy change. |
 | 2 | The command or its arguments were invalid. |
 | 3 | The question remains open. Check for unsupported features, exhausted search, solver failure or an unsuccessful proof. |
 

@@ -27,4 +27,8 @@ isolated "$tmp/full" prove --out proof examples/refund.vow
 test -s proof/Shop_Returns.lean
 # The full build can verify a compact certificate without any host tools.
 isolated "$tmp/full" verify examples/limit.vow compact/Shop_Limit.lean
-isolated ./vow replay --strict examples/replay/fulfillment.{vow,json,jsonl}
+test -s .agents/skills/vowfox/SKILL.md
+test -s integrations/vow_mcp.py
+isolated ./vow check --strict --json - < examples/limit.vow | grep -F '"status":"ok"'
+isolated ./vow replay --exact examples/replay/fulfillment.{vow,json,jsonl}
+isolated ./vow replay --exact examples/dispatch/flow.vow examples/replay/dispatch.{json,jsonl}
