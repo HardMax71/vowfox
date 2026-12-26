@@ -165,24 +165,26 @@ def plan (before mapping after : Node) : Check Layout := do
 def check (before mapping after : Node) : Check (Table String) := do
   return (← plan before mapping after).states
 
-def run (oldFile mapFile newFile : System.FilePath) : IO Unit := do
+def run (oldFile mapFile newFile : System.FilePath) (sink : Diagnostic.Sink := none) : IO String := do
   let load := fun (file : System.FilePath) => do
     let src ← readSource file
-    Diagnostic.withSource file.toString src do
+    Diagnostic.withSource file.toString src (sink := sink) do
       let s ← loadSnapshot (file.parent.getD ".") src
-      discard <| analyzeSnapshot s file.toString
+      discard <| analyzeSnapshot s file.toString (sink := sink)
       return (← IO.ofExcept s.surface,(← IO.ofExcept s.resolve).2)
   let before ← load oldFile
   let after ← load newFile
   let src ← readSource mapFile
-  let layout ← Diagnostic.withSource mapFile.toString src do
+  let layout ← Diagnostic.withSource mapFile.toString src (sink := sink) do
     let mapping ← IO.ofExcept (Parser.parse src)
     IO.ofExcept (ensure mapping (before.2 == after.2) "migration changes nominal type origins")
     IO.ofExcept (plan before.1 mapping after.1)
-  IO.println "Compatible state rename. Keep the case key, values, entry time, pending work and journal."
+  let mut result := "Compatible state rename. Keep the case key, values, entry time, pending work and journal."
   for (old,new) in layout.states do
-    if old != new then IO.println s!"  {old} -> {new} in current and saved states"
+    if old != new then result := result ++ s!"\n  {old} -> {new} in current and saved states"
     for (x,y) in (layout.fields.lookup old).getD [] do
-      if x != y then IO.println s!"  {old}.{x} -> {new}.{y} in current and saved states"
+      if x != y then result := result ++ s!"\n  {old}.{x} -> {new}.{y} in current and saved states"
+
+  return result
 
 end Fox.Migration

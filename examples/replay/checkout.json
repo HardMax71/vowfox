@@ -1,0 +1,7 @@
+{
+  "events": [
+    {"label":"hold","port":"Cart.Shop.Hold"},
+    {"label":"payment","port":"Cart.Checkout.Paid"},
+    {"label":"timeout","port":"Cart.wake"}
+  ]
+}

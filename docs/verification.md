@@ -6,20 +6,22 @@ If you already have `vow`, [check a refund claim](verification/commands.md), [re
 
 ## Install Vowfox
 
-The [Linux x86-64 release](https://github.com/HardMax71/vowfox/releases/latest) has two builds. The compact archive includes the examples, the Fox modules and Z3. It downloads about 65 MiB and unpacks about 220 MiB on first use. Checking a process or replaying a log needs no separate Lean installation.
+The [Linux x86-64 release](https://github.com/HardMax71/vowfox/releases/latest) has two builds. The compact archive includes the examples, the Fox modules and Z3. It downloads about 67 MiB and unpacks about 220 MiB on first use. Checking a process or replaying a log needs no separate Lean installation.
+
+On Linux ARM64 or Apple silicon, set `file` below to `vow-linux-arm64.tar.gz` or `vow-macos-arm64.tar.gz`. Install Z3 on your PATH. On macOS, Homebrew provides [Z3](https://formulae.brew.sh/formula/z3) and [Elan](https://formulae.brew.sh/formula/elan-init) with `brew install z3 elan-init`. Keep the extracted directory together and run its top-level `./vow`.
 
 Use a recent [GitHub CLI](https://cli.github.com/) to download a specific version. [Verify the release and the archive](https://cli.github.com/manual/gh_release_verify-asset) before extracting anything.
 
 ```sh
 set -e
 repo=HardMax71/vowfox
-tag=v0.0.4
+tag=v0.0.5
 file=vow-linux-x86_64.tar.gz
 gh release download "$tag" -R "$repo" -p "$file"
 gh release verify "$tag" -R "$repo"
 gh release verify-asset "$tag" "$file" -R "$repo"
 tar xzf "$file"
-cd vow-linux-x86_64
+cd "${file%.tar.gz}"
 ./vow --version
 ./vow check examples/limit.vow examples/handoff.vow
 ```
@@ -39,9 +41,29 @@ gh attestation verify "$file" -R "$repo" --deny-self-hosted-runners \
   --source-ref refs/heads/main --source-digest "$sha"
 ```
 
-The [release workflow](https://github.com/HardMax71/vowfox/blob/main/.github/workflows/ci.yml) compares the version in `lakefile.toml` with the latest release. When a new version is pending, the current `main` commit must pass both the compiler and documentation checks. Only the publishing job can write releases. It compares all six uploaded files with the build digests and verifies the signed release before marking it latest. When the [download instructions](https://github.com/HardMax71/vowfox/blob/main/.github/release-notes.md) change without a version bump, the job updates only the description of the matching latest release. The older `v0.0.1-alpha` predates these checks.
+The [release workflow](https://github.com/HardMax71/vowfox/blob/main/.github/workflows/ci.yml) compares the version in `lakefile.toml` with the latest release. When a new version is pending, the current `main` commit must pass both the compiler and documentation checks. Only the publishing job can write releases. It compares all ten uploaded files with the build digests and verifies the signed release before marking it latest. When the [download instructions](https://github.com/HardMax71/vowfox/blob/main/.github/release-notes.md) change without a version bump, the job updates only the description of the matching latest release. The older `v0.0.1-alpha` predates these checks.
 
-In v0.0.4, the [checkout flow](verification/flows.md#check-the-price-of-a-late-payment) covers 99,999 prices in five configurations. The [replay guide](verification/replay.md#replay-an-undo) shows how to check an undo or a corrected receipt against a recorded log. If you have certificates from an earlier version, use the matching compiler to verify them or run `prove` or `generate` again with the new compiler.
+In v0.0.5, you can [compare a proposed policy with the approved version](verification/commands.md#compare-two-policies) or [replay several orders sharing a packing bench](verification/replay.md#replay-a-linked-flow). If you have certificates from an earlier version, use the matching compiler to verify them or run `prove` or `generate` again with the new compiler.
+
+## Use a coding agent
+
+Each archive includes a [Vowfox skill](https://github.com/HardMax71/vowfox/tree/main/skills/vowfox) in `.agents/skills/vowfox`. Copy that directory into your project's `.agents/skills/` if your agent reads skills there. Give it the path to `vow`, the policy to preserve and a few independently approved cases. Ask it to run [exact replay](verification/replay.md#require-complete-observations) and show any policy changes before editing the expectations.
+
+Agents with shell access can use [JSON output](verification/results.md#read-json-output) directly. For a local MCP client, use [uv](https://docs.astral.sh/uv/) to run the bundled [stdio server](https://github.com/HardMax71/vowfox/blob/main/integrations/vow_mcp.py). Use absolute paths in your client's configuration. A typical entry looks like this.
+
+```json
+{
+  "mcpServers": {
+    "vowfox": {
+      "command": "uv",
+      "args": ["run", "--script", "/opt/vowfox/integrations/vow_mcp.py"],
+      "env": {"VOW_BIN": "/opt/vowfox/vow"}
+    }
+  }
+}
+```
+
+The first run downloads the Python dependencies. The five tools accept source text by filename. For example, call `check` with `entry` set to `limit.vow` and `files` mapping that name to the file contents. Include sibling dependencies. Each call runs in a fresh temporary directory with a 90-second limit. `check` defaults to strict coverage, `prove` discards its temporary certificate, `diff` takes separate before and after file sets, `decide` returns proposed work and `replay` requires exact observations. Pass the original JSON Lines text as `log` to preserve decimal places. Keep customer data out of prompts and use redacted cases.
 
 ## Build from source
 

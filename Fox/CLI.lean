@@ -2,46 +2,54 @@ import Fox.Check.Artifacts
 import Fox.Application.Flow
 import Fox.Flow.Review
 import Fox.Migration
-import Fox.Recorded
+import Fox.CLI.Diff
+import Fox.CLI.FlowReplay
 -- The certificates and generated libraries import these modules directly.
 import Fox.Application.Audit
 import Fox.ExtensionProof
 import Fox.Timed
 
-open Fox
+open Fox Fox.CLI
+open Lean (toJson Json)
 
 private def version := "Vowfox development"
 
 private def usage := "./vow parse FILE.vow ...
-./vow check [--strict] [--verbose] [--out DIR] FILE.vow ...
+./vow check [--strict] [--verbose] [--out DIR] FILE.vow|DIR|- ...
 ./vow prove [--allow-partial | --strict] [--verbose] [--out DIR] FILE.vow ...
 ./vow verify [--allow-partial | --strict] FILE.vow CERTIFICATE.lean
 ./vow migrate BEFORE.vow MAP.vow AFTER.vow
-./vow replay [--strict] [--out DIR] FILE.vow MAP.json LOG.jsonl
+./vow replay [--strict | --exact] [--out DIR] FILE.vow MAP.json LOG.jsonl
 ./vow generate [--allow-partial | --strict] --out DIR FILE.vow
 ./vow extract [--against FILE.vow] FILE.lean
+./vow decide FILE.vow --input REQUEST.json|-
+./vow diff BEFORE.vow AFTER.vow
+
+Add --json for one JSON object per input file. Read a process or flow
+from stdin with parse - or check -. Resolve imports in the current directory.
 
 check explores the written rules. prove also checks a Lean certificate.
 prove, generate and verify require complete coverage, including flow participants.
 Use --allow-partial to certify only the written requirements. verify rechecks
 saved evidence against current files without Z3. For check, --strict requires
-complete coverage. For replay, --strict rejects excluded cases."
+complete coverage. For replay, --strict rejects excluded cases.
+--exact also requires specific outcomes and explicit request lists."
 
-private def requireCoverage (file : String) (issues : List String) (allow : Bool) : IO Unit := do
+private def requireCoverage (sink : Diagnostic.Sink) (info : Json) (file : String) (issues : List String) (allow : Bool) : IO Unit := do
   unless issues.isEmpty do
     let help := if allow then ["help: use --allow-partial to certify just the written requirements"] else []
     let title := if issues.all (·.contains "inconclusive") then "inconclusive[coverage]" else "error[coverage]"
-    throw <| IO.userError (Diagnostic.render (Diagnostic.source file "") (title ++ ": " ++ issues.head!)
-      0 "" "" (issues.tail!.take 4 ++ help))
+    Diagnostic.fail sink (Diagnostic.render (Diagnostic.source file "") (title ++ ": " ++ issues.head!)
+      0 "" "" (issues.tail!.take 4 ++ help) [("report",info)])
 
 private def applicationProof (library : String) :=
   (library.dropEnd 5).toString ++ ".proof.lean"
 
 private def runFile (mode file source : String) (out : Option System.FilePath)
-    (verbose strict partialOK : Bool) (saved : Option System.FilePath := none) : IO String := do
+    (verbose strict partialOK : Bool) (sink : Diagnostic.Sink) (saved : Option System.FilePath := none) : IO CLI.Result := do
   if mode == "parse" then
     let n ← IO.ofExcept (Parser.parse source)
-    return s!"ok  {file}  ({n.kind} syntax)"
+    return {text := s!"ok  {file}  ({n.kind} syntax)", details := Json.mkObj [("kind",toJson (if n.kind == "unit" then "process" else n.kind))]}
   let dir := (System.FilePath.mk file).parent.getD "."
   let prove := mode != "check"
   let gate := strict || (prove && !partialOK)
@@ -52,11 +60,12 @@ private def runFile (mode file source : String) (out : Option System.FilePath)
   if doc.kind == "migration" then throw <| IO.userError "unsupported standalone migration, use ./vow migrate BEFORE.vow MAP.vow AFTER.vow"
   if doc.kind == "library" then throw <| IO.userError "check a process that imports this library"
   if doc.kind == "flow" then
-    let v ← Flow.analyzeFile dir source file (saved.map fun path => path.parent.getD ".")
+    let v ← Flow.analyzeFile dir source file (saved.map fun path => path.parent.getD ".") sink
     let missing := if v.checks.isEmpty then ["no flow assertions were written"] else []
     let issues := missing ++ v.participants.flatMap fun (name,r) =>
       r.coverageIssues.map fun issue => s!"{name}: {issue}"
-    if gate then requireCoverage file issues (!strict)
+    let info := flowInfo v issues
+    if gate then requireCoverage sink info file issues (!strict)
     let mut detail := ""
     if let some cert := saved then
       Artifacts.verify cert fun tmp => do
@@ -93,81 +102,163 @@ private def runFile (mode file source : String) (out : Option System.FilePath)
         lines := lines.push "  Numeric intervals cover all accepted amounts, including matches with saved values."
       for g in v.graphs do
         lines := lines.push s!"  {Diagnostic.quantity g.size "case"}, {Diagnostic.quantity g.nodes.size "reachable configuration"}"
-    return String.intercalate "\n" lines.toList ++ detail
-  let r ← analyzeSnapshot (← loadSnapshot dir source) file saved
-  if gate then requireCoverage file r.coverageIssues (!strict)
+    return {text := String.intercalate "\n" lines.toList ++ detail, status := CLI.status issues prove,
+            details := info.setObjVal! "certified" (toJson prove)}
+  let r ← analyzeSnapshot (← loadSnapshot dir source) file saved sink
+  let info := processInfo r
+  if gate then requireCoverage sink info file r.coverageIssues (!strict)
+  let result := fun (text : String) => CLI.Result.mk text (info.setObjVal! "certified" (toJson prove))
+    0 (CLI.status r.coverageIssues prove) #[] ""
   let summary := r.result file prove verbose
   if let some cert := saved then
     Artifacts.verify cert fun tmp => do
       if application then return applicationProof (← Application.writeReport tmp r)
       r.writeProof tmp
-    return summary ++ verified cert
-  if mode == "generate" then return summary ++ generated (← Application.writeReport out.get! r)
+    return result (summary ++ verified cert)
+  if mode == "generate" then return result (summary ++ generated (← Application.writeReport out.get! r))
   if let some dir := out then r.write dir prove
   else if prove then IO.FS.withTempDir (fun dir => discard <| r.writeProof dir)
-  return summary
+  return result summary
 
-def main (args : List String) : IO UInt32 := do
-  if args == ["--version"] then IO.println version; return 0
-  if args == ["--help"] || (args.length == 2 && args[1]? == some "--help" &&
-      ["check","prove","generate","parse","extract","replay","verify","migrate"].contains args.head!) then IO.println usage; return 0
-  let mode :: rest := args | IO.eprintln usage; return 2
+private def help (mode : String) : String :=
+  let synopsis := ((usage.splitOn "\n").find? (·.startsWith ("./vow " ++ mode ++ " "))).getD usage
+  let detail := match mode with
+    | "check" => "Directories include processes and flows recursively. Use --strict for complete coverage.\nExample: ./vow check --strict --json examples/dispatch"
+    | "replay" => "Use --strict to reject exclusions. --exact also requires a concrete outcome and requests on every event.\nExample: ./vow replay --exact examples/limit.vow examples/replay/limit.json examples/replay/limit.jsonl"
+    | "decide" => "Supply state, fields, event and ageMs for timed states. Use wake to poll a timer.\nExample: echo '{\"state\":\"Waiting\",\"ageMs\":300001,\"event\":\"AI.Answer\"}' | ./vow decide examples/handoff.vow --input -"
+    | "diff" => "Compare one-step decisions, contracts and deadlines. Exit 1 for a change, 3 if inconclusive. No certificate is generated."
+    | "parse" => "Check syntax only. Use - for stdin."
+    | "verify" => "Have Lean recheck saved evidence against the current files without Z3."
+    | "prove" => "Have Lean check all obligations. Use --out to keep the certificate."
+    | "generate" => "Generate a Lean application and check its companion certificate."
+    | "extract" => "Recover rules from generated Lean. Add --against to compare with the current source."
+    | "migrate" => "Check a state and field rename against the two processes."
+    | _ => ""
+  synopsis ++ "\n" ++ detail ++ "\nAdd --json for structured results."
+
+private def emit (mode file : String) (json : Bool) (run : Diagnostic.Sink → IO CLI.Result) : IO UInt32 := do
+  let result ← capture file run
+  if json then
+    IO.println (((result.json file).setObjVal! "command" (toJson mode)).compress)
+  else
+    unless result.text.isEmpty do
+      if mode == "extract" then IO.print result.text else IO.println result.text
+    unless result.stderr.isEmpty do Diagnostic.printError result.stderr
+  return result.code
+
+private def badArgs (json : Bool) (mode := "") : IO UInt32 := do
+  let msg := help mode
+  if json then
+    let r : CLI.Result := {text := "",code := 2,status := "invalid",
+                             errors := #[Json.mkObj [("code",toJson "usage"),("message",toJson msg)]]}
+    IO.println (((r.json "").setObjVal! "command" (toJson mode)).compress)
+  else IO.eprintln msg
+  return 2
+
+private def commands := ["parse","check","prove","generate","verify","extract","migrate","replay","diff","decide"]
+
+private def execute (args : List String) (json : Bool) : IO UInt32 := do
+  let mode :: rest := args | return ← badArgs json
+  let usageError := badArgs json mode
+  let output := emit mode
   if mode == "migrate" then
-    let [oldFile,mapFile,newFile] := rest | IO.eprintln usage; return 2
-    try
-      Migration.run oldFile mapFile newFile
-      return 0
-    catch e => return ← Diagnostic.failure mapFile e
+    let [oldFile,mapFile,newFile] := rest | return ← usageError
+    return ← output mapFile json fun sink => do
+      let text ← Migration.run oldFile mapFile newFile sink
+      return {text, details := Json.mkObj [("summary",toJson text)]}
   if mode == "extract" then
     let (against, files) := match rest with
       | ["--against", src, file] => (some src, [file])
       | [file] => (none, [file])
       | _ => (none, [])
-    let [file] := files | IO.eprintln usage; return 2
-    try
-      IO.print (← Application.extractFile (← readSource file) against)
-      return 0
-    catch e => return ← Diagnostic.failure file e
+    let [file] := files | return ← usageError
+    return ← output file json fun _ => do
+      let text ← Application.extractFile (← readSource file) against
+      return {text, details := Json.mkObj [("source",toJson text)]}
+  if mode == "diff" then
+    let [oldFile,newFile] := rest | return ← usageError
+    if rest.any (·.startsWith "--") || rest.count "-" > 1 then return ← usageError
+    return ← output newFile json fun sink => do
+      let before ← checkedProcess oldFile sink
+      let after ← checkedProcess newFile sink
+      let changes ← Diff.compareReports before after
+      let changed := !changes.isEmpty
+      let text := if changed then String.intercalate "\n" (changes.toList.map (·.text))
+        else "No changes in typed decisions, timers, undo eligibility or declared requirements."
+      return {text, code := if changed then 1 else 0
+              status := if changed then "changed" else "unchanged"
+              details := Json.mkObj [("beforeFile",toJson oldFile),("changes",.arr (changes.map (·.details))),
+                ("scope",toJson "typed steps"),("certified",toJson false)]}
+  if mode == "decide" then
+    let [file,"--input",request] := rest | return ← usageError
+    if file == "-" && request == "-" then return ← usageError
+    return ← output file json fun sink => do
+      let r ← checkedProcess file sink
+      requireCoverage sink (processInfo r) file r.coverageIssues false
+      let data ← Diagnostic.withSource request "" (sink := sink) do
+        IO.ofExcept (Json.parse (← inputText request) >>= CLI.decide r)
+      return {text := data.compress,details := data}
   let strict := rest.contains "--strict"
+  let exact := rest.contains "--exact"
   let partialOK := rest.contains "--allow-partial"
   let certified := ["prove","generate","verify"].contains mode
-  if (strict && !certified && !["check","replay"].contains mode) || (partialOK && (!certified || strict)) then
-    IO.eprintln usage
-    return 2
-  let rest := (rest.erase "--strict").erase "--allow-partial"
+  if (strict && !certified && !["check","replay"].contains mode) ||
+      (partialOK && (!certified || strict)) || (exact && mode != "replay") then return ← usageError
+  let rest := ((rest.erase "--strict").erase "--allow-partial").erase "--exact"
   if mode == "verify" then
-    let [file,cert] := rest | IO.eprintln usage; return 2
-    if rest.any (·.startsWith "--") then IO.eprintln usage; return 2
-    try
+    let [file,cert] := rest | return ← usageError
+    if rest.any (·.startsWith "--") then return ← usageError
+    return ← output file json fun sink => do
       let source ← readSource file
-      IO.println (← Diagnostic.withSource file source
-        (runFile mode file source none false strict partialOK (some cert)))
-      return 0
-    catch e => return ← Diagnostic.failure file e
+      Diagnostic.withSource file source (runFile mode file source none false strict partialOK sink (some cert)) sink
   let verbose := rest.contains "--verbose"
-  if verbose && !["check","prove"].contains mode then IO.eprintln usage; return 2
+  if verbose && !["check","prove"].contains mode then return ← usageError
   let (out, files) := match rest.erase "--verbose" with
     | "--out" :: dir :: files => (some (System.FilePath.mk dir), files)
     | files => (none, files)
+  if files.any (·.startsWith "--") || out.any (·.toString.startsWith "--") then return ← usageError
   if mode == "replay" then
-    let [file,config,log] := files | IO.eprintln usage; return 2
-    try return ← Recorded.run file config log out strict
-    catch e => return ← Diagnostic.failure file e
+    let [file,config,log] := files | return ← usageError
+    return ← output file json fun sink => do
+      let source ← readSource file
+      if (Parser.parse source).toOption.any (·.kind == "flow") then
+        if out.isSome then throw <| IO.userError "unsupported --out for linked flow replay"
+        let v ← Diagnostic.withSource file source (sink := sink) do
+          Flow.analyzeFile ((System.FilePath.mk file).parent.getD ".") source file (sink := sink)
+        return ← FlowReplay.replay v config log exact sink
+      return replayResult (← Recorded.compareLog file config log out strict exact sink (some source))
   if !["parse","check","prove","generate"].contains mode || files.isEmpty ||
-      files.any (·.startsWith "--") ||
-      (mode == "parse" && out.isSome) || (mode == "generate" && (out.isNone || files.length != 1)) then
-    IO.eprintln usage
-    return 2
+      (mode == "parse" && out.isSome) || (mode == "generate" && (out.isNone || files.length != 1)) ||
+      files.count "-" > 1 || (files.contains "-" && !["parse","check"].contains mode) then
+    return ← usageError
   let mut exitCode : UInt32 := 0
-  for file in files do
-    try
-      let run := fun dest => do
-        let source ← readSource file
-        Diagnostic.withSource file source (runFile mode file source dest verbose strict partialOK)
-      let result ← match out with
+  for path in files do
+    let dir := System.FilePath.mk path
+    let scan := mode == "check" && (← dir.isDir)
+    let entries ← if scan then discover dir else pure [path]
+    if entries.isEmpty then
+      let code ← output path json fun _ => throw <| IO.userError "no processes or flows found"
+      exitCode := max exitCode code
+    for file in entries do
+      let code ← output file json fun sink => do
+        let run := fun dest => do
+          let source ← inputText file
+          Diagnostic.withSource file source (runFile mode file source dest verbose strict partialOK sink) sink
+        match out with
         | none => run none
-        | some dir => Artifacts.update dir file (mode == "generate") (fun tmp => run (some tmp))
-      IO.println result
-    catch e =>
-      exitCode := max exitCode (← Diagnostic.failure file e)
+        | some dest =>
+          let dest := if scan then dest / toString (hash file) else dest
+          Artifacts.update dest file (mode == "generate") (fun tmp => run (some tmp))
+      exitCode := max exitCode code
   return exitCode
+
+def main (args : List String) : IO UInt32 := do
+  if args == ["--version"] then IO.println version; return 0
+  if args == ["--help"] then IO.println usage; return 0
+  if let [mode,"--help"] := args then
+    if commands.contains mode then IO.println (help mode); return 0
+  let json := args.contains "--json"
+  let args := args.erase "--json"
+  if args.contains "--json" then return ← badArgs json
+  try execute args json
+  catch err => emit (args.headD "") "" json (fun _ => throw err)

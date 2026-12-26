@@ -1,0 +1,5 @@
+{
+  "ties": "ordered",
+  "missing": "error",
+  "events": [{"label": "request", "port": "Desk.Request", "expect": "recorded"}]
+}

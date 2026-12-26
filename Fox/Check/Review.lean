@@ -140,7 +140,7 @@ def gaps (m : Program) (ask : Ask := solve) : IO (List Gap) := do
     if f.sat then found := found.push (Gap.mk r kind f.values)
   return found.toList
 
-def failures (m : Program) (bad : Array Finding) (renderIssue : Finding → String) : IO String := do
+def failures (m : Program) (bad : Array Finding) (renderIssue : Finding → α) : IO (Array α) := do
   let mut messages := bad.map renderIssue
   -- Completeness has a single exclusion per route. If it fails, one
   -- counterexample can hide the other kind of gap on the same route.
@@ -153,7 +153,7 @@ def failures (m : Program) (bad : Array Finding) (renderIssue : Finding → Stri
           protection (hole.route.claims.filter (·.condition.holds f.values)) == hole.kind) then continue
       let query := VC.exclude hole.route "contract gap" (not' hole.route.coverage)
       messages := messages.push (renderIssue ⟨query, true, hole.env⟩)
-  return String.intercalate "\n\n" messages.toList
+  return messages
 
 def summary (m : Program) (holes : List Gap) : String :=
   let n := m.routes.length

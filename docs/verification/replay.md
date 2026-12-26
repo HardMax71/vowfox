@@ -44,6 +44,34 @@ In the map, give each label a port. Use `wake` for a timer observation. The defa
 
 With `recorded`, each event needs a concrete `outcome`. Supply the destination state, a refusal the port can return, or `idle` on a wake. The event after an overdue timer records its own outcome and both sets of requests. A fixed mapping refuses an `outcome` field. On a duplicate delivery, repeat the original outcome with an empty request list.
 
+## Require complete observations
+
+A log saying only that a refund succeeded would accept both automatic payment and a manager's review. Use `--exact` with cases approved independently of the rules under test.
+
+```sh
+./vow replay --exact examples/limit.vow examples/replay/limit.json examples/replay/limit.jsonl
+./vow replay --exact examples/handoff.vow examples/replay/handoff.json examples/replay/handoff.jsonl
+```
+
+The [three refund cases](../../examples/replay/limit.jsonl) cover one cent below the limit, the limit itself and one cent above. The [handoff log](../../examples/replay/handoff.jsonl) covers silence, a timely answer, a late answer and a repeated delivery. Each mapped label needs a specific outcome or `"expect":"recorded"` with an outcome on the row. Every row must include the complete ordered `requests` list, including `[]` for no work. Exclusions fail the check. With `--exact --out`, any disagreement prevents export.
+
+## Replay a linked flow
+
+Two orders share one [packing bench](../../examples/dispatch/flow.vow). The second order is blocked until the warehouse packs the first parcel. The [recorded attempts](../../examples/replay/dispatch.jsonl) include a wrong parcel, the retry and both collection requests.
+
+```sh
+./vow replay --exact examples/dispatch/flow.vow examples/replay/dispatch.json examples/replay/dispatch.jsonl
+./vow replay --exact examples/advanced/checkout.vow examples/replay/checkout.json examples/replay/checkout.jsonl
+```
+
+A [flow map](../../examples/replay/dispatch.json) uses the participant alias in each port. Each line starts an independent population with a unique `key`, a positive `cases` count and an ordered `events` array. The second attempt in the packing example looks like this.
+
+```json
+{"case":2,"afterMs":0,"name":"buy","fields":{"parcel":"B"},"outcome":"blocked","states":{"Sale":"fresh","Pack":"fresh"},"requests":[]}
+```
+
+Number cases from 1. Measure `afterMs` from the last committed batch for that case. A blocked attempt leaves the case unchanged. Use `commit` or `blocked` for the outcome. Exact replay compares all participant stage names for that case and every external request in order. Internal links run within the batch. The [checkout log](../../examples/replay/checkout.jsonl) shows a payment at 30 minutes and a separate late payment. When a timer is due, record the `Cart.wake` batch before the late payment. Flow replay counts populations and does not export histories with `--out`.
+
 ## Replay an undo
 
 An owner reserves 20 units, then another 5. A third reservation exceeds the budget. The owner undoes the last successful reservation, and the same undo arrives a second time. Publication must apply exactly 20 units.

@@ -15,7 +15,58 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04-arm
+            asset: vow-linux-arm64
+          - runner: macos-15
+            asset: vow-macos-arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install Lean and Z3
+        run: |
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            brew install elan-init z3
+          else
+            sudo apt-get update
+            sudo apt-get install -y elan z3
+          fi
+          elan toolchain install "$(cat lean-toolchain)"
+          lean --version
+          z3 --version
+      - name: Build and verify the extracted native archive
+        env:
+          ASSET: ${{ matrix.asset }}
+        run: |
+          export VOW_VERSION="Vowfox development"
+          if [[ "$GITHUB_REF" == refs/heads/main ]]; then
+            current=$(awk -F '"' '/^version = /{print $2}' lakefile.toml)
+            [[ "$current" =~ ^[0-9]+[.][0-9]+[.][0-9]+$ ]]
+            export VOW_VERSION="Vowfox v$current"
+            sed "s/Vowfox development/$VOW_VERSION/" Fox/CLI.lean > Fox/CLI.tmp
+            mv Fox/CLI.tmp Fox/CLI.lean
+          fi
+          lake build vow
+          .github/package-native.sh "$ASSET"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: github.ref == 'refs/heads/main'
+        with:
+          name: native-${{ matrix.asset }}
+          path: target/${{ matrix.asset }}.tar.gz*
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+
   compiler:
+    needs: native
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     outputs:
@@ -29,6 +80,8 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      - name: Require both native smoke tests
+        run: test "${{ needs.native.result }}" = success
       - name: Identify the build
         id: version
         env:
@@ -63,7 +116,7 @@ jobs:
           tag: ${{ steps.version.outputs.current }}
         run: |
           notes=$(sed "s/@TAG@/$tag/g" .github/release-notes.md)
-          for asset in vow-linux-x86_64{,.tar.gz,-full}; do
+          for asset in vow-linux-x86_64{,.tar.gz,-full} vow-{linux,macos}-arm64.tar.gz; do
             grep -Fq "/releases/download/$tag/$asset)" <<< "$notes"
           done
           # Encode Markdown as a single output line, including literal shell examples.
@@ -83,6 +136,10 @@ jobs:
           enable-cache: false
       - name: Check the playground API
         run: uv run --project docs --locked --no-dev -m unittest docs.test_playground
+      - name: Check CLI responses and local MCP tools
+        run: |
+          lake env python3 .github/test-agents.py
+          timeout 240 lake env python3 .github/test-mcp.py
       - run: lake test
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: github.ref == 'refs/heads/main'
@@ -97,12 +154,20 @@ jobs:
         run: |
           .github/package-linux.sh
           .github/test-packages.sh
-      - name: Record the six tested files
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        if: steps.version.outputs.tag != ''
+        with:
+          pattern: native-vow-*
+          path: target
+          merge-multiple: true
+          digest-mismatch: error
+      - name: Record the ten tested files
         if: steps.version.outputs.tag != ''
         id: digests
         working-directory: target
         run: |
-          files=(vow-linux-x86_64{,.tar.gz,-full})
+          files=(vow-linux-x86_64{,.tar.gz,-full} vow-{linux,macos}-arm64.tar.gz)
+          sha256sum --check "${files[@]/%/.sha256}"
           {
             echo 'checksums<<EOF'
             sha256sum "${files[@]}" "${files[@]/%/.sha256}"
@@ -111,11 +176,12 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         id: packages
         with:
-          name: vow-linux-x86_64
+          name: vow-packages
           path: |
             target/vow-linux-x86_64
             target/vow-linux-x86_64.sha256
             target/vow-linux-x86_64.tar.gz*
+            ${{ steps.version.outputs.tag != '' && 'target/vow-*-arm64.tar.gz*' || '' }}
             ${{ steps.version.outputs.tag != '' && 'target/vow-linux-x86_64-full*' || '' }}
           compression-level: 0
           retention-days: 1
@@ -226,7 +292,7 @@ jobs:
           CHECKSUMS: ${{ needs.compiler.outputs.checksums }}
         run: |
           printf '%s\n' "$CHECKSUMS" > checksums.txt
-          test "$(grep -Ec '^[0-9a-f]{64}  vow-linux-x86_64(-full|\.tar\.gz)?(\.sha256)?$' checksums.txt)" = 6
+          test "$(grep -Ec '^[0-9a-f]{64}  (vow-linux-x86_64(-full|\.tar\.gz)?|vow-(linux|macos)-arm64\.tar\.gz)(\.sha256)?$' checksums.txt)" = 10
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-checksums: checksums.txt
@@ -279,7 +345,7 @@ jobs:
           set -euo pipefail
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           repo="repos/$GH_REPO"
-          files=(vow-linux-x86_64{,.tar.gz,-full})
+          files=(vow-linux-x86_64{,.tar.gz,-full} vow-{linux,macos}-arm64.tar.gz)
           assets=("${files[@]}" "${files[@]/%/.sha256}")
           test "$(sha256sum "${assets[@]}")" = "$CHECKSUMS"
           for file in "${files[@]}"; do
@@ -350,7 +416,7 @@ jobs:
             uploaded=$(gh api "$repo/releases/$id" |
               jq -er --arg sha "$GITHUB_SHA" --arg tag "$TAG" '
                 select(.draft and .target_commitish == $sha and .tag_name == $tag and (.prerelease | not)) |
-                select((.assets | length) == 6) |
+                select((.assets | length) == 10) |
                 .assets[] | select(.state == "uploaded") | "\(.digest | sub("^sha256:"; ""))  \(.name)"' |
               LC_ALL=C sort)
             test "$uploaded" = "$expected"

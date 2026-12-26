@@ -1,0 +1,4 @@
+{"key":"on-time","events":[{"name":"ask","atMs":0,"requests":[]},{"name":"answer","atMs":300000,"outcome":"Done","requests":[]}]}
+{"key":"late","events":[{"name":"ask","atMs":0,"requests":[]},{"name":"answer","atMs":300001,"outcome":"reject Closed","requests":[{"port":"Human.Assign"}]}]}
+{"key":"silence","events":[{"name":"ask","atMs":0,"requests":[]},{"name":"timer","atMs":300000,"outcome":"idle","requests":[]},{"name":"timer","atMs":300001,"outcome":"Queued","requests":[{"port":"Human.Assign"}]}]}
+{"key":"unsure","events":[{"name":"ask","atMs":0,"requests":[]},{"name":"unsure","delivery":"one","atMs":1,"requests":[{"port":"Human.Assign"}]},{"name":"unsure","delivery":"one","atMs":2,"requests":[]}]}

@@ -40,18 +40,18 @@ structure Trace where
   weight : Nat := 1
 
 
-private def fieldsOnly (j : Json) (names : List String) : Check Unit := do
+def fieldsOnly (j : Json) (names : List String) : Check Unit := do
   for (k,_) in (← j.getObj?).toList do
     unless names.contains k do throw s!"unexpected field {k}"
 
-private def readAs [FromJson α] (j : Json) (k : String) : Check α := do
+def readAs [FromJson α] (j : Json) (k : String) : Check α := do
   fromJson? (← j.getObjVal? k)
 
-private def fallback [FromJson α] (j : Json) (k : String) (defaultValue : α) : Check α := do
+def fallback [FromJson α] (j : Json) (k : String) (defaultValue : α) : Check α := do
   if (← j.getObj?).contains k then readAs j k else pure defaultValue
 
 -- Missing observations and explicit JSON null have different meanings.
-private def observation [FromJson α] (j : Json) (k : String) : Check (Option α) := do
+def observation [FromJson α] (j : Json) (k : String) : Check (Option α) := do
   if (← j.getObj?).contains k then some <$> readAs j k else pure none
 
 instance : FromJson Mapping where
@@ -82,7 +82,7 @@ instance : FromJson Trace where
     fieldsOnly j ["key","events","weight"]
     return ⟨← readAs j "key", ← readAs j "events", ← fallback j "weight" 1⟩
 
-private def journaled (m : Program) := m.annotations.any (·.kind == "journal")
+def journaled (m : Program) := m.annotations.any (·.kind == "journal")
 private def adjustment (port : String) := ["amend","correct","reverse"].contains port
 
 private def journalRefusal (port value : String) :=
@@ -128,7 +128,7 @@ def validate (m : Program) (cfg : Config) : Check Unit := do
     unless rule.expect == "commit" || rule.expect == "recorded" do
       checkOutcome m rule.port rule.expect
 
-private abbrev Keys := List (Int × String)
+abbrev Keys := List (Int × String)
 
 -- Use the JSON library's exact mantissa and exponent. A value with the
 -- wrong scale must never be silently interpreted as a count of minor units.
@@ -142,12 +142,12 @@ private def decode (field : String) (dom : Node) (x : Json) : Check Int := do
   unless n.exponent == bound.exponent do throw s!"wrong decimal scale for {field}"
   return n.mantissa
 
-private def quotedKey (field text : String) : Check String := do
+def quotedKey (field text : String) : Check String := do
   unless !text.isEmpty && text.toList.all (fun c => c.isAlphanum || "_@.-".toList.contains c) do
     throw s!"invalid key in {field}"
   return "\"" ++ text ++ "\""
 
-private def message (types : Table Node) (m : Program) (keys : Keys) (schema : Schema) (port : String) (raw : Json) :
+def message (types : Table Node) (m : Program) (keys : Keys) (schema : Schema) (port : String) (raw : Json) :
     Check (Record × Keys) := do
   let some fields := schema.lookup port | throw s!"unknown port {port}"
   let obj ← raw.getObj?
@@ -338,13 +338,18 @@ structure Summary where
   unobserved : Nat := 0
   deriving Inhabited
 
-private def count (s : Summary) (label : String) (weight : Nat) (path : List String) : Summary :=
+def count (s : Summary) (label : String) (weight : Nat) (path : List String) : Summary :=
   let (n,witness) := (s.reasons.lookup label).getD (0,path)
   let shortest := if path.length < witness.length then path else witness
   {s with reasons := (label,n+weight,shortest) :: s.reasons.filter (·.1 != label)}
 
-def collect (m : Program) (cfg : Config) (file : System.FilePath) (types : Table Node := []) : IO Summary := do
+def collect (m : Program) (cfg : Config) (file : System.FilePath) (types : Table Node := [])
+    (exact := false) : IO Summary := do
   IO.ofExcept (validate m cfg)
+  if exact then
+    for rule in cfg.events do
+      if rule.expect == "commit" then
+        throw <| IO.userError s!"--exact needs a specific outcome or recorded for {rule.label}"
   let journal ← IO.ofExcept (do Journal.resolve m (← Duty.collect m))
   let mut totals : Summary := {}
   let mut seen : Std.HashSet String := {}
@@ -358,6 +363,10 @@ def collect (m : Program) (cfg : Config) (file : System.FilePath) (types : Table
     let trace : Trace ← IO.ofExcept ((Json.parse row >>= fromJson?).mapError fun msg => s!"log line {n}: {msg}")
     if trace.key.isEmpty || seen.contains trace.key || trace.weight == 0 then
       throw <| IO.userError s!"log line {n}: duplicate or empty case key, or zero weight"
+    if exact then
+      for row in trace.events, i in [:trace.events.size] do
+        if row.requests.isNone then
+          throw <| IO.userError s!"log line {n}, event {i+1}: --exact needs requests, use [] for no work"
     seen := seen.insert trace.key
     let weight := trace.weight
     match compareTrace journal m cfg trace types with
@@ -380,27 +389,51 @@ def collect (m : Program) (cfg : Config) (file : System.FilePath) (types : Table
           totals := {totals with examples := totals.examples.push sample}
   return totals
 
-def run (file config log : System.FilePath) (dir : Option System.FilePath) (strict := false) : IO UInt32 := do
-  let src ← readSource file
-  let (snapshot,checked) ← Diagnostic.withSource file.toString src do
-    let snapshot ← loadSnapshot (file.parent.getD ".") src
-    return (snapshot, ← analyzeSnapshot snapshot file.toString)
-  let cfg ← Diagnostic.withSource config.toString "" do
-    IO.ofExcept (Json.parse (← readSource config) >>= fromJson?)
-  let s ← Diagnostic.withSource log.toString "" do
-    collect checked.program cfg log (Scalar.literalTypes (← IO.ofExcept snapshot.surface))
+structure Comparison where
+  summary : Summary
+  checksWork : Bool
+  strict : Bool
+  exported : Option (Nat × String × String) := none
+
+def Comparison.exitCode (r : Comparison) : UInt32 :=
+  if r.summary.deviations > 0 then 1
+  else if r.summary.matched == 0 then 3
+  else if r.strict && r.summary.skipped > 0 then 1 else 0
+
+def Comparison.lines (r : Comparison) : List String := Id.run do
+  let s := r.summary
   let label := if s.retries == 1 then "delivery" else "deliveries"
-  IO.println s!"{s.matched} matched, {s.deviations} disagreed, {s.skipped} excluded, {s.retries} duplicate {label}"
+  let mut lines := [s!"{s.matched} matched, {s.deviations} disagreed, {s.skipped} excluded, {s.retries} duplicate {label}"]
   for (reason,n,steps) in s.reasons do
-    IO.println s!"{n} × {reason}"
-    for line in steps do IO.println line
-  if !checked.program.sinks.isEmpty && s.unobserved > 0 then
-    IO.println s!"warning: no request list recorded for {Diagnostic.quantity s.unobserved "event"} in matching cases"
-  if s.skipped > 0 && s.matched + s.deviations > 0 then
-    if strict then
-      IO.eprintln s!"error[coverage]: replay excluded {Diagnostic.quantity s.skipped "case"} under --strict"
-      return 1
-    IO.println "warning: replay only covers the included cases"
+    lines := lines ++ [s!"{n} × {reason}"] ++ steps
+  if r.checksWork && s.unobserved > 0 then
+    lines := lines ++ [s!"warning: no request list recorded for {Diagnostic.quantity s.unobserved "event"} in matching cases"]
+  if s.skipped > 0 && s.matched + s.deviations > 0 && !r.strict then
+    lines := lines ++ ["warning: replay only covers the included cases"]
+  if let some (n,label,dest) := r.exported then
+    lines := lines ++ [s!"{n} distinct matching {label} in {dest}"]
+  return lines
+
+def Comparison.error? (r : Comparison) : Option String :=
+  if r.exitCode == 3 then some "inconclusive: no cases compared"
+  else if r.strict && r.summary.skipped > 0 then
+    some s!"error[coverage]: replay excluded {Diagnostic.quantity r.summary.skipped "case"} under --strict"
+  else none
+
+def compareLog (file config log : System.FilePath) (dir : Option System.FilePath)
+    (strict exact : Bool) (sink : Diagnostic.Sink := none) (source : Option String := none) : IO Comparison := do
+  let src ← match source with
+    | some text => pure text
+    | none => readSource file
+  let (snapshot,checked) ← Diagnostic.withSource file.toString src (sink := sink) do
+    let snapshot ← loadSnapshot (file.parent.getD ".") src
+    return (snapshot, ← analyzeSnapshot snapshot file.toString (sink := sink))
+  let cfg ← Diagnostic.withSource config.toString "" (sink := sink) do
+    IO.ofExcept (Json.parse (← readSource config) >>= fromJson?)
+  let s ← Diagnostic.withSource log.toString "" (sink := sink) do
+    collect checked.program cfg log (Scalar.literalTypes (← IO.ofExcept snapshot.surface)) exact
+  let result : Comparison := ⟨s,!checked.program.sinks.isEmpty,strict || exact,none⟩
+  if result.error?.isSome || (exact && result.exitCode != 0) then return result
   if let some out := dir.filter (fun _ => !s.examples.isEmpty) then
     let kind := if journaled checked.program then "history" else "example"
     -- A previous replay or a named contract may already use Recorded1.
@@ -426,8 +459,15 @@ def run (file config log : System.FilePath) (dir : Option System.FilePath) (stri
     if ← dest.pathExists then throw <| IO.userError s!"refusing to overwrite {dest}"
     IO.FS.writeFile dest text
     let label := if fixtures.size == 1 then kind else if kind == "history" then "histories" else "examples"
-    IO.println s!"{fixtures.size} distinct matching {label} in {dest}"
-  if s.deviations > 0 then return 1
-  if s.matched == 0 then throw <| IO.userError "inconclusive: no cases compared"
-  return 0
+    return {result with exported := some (fixtures.size,label,dest.toString)}
+  return result
+
+def run (file config log : System.FilePath) (dir : Option System.FilePath) (strict := false) : IO UInt32 := do
+  let result ← compareLog file config log dir strict false
+  for line in result.lines do IO.println line
+  if let some err := result.error? then
+    if result.exitCode == 3 then throw <| IO.userError err
+    IO.eprintln err
+  return result.exitCode
+
 end Fox.Recorded

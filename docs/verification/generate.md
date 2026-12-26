@@ -55,3 +55,11 @@ For a single process, the [reader](../../Fox/Application/Extract.lean) imports o
 Try changing the payment comparison in a copy of the library. `extract` prints the changed rule. With `--against`, it reports the difference. Comparison ignores comments, layout, redundant parentheses and local binding names. It expands shared handlers and names arguments in field order. It retains expression structure, clause order, refusal reasons and every request, including duplicates. The [roundtrip theorem](../../Fox/Application.lean) establishes successful independent recovery of the normalized process whenever generation succeeds. A contract describes intent and can change without altering a handler. Use `--against` to detect such changes, or `verify` for the exact snapshot.
 
 [Compare the source and executable answers](../semantics/code.md), [connect a service](service.md) or [generate a flow](flow-code.md).
+
+## Planned code generation for Scala, Rust and Python
+
+`vow generate` currently produces Lean code. We plan to let applications call the same decisions and [linked flows](flow-code.md) from Scala, Rust and Python. Lean would continue to check temporal assertions such as `always` and `eventually`.
+
+Each target must agree with Lean on saved fields, refusal reasons, deadlines and the order of requests. In the [Shopify cancellation example](recorded-cases.md#replay-a-cancellation), orders C and D both reach `Refunding`. Only D needs to close an investigation before requesting the refund. Generated handlers can share code only if they preserve that difference.
+
+For linked flows, a blocked delivery must leave every participant unchanged and send no requests. Each target needs an independent extractor that recovers the normalized Fox rules and a separate proof that the generated decisions agree with the source.

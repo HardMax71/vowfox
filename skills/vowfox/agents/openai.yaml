@@ -1,0 +1,4 @@
+interface:
+  display_name: "Vowfox"
+  short_description: "Check and repair Fox business processes"
+  default_prompt: "Use $vowfox to check this process against its contracts and replay the approved examples."
