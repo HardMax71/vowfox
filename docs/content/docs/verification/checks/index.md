@@ -51,7 +51,7 @@ The [build workflow](https://github.com/HardMax71/vowfox/blob/main/.github/workf
 
 ### Upgrade from an older version
 
-Since v0.1.0 the command is called `vowfox` instead of `vow`, and rules live in `.fox` files instead of `.vow`. The language is the same, so renaming your files is enough.
+Since v0.1.0 the command is called `vowfox` instead of `vow`, and rules live in `.fox` files instead of `.vow`. The language is the same, so renaming your files is enough. Rename all of them: when you check a folder, `vowfox` reads only the `.fox` files and skips the others without a message.
 
 Proofs and generated code from older versions don't pass `verify` any more. Run `prove` or `generate` again in a fresh directory, or keep the old compiler for the old files. Run the `elan` command above again too, since v0.0.8 moved to a newer Lean.
 
