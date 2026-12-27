@@ -85,8 +85,8 @@ if [[ $target == python || $target == all ]]; then
   check_count "$out"/*/types_App_*.py
   check_count "$out"/*/rules_App_*.py
   check_count "$out"/*/test_App_*.py
-  if grep -nE '\b(isinstance|issubclass|type)\(|__class__' "$out"/*/*.py; then
-    echo 'generated Python must match on its own classes' >&2
+  if grep -nE '\b(isinstance|issubclass|type)\(|__class__|def _|(: |-> |\[)(object|Any)\b' "$out"/*/*.py; then
+    echo 'generated Python must be typed, without type checks or underscore functions' >&2
     exit 1
   fi
   PYTHONPATH="$out/current" python3 -Werror tests/codegen/invalid.py
@@ -95,6 +95,11 @@ if [[ $target == python || $target == all ]]; then
 import App_Shop_Returns as shop
 
 shop.DeskOpen("4999", 5000)  # type: ignore[arg-type]  # pyright: ignore[reportArgumentType]
+shop.DeskOpen(49.5, 5000)  # type: ignore[arg-type]  # pyright: ignore[reportArgumentType]
+shop.post(shop.Store(), 1, 0, 0, None)  # type: ignore[arg-type]  # pyright: ignore[reportArgumentType]
+shop.post(shop.Store(), "id", 0.0, 0, None)  # type: ignore[arg-type]  # pyright: ignore[reportArgumentType]
+shop.post(shop.Store(), "id", 0, 0.5, None)  # type: ignore[arg-type]  # pyright: ignore[reportArgumentType]
+shop.post(shop.Store(), "id", 0, 0, "after")  # type: ignore[arg-type]  # pyright: ignore[reportArgumentType]
 shop.post(shop.Store(), "id", 0, 0, shop.Pending(4999, 5000))  # type: ignore[arg-type]  # pyright: ignore[reportArgumentType]
 PY
   tools=(uv run --python 3.13 --with mypy==1.17.1 --with pyright==1.1.414 --with ruff==0.17.8)

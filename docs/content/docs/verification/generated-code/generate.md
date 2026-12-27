@@ -159,7 +159,7 @@ Run `verify` on the core to compare all files of that language with regenerated 
 
 The field names `orderId` and `order_id` stay distinct. Python and Scala expose them as written. Rust uses positional enum fields and prints the Fox names beside the types. A private Rust binding may use the field position to satisfy the compiler. Port names and message names join to form a constructor such as `DeskOpen`. The generator escapes reserved names and disambiguates collisions such as `AB.C` and `A.BC`.
 
-Python exposes frozen dataclasses and unions of the allowed states, events and requests. Passing a state to `post` as an event fails static checking. An amount of `True`, `49.5` or an integer outside the Fox range fails when `post` checks the event.
+Python exposes frozen dataclasses and unions of the allowed states, events and requests. Passing a state to `post` as an event or `49.5` as an amount fails strict mypy and Pyright. At run time `post` checks ranges and keys but not Python types, so convert JSON and form input to the declared types first. Python itself counts `True` as 1.
 
 CI treats warnings in generated code as errors. It runs strict mypy and Pyright, Ruff and Python with `-Werror`, Clippy with `-D warnings` and Scala 3 with `-Werror` and unused code checks. To check the generator from a checkout with Lean and Z3, run `lake build vow` and then `bash tests/codegen/check.sh rust`, `scala` or `python`. Rust uses Cargo and Clippy. Scala uses a JDK and Maven, or an existing compiler classpath in `SCALA3_CP`. Python uses uv. Omit the target to run all three suites.
 
