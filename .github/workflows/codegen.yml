@@ -1,0 +1,40 @@
+name: Generated code
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  suite:
+    name: ${{ matrix.suite }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [python, rust, scala, roundtrip]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/linux-build
+      - if: matrix.suite == 'python'
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
+        with:
+          version: '0.13.15'
+          enable-cache: true
+          cache-dependency-glob: tests/codegen/strict.py
+          cache-suffix: python
+      - if: matrix.suite == 'scala' || matrix.suite == 'rust'
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ${{ matrix.suite == 'scala' && '~/.m2/repository' || '~/.cargo/registry/cache' }}
+          key: ${{ runner.os }}-${{ runner.arch }}-${{ matrix.suite }}-${{ hashFiles('tests/codegen/check.sh') }}
+      - if: matrix.suite == 'roundtrip'
+        run: bash tests/codegen/roundtrip.sh
+      - if: matrix.suite != 'roundtrip'
+        env:
+          TARGET: ${{ matrix.suite }}
+        run: bash tests/codegen/check.sh "$TARGET"

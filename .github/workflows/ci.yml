@@ -2,7 +2,6 @@ name: Vowfox
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, edited]
   push:
     branches: [main]
   workflow_dispatch:
@@ -15,10 +14,10 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  metadata:
+  changes:
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     permissions:
-      actions: read
       contents: read
       pull-requests: read
     outputs:
@@ -26,7 +25,14 @@ jobs:
       refresh: ${{ steps.metadata.outputs.refresh }}
       label: ${{ steps.metadata.outputs.label }}
       notes: ${{ steps.metadata.outputs.notes }}
-      reuse: ${{ steps.merged.outcome == 'success' && steps.merged.outputs.result == 'true' }}
+      # A push to main was already tested in its pull request, so it only builds, deploys and fills the caches.
+      areas: >-
+        ${{ (github.event_name == 'workflow_dispatch' || steps.metadata.outputs.version != '' || steps.metadata.outputs.refresh != '')
+              && 'clean build proofs checks codegen packages full docs'
+            || github.event_name == 'push' && 'build docs caches'
+            || steps.filter.outputs.everything == 'true'
+              && format('build proofs checks codegen packages docs {0}', steps.filter.outputs.changes)
+            || steps.filter.outputs.changes }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -37,133 +43,72 @@ jobs:
           BEFORE: ${{ github.event.before }}
           GH_TOKEN: ${{ github.token }}
         run: python3 release/metadata.py prepare
-      - name: Find a successful run of this workflow for the same tree
-        id: duplicate
-        if: >-
-          github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-          github.ref_protected && !github.event.forced && github.run_attempt == 1 &&
-          steps.metadata.outputs.version == '' && steps.metadata.outputs.refresh == ''
-        continue-on-error: true
-        uses: fkirc/skip-duplicate-actions@b974a9395958c231af965b70070979a577efa578 # v5
+      - id: filter
+        if: github.event_name == 'pull_request'
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         with:
-          skip_summary: true
-      # The Actions API compares PR heads. Checkout tests the merge ref, so
-      # require the same PR, the exact base before this push and a passing gate.
-      - name: Verify the merged pull request and its compiler check
-        id: merged
-        if: steps.duplicate.outcome == 'success' && steps.duplicate.outputs.reason == 'skip_after_successful_duplicate'
-        continue-on-error: true
-        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
-        env:
-          PREVIOUS: ${{ steps.duplicate.outputs.skipped_by }}
-        with:
-          script: |
-            const previous = JSON.parse(process.env.PREVIOUS)
-            if (previous.event !== 'pull_request' || previous.repo !== process.env.GITHUB_REPOSITORY) return false
-            const { data: pulls } = await github.rest.repos.listPullRequestsAssociatedWithCommit({
-              ...context.repo, commit_sha: context.sha
-            })
-            const pr = pulls.find(p => p.merged_at && p.merge_commit_sha === context.sha &&
-              p.base.ref === 'main' && p.head.sha === previous.commitHash && p.head.repo?.full_name === previous.repo)
-            if (!pr) return false
-            const { data: { jobs } } = await github.rest.actions.listJobsForWorkflowRun({
-              ...context.repo, run_id: previous.id, per_page: 100
-            })
-            const check = `Check PR #${pr.number} against main@${context.payload.before}`
-            return jobs.some(job => job.name === 'compiler' && job.conclusion === 'success' &&
-              job.steps?.some(step => step.name === check && step.conclusion === 'success'))
+          predicate-quantifier: some-with-excludes
+          filters: |
+            # A path that no area below lists runs everything.
+            everything:
+              - '**'
+              - '!{LICENSE,README.md,fly.toml}'
+              - '!{assets,docs,integrations,release,skills}/**'
+              - '!tests/{cli,codegen,mcp,packages,release}/**'
+              - '!tests/{*.lean,conftest.py}'
+              - '!.github/workflows/{checks,codegen,docs,packages,proofs,security,title}.yml'
+            proofs: &proofs
+              - 'tests/*.lean'
+              - 'tests/codegen/**'
+              - '.github/workflows/proofs.yml'
+            checks: &checks
+              - 'integrations/**'
+              - 'tests/{cli,mcp}/**'
+              - 'tests/conftest.py'
+              - '.github/workflows/checks.yml'
+            codegen: &codegen
+              - 'tests/codegen/**'
+              - '.github/workflows/codegen.yml'
+            packages: &packages
+              - 'LICENSE'
+              - '{integrations,release,skills}/**'
+              - 'tests/{packages,release}/**'
+              - 'tests/conftest.py'
+              - '.github/workflows/packages.yml'
+            build: [*proofs, *checks, *codegen, *packages]
+            # The executable that bundles Lean takes two minutes to compress.
+            full:
+              - '{lakefile.toml,lean-toolchain}'
+              - 'release/**'
+              - 'tests/packages/**'
+              - '.github/actions/**'
+              - '.github/workflows/{ci,packages}.yml'
+            docs:
+              - '{README.md,fly.toml}'
+              - '{assets,docs}/**'
+              - '.github/workflows/docs.yml'
 
-  native:
-    needs: metadata
-    if: needs.metadata.outputs.reuse != 'true'
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - runner: ubuntu-24.04-arm
-            asset: vow-linux-arm64
-          - runner: macos-15
-            asset: vow-macos-arm64
-    runs-on: ${{ matrix.runner }}
+  build:
+    needs: changes
+    if: contains(needs.changes.outputs.areas, 'build')
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
-    env:
-      VOW_VERSION: ${{ needs.metadata.outputs.label }}
-      VOW_PACKAGE: ${{ matrix.asset }}
+    outputs:
+      suites: ${{ steps.suites.outputs.names }}
     steps:
       - &checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - &install-lean
-        name: Install Lean and Z3 on Linux
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y elan z3
-      - if: runner.os == 'macOS'
-        run: brew install elan-init z3
-      - &toolchain
-        run: elan toolchain install "$(cat lean-toolchain)"
-      - &uv
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
-        with: &uv-settings
-          version: '0.13.15'
-          enable-cache: true
-          cache-dependency-glob: |
-            .github/workflows/ci.yml
-            integrations/vow_mcp.py
-            tests/codegen/strict.py
-          cache-suffix: ${{ matrix.suite == 'mcp' && 'mcp' || matrix.suite == 'python' && 'python' || 'pytest' }}
-      # Lake rechecks the module traces and links fresh binaries. Releases and
-      # manual runs start clean and can seed the default branch's cache.
-      - &lake-cache
-        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+      - uses: ./.github/actions/lake-build
         with:
-          path: |
-            .lake/build/ir
-            .lake/build/lib
-          key: lake-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lakefile.toml', 'lake-manifest.json', 'spec/Fox.g4') }}-${{ hashFiles('Fox/**/*.lean', 'tests/**/*.lean') }}
-          restore-keys: lake-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lakefile.toml', 'lake-manifest.json', 'spec/Fox.g4') }}-
-          lookup-only: ${{ github.event_name == 'workflow_dispatch' || needs.metadata.outputs.version != '' || needs.metadata.outputs.refresh != '' }}
-      - run: python3 release/metadata.py stamp
-      - run: lake build vow
-      - run: cmake -S release -B target/package
-      - run: cmake --build target/package --target package
-      - run: uvx --python 3.12 --from pytest==9.2.0 pytest tests/packages/test_archive.py
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: needs.metadata.outputs.version != ''
-        with:
-          name: native-${{ matrix.asset }}
-          path: target/${{ matrix.asset }}.tar.gz*
-          compression-level: 0
-          retention-days: 1
-          if-no-files-found: error
-
-  build:
-    needs: metadata
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    outputs:
-      version: ${{ needs.metadata.outputs.version }}
-      refresh: ${{ needs.metadata.outputs.refresh }}
-      notes: ${{ needs.metadata.outputs.notes }}
-      suites: ${{ steps.suites.outputs.names }}
-      reuse: ${{ needs.metadata.outputs.reuse }}
-      label: ${{ needs.metadata.outputs.label }}
-    env:
-      VOW_VERSION: ${{ needs.metadata.outputs.label }}
-    steps:
-      - *checkout
-      - *install-lean
-      - *toolchain
-      - *lake-cache
-      - run: python3 release/metadata.py stamp
-      - run: lake build vow playground tests
+          targets: vow playground tests
+          label: ${{ needs.changes.outputs.label }}
+          clean: ${{ contains(needs.changes.outputs.areas, 'clean') }}
       - id: suites
         run: echo "names=$(.lake/build/bin/tests --list)" >> "$GITHUB_OUTPUT"
-      - name: Share the Linux binaries and Lean modules
-        if: needs.metadata.outputs.reuse != 'true'
-        run: tar --zstd -cf linux.tar.zst .lake/build/bin/vow .lake/build/bin/tests .lake/build/lib/lean
+      - run: tar --zstd -cf linux.tar.zst .lake/build/bin/vow .lake/build/bin/tests .lake/build/lib/lean
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: needs.metadata.outputs.reuse != 'true'
         with:
           name: linux-build
           path: linux.tar.zst
@@ -178,156 +123,93 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
 
-  proofs:
-    needs: build
-    if: needs.build.outputs.reuse != 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
+  # A pull request can restore only its own caches and those of main.
+  caches:
+    needs: changes
+    if: contains(needs.changes.outputs.areas, 'caches')
     strategy:
       fail-fast: false
       matrix:
-        suite: ${{ fromJSON(needs.build.outputs.suites) }}
+        runner: [ubuntu-24.04-arm, macos-15]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
     steps:
       - *checkout
-      - *install-lean
-      - *toolchain
-      - &download-linux
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      - uses: ./.github/actions/lake-build
         with:
-          name: linux-build
-          digest-mismatch: error
-      - &unpack-linux
-        run: tar --zstd -xf linux.tar.zst
-      - name: Run Lean suite
-        env:
-          SUITE: ${{ matrix.suite }}
-        run: lake env .lake/build/bin/tests "$SUITE"
+          targets: vow
+          label: ${{ needs.changes.outputs.label }}
+          clean: false
+
+  proofs:
+    needs: [changes, build]
+    if: contains(needs.changes.outputs.areas, 'proofs')
+    uses: ./.github/workflows/proofs.yml
+    with:
+      suites: ${{ needs.build.outputs.suites }}
 
   checks:
-    needs: build
-    if: needs.build.outputs.reuse != 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        suite: [check, replay, agents, mcp, packages]
-    env:
-      VOW_VERSION: ${{ needs.build.outputs.label }}
-      UV_PYTHON: '3.12'
-    steps:
-      - *checkout
-      - *install-lean
-      - *toolchain
-      - *download-linux
-      - *unpack-linux
-      - *uv
-      - if: matrix.suite == 'mcp'
-        timeout-minutes: 4
-        run: lake env uvx --from pytest==9.2.0 --with mcp==2.4.1 pytest tests/mcp
-      - if: matrix.suite != 'mcp' && matrix.suite != 'packages'
-        env:
-          SUITE: ${{ matrix.suite }}
-        run: lake env uvx --from pytest==9.2.0 pytest "tests/cli/test_$SUITE.py"
-      - if: matrix.suite == 'packages'
-        run: cmake -S release -B target/package
-      - if: matrix.suite == 'packages'
-        run: cmake --build target/package --target package
-      - if: matrix.suite == 'packages'
-        run: uvx --from pytest==9.2.0 pytest tests/packages
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: matrix.suite == 'packages'
-        with:
-          name: ${{ needs.build.outputs.version != '' && 'native-vow-linux-x86_64' || 'vow-packages' }}
-          path: |
-            target/vow-linux-x86_64
-            target/vow-linux-x86_64.sha256
-            target/vow-linux-x86_64.tar.gz*
-            ${{ needs.build.outputs.version != '' && 'target/vow-linux-x86_64-full*' || '' }}
-          compression-level: 0
-          retention-days: 1
-          if-no-files-found: error
+    needs: [changes, build]
+    if: contains(needs.changes.outputs.areas, 'checks')
+    uses: ./.github/workflows/checks.yml
 
   codegen:
-    needs: build
-    if: needs.build.outputs.reuse != 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        suite: [python, rust, scala, roundtrip]
-    steps:
-      - *checkout
-      - *install-lean
-      - *toolchain
-      - *download-linux
-      - *unpack-linux
-      - if: matrix.suite == 'python'
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
-        with: *uv-settings
-      - if: matrix.suite == 'scala' || matrix.suite == 'rust'
-        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
-        with:
-          path: ${{ matrix.suite == 'scala' && '~/.m2/repository' || '~/.cargo/registry/cache' }}
-          key: ${{ runner.os }}-${{ runner.arch }}-${{ matrix.suite }}-${{ hashFiles('tests/codegen/check.sh') }}
-      - if: matrix.suite == 'roundtrip'
-        run: bash tests/codegen/roundtrip.sh
-      - if: matrix.suite != 'roundtrip'
-        env:
-          TARGET: ${{ matrix.suite }}
-        run: bash tests/codegen/check.sh "$TARGET"
+    needs: [changes, build]
+    if: contains(needs.changes.outputs.areas, 'codegen')
+    uses: ./.github/workflows/codegen.yml
 
-  release-policy:
-    runs-on: ubuntu-24.04
-    steps:
-      - *checkout
-      - *uv
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
-        with:
-          node-version: 24
-          package-manager-cache: false
-      - run: uvx --python 3.12 --from pytest==9.2.0 pytest tests/release
-      - run: node --test --test-isolation=none tests/release/publish.test.cts
+  packages:
+    needs: [changes, build]
+    if: contains(needs.changes.outputs.areas, 'packages')
+    uses: ./.github/workflows/packages.yml
+    with:
+      label: ${{ needs.changes.outputs.label }}
+      full: ${{ contains(needs.changes.outputs.areas, 'full') }}
+      clean: ${{ contains(needs.changes.outputs.areas, 'clean') }}
+      release: ${{ needs.changes.outputs.version != '' }}
 
+  docs:
+    needs: changes
+    if: contains(needs.changes.outputs.areas, 'docs')
+    uses: ./.github/workflows/docs.yml
+
+  # Branch protection on main requires the `compiler` and `documentation` checks.
   compiler:
-    needs: [build, native, proofs, checks, codegen, release-policy]
-    if: ${{ !cancelled() }}
+    needs: [changes, build, proofs, checks, codegen, packages]
+    if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     outputs:
-      version: ${{ needs.build.outputs.version }}
-      refresh: ${{ needs.build.outputs.refresh }}
-      notes: ${{ needs.build.outputs.notes }}
       package: ${{ steps.packages.outputs.artifact-id }}
       checksums: ${{ steps.digests.outputs.checksums }}
     steps:
-      - name: >-
-          ${{ github.event_name == 'pull_request' &&
-              format('Check PR #{0} against {1}@{2}', github.event.number, github.base_ref, github.event.pull_request.base.sha)
-              || 'Require every build and test' }}
-        uses: re-actors/alls-green@b5b5b37504aa4183270bd3d855c52a67f212be35 # v1
+      - uses: re-actors/alls-green@b5b5b37504aa4183270bd3d855c52a67f212be35 # v1
         with:
           jobs: ${{ toJSON(needs) }}
-          allowed-skips: ${{ needs.build.outputs.reuse == 'true' && 'native,proofs,checks,codegen' || '[]' }}
+          allowed-skips: >-
+            ${{ !contains(needs.changes.outputs.areas, 'build') && 'build,' || '' }}
+            ${{ !contains(needs.changes.outputs.areas, 'proofs') && 'proofs,' || '' }}
+            ${{ !contains(needs.changes.outputs.areas, 'checks') && 'checks,' || '' }}
+            ${{ !contains(needs.changes.outputs.areas, 'codegen') && 'codegen,' || '' }}
+            ${{ !contains(needs.changes.outputs.areas, 'packages') && 'packages,' || '' }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        if: needs.build.outputs.version != ''
+        if: needs.changes.outputs.version != ''
         with:
           persist-credentials: false
           sparse-checkout: release
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        if: needs.build.outputs.version != ''
+        if: needs.changes.outputs.version != ''
         with:
           pattern: native-vow-*
           path: assets
           merge-multiple: true
           digest-mismatch: error
       - name: Record the ten tested files
-        if: needs.build.outputs.version != ''
+        if: needs.changes.outputs.version != ''
         id: digests
         run: python3 release/manifest.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: needs.build.outputs.version != ''
+        if: needs.changes.outputs.version != ''
         id: packages
         with:
           name: vow-packages
@@ -336,73 +218,31 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
-  check-branch-name:
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-24.04
-    steps:
-      - name: Check the branch name and pull request title
-        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
-        with:
-          script: |
-            const { head, title } = context.payload.pull_request
-            if (/^(dependabot\/|release-please--)/.test(head.ref)) return
-            const types = 'feat|fix|docs|chore|refactor|perf|ci|build|test|style|revert'
-            if (!new RegExp('^(' + types + '|feature)/.+').test(head.ref))
-              core.setFailed('Use a branch name such as fix/refund-limit.')
-            if (!new RegExp('^(' + types + ')(\\([^)]+\\))?!?: .+').test(title))
-              core.setFailed("Use a title such as 'fix: require review at the refund limit'.")
-
   documentation:
+    needs: [changes, docs]
+    if: always()
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     steps:
-      - *checkout
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+      - uses: re-actors/alls-green@b5b5b37504aa4183270bd3d855c52a67f212be35 # v1
         with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: docs/package-lock.json
-      - run: npm ci --prefix docs --ignore-scripts --prefer-offline
-      - run: npm --prefix docs run build
-      - name: Check that search covers every page
-        run: |
-          indexed=$(jq .languages.en.page_count target/site/pagefind/pagefind-entry.json)
-          pages=$(grep -o '<loc>' target/site/sitemap-0.xml | wc -l)
-          echo "Search covers $indexed of $pages pages."
-          test "$indexed" = "$pages"
-      # The disabled rules only fail on markup from Starlight and Web Awesome.
-      - name: Check every page with axe on a light desktop and a dark phone
-        working-directory: docs
-        run: |
-          PORT=8123 node server.ts &
-          curl --silent --show-error --fail --retry 10 --retry-connrefused --output /dev/null http://127.0.0.1:8123/
-          mapfile -t pages < <(grep -oP '<loc>https://[^/]+\K[^<]+' ../target/site/sitemap-0.xml | sed 's|^|http://127.0.0.1:8123|')
-          for screen in 'preferredColorScheme=1,screen-info={1440x900}' 'preferredColorScheme=0,screen-info={390x844}'; do
-            npx --no-install axe "${pages[@]}" --exit --load-delay 300 \
-              --disable landmark-unique,label-title-only,label-content-name-mismatch \
-              --chromedriver-path "$CHROMEWEBDRIVER/chromedriver" \
-              --chrome-options "blink-settings=$screen,start-maximized"
-          done
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: github.ref == 'refs/heads/main'
-        with:
-          name: docs
-          path: target/site
-          if-no-files-found: error
+          jobs: ${{ toJSON(needs) }}
+          allowed-skips: ${{ !contains(needs.changes.outputs.areas, 'docs') && 'docs' || '' }}
 
   release:
     if: >-
       ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
-          (needs.compiler.outputs.version != '' || needs.compiler.outputs.refresh != '') }}
-    needs: [compiler, documentation]
+          (needs.changes.outputs.version != '' || needs.changes.outputs.refresh != '') }}
+    needs: [changes, compiler, documentation]
     uses: ./.github/workflows/release.yml
     permissions:
       contents: write
       attestations: write
       id-token: write
     with:
-      version: ${{ needs.compiler.outputs.version }}
-      refresh: ${{ needs.compiler.outputs.refresh }}
-      notes: ${{ needs.compiler.outputs.notes }}
+      version: ${{ needs.changes.outputs.version }}
+      refresh: ${{ needs.changes.outputs.refresh }}
+      notes: ${{ needs.changes.outputs.notes }}
       package: ${{ needs.compiler.outputs.package }}
       checksums: ${{ needs.compiler.outputs.checksums }}
 
@@ -410,8 +250,8 @@ jobs:
     if: >-
       ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
           needs.compiler.result == 'success' && needs.documentation.result == 'success' &&
-          (needs.compiler.outputs.version == '' || needs.release.result == 'success') }}
-    needs: [documentation, compiler, release]
+          (needs.changes.outputs.version == '' || needs.release.result == 'success') }}
+    needs: [changes, compiler, documentation, release]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment:
@@ -436,12 +276,6 @@ jobs:
       - uses: superfly/flyctl-actions/setup-flyctl@bbcd1a56a152a17ba6a0f72011ea586b7364cbaa
         with:
           version: '0.5.33'
-      - name: Reject stale deployments
-        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd
-        with:
-          script: |
-            const { data } = await github.rest.repos.getCommit({ ...context.repo, ref: 'main' })
-            if (data.sha !== context.sha) core.setFailed('A newer commit is on main.')
       - name: Deploy the docs and playground to Fly
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}

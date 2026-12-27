@@ -1,0 +1,14 @@
+name: Set up Lean
+description: Install elan, Z3 and the toolchain from lean-toolchain
+
+runs:
+  using: composite
+  steps:
+    - if: runner.os == 'Linux'
+      shell: bash
+      run: sudo apt-get update && sudo apt-get install -y elan z3
+    - if: runner.os == 'macOS'
+      shell: bash
+      run: brew install elan-init z3
+    - shell: bash
+      run: elan toolchain install "$(cat lean-toolchain)"

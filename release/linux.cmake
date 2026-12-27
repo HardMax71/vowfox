@@ -38,6 +38,11 @@ pack(vow-linux-x86_64)
 install(PROGRAMS "${dist}/vow-linux-x86_64" DESTINATION . RENAME vow)
 install(FILES "${app}/licenses/Z3" "${app}/licenses/Wrappe" DESTINATION licenses)
 
+option(FULL "Also build the executable that bundles Lean" ON)
+if(NOT FULL)
+    return()
+endif()
+
 # The offline proof runtime needs interpreter data but no headers or static libraries.
 file(COPY "${lean}/bin/lean" DESTINATION "${runtime}/bin")
 set(std "${lean}/lib/lean")

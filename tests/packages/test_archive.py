@@ -25,6 +25,6 @@ def test_replay(run):
 
 def test_native_proof(name, run, tmp_path):
     if name == "vow-linux-x86_64":
-        pytest.skip("Checked against the offline executable in test_linux.py")
+        pytest.skip("Checked against the offline executable in test_full.py")
     run("prove", "--out", tmp_path, "examples/limit.vow")
     run("verify", "examples/limit.vow", tmp_path / "Shop_Limit.lean")

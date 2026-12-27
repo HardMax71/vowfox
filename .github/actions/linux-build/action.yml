@@ -1,0 +1,13 @@
+name: Get the Linux build
+description: Set up Lean and unpack the binaries and modules from this run's build job
+
+runs:
+  using: composite
+  steps:
+    - uses: ./.github/actions/lean
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      with:
+        name: linux-build
+        digest-mismatch: error
+    - shell: bash
+      run: tar --zstd -xf linux.tar.zst
