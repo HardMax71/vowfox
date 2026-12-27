@@ -48,8 +48,8 @@ async function compile({ action, name, source }: z.infer<typeof submission>) {
   try {
     const { stdout } = await run("timeout", ["--kill-after=1s", "15s", ...args], {
       cwd: temp.path, maxBuffer: 1024 * 1024,
-      // Lean's allocator reserves 1 GiB by default, and --as counts all of it.
-      env: { HOME: temp.path, PATH: "/usr/bin:/bin", LANG: "C.UTF-8", MIMALLOC_ARENA_RESERVE: "64MiB" },
+      // Lean's allocator and each thread's stack reserve 1 GiB by default, and --as counts all of it.
+      env: { HOME: temp.path, PATH: "/usr/bin:/bin", LANG: "C.UTF-8", MIMALLOC_ARENA_RESERVE: "64MiB", LEAN_STACK_SIZE_KB: "8192" },
     })
     const parsed = result.safeParse(JSON.parse(stdout))
     if (parsed.success) {
