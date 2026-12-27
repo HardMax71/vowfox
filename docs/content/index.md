@@ -54,7 +54,7 @@ Private rules stay on your computer. There are [builds for Linux and Apple silic
 | [`vowfox check`](docs/verification/checks/commands.md) | Finds a case where the rule and the expected outcome disagree. |
 | [`vowfox replay`](docs/verification/checks/replay.md) | Runs a log of past work through the rule and shows where the answers differ. |
 | [`vowfox prove`](docs/verification/lean/certificates.md) | Saves a proof that Lean, a separate proof checker, has accepted. |
-| [`vowfox generate`](docs/verification/generated-code/generate.md) | Turns the rule into a Lean library. A source build can also make Python, Scala or Rust. |
+| [`vowfox generate`](docs/verification/generated-code/generate.md) | Turns the rule into Lean, Python, Scala or Rust code. |
 
 ```sh title="Linux x86_64" wrap hangingIndent=2
 gh release download -R HardMax71/vowfox -p vowfox-linux-x86_64.tar.gz &&
