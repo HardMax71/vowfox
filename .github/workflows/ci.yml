@@ -260,6 +260,14 @@ jobs:
           path: target/runtime
           digest-mismatch: error
       - run: chmod +x target/runtime/playground
+      # The health check only looks for the files, so check a real example in the image before the deploy.
+      - name: Try the playground
+        run: |
+          docker build --quiet --tag playground --file docs/Dockerfile .
+          docker run --detach --publish 8080:8080 --memory 1g playground
+          curl -sS --retry 10 --retry-all-errors http://127.0.0.1:8080/api/health
+          jq -n --rawfile source examples/limit.vow '{action: "check", name: "limit.vow", $source}' |
+            curl -sS --json @- http://127.0.0.1:8080/api/compile | tee /dev/stderr | jq -e '.status == "ok"'
       - uses: superfly/flyctl-actions/setup-flyctl@bbcd1a56a152a17ba6a0f72011ea586b7364cbaa
         with:
           version: '0.5.33'
