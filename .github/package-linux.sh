@@ -29,7 +29,7 @@ mkdir -p "$runtime/bin" "$lib/Fox" "$app/licenses"
 strip -o "$app/vow" .lake/build/bin/vow
 cp "$(command -v z3)" "$runtime/bin/"
 # Stage only current modules, preserving their Lean import paths.
-find Fox -type f -name '*.lean' | while IFS= read -r source; do
+find Fox -type f -name '*.lean' ! -path 'Fox/CLI/Playground.lean' | while IFS= read -r source; do
   module=${source%.lean}.olean
   install -Dm644 ".lake/build/lib/lean/$module" "$lib/$module"
 done
