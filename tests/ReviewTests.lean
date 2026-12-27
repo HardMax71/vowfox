@@ -29,8 +29,8 @@ private def expectStatus (run : IO Unit) (status : String) (items : List String)
   throw <| IO.userError ("review regression, expected " ++ status)
 
 private def viewExample (dir : System.FilePath) (name : String) : IO String := do
-  let src ← IO.FS.readFile s!"examples/{name}.vow"
-  let r ← analyzeSnapshot (← loadSnapshot "examples" src)
+  let src ← IO.FS.readFile s!"docs/examples/{name}.fox"
+  let r ← analyzeSnapshot (← loadSnapshot "docs/examples" src)
   r.write dir false
   IO.FS.readFile (dir / (r.program.name.replace "." "_" ++ ".review.md"))
 
@@ -44,25 +44,25 @@ private def expectDiagnostic (run : IO Unit) (items : List String) : IO Unit := 
   throw <| IO.userError "expected a diagnostic"
 
 private def diagnosticTests (r : Report) : IO Unit := do
-  let short := r.result "demo.vow" false false
-  containsAll short ["partial  demo.vow", "0/2 routes fully covered", "warning:", "on 1 route", "on 2 routes"]
+  let short := r.result "demo.fox" false false
+  containsAll short ["partial  demo.fox", "0/2 routes fully covered", "warning:", "on 1 route", "on 2 routes"]
   assertReview (!short.contains "witnesses") "verbose details in default output"
-  containsAll (r.result "demo.vow" true true) ["partial proof  demo.vow", "Z3:", "Lean checked"]
-  let check := fun (src : String) => Diagnostic.withSource "demo.vow" src do
-    discard <| analyzeSnapshot ⟨src,[]⟩ "demo.vow"
+  containsAll (r.result "demo.fox" true true) ["partial proof  demo.fox", "Z3:", "Lean checked"]
+  let check := fun (src : String) => Diagnostic.withSource "demo.fox" src do
+    discard <| analyzeSnapshot ⟨src,[]⟩ "demo.fox"
   assertReview (!r.coverageIssues.isEmpty) "partial decision accepted"
   for name in ["limit","handoff","billing","approvals"] do
-    let report ← analyze (← readSource s!"examples/{name}.vow")
+    let report ← analyze (← readSource s!"docs/examples/{name}.fox")
     assertReview report.coverageIssues.isEmpty s!"missing protection in {name}"
-  let bill ← readSource "examples/billing.vow"
+  let bill ← readSource "docs/examples/billing.fox"
   expectDiagnostic (check (bill.replace "emit Ledger.Post(id, amount)" "emit Ledger.Post(id = id, amount = 100)"))
     ["FirstInvoice","AnotherInvoice","error[contract]"]
-  let votes ← readSource "examples/approvals.vow"
+  let votes ← readSource "docs/examples/approvals.fox"
   expectDiagnostic (check (votes.replace "-> Voting(roster = state.roster, votes = insert(state.votes, who))"
     "-> Approved emit Decisions.Approve")) ["FirstVote","error[contract]"]
-  let shared ← readSource "examples/shared.vow"
+  let shared ← readSource "docs/examples/shared.fox"
   let timed := (shared.splitOn "  check").head!
-  let failFlow := fun src => discard <| Flow.analyzeFile "examples" src "flow.vow"
+  let failFlow := fun src => discard <| Flow.analyzeFile "docs/examples" src "flow.fox"
   expectDiagnostic (failFlow (timed ++ "  check 1000000 cases always(not deadlock) }"))
     ["1000000 cases checked with 2 slots","step 1:","step 8:", "+300001 ms","Queued(ticket = \"a\")"]
   expectDiagnostic (failFlow (timed ++ "  offer A.Agent.Failed(ticket = \"a\", attempt = 1) }"))
@@ -71,15 +71,15 @@ private def diagnosticTests (r : Report) : IO Unit := do
       ("AU(not B.Trying, finished)", "condition fails before the goal"),
       ("AX(A.Trying)", "B.Trying"), ("not EX(B.Trying)", "B.Trying")] do
     expectDiagnostic (failFlow (timed ++ "  check " ++ claim ++ " }")) ["step 1:",reason]
-  let reviews ← readSource "examples/reviews.vow"
+  let reviews ← readSource "docs/examples/reviews.fox"
   expectDiagnostic (failFlow ((reviews.splitOn "  check").head! ++
     "  check 2 cases always(not (A.WaitingForHuman[1] and B.WaitingForAI[2])) }"))
     ["step 3:", "+300001 ms", "A.WaitingForHuman","B.WaitingForAI"]
-  let price ← IO.FS.readFile "examples/rates/before.vow"
+  let price ← IO.FS.readFile "docs/examples/rates/before.fox"
   expectDiagnostic (check (price.replace "price >= 100.00 ->" "price > 100.00 ->"))
     ["LargeOrder","Cart.Submit(price = 100.00, tier = Regular)",
       "expected: Priced(lane = Priority, price = 100.00)", "found: Priced(lane = Standard, price = 100.00)"]
-  let member ← IO.FS.readFile "examples/membership.vow"
+  let member ← IO.FS.readFile "docs/examples/membership.fox"
   expectDiagnostic (check (member.replace "Paid -> Account(level = Plus) emit Billing.Start"
     "Paid -> Account(level = Plus)"))
     ["PaidAccess", "Desk.Open(plan = Paid)", "needs to emit `Billing.Start`"]
@@ -88,32 +88,32 @@ private def diagnosticTests (r : Report) : IO Unit := do
   expectDiagnostic (check (mixed ++ "\nexample WrongScore { Desk.Open(n = 0) -> A(n = 1) }"))
     ["error[example]", "WrongScore", "expected: A(n = 1)", "found: A(n = 0)"]
   expectDiagnostic (check (mixed ++ "\nexample Open { // }\n"))
-    ["error[syntax]", "missing `}`", "demo.vow:9:14", "^ opened here"]
-  let shop ← IO.FS.readFile "examples/refund.vow"
+    ["error[syntax]", "missing `}`", "demo.fox:9:14", "^ opened here"]
+  let shop ← IO.FS.readFile "docs/examples/refund.fox"
   expectDiagnostic (check (shop.replace "when amount < limit" "when amount <= limit"))
-    ["error[contract]", "RequireReview", "--> demo.vow:16:7", "when amount <= limit",
-     "expected: Review(", "found: Requested, request Refunds.Pay(", "demo.vow:35", "equality"]
+    ["error[contract]", "RequireReview", "--> demo.fox:16:7", "when amount <= limit",
+     "expected: Review(", "found: Requested, request Refunds.Pay(", "demo.fox:35", "equality"]
   expectDiagnostic (check (shop.replace "else -> Review" "when amount <= limit -> Review"))
     ["error[guard]: no rule matches", "more than one rule", "line 16:", "line 17:"]
   expectDiagnostic (check (shop.replace "when amount < limit" "when lost < limit"))
-    ["error[input]: unknown `lost`", "--> demo.vow:16:12", "^^^^"]
-  let support ← IO.FS.readFile "examples/support.vow"
+    ["error[input]: unknown `lost`", "--> demo.fox:16:12", "^^^^"]
+  let support ← IO.FS.readFile "docs/examples/support.fox"
   expectDiagnostic (check (support.replace "after 5min -> WaitingForHuman emit ReviewQueue.Assign(ticket)"
       "after 5min -> WaitingForHuman"))
-    ["error[contract]", "EscalateOnTimeout", "demo.vow:22:5", "after 5min", "emit `ReviewQueue.Assign`"]
+    ["error[contract]", "EscalateOnTimeout", "demo.fox:22:5", "after 5min", "emit `ReviewQueue.Assign`"]
   expectDiagnostic (check (support.replace "assuming timers, Human.Answered" "assuming timers"))
     ["error[progress]", "wait forever", "progress Resolve", "step 1: fresh", "step 2:", "Agent.Unsure"]
-  let delivery ← IO.FS.readFile "examples/delivery.vow"
+  let delivery ← IO.FS.readFile "docs/examples/delivery.fox"
   expectDiagnostic (check (delivery.replace "event.now > due" "event.now >= due"))
     ["error[commitment]", "Deliver", "event.now > state.due"]
-  let printing ← IO.FS.readFile "examples/printing.vow"
+  let printing ← IO.FS.readFile "docs/examples/printing.fox"
   expectDiagnostic (check (printing.replace "always state.left <= state.total"
       "always state.left <= state.total and state.left <= 99998"))
     ["error[invariant]", "CountedCopies", "error[journal]", "change: reverse", "after: Printing("]
-  let dispatch ← IO.FS.readFile "examples/dispatch/flow.vow"
-  expectDiagnostic (discard <| Flow.analyzeFile "examples/dispatch"
-      (dispatch.replace "capacity Bench 1" "capacity Bench 2") "flow.vow")
-    ["error[flow]", "2 cases", "flow.vow:14:3", "step 1:", "step 2:", "Pack.Waiting"]
+  let dispatch ← IO.FS.readFile "docs/examples/dispatch/flow.fox"
+  expectDiagnostic (discard <| Flow.analyzeFile "docs/examples/dispatch"
+      (dispatch.replace "capacity Bench 1" "capacity Bench 2") "flow.fox")
+    ["error[flow]", "2 cases", "flow.fox:14:3", "step 1:", "step 2:", "Pack.Waiting"]
   IO.println "Source diagnostics, contract coverage and reachable paths OK"
 
 private def reachabilityTests : IO Unit := do
@@ -127,7 +127,7 @@ private def reachabilityTests : IO Unit := do
       otherwise reject Bad }
     contract Finish { in Review on Desk.Approve must commit Done requests exactly [] }"
   let r ← analyze src
-  containsAll (r.result "test.vow" false false)
+  containsAll (r.result "test.fox" false false)
     ["unreachable from fresh, state Review","branch 1 of Waiting / Desk.Approve",
      "contract Finish","no ordinary decision or expiry can commit"]
   let limited ← Reachability.inspect r.program 0
@@ -135,7 +135,7 @@ private def reachabilityTests : IO Unit := do
   containsAll warnings ["reachability inconclusive"]
   assertReview (!warnings.contains "unreachable") "budget exhaustion reported as unreachable"
   let live ← analyze (src.replace "start Desk.Open -> Waiting(n = 0)" "start Desk.Open -> Waiting(n = 1)")
-  let msg := live.result "test.vow" false false
+  let msg := live.result "test.fox" false false
   assertReview (!msg.contains "unreachable from fresh, state" && !msg.contains "contract Finish")
     "discarded reachable state or contract"
   assertReview (live.reachability.terminals == ["Done"]) "terminal detection"
@@ -160,7 +160,7 @@ private def reachabilityTests : IO Unit := do
     "merged branches with different constraints on a saved field"
 
 private def publicationTests : IO Unit := IO.FS.withTempDir fun dir => do
-  let src := dir / "test.vow"
+  let src := dir / "test.fox"
   IO.FS.writeFile (dir / "Other.lean") "unrelated"
   let files := ["Demo.lean","Demo.smt2","Demo.review.md"]
   Artifacts.update dir src false fun tmp =>
@@ -234,13 +234,13 @@ def reviewTests : IO Unit := IO.FS.withTempDir fun dir => do
   let support ← viewExample dir "support"
   containsAll support ["after 300000 ms", "expiry L", "ReviewQueue.Assign", "assuming timers, Human.Answered",
     "At most 1 request for ReviewQueue.Assign per case"]
-  let src ← IO.FS.readFile "examples/support.vow"
+  let src ← IO.FS.readFile "docs/examples/support.fox"
   expectStatus (discard <| analyze (src.replace "assuming timers, Human.Answered" "assuming timers"))
     "failed" ["indefinite silence", "reachable prefix from fresh", "fresh + Customer.Ask", "ReviewQueue.Assign"]
-  let retry := ((← IO.FS.readFile "examples/retry.vow").splitOn "contracts complete").head!
+  let retry := ((← IO.FS.readFile "docs/examples/retry.fox").splitOn "contracts complete").head!
   expectStatus (discard <| analyze (retry.replace "attempt + 1" "attempt"))
     "failed" ["reused attempt", "reachable prefix from fresh", "Agent.Failed", "after 10000 ms", "AI.Draft"]
-  let flow ← Flow.analyze "examples/dispatch" (← IO.FS.readFile "examples/dispatch/flow.vow")
+  let flow ← Flow.analyze "docs/examples/dispatch" (← IO.FS.readFile "docs/examples/dispatch/flow.fox")
   let app ← IO.ofExcept (Application.emitFlow flow)
   let pair ← IO.ofExcept (Application.recoverFlow app)
   assertReview ((← Application.extractFile app none) == flow.source) "CLI selected the wrong reader"
@@ -303,8 +303,8 @@ def startIndexed (n : Nat) : Option (Fox.Flow.Host.Runtime boundModel) :=
   let typed ← IO.ofExcept (Application.FlowGenerate.render rich flow.files)
   assertReview ((← IO.ofExcept (Extract.Flow.recover typed)).1 == rich) "lost source layout or CTL operator"
   for name in ["shared","recount","reservations"] do
-    let src ← IO.FS.readFile ("examples/" ++ name ++ ".vow")
-    let v ← Flow.analyze "examples" src
+    let src ← IO.FS.readFile ("docs/examples/" ++ name ++ ".fox")
+    let v ← Flow.analyze "docs/examples" src
     let code ← IO.ofExcept (Application.emitFlow v)
     assertReview ((← IO.ofExcept (Extract.Flow.recover code)) == (src,v.files)) "changed worker or offer"
   flow.writeReviewed dir false

@@ -12,14 +12,14 @@ private def checkSource (action file : String) (sink : Diagnostic.Sink) : IO CLI
     let doc ← IO.ofExcept (Parser.parse source)
     if doc.kind == "flow" then
       let names := (doc.all "participant").map fun n => (n.one "path").text
-      throw <| IO.userError s!"flows need the local compiler. Save the flow beside {String.intercalate ", " names.eraseDups} and run ./vow check {file}"
+      throw <| IO.userError s!"flows need the local compiler. Save the flow beside {String.intercalate ", " names.eraseDups} and run ./vowfox check {file}"
     if doc.kind == "library" || !(doc.all "include").isEmpty then
-      throw <| IO.userError "imports need local files. Save the library beside the process and run ./vow check on the process"
+      throw <| IO.userError "imports need local files. Save the library beside the process and run ./vowfox check on the process"
     let r ← analyzeSnapshot ⟨source, []⟩ file (sink := sink)
     let report : CLI.Result := { text := r.result file false false, status := CLI.status r.coverageIssues false }
     if action == "check" then return report
     let (name, code) ← IO.ofExcept (Application.emit source)
-    let command := if r.coverageIssues.isEmpty then "./vow generate" else "./vow generate --allow-partial"
+    let command := if r.coverageIssues.isEmpty then "./vowfox generate" else "./vowfox generate --allow-partial"
     return { report with
       text := s!"Source recovery passed. Run {command} locally for the Lean proof.\n{report.text}"
       details := Json.mkObj [("files", Json.mkObj [(name ++ ".lean", toJson code)])] }

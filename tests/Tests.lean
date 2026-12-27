@@ -31,13 +31,13 @@ private def syntaxTests : IO Unit := do
   expect ((Parser.Grammar.render (.many (.alt (.sym "ID") (.sym "NAME"))) 0).isNone)
     "unparenthesized choice under repetition"
   let mut sources := 0
-  for file in ← System.FilePath.walkDir "examples" do
-    if file.extension == some "vow" then
+  for file in ← System.FilePath.walkDir "docs/examples" do
+    if file.extension == some "fox" then
       let src ← IO.FS.readFile file
       let tree ← IO.ofExcept (Parser.parse src)
       expect (Parser.accepts (src.splitOn "\n") tree) s!"invalid derivation for {file}"
       sources := sources + 1
-  let mixed ← IO.FS.readFile "tests/codegen/names.vow"
+  let mixed ← IO.FS.readFile "tests/codegen/names.fox"
   let names ← IO.ofExcept (Parser.parse mixed)
   expect (Parser.accepts (mixed.splitOn "\n") names) "snake case derivation"
   expect (!Parser.accepts ((mixed.replace "order_id" "orderId").splitOn "\n") names) "altered identifier"
@@ -87,7 +87,7 @@ private def mutate (src old newPart message : String) : IO Unit := do
   let changed := head ++ newPart ++ String.intercalate old tail
   fails message (discard <| analyze changed)
 
-private def read (s : String) := IO.FS.readFile ("examples/" ++ s ++ ".vow")
+private def read (s : String) := IO.FS.readFile ("docs/examples/" ++ s ++ ".fox")
 
 -- Keep every successful query from the original, but change the normalized
 -- handler independently. The proof of Local must fail on the actual model.
@@ -398,7 +398,7 @@ private def batchTests : IO Unit := IO.FS.withTempDir fun dir => do
     check AX(AX(Left.Done and Right.Waiting))
     check AF(finished) }"
   let run := fun s => discard (Flow.analyze dir s)
-  let write := IO.FS.writeFile (dir / "watch.vow")
+  let write := IO.FS.writeFile (dir / "watch.fox")
   -- Two timers start together. An ordinary message cannot commit while
   -- either is waiting. The old millisecond enumeration exceeded 2,048.
   write (timed.replace "1ms" "5min")
@@ -436,7 +436,7 @@ private def batchTests : IO Unit := IO.FS.withTempDir fun dir => do
     |>.replace "Out = Chain" "Out = Chain(x: K)"
     |>.replace "S.Begin -> Waiting emit Out.Chain" "S.Begin -> Waiting"
   write typed
-  IO.FS.writeFile (dir / "other.vow") (typed.replace "module Watch" "module Other")
+  IO.FS.writeFile (dir / "other.fox") (typed.replace "module Watch" "module Other")
   fails "nominal types" (run (pair.replace "Watch as Right" "Other as Right"))
   write (typed.replace "key K" "type T = Int[0..5000] key K" |>.replace "x: K" "x: T")
   -- Neither accepted port can commit from Waiting. The timer must fire
@@ -519,7 +519,7 @@ private def batchTests : IO Unit := IO.FS.withTempDir fun dir => do
   IO.println "Timer ties, forced delivery, blocked expiry, infinite cascades and budgets OK"
 
 private def flowHistoryTests : IO Unit := IO.FS.withTempDir fun dir => do
-  let check := fun src => Flow.analyze "examples" src
+  let check := fun src => Flow.analyze "docs/examples" src
   let run := fun src => discard (check src)
   let reservations ← read "reservations"
   let budget ← check reservations
@@ -638,7 +638,7 @@ private def pairedNumericTests (dir : System.FilePath) (prices : String) : IO Un
     "capacity Reservations 1 when Cart.Held | Second.Held\n  accept Cart.Shop.Hold").replace
     "possible(Cart.Held and Second.Held)" "always(not (Cart.Held and Second.Held))"
   compareNumeric (← IO.ofExcept (Flow.reconstruct capped [small]))
-  let pair ← Flow.analyze "examples/advanced" source
+  let pair ← Flow.analyze "docs/examples/advanced" source
   expect (pair.numeric.isSome && pair.graphs.head!.nodes.size == 61) "two wide checkout prices"
   pairedPayments pair.model
   pair.writeReviewed dir false
@@ -653,10 +653,10 @@ private def pairedNumericTests (dir : System.FilePath) (prices : String) : IO Un
 private def numericFlowTests : IO Unit := IO.FS.withTempDir fun dir => do
   let refund ← read "refunds"
   let limit ← read "limit"
-  let v ← Flow.analyze "examples" refund
+  let v ← Flow.analyze "docs/examples" refund
   expect (v.numeric.isSome && v.graphs.head!.nodes.size == 3) "wide refund range"
   let bad := refund.replace "possible(Desk.Review)" "always(not Desk.Review)"
-  fails "amount = 5000" (discard <| Flow.analyze "examples" bad)
+  fails "amount = 5000" (discard <| Flow.analyze "docs/examples" bad)
   let check := fun src => Flow.reconstruct refund [src]
   let .error msg := check (limit.replace "when amount <" "when amount + 1 <")
     | throw <| IO.userError "unsafe partition of arithmetic guard"
@@ -680,7 +680,7 @@ private def numericFlowTests : IO Unit := IO.FS.withTempDir fun dir => do
   IO.FS.writeFile path damaged
   fails "Lean did not certify" (kernelCheck path)
   let source ← read "advanced/checkout"
-  let checkout ← Flow.analyze "examples/advanced" source
+  let checkout ← Flow.analyze "docs/examples/advanced" source
   expect (checkout.numeric.isSome && checkout.graphs.head!.nodes.size == 5) "wide timed checkout"
   let prices ← read "advanced/stripe"
   let scale := fun hi => Flow.reconstruct source
@@ -701,7 +701,7 @@ private def numericFlowTests : IO Unit := IO.FS.withTempDir fun dir => do
   let some paid ← post held.population "Checkout.Paid" (-1) 4900 | throw <| IO.userError "payment refused"
   expect (paid.population[0]!.head!.2.state.tag == "Shipping") "matching payment"
   let wrong := source.replace "always(not deadlock)" "always(not Cart.Review)"
-  fails "+1800001 ms" (discard <| Flow.analyze "examples/advanced" wrong)
+  fails "+1800001 ms" (discard <| Flow.analyze "docs/examples/advanced" wrong)
   let path := dir / "Checkout.lean"
   IO.FS.writeFile path checkout.certificate
   kernelCheck path
@@ -711,8 +711,8 @@ private def numericFlowTests : IO Unit := IO.FS.withTempDir fun dir => do
 private def flowTests : IO Unit := do
   let review ← read "review/flow"
   let dispatch ← read "dispatch/flow"
-  let publication := Flow.analyze "examples/review"
-  let shipping := Flow.analyze "examples/dispatch"
+  let publication := Flow.analyze "docs/examples/review"
+  let shipping := Flow.analyze "docs/examples/dispatch"
   let r ← publication review
   let d ← shipping dispatch
   expect (r.participants.length == 1 && r.graphs.head!.nodes.size == 4) "shared alias state"
@@ -765,7 +765,7 @@ private def flowTests : IO Unit := do
     accept Help.Human.Answered
     check AX(AX(Help.WaitingForHuman))
     check AF(finished) }"
-  discard <| Flow.analyze "examples" timeout
+  discard <| Flow.analyze "docs/examples" timeout
   IO.println "Flows, alias isolation, capacity, offers, expiry and temporal assertions OK"
 
 private def exampleTest (name : String) : IO Unit := do

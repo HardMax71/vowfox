@@ -5,36 +5,36 @@ sidebar:
   order: 1
 ---
 
-Use the local compiler to check private rules. The installation command checks two small files. [Refund limit](../../../../../examples/limit.vow) sends a $50 claim for review. [AI handoff](../../../../../examples/handoff.vow) assigns a ticket to a person if the agent is unsure or stays silent for five minutes.
+Use the local compiler to check private rules. The installation command checks two small files. [Refund limit](../../../../examples/limit.fox) sends a $50 claim for review. [AI handoff](../../../../examples/handoff.fox) assigns a ticket to a person if the agent is unsure or stays silent for five minutes.
 
 <span id="what-the-compiler-checks"></span>
 <span id="why-a-passing-check-can-have-warnings"></span>
 
-If you already have `vow`, [check a refund claim](commands.md), [read a diagnostic](results.md), [see why a check can pass with warnings](results.md#what-does-partial-coverage-mean) or [compare a rule with recorded orders](replay.md).
+If you already have `vowfox`, [check a refund claim](commands.md), [read a diagnostic](results.md), [see why a check can pass with warnings](results.md#what-does-partial-coverage-mean) or [compare a rule with recorded orders](replay.md).
 
 ## Install Vowfox
 
 The [Linux x86-64 archive](https://github.com/HardMax71/vowfox/releases/latest) includes the examples, the Fox modules and Z3. Checking a process or replaying a log needs no separate Lean installation.
 
-On Linux ARM64 or Apple silicon, set `file` below to `vow-linux-arm64.tar.gz` or `vow-macos-arm64.tar.gz`. Install Z3 on your PATH. On macOS, Homebrew provides [Z3](https://formulae.brew.sh/formula/z3) and [Elan](https://formulae.brew.sh/formula/elan-init) with `brew install z3 elan-init`. Keep the extracted directory together and run its top-level `./vow`.
+On Linux ARM64 or Apple silicon, set `file` below to `vowfox-linux-arm64.tar.gz` or `vowfox-macos-arm64.tar.gz`. Install Z3 on your PATH. On macOS, Homebrew provides [Z3](https://formulae.brew.sh/formula/z3) and [Elan](https://formulae.brew.sh/formula/elan-init) with `brew install z3 elan-init`. Keep the extracted directory together and run its top-level `./vowfox`.
 
 Use a recent [GitHub CLI](https://cli.github.com/) to download a specific version. [Verify the release and the archive](https://cli.github.com/manual/gh_release_verify-asset) before extracting anything.
 
 ```sh
 set -e
 repo=HardMax71/vowfox
-tag=v0.0.8
-file=vow-linux-x86_64.tar.gz
+tag=v0.1.0
+file=vowfox-linux-x86_64.tar.gz
 gh release download "$tag" -R "$repo" -p "$file"
 gh release verify "$tag" -R "$repo"
 gh release verify-asset "$tag" "$file" -R "$repo"
 tar xzf "$file"
 cd "${file%.tar.gz}"
-./vow --version
-./vow check examples/limit.vow examples/handoff.vow
+./vowfox --version
+./vowfox check examples/limit.fox examples/handoff.fox
 ```
 
-For `prove`, `verify` and `generate`, install [Elan](https://lean-lang.org/install/) and run `elan toolchain install "$(cat lean-toolchain)"` from the extracted directory. `./vow` selects that toolchain, and proofs then run offline.
+For `prove`, `verify` and `generate`, install [Elan](https://lean-lang.org/install/) and run `elan toolchain install "$(cat lean-toolchain)"` from the extracted directory. `./vowfox` selects that toolchain, and proofs then run offline.
 
 ### Verify where a download came from
 
@@ -49,27 +49,33 @@ gh attestation verify "$file" -R "$repo" --deny-self-hosted-runners \
 
 The [build workflow](https://github.com/HardMax71/vowfox/blob/main/.github/workflows/ci.yml) publishes a release when the version in `lakefile.toml` differs from the latest one. The compiler and documentation checks must pass on that `main` commit first, and only the publishing job can write releases. The older `v0.0.1-alpha` predates these checks.
 
-In v0.0.8, generated Python, Scala and Rust code [keeps its types in a separate file](../generated-code/generate.md#freeze-a-python-scala-or-rust-core). It also moves to a newer Lean version, so run the `elan` command above again after you upgrade. If you have certificates from an earlier version, use the matching compiler to verify them or run `prove` or `generate` again with the new compiler.
+### Upgrade from an older version
+
+Since v0.1.0 the command is called `vowfox` instead of `vow`, and rules live in `.fox` files instead of `.vow`. The language is the same, so renaming your files is enough. Rename all of them: when you check a folder, `vowfox` reads only the `.fox` files and skips the others without a message.
+
+Proofs and generated code from older versions don't pass `verify` any more. Run `prove` or `generate` again in a fresh directory, or keep the old compiler for the old files. Run the `elan` command above again too, since v0.0.8 moved to a newer Lean.
+
+If you use the MCP server, point your client at `vowfox_mcp.py` and rename `VOW_BIN` to `VOWFOX_BIN`.
 
 ## Use a coding agent
 
-Each archive includes a [Vowfox skill](https://github.com/HardMax71/vowfox/tree/main/skills/vowfox) in `.agents/skills/vowfox`. Copy that directory into your project's `.agents/skills/` if your agent reads skills there. Give it the path to `vow`, the policy to preserve and a few independently approved cases. Ask it to run [exact replay](replay.md#require-complete-observations) and show any policy changes before editing the expectations.
+Each archive includes a [Vowfox skill](https://github.com/HardMax71/vowfox/tree/main/skills/vowfox) in `.agents/skills/vowfox`. Copy that directory into your project's `.agents/skills/` if your agent reads skills there. Give it the path to `vowfox`, the policy to preserve and a few independently approved cases. Ask it to run [exact replay](replay.md#require-complete-observations) and show any policy changes before editing the expectations.
 
-Agents with shell access can use [JSON output](results.md#read-json-output) directly. For a local MCP client, use [uv](https://docs.astral.sh/uv/) to run the bundled [stdio server](https://github.com/HardMax71/vowfox/blob/main/integrations/vow_mcp.py). Use absolute paths in your client's configuration. A typical entry looks like this.
+Agents with shell access can use [JSON output](results.md#read-json-output) directly. For a local MCP client, use [uv](https://docs.astral.sh/uv/) to run the bundled [stdio server](https://github.com/HardMax71/vowfox/blob/main/integrations/vowfox_mcp.py). Use absolute paths in your client's configuration. A typical entry looks like this.
 
 ```json
 {
   "mcpServers": {
     "vowfox": {
       "command": "uv",
-      "args": ["run", "--script", "/opt/vowfox/integrations/vow_mcp.py"],
-      "env": {"VOW_BIN": "/opt/vowfox/vow"}
+      "args": ["run", "--script", "/opt/vowfox/integrations/vowfox_mcp.py"],
+      "env": {"VOWFOX_BIN": "/opt/vowfox/vowfox"}
     }
   }
 }
 ```
 
-The first run downloads the Python dependencies. The five tools accept source text by filename. For example, call `check` with `entry` set to `limit.vow` and `files` mapping that name to the file contents. Include sibling dependencies. Each call runs in a fresh temporary directory with a 90-second limit. `check` defaults to strict coverage, `prove` discards its temporary certificate, `diff` takes separate before and after file sets, `decide` returns proposed work and `replay` requires exact observations. Pass the original JSON Lines text as `log` to preserve decimal places. Keep customer data out of prompts and use redacted cases.
+The first run downloads the Python dependencies. The five tools accept source text by filename. For example, call `check` with `entry` set to `limit.fox` and `files` mapping that name to the file contents. Include sibling dependencies. Each call runs in a fresh temporary directory with a 90-second limit. `check` defaults to strict coverage, `prove` discards its temporary certificate, `diff` takes separate before and after file sets, `decide` returns proposed work and `replay` requires exact observations. Pass the original JSON Lines text as `log` to preserve decimal places. Keep customer data out of prompts and use redacted cases.
 
 Set `explain` to `true` on [`decide`](commands.md#find-the-rule-behind-each-answer) for source locations. On [replay](replay.md#which-branches-did-the-log-exercise), set `coverage` to `true` to find untested branches and [blocked flow attempts](replay.md#which-attempts-used-the-bench). To save a [reproducible failure](replay.md#reproduce-a-disagreement), run the CLI locally.
 
@@ -79,7 +85,7 @@ Install [Lean with Elan](https://lean-lang.org/install/) and [Z3](https://github
 
 ```sh
 lake build
-lake exe vow check --out /tmp/refund examples/refund.vow
+lake exe vowfox check --out /tmp/refund docs/examples/refund.fox
 ```
 
 Open `/tmp/refund/Shop_Returns.review.md` to see each decision alongside its requests and the contract that applies. In a copy of the refund process, change `amount < limit` to `amount <= limit` and run the check again.
@@ -87,8 +93,8 @@ Open `/tmp/refund/Shop_Returns.review.md` to see each decision alongside its req
 Z3 looks for inputs that exercise or break a rule. To get a proof that Lean can check independently, use `prove`. The second command rechecks the saved proof against your current files without running Z3.
 
 ```sh
-lake exe vow prove --out /tmp/refund examples/refund.vow
-lake exe vow verify examples/refund.vow /tmp/refund/Shop_Returns.lean
+lake exe vowfox prove --out /tmp/refund docs/examples/refund.fox
+lake exe vowfox verify docs/examples/refund.fox /tmp/refund/Shop_Returns.lean
 ```
 
 `lake test` checks the examples, reproduces rule mistakes and asks Lean to reject altered proofs. It also checks replay and delivery retries with in-memory inputs.

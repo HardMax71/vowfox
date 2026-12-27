@@ -33,7 +33,7 @@ def original (path : FilePath) : IO Snapshot := do
 
 def originalFiles (input : Snapshot) : Check (Table String) := do
   let (unit, libs) ← input.trees
-  let names := (unit :: libs).map fun doc => (doc.arg 1).text ++ ".vow"
+  let names := (unit :: libs).map fun doc => (doc.arg 1).text ++ ".fox"
   unless names.eraseDups.length == names.length do throw "duplicate module names in saved inputs"
   return names.zip (input.source :: input.libraries)
 

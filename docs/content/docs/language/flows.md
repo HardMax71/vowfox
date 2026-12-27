@@ -5,11 +5,11 @@ sidebar:
   order: 8
 ---
 
-One purchase starts two jobs. The [store](../../../../examples/dispatch/sale.vow) confirms the sale and sends the parcel number to [packing](../../../../examples/dispatch/pack.vow). The parcel occupies the only bench until the warehouse reports that the same parcel is packed. Packing then requests collection and frees the bench. The model ends there, before the carrier arrives.
+One purchase starts two jobs. The [store](../../../examples/dispatch/sale.fox) confirms the sale and sends the parcel number to [packing](../../../examples/dispatch/pack.fox). The parcel occupies the only bench until the warehouse reports that the same parcel is packed. Packing then requests collection and frees the bench. The model ends there, before the carrier arrives.
 
 ## Can two orders use one bench?
 
-The [dispatch flow](../../../../examples/dispatch/flow.vow) connects a sale to a packing job. Its participants share a parcel type.
+The [dispatch flow](../../../examples/dispatch/flow.fox) connects a sale to a packing job. Its participants share a parcel type.
 
 One case represents one parcel. `Sale` and `Pack` are the two participants in that case. The link starts packing as part of the purchase, so the store cannot confirm a second purchase while the bench is full.
 
@@ -31,7 +31,7 @@ flow Dispatch {
 }
 ```
 
-One purchase can put an order on the bench. Can a second purchase do the same before the first parcel leaves? Change the capacity to two and run `./vow check examples/dispatch/flow.vow`. The last assertion fails. Read the two purchases in the report.
+One purchase can put an order on the bench. Can a second purchase do the same before the first parcel leaves? Change the capacity to two and run `./vowfox check examples/dispatch/flow.fox`. The last assertion fails. Read the two purchases in the report.
 
 Each alias has its own record. A link delivers matching fields to the next participant in the same case. Internal requests run in order before the batch completes. Unlinked requests leave the flow as work. `accept` admits every supported typed payload. An `offer` fixes a specific payload.
 
@@ -43,7 +43,7 @@ An assertion starts with one fresh case unless you specify a population. `possib
 
 A help desk can have the same constraint. Two tickets can arrive together, but one AI agent can draft only one reply at a time.
 
-In [Shared](../../../../examples/shared.vow), each case has two participants, A and B. Both use the same retry rules. A single limit covers both participants in every case.
+In [Shared](../../../examples/shared.fox), each case has two participants, A and B. Both use the same retry rules. A single limit covers both participants in every case.
 
 ```fox
   capacity Agent 1 when A.Trying | B.Trying
@@ -61,7 +61,7 @@ The flow offers no answers or failure reports from the agent. Only a timeout can
 
 ## Can someone change a decision?
 
-Declare the edits that a person can make during the flow. In [Reservations](../../../../examples/reservations.vow) a planner can undo a reservation until publication. The budget can always be published. Someone who keeps reserving and undoing can leave the plan in draft forever.
+Declare the edits that a person can make during the flow. In [Reservations](../../../examples/reservations.fox) a planner can undo a reservation until publication. The budget can always be published. Someone who keeps reserving and undoing can leave the plan in draft forever.
 
 ```fox
   accept Plan.Owner.Publish
@@ -71,14 +71,14 @@ Declare the edits that a person can make during the flow. In [Reservations](../.
   check EG(not finished)
 ```
 
-In [Recount](../../../../examples/recount.vow) a print job starts with four copies. The press reports two left, then tries to finish with three left. Only a correction can make those numbers agree.
+In [Recount](../../../examples/recount.fox) a print job starts with four copies. The press reports two left, then tries to finish with three left. Only a correction can make those numbers agree.
 
 ```fox
   offer Run.correct(1)
   accept Run.reverse
 ```
 
-The correction replaces the amount on one live receipt with one copy. Try removing that line and run `./vow check examples/recount.vow`. The job can no longer finish. Reversing the original count leaves four copies outstanding.
+The correction replaces the amount on one live receipt with one copy. Try removing that line and run `./vowfox check examples/recount.fox`. The job can no longer finish. Reversing the original count leaves four copies outstanding.
 
 Use `accept Run.amend` for any new total in the declared range, or `offer Run.amend(5)` for a particular total. Similarly, `accept Run.correct` tries every replacement amount for each live receipt. A journal names the actor allowed to make each edit. The flow considers only the edits you expose.
 

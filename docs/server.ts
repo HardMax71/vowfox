@@ -13,7 +13,7 @@ import { validator } from "hono/validator"
 import { z } from "zod"
 
 const root = resolve(import.meta.dirname, "..")
-const compiler = resolve(process.env.VOW_BIN ?? join(root, ".lake/build/bin/playground"))
+const compiler = resolve(process.env.VOWFOX_BIN ?? join(root, ".lake/build/bin/playground"))
 const run = promisify(execFile)
 const headers = { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" }
 const reply = (status: number, output: string) =>
@@ -21,7 +21,7 @@ const reply = (status: number, output: string) =>
 
 const submission = z.object({
   action: z.enum(["check", "preview"], { error: "Choose check or preview." }),
-  name: z.string().regex(/^[a-zA-Z][a-zA-Z0-9_-]{0,62}\.vow$/, "Use a simple .vow filename.").default("example.vow"),
+  name: z.string().regex(/^[a-zA-Z][a-zA-Z0-9_-]{0,62}\.fox$/, "Use a simple .fox filename.").default("example.fox"),
   source: z.string().refine(s => s.trim() && s.isWellFormed(), "Enter a Fox process first."),
 })
 
@@ -40,7 +40,7 @@ const result = z.discriminatedUnion("status", [
 export type CompilerResult = z.output<typeof result>
 
 async function compile({ action, name, source }: z.infer<typeof submission>) {
-  await using temp = await mkdtempDisposable(join(tmpdir(), "vow-"))
+  await using temp = await mkdtempDisposable(join(tmpdir(), "vowfox-"))
   await writeFile(join(temp.path, name), source)
   // GNU timeout supervises the whole process group, including Z3.
   const args = [compiler, action, name]
@@ -68,7 +68,7 @@ async function compile({ action, name, source }: z.infer<typeof submission>) {
 export function playground(slots = 2) {
   const app = new Hono()
   app.onError(error => error instanceof HTTPException ? reply(error.status, error.message)
-    : reply(503, "Cannot start the compiler. Check the server's VOW_BIN setting."))
+    : reply(503, "Cannot start the compiler. Check the server's VOWFOX_BIN setting."))
   app.get("/api/health", async () => {
     try {
       await access(compiler, constants.X_OK)
@@ -106,7 +106,7 @@ export function playground(slots = 2) {
     root: site,
     onFound(file, c) {
       if (file.endsWith(".md")) c.header("Content-Type", "text/markdown; charset=utf-8")
-      if (/\.(vow|lean|g4|jsonl)$/.test(file)) c.header("Content-Type", "text/plain; charset=utf-8")
+      if (/\.(fox|lean|g4|jsonl)$/.test(file)) c.header("Content-Type", "text/plain; charset=utf-8")
       c.header("X-Content-Type-Options", "nosniff")
     },
   }))

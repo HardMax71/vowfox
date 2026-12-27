@@ -5,17 +5,17 @@ sidebar:
   order: 2
 ---
 
-In the [refund process](../../../../../examples/refund.vow), the shop requests payment for small claims after inspection. At the approval limit or above, a manager has to decide first. Start with the unmodified file. Then try letting the shop pay at the limit and [read the difference](results.md#when-a-rule-breaks-a-contract).
+In the [refund process](../../../../examples/refund.fox), the shop requests payment for small claims after inspection. At the approval limit or above, a manager has to decide first. Start with the unmodified file. Then try letting the shop pay at the limit and [read the difference](results.md#when-a-rule-breaks-a-contract).
 
 ## Run a check
 
-Run these commands from the [release directory](index.md#install-vowfox). In a [source checkout](index.md#build-from-source), use `lake exe vow` in place of `./vow` so Lean can find the Fox modules. The commands that call Z3 or Lean directly use the source checkout and its development tools.
+Run these commands from the [release directory](index.md#install-vowfox). In a [source checkout](index.md#build-from-source), use `lake exe vowfox` in place of `./vowfox` so Lean can find the Fox modules. The commands that call Z3 or Lean directly use the source checkout and its development tools.
 
 ```sh
-./vow --version
-./vow parse examples/refund.vow
-./vow check --out /tmp/shop examples/refund.vow
-./vow prove --out /tmp/shop examples/refund.vow
+./vowfox --version
+./vowfox parse examples/refund.fox
+./vowfox check --out /tmp/shop examples/refund.fox
+./vowfox prove --out /tmp/shop examples/refund.fox
 ```
 
 | Command | What a successful run tells you |
@@ -34,24 +34,24 @@ Run these commands from the [release directory](index.md#install-vowfox). In a [
 ## Check a project
 
 ```sh
-./vow check --strict --json examples/dispatch
-./vow check --strict --json - < examples/limit.vow
+./vowfox check --strict --json examples/dispatch
+./vowfox check --strict --json - < examples/limit.fox
 ```
 
 A directory check visits processes and flows in filename order, including nested directories. It skips hidden directories, `target`, `node_modules` and symlinks during discovery. It checks libraries through their importers. Run `migrate` separately for migration maps. Invalid files still get a diagnostic. For `parse -` and `check -`, keep dependencies in the working directory. Use [one JSON result per file](results.md#read-json-output) to handle mixed results.
 
 ## Try one decision
 
-The [handoff](../../../../../examples/handoff.vow) accepts an answer at exactly five minutes. Try one millisecond later.
+The [handoff](../../../../examples/handoff.fox) accepts an answer at exactly five minutes. Try one millisecond later.
 
 ```sh
 echo '{"state":"Waiting","ageMs":300001,"event":"AI.Answer"}' |
-  ./vow decide --json examples/handoff.vow --input -
+  ./vowfox decide --json examples/handoff.fox --input -
 ```
 
 The timeout commits `Queued` and requests `Human.Assign`. Then the late answer receives `reject Closed`. The top-level `decision` describes the last answer. Read `answers` in order and `requests` for all work in the turn. No requests are sent.
 
-Start with `{"state":"fresh","event":{"port":"Desk.Request","fields":{"amount":5000}}}` for the [refund limit](../../../../../examples/limit.vow). For later calls, carry over the returned `state`, `fields` and undo `stack`. Add elapsed milliseconds to `ageMs` for a timed state. `wakeInMs` gives the delay until expiry, or `null` for an untimed state. Use `"wake"` for a timer poll and `"undo"` for a reversible process. Decimal fields accept strings such as `"42.00"` and return strings to preserve scale.
+Start with `{"state":"fresh","event":{"port":"Desk.Request","fields":{"amount":5000}}}` for the [refund limit](../../../../examples/limit.fox). For later calls, carry over the returned `state`, `fields` and undo `stack`. Add elapsed milliseconds to `ageMs` for a timed state. `wakeInMs` gives the delay until expiry, or `null` for an untimed state. Use `"wake"` for a timer poll and `"undo"` for a reversible process. Decimal fields accept strings such as `"42.00"` and return strings to preserve scale.
 
 `decide` requires complete process coverage and checks the supplied state against its invariants. The caller owns persistence and delivery IDs. Use [replay](replay.md) to check a sequence, journal receipts or a linked flow.
 
@@ -71,7 +71,7 @@ The branch `index` starts at 1 within each state and event. Two branches on one 
 Use `--batch` to check the process once and evaluate one JSON request per line. Here the two replies start from the same state.
 
 ```sh
-./vow decide --batch --explain examples/handoff.vow --input - <<'JSON'
+./vowfox decide --batch --explain examples/handoff.fox --input - <<'JSON'
 {"state":"Waiting","ageMs":300000,"event":"AI.Answer"}
 {"state":"Waiting","ageMs":300001,"event":"AI.Answer"}
 JSON
@@ -84,8 +84,8 @@ The first reply closes the case. The second queues human review. Each JSON resul
 Suppose an edit lets a $50 refund through and changes the contract to agree. Each file passes independently. Compare the proposal with the original.
 
 ```sh
-sed 's/< 5000/<= 5000/g; s/>= 5000/> 5000/g' examples/limit.vow |
-  ./vow diff --json examples/limit.vow -
+sed 's/< 5000/<= 5000/g; s/>= 5000/> 5000/g' examples/limit.fox |
+  ./vowfox diff --json examples/limit.fox -
 ```
 
 The command exits with 1 and reports `changed`. At 5,000 cents the old decision was `Review`, the new one is `Auto`, and the old `AtLimitOrMore` contract fails. A change can also remove exact coverage without altering any decision.
@@ -99,7 +99,7 @@ Give `check` and `prove` one or more process or flow files. Keep each file's dep
 Add `--verbose` to `check` or `prove` to see the solver counts and how many event sequences the compiler explored. For flows, it lists the external inputs and the number of reachable configurations or [clock zone control states](../flow-checks/shared.md#how-do-several-timers-interact). When the compiler can check a large population with a few cases, it also shows [which slots represent which cases](../flow-checks/shared.md#what-if-many-cases-share-an-agent).
 
 ```sh
-./vow check --verbose examples/refund.vow
+./vowfox check --verbose examples/refund.fox
 ```
 
 The compiler writes results to standard output and errors to standard error. Redirected errors use plain text. Set `NO_COLOR=1` to turn off highlighting in the terminal.
@@ -116,13 +116,13 @@ lake env lean /tmp/shop/Shop_Returns.lean
 The first command asks Z3 the individual questions again. A satisfying assignment is good news when a rule needs an example and bad news when the question asks whether a contract can fail. The second command rechecks the proof against the source saved in the certificate. To compare that snapshot with the files on disk, run the following command.
 
 ```sh
-./vow verify examples/refund.vow /tmp/shop/Shop_Returns.lean
+./vowfox verify examples/refund.fox /tmp/shop/Shop_Returns.lean
 ```
 
 `verify` reads [saved answers](../../../../../Fox/Certificate/Replay.lean) from the first line of each process certificate. It rebuilds the questions from the current Fox files, checks each witness against its question and asks Lean to prove each exclusion. For a flow, keep the participant certificates beside the flow proof. Vowfox reconstructs the flow and rechecks the assertions too.
 
-Vowfox runs Lean only on files it writes in a temporary directory. It compares all the saved Lean files with those files byte for byte. Editing a comment, an import, a participant or a generated library can invalidate a proof. Use the same toolchain for both runs. Certificates from v0.0.1 lack the saved answers. Run `prove` or `generate` again to replace them.
+Vowfox runs Lean only on files it writes in a temporary directory. It compares all the saved Lean files with those files byte for byte. Editing a comment, an import, a participant or a generated library can invalidate a proof. Use the same toolchain for both runs. Certificates from before v0.1.0 start with a different marker. Run `prove` or `generate` again to replace them.
 
-When you use `--out`, Vowfox tracks the files it published for that input in a hidden `.vow-*` index. A new check or proof clears the previous report and evidence for the same path before reading the input. A failed Lean-only generation clears its earlier application pair. Native generation uses a separate directory and preserves the existing files on failure. Use separate directories for independent runs that share module names. Keep the index with the files.
+When you use `--out`, Vowfox tracks the files it published for that input in a hidden `.vowfox-*` index. A new check or proof clears the previous report and evidence for the same path before reading the input. A failed Lean-only generation clears its earlier application pair. Native generation uses a separate directory and preserves the existing files on failure. Use separate directories for independent runs that share module names. Keep the index with the files.
 
 [See what Lean checks](../lean/certificates.md) or [check whether a support ticket can stay open forever](progress.md).

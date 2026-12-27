@@ -51,16 +51,16 @@ Private rules stay on your computer. There are [builds for Linux and Apple silic
 
 | Command | What it does |
 | --- | --- |
-| [`vow check`](docs/verification/checks/commands.md) | Finds a case where the rule and the expected outcome disagree. |
-| [`vow replay`](docs/verification/checks/replay.md) | Runs a log of past work through the rule and shows where the answers differ. |
-| [`vow prove`](docs/verification/lean/certificates.md) | Saves a proof that Lean, a separate proof checker, has accepted. |
-| [`vow generate`](docs/verification/generated-code/generate.md) | Turns the rule into a Lean library. A source build can also make Python, Scala or Rust. |
+| [`vowfox check`](docs/verification/checks/commands.md) | Finds a case where the rule and the expected outcome disagree. |
+| [`vowfox replay`](docs/verification/checks/replay.md) | Runs a log of past work through the rule and shows where the answers differ. |
+| [`vowfox prove`](docs/verification/lean/certificates.md) | Saves a proof that Lean, a separate proof checker, has accepted. |
+| [`vowfox generate`](docs/verification/generated-code/generate.md) | Turns the rule into Lean, Python, Scala or Rust code. |
 
 ```sh title="Linux x86_64" wrap hangingIndent=2
-gh release download -R HardMax71/vowfox -p vow-linux-x86_64.tar.gz &&
-gh release verify-asset -R HardMax71/vowfox vow-linux-x86_64.tar.gz &&
-tar xzf vow-linux-x86_64.tar.gz &&
-cd vow-linux-x86_64 && ./vow check examples/handoff.vow
+gh release download -R HardMax71/vowfox -p vowfox-linux-x86_64.tar.gz &&
+gh release verify-asset -R HardMax71/vowfox vowfox-linux-x86_64.tar.gz &&
+tar xzf vowfox-linux-x86_64.tar.gz &&
+cd vowfox-linux-x86_64 && ./vowfox check examples/handoff.fox
 ```
 
 </section>

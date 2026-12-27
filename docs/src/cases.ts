@@ -1,8 +1,8 @@
-import handoff from "../../examples/handoff.vow?raw"
-import github from "../../examples/advanced/github.vow?raw"
-import thumbnails from "../../examples/advanced/thumbnails.vow?raw"
-import manufacturing from "../../examples/manufacturing.vow?raw"
-import orders from "../../examples/replay/orders.vow?raw"
+import handoff from "../examples/handoff.fox?raw"
+import github from "../examples/advanced/github.fox?raw"
+import thumbnails from "../examples/advanced/thumbnails.fox?raw"
+import manufacturing from "../examples/manufacturing.fox?raw"
+import orders from "../examples/replay/orders.fox?raw"
 
 type Lines = { start: string, count: number }
 type Process = {
@@ -36,17 +36,17 @@ const processes: Process[] = [
     brokenRule: { start: "in Waiting {", count: 5 },
     contract: { start: "contract Timeout", count: 1 },
     error: `error[contract]: rule violates \`Timeout\`
-  --> handoff.vow:13:5
+  --> handoff.fox:13:5
    |
 13 |     after 5min -> Queued
    |     ^^^^^^^^^^
    = input: Waiting + after 5min
    = expected: Queued, request Human.Assign
    =    found: Queued, no requests
-   = contract: handoff.vow:22
+   = contract: handoff.fox:22
    = help: this branch needs to emit \`Human.Assign\`
    = note: this check starts from any record with valid field values`,
-    pass: "ok  handoff.vow  (13/13 routes fully covered)",
+    pass: "ok  handoff.fox  (13/13 routes fully covered)",
   },
   {
     name: "github", tab: "Code merge", slip: "Stale approval", source: github,
@@ -62,16 +62,16 @@ const processes: Process[] = [
     brokenRule: { start: "in Tested(revision) {", count: 5 },
     contract: { start: "contract WrongReview", count: 3 },
     error: `error[contract]: rule violates \`WrongReview\`
-  --> github.vow:39:7
+  --> github.fox:39:7
    |
 39 |       -> Ready(revision)
    |       ^^^^^^^^^^^^^^^^^^
    = input: Tested(revision = 1) + Review.Approve(revision = 2)
    = expected: reject StaleReview
    =    found: Ready(revision = 1), no requests
-   = contract: github.vow:79
+   = contract: github.fox:79
    = note: this check starts from any record with valid field values`,
-    pass: "ok  github.vow  (30/30 routes fully covered, 2 examples passed)",
+    pass: "ok  github.fox  (30/30 routes fully covered, 2 examples passed)",
   },
   {
     name: "thumbnails", tab: "Photo storage", slip: "Deleted photo is back", source: thumbnails,
@@ -102,16 +102,16 @@ const processes: Process[] = [
     brokenRule: { start: "in Removed {", count: 3 },
     contract: { start: "contract IgnoreOldUpload", count: 3 },
     error: `error[contract]: rule violates \`IgnoreOldUpload\`
-  --> thumbnails.vow:15:5
+  --> thumbnails.fox:15:5
    |
 15 |     on Storage.Put(position) -> Building(position) emit Jobs.Resize(position)
    |     ^^^^^^^^^^^^^^^^^^^^^^^^
    = input: Removed(position = 1) + Storage.Put(position = 1)
    = expected: reject OldNotice
    =    found: Building(position = 1), request Jobs.Resize(position = 1)
-   = contract: thumbnails.vow:55
+   = contract: thumbnails.fox:55
    = note: this check starts from any record with valid field values`,
-    pass: "ok  thumbnails.vow  (12/12 routes fully covered, 2 examples passed)",
+    pass: "ok  thumbnails.fox  (12/12 routes fully covered, 2 examples passed)",
   },
   {
     name: "manufacturing", tab: "Factory floor", slip: "Outdated drawing", source: manufacturing,
@@ -127,16 +127,16 @@ const processes: Process[] = [
     brokenRule: { start: "on Supervisor.Release {", count: 4 },
     contract: { start: "contract RejectMismatches", count: 5 },
     error: `error[contract]: rule violates \`RejectMismatches\`
-  --> manufacturing.vow:24:7
+  --> manufacturing.fox:24:7
    |
 24 |       -> Queued emit Machine.Queue(drawing, revision)
    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = input: Awaiting(drawing = 0, revision = 2) + Supervisor.Release(drawing = 0, revision = 1)
    = expected: reject WrongDrawing
    =    found: Queued, request Machine.Queue(drawing = 0, revision = 2)
-   = contract: manufacturing.vow:44
+   = contract: manufacturing.fox:44
    = note: this check starts from any record with valid field values`,
-    pass: "ok  manufacturing.vow  (9/9 routes fully covered, 1 example passed)",
+    pass: "ok  manufacturing.fox  (9/9 routes fully covered, 1 example passed)",
   },
   {
     name: "orders", tab: "Shipping", slip: "Ships twice", source: orders,
@@ -155,16 +155,16 @@ const processes: Process[] = [
     brokenRule: { start: "state Requested", count: 6 },
     contract: { start: "contracts complete", count: 1 },
     error: `error[contract]: rule violates the default refusal
-  --> orders.vow:11:5
+  --> orders.fox:11:5
    |
 11 |     on Store.Paid -> Requested emit Warehouse.Ship(order = state.order)
    |     ^^^^^^^^^^^^^
    = input: Requested(order = 0) + Store.Paid(order = 0)
    = expected: reject AlreadyRequested
    =    found: Requested(order = 0), request Warehouse.Ship(order = 0)
-   = contract: orders.vow:16
+   = contract: orders.fox:16
    = note: this check starts from any record with valid field values`,
-    pass: "ok  orders.vow  (2/2 routes fully covered)",
+    pass: "ok  orders.fox  (2/2 routes fully covered)",
   },
 ]
 
@@ -177,7 +177,7 @@ function excerpt(source: string, { start, count }: Lines) {
 }
 
 export const cases = processes.map(({ name, tab, slip, story, rows, source, correct, mistake, rule, brokenRule, contract, error, pass }) => {
-  const file = name + ".vow"
+  const file = name + ".fox"
   const broken = source.replace(correct, mistake)
   const [, line, quoted] = error.match(/^(\d+) \| (.*)$/m) ?? []
   // The compiler doesn't run in the site build, so its recorded output has to match the file.

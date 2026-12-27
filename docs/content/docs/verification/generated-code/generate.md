@@ -5,17 +5,17 @@ sidebar:
   order: 1
 ---
 
-The shop sets a $50 review limit. An inspector passes a $49.99 claim and a $50 claim. Your application needs to request payment for the first and wait for a manager on the second. Generate a library from the [refund rules](../../../../../examples/refund.vow) to try both calls. You can also [call a frozen core from Python, Scala or Rust](#freeze-a-python-scala-or-rust-core).
+The shop sets a $50 review limit. An inspector passes a $49.99 claim and a $50 claim. Your application needs to request payment for the first and wait for a manager on the second. Generate a library from the [refund rules](../../../../examples/refund.fox) to try both calls. You can also [call a frozen core from Python, Scala or Rust](#freeze-a-python-scala-or-rust-core).
 
 ## Generate and recover a decision
 
 The compiler generates a Lean library and a companion proof. Keep imported libraries next to the process. Recovery expands the selected declarations under their local names. The recovered file uses integer minor units, zero-based choice labels, inlined policies and expanded collection fields. Comments retain the original scale, label order and policy definitions. Use `--against` to check those declarations against the original source.
 
 ```sh
-./vow generate --out /tmp/shop examples/refund.vow
-./vow verify examples/refund.vow /tmp/shop/App_Shop_Returns.proof.lean
-./vow extract --against examples/refund.vow /tmp/shop/App_Shop_Returns.lean > /tmp/Recovered.vow
-./vow check /tmp/Recovered.vow
+./vowfox generate --out /tmp/shop examples/refund.fox
+./vowfox verify examples/refund.fox /tmp/shop/App_Shop_Returns.proof.lean
+./vowfox extract --against examples/refund.fox /tmp/shop/App_Shop_Returns.lean > /tmp/Recovered.fox
+./vowfox check /tmp/Recovered.fox
 ```
 
 Keep `App_Shop_Returns.lean` and `App_Shop_Returns.proof.lean` together. The proof includes the emitted definitions and compares the adjacent file with the saved text on replay. To try the decision, append the following examples to a separate copy of the library.
@@ -38,10 +38,10 @@ example : runCase .S_fresh (.E_Desk_Open 0 5000) = none := by rfl
 The support desk waits five minutes for an AI draft. A reply one millisecond late arrives after the ticket belongs to a person.
 
 ```sh
-./vow generate --out /tmp/support examples/support.vow
+./vowfox generate --out /tmp/support examples/support.fox
 ```
 
-For a timed process, generate [Support](../../../../../examples/support.vow) and call `runTimed state ageMs input`. Supply elapsed milliseconds since stage entry. Use `none` for a wake and `some event` for an external message. The host can schedule the first overdue millisecond using `delayMs`.
+For a timed process, generate [Support](../../../../examples/support.fox) and call `runTimed state ageMs input`. Supply elapsed milliseconds since stage entry. Use `none` for a wake and `some event` for an external message. The host can schedule the first overdue millisecond using `delayMs`.
 
 ```lean
 open App_Support_Triage
@@ -68,8 +68,8 @@ The returns team owns the refund policy. Your service owns the database, payment
 Run the commands from the [release directory](../checks/index.md#install-vowfox). Choose `python`, `scala`, `rust` or `all`. The default target is `lean`.
 
 ```sh
-./vow generate --target all --out target/returns examples/refund.vow
-./vow verify examples/refund.vow target/returns/App_Shop_Returns.py
+./vowfox generate --target all --out target/returns examples/refund.fox
+./vowfox verify examples/refund.fox target/returns/App_Shop_Returns.py
 ```
 
 Types, rules and tests go into separate files. Your code imports the core, and the core exports the types.
@@ -149,7 +149,7 @@ Handle input errors separately from a business refusal. Python raises `ValueErro
 
 ### What the tests cover
 
-The refund suite replays `RepeatedApproval`. A manager approves the return twice. The second approval must leave a single payment in the outbox. The [handoff](../../../../../examples/handoff.vow) suite wakes the process at 300000 ms and again at 300001 ms. Only the second wake should queue a human.
+The refund suite replays `RepeatedApproval`. A manager approves the return twice. The second approval must leave a single payment in the outbox. The [handoff](../../../../examples/handoff.fox) suite wakes the process at 300000 ms and again at 300001 ms. Only the second wake should queue a human.
 
 The [Lean interpreter](../../../../../Fox/Application/Interpret.lean) supplies the expected answers, states, requests, undo stack and next wake time. Each suite checks duplicate delivery, stale revisions and backwards time. Branch tests can start from an invariant-preserving snapshot selected using the saved proof. Such a test says nothing about whether a customer can reach that snapshot. A branch without a suitable sample gets no test.
 
@@ -161,11 +161,11 @@ The field names `orderId` and `order_id` stay distinct. Python and Scala expose 
 
 Python exposes frozen dataclasses and unions of the allowed states, events and requests. Passing a state to `post` as an event or `49.5` as an amount fails strict mypy and Pyright. At run time `post` checks ranges and keys but not Python types, so convert JSON and form input to the declared types first. Python itself counts `True` as 1.
 
-CI treats warnings in generated code as errors. It runs strict mypy and Pyright, Ruff and Python with `-Werror`, Clippy with `-D warnings` and Scala 3 with `-Werror` and unused code checks. To check the generator from a checkout with Lean and Z3, run `lake build vow` and then `bash tests/codegen/check.sh rust`, `scala` or `python`. Rust uses Cargo and Clippy. Scala uses a JDK and Maven, or an existing compiler classpath in `SCALA3_CP`. Python uses uv. Omit the target to run all three suites.
+CI treats warnings in generated code as errors. It runs strict mypy and Pyright, Ruff and Python with `-Werror`, Clippy with `-D warnings` and Scala 3 with `-Werror` and unused code checks. To check the generator from a checkout with Lean and Z3, run `lake build vowfox` and then `bash tests/codegen/check.sh rust`, `scala` or `python`. Rust uses Cargo and Clippy. Scala uses a JDK and Maven, or an existing compiler classpath in `SCALA3_CP`. Python uses uv. Omit the target to run all three suites.
 
 ### Save a turn
 
-Supply a unique delivery ID, expected revision and current time in milliseconds. Use `None` to wake the process. A stage change resets the timer. An update within the same stage keeps its original deadline. With [Handoff](../../../../../examples/handoff.vow), a reply at 300000 ms still wins. At 300001 ms the answers are a commitment to `Queued` with `Human.Assign`, followed by a refusal of the late reply.
+Supply a unique delivery ID, expected revision and current time in milliseconds. Use `None` to wake the process. A stage change resets the timer. An update within the same stage keeps its original deadline. With [Handoff](../../../../examples/handoff.fox), a reply at 300000 ms still wins. At 300001 ms the answers are a commitment to `Queued` with `Human.Assign`, followed by a refusal of the late reply.
 
 Save the returned store, new requests and next wake time in one transaction conditional on the old revision. Rust updates the in-memory store in place. Discard it on a failed transaction. Deliver only newly committed outbox entries, using the case key and outbox position to identify each request. Preserve order and duplicates. In the [Shopify example](../checks/recorded-cases.md#replay-a-cancellation), a late stop requires `Investigate`, `Close` and `Refund` in that order. The sample store retains message IDs and requests for the lifetime of the case.
 
@@ -174,9 +174,9 @@ Use `Undo` on a process that declares undo. A reversible commit saves its previo
 ### Recover and upgrade
 
 ```sh
-./vow extract target/returns/App_Shop_Returns.rs > target/recovered.vow
-./vow extract --against examples/refund.vow target/returns/App_Shop_Returns.scala
-./vow extract --original --out target/original target/returns/App_Shop_Returns.proof.lean
+./vowfox extract target/returns/App_Shop_Returns.rs > target/recovered.fox
+./vowfox extract --against examples/refund.fox target/returns/App_Shop_Returns.scala
+./vowfox extract --original --out target/original target/returns/App_Shop_Returns.proof.lean
 ```
 
 The first command reads the normalized Fox text at the end of the core. It generates the core, types and rules again and compares every byte, so all of them have to be there. Keep the comments and exclude generated files from formatters. The second command also compares the result with your source. The third rebuilds and checks the certificate before restoring the original UTF-8 files, including comments and imported libraries. The filenames come from module names. Omit `--out` for the main file on stdout. Treat certificates as copies of the input data.

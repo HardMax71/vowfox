@@ -521,7 +521,7 @@ def compareLog (file config log : System.FilePath) (dir : Option System.FilePath
     let compiled ← IO.ofExcept (Snapshot.compile {snapshot with source := text})
     discard <| IO.ofExcept (do (← plan compiled).traces compiled)
     IO.FS.createDirAll out
-    let dest := out / (checked.program.name.replace "." "_" ++ ".replay.vow")
+    let dest := out / (checked.program.name.replace "." "_" ++ ".replay.fox")
     if ← dest.pathExists then throw <| IO.userError s!"refusing to overwrite {dest}"
     IO.FS.writeFile dest text
     let label := if fixtures.size == 1 then kind else if kind == "history" then "histories" else "examples"

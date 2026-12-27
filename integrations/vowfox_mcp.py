@@ -18,27 +18,27 @@ from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
 server = MCPServer("Vowfox")
-binary = shutil.which(os.environ.get("VOW_BIN", "vow"))
+binary = shutil.which(os.environ.get("VOWFOX_BIN", "vowfox"))
 if not binary:
-    raise SystemExit("Set VOW_BIN to the Vowfox executable or add vow to PATH.")
-VOW = str(Path(binary).resolve())
+    raise SystemExit("Set VOWFOX_BIN to the Vowfox executable or add vowfox to PATH.")
+VOWFOX = str(Path(binary).resolve())
 Object = dict[str, Any]
 
 
 def run(command: str, *args: str, projects: dict[str, dict[str, str]],
         data: dict[str, str] | None = None) -> Object:
-    with tempfile.TemporaryDirectory(prefix="vow-") as directory:
+    with tempfile.TemporaryDirectory(prefix="vowfox-") as directory:
         root = Path(directory)
         for folder, files in projects.items():
             (root / folder).mkdir()
             for name, source in files.items():
-                if not re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_.-]*\.vow", name):
-                    raise ToolError("Supply sibling .vow files using plain filenames.")
+                if not re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_.-]*\.fox", name):
+                    raise ToolError("Supply sibling .fox files using plain filenames.")
                 with (root / folder / name).open("x", encoding="utf-8") as f:
                     f.write(source)
         for name, content in (data or {}).items():
             (root / name).write_text(content, encoding="utf-8")
-        with subprocess.Popen([VOW, command, "--json", *args], cwd=root,
+        with subprocess.Popen([VOWFOX, command, "--json", *args], cwd=root,
                               stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                               stderr=subprocess.PIPE, start_new_session=True) as proc:
             try:
@@ -50,7 +50,7 @@ def run(command: str, *args: str, projects: dict[str, dict[str, str]],
         try:
             result = json.loads(output)
         except ValueError:
-            raise ToolError("Invalid response. Check VOW_BIN and the Vowfox version.") from None
+            raise ToolError("Invalid response. Check VOWFOX_BIN and the Vowfox version.") from None
         if proc.returncode != result["exitCode"] or proc.returncode not in (0, 1, 3):
             raise ToolError("Unexpected Vowfox response. Check the installed version.")
         return result
@@ -64,27 +64,35 @@ def project(files: dict[str, str], entry: str, folder: str = "project") -> str:
 
 @server.tool()
 def check(files: dict[str, str], entry: str, strict: bool = True) -> Object:
-    """Check a Fox process or flow. Supply filename-to-source pairs including dependencies."""
+    """Checks a business rule (refund limit, approval, timeout, retry, handoff) against its expected
+    outcomes and finds an input where they disagree. Takes Fox source by filename with its imports.
+    """
     return run("check", *(["--strict"] if strict else []), project(files, entry),
                projects={"project": files})
 
 
 @server.tool()
 def prove(files: dict[str, str], entry: str) -> Object:
-    """Run Lean on a fully covered Fox process or flow. Return the result without saving files."""
+    """Proves in Lean that a business rule always meets its stated outcomes. The rule must be fully
+    covered. The proof itself isn't saved.
+    """
     return run("prove", project(files, entry), projects={"project": files})
 
 
 @server.tool()
 def decide(files: dict[str, str], entry: str, request: Object, explain: bool = False) -> Object:
-    """Simulate one process turn. Set explain to include the rules and contracts for each answer."""
+    """Simulates one event against a business rule, such as a refund at the limit or an answer after
+    the deadline. Set explain to include the rules and contracts for each answer.
+    """
     return run("decide", *(["--explain"] if explain else []), project(files, entry), "--input", "input.json",
                projects={"project": files}, data={"input.json": json.dumps(request)})
 
 
 @server.tool()
 def diff(before: dict[str, str], after: dict[str, str], entry: str) -> Object:
-    """Compare process decisions and requirements in two projects with the same entry name."""
+    """Compares two versions of a business rule and shows where decisions or requirements differ.
+    Both versions use the same entry name.
+    """
     return run("diff", project(before, entry, "before"), project(after, entry, "after"),
                projects={"before": before, "after": after})
 
@@ -92,7 +100,8 @@ def diff(before: dict[str, str], after: dict[str, str], entry: str) -> Object:
 @server.tool()
 def replay(files: dict[str, str], entry: str, mapping: Object, log: str,
            coverage: bool = False) -> Object:
-    """Replay exact outcomes and requests. Keep the original JSON Lines text for decimals.
+    """Replays a log of past events, retries and duplicates included, through a business rule and
+    shows where outcomes or requests differ. Keep the original JSON Lines text for decimals.
 
     Set coverage to see missed branches per process or flow participant and blocked batches.
     """

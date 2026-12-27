@@ -13,7 +13,7 @@ Start with the message and the [exit status](../checks/results.md#exit-status). 
 
 ## How many cases matter?
 
-In [Shared](../../../../../examples/shared.vow), A and B compete for one agent. In [Reviews](../../../../../examples/reviews.vow), A, B and C have independent timers. In [Dispatch](../../../../../examples/dispatch/flow.vow), two orders compete for one bench. A slot represents one case in the search. Try the questions below in a copy of the corresponding flow, increasing the declared population to include the highest case number.
+In [Shared](../../../../examples/shared.fox), A and B compete for one agent. In [Reviews](../../../../examples/reviews.fox), A, B and C have independent timers. In [Dispatch](../../../../examples/dispatch/flow.fox), two orders compete for one bench. A slot represents one case in the search. Try the questions below in a copy of the corresponding flow, increasing the declared population to include the highest case number.
 
 | Question or change | What the compiler checks |
 | --- | --- |
@@ -27,11 +27,11 @@ In [Shared](../../../../../examples/shared.vow), A and B compete for one agent. 
 | `always(A.Trying[2] implies possible(A.Queued[2]))` in Shared | Three slots cover the named case, an agent holder and a case with overdue work. |
 | `AG(Pack.Waiting[2] implies EF(Pack.Ready[2]))` in Dispatch after removing the bench limit | Without timers or shared resources, other cases cannot block this one. One slot suffices. |
 
-In [Dispatch](../../../../../examples/dispatch/flow.vow), try `check 1000000 cases AG(EF(finished))` and `check 1000000 cases AF(finished)`. Both pass. The first check asks whether everyone can still finish from each reachable state. It takes two slots and eight configurations. The second asks whether every path finishes. It takes three slots and twenty configurations. A worker that can loop forever would change the [second answer](../../semantics/completion.md#must-every-path-finish).
+In [Dispatch](../../../../examples/dispatch/flow.fox), try `check 1000000 cases AG(EF(finished))` and `check 1000000 cases AF(finished)`. Both pass. The first check asks whether everyone can still finish from each reachable state. It takes two slots and eight configurations. The second asks whether every path finishes. It takes three slots and twenty configurations. A worker that can loop forever would change the [second answer](../../semantics/completion.md#must-every-path-finish).
 
 The placement of `and` matters. With `possible(P) and possible(Q)`, each part can use its own path. The checker keeps the indices from both parts. Write two separate `check` lines to give each part its own cutoff. Use `possible(P and Q)` when both conditions must hold at the same time.
 
-In [Dispatch](../../../../../examples/dispatch/flow.vow), replace the checks with `check 1000000 cases possible(Pack.Waiting[1000000])`. Try six benches, then 64. Both runs explore one slot and three configurations. Dispatch has no timers. In a timed flow the checker also needs room for a blocked expiry, so a large capacity can still exhaust the budget. See the [bound and its proof](../../semantics/cutoffs.md#how-many-cases-does-a-check-need).
+In [Dispatch](../../../../examples/dispatch/flow.fox), replace the checks with `check 1000000 cases possible(Pack.Waiting[1000000])`. Try six benches, then 64. Both runs explore one slot and three configurations. Dispatch has no timers. In a timed flow the checker also needs room for a blocked expiry, so a large capacity can still exhaust the budget. See the [bound and its proof](../../semantics/cutoffs.md#how-many-cases-does-a-check-need).
 
 With overlapping timers, the checker can also use [clock zones](../../semantics/time.md#clock-zones). When it needs the full population, [symmetry reduction](../../semantics/independent.md#shared-capacity-and-symmetry) can still combine rows that differ only by a swap of unnamed cases and their timers.
 
@@ -60,11 +60,11 @@ The [graph checker](../../../../../Fox/Flow/Graph.lean) compares destinations in
 
 ## What if a price has 99,999 possible values?
 
-The [refund flow](../../../../../examples/refunds.vow) accepts amounts from 1 to 50,000 cents. The only decision is whether the amount is below 5,000. The [numeric search](../../../../../Fox/Flow/Numeric/Search.lean) splits at 5,000 and 5,001, keeping the boundary itself separate. It finds three configurations, fresh, automatic approval and review.
+The [refund flow](../../../../examples/refunds.fox) accepts amounts from 1 to 50,000 cents. The only decision is whether the amount is below 5,000. The [numeric search](../../../../../Fox/Flow/Numeric/Search.lean) splits at 5,000 and 5,001, keeping the boundary itself separate. It finds three configurations, fresh, automatic approval and review.
 
-[Checkout](../../../../../examples/advanced/checkout.vow) saves a price from 0.01 to 999.99. A later payment must match the saved price and session. The checker considers equal and unequal amounts within the same interval. Two different intervals can never match. The [certificate](../lean/certificates.md#flows-and-timers) checks every value in each interval and proves that each reported successor is possible for every saved amount in that interval.
+[Checkout](../../../../examples/advanced/checkout.fox) saves a price from 0.01 to 999.99. A later payment must match the saved price and session. The checker considers equal and unequal amounts within the same interval. Two different intervals can never match. The [certificate](../lean/certificates.md#flows-and-timers) checks every value in each interval and proves that each reported successor is possible for every saved amount in that interval.
 
-[Two carts](../../../../../examples/advanced/paired-checkout.vow) can hold different prices, even when they share a session key. Each cart has 99,999 possible prices. The search keeps a separate price interval for each cart, tracks which keys match and keeps the timer order. It finds 61 configurations. A payment must match the cart it addresses. If both holds expire together, the host releases both before it accepts another payment.
+[Two carts](../../../../examples/advanced/paired-checkout.fox) can hold different prices, even when they share a session key. Each cart has 99,999 possible prices. The search keeps a separate price interval for each cart, tracks which keys match and keeps the timer order. It finds 61 configurations. A payment must match the cart it addresses. If both holds expire together, the host releases both before it accepts another payment.
 
 The checker tries numeric search when explicit search exceeds its payload, configuration or batch attempt budget. The [case cutoff](../../semantics/cutoffs.md) must leave one case. That case can contain several participants and shared capacity limits.
 

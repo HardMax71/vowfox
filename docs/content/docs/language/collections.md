@@ -9,7 +9,7 @@ A review desk needs to keep scores in arrival order. The same score can occur tw
 
 ## Which item comes next?
 
-The [queue](../../../../examples/queue.vow) holds two scores. An empty queue refuses a pop. Otherwise the process saves the first score and removes it from the queue.
+The [queue](../../../examples/queue.fox) holds two scores. An empty queue refuses a pop. Otherwise the process saves the first score and removes it from the queue.
 
 If the desk receives 4 and then 7, one pop selects 4 and leaves 7 in the queue. Before the first pop there is no selected score. Zero is a valid score, so the process uses an optional value to represent that distinction.
 
@@ -29,7 +29,7 @@ Use an integer, decimal, choice, instant or key element type. Sequences have a c
 
 ## Can one reviewer vote twice?
 
-The [approval process](../../../../examples/approvals.vow) records three eligible people when the proposal opens. It copies that roster on every update. One person can withdraw a vote. Only a different eligible person can supply the second vote.
+The [approval process](../../../examples/approvals.fox) records three eligible people when the proposal opens. It copies that roster on every update. One person can withdraw a vote. Only a different eligible person can supply the second vote.
 
 ```fox
     on Review.Vote(who) {
@@ -45,6 +45,6 @@ The [approval process](../../../../examples/approvals.vow) records three eligibl
 
 A set holds between zero and its declared capacity, from 1 to 16. Use a key type for its elements. Declare sets on states and pass individual keys in messages. `members(first, second, third)` requires distinct keys. `empty(first)` uses a key of the right type to fill unused storage. It has size zero.
 
-Use `contains` to test membership and `size` to count members. Inserting a present key or removing an absent one leaves membership unchanged. Handle a full set before admitting a new key. The [invoice process](../../../../examples/billing.vow) refuses a third invoice and accepts two equal amounts with different IDs. Removing that capacity check gives a counterexample.
+Use `contains` to test membership and `size` to count members. Inserting a present key or removing an absent one leaves membership unchanged. Handle a full set before admitting a new key. The [invoice process](../../../examples/billing.fox) refuses a third invoice and accepts two equal amounts with different IDs. Removing that capacity check gives a counterexample.
 
 The [expansion](../../../../Fox/Decision/Collections.lean) gives each set a count, numbered key fields and a uniqueness invariant over the occupied slots. For `votes`, reserve `votesCount`, `votesKey1` and `votesKey2`. Local checks reason about symbolic IDs. Recovery and exact record comparisons use the expanded fields in storage order, including padding. To specify just membership, use `ensuring contains(next.votes, event.who)`.

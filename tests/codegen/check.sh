@@ -9,8 +9,8 @@ case "$target" in
 esac
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
-mapfile -t sources < <(find examples tests/codegen -name '*.vow' | sort |
-  xargs grep -El '^module[[:space:]]' | grep -vE '^examples/(approvals|billing|printing|queue)\.vow$')
+mapfile -t sources < <(find docs/examples tests/codegen -name '*.fox' | sort |
+  xargs grep -El '^module[[:space:]]' | grep -vE '^docs/examples/(approvals|billing|printing|queue)\.fox$')
 echo "checking ${#sources[@]} processes for $target"
 lake env lean --run tests/codegen/Render.lean "$out" "$target" "${sources[@]}"
 folders=("$out/current" "$out/previous")
@@ -29,7 +29,7 @@ if [[ $target == rust || $target == all ]]; then
     cd "$out"
     cat >Cargo.toml <<'TOML'
 [package]
-name = "vow-check"
+name = "vowfox-check"
 version = "0.1.0"
 edition = "2024"
 [dependencies]

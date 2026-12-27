@@ -17,11 +17,12 @@ export const getStaticPaths = (async () => {
     const markdown = ["# " + data.title, data.description, content].filter(Boolean).join("\n\n")
     return { params: { source: id + ".md" }, props: { markdown } }
   })
-  const files = globSync(["examples/**/*.vow", "examples/*.lean", "examples/replay/*.{json,jsonl}",
-    "Fox/**/*.{g4,lean}"], { cwd: ".." })
+  const examples = globSync(["examples/**/*.fox", "examples/*.lean", "examples/replay/*.{json,jsonl}"])
+  const library = globSync("Fox/**/*.{g4,lean}", { cwd: ".." })
   return [
     ...pages, { params: { source: "README.md" }, props: pages.find(p => p.params.source === "get-started.md")!.props },
-    ...files.map(source => ({ params: { source }, props: { file: "../" + source } })),
+    ...examples.map(source => ({ params: { source }, props: { file: source } })),
+    ...library.map(source => ({ params: { source }, props: { file: "../" + source } })),
     { params: { source: "assets/fox.svg" }, props: { file: "src/assets/fox.svg" } },
     { params: { source: "assets/icons-license.txt" }, props: { file: "node_modules/@tabler/icons/LICENSE" } },
   ]

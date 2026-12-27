@@ -84,7 +84,7 @@ def replayResult (r : Recorded.Comparison) : Result :=
      ("excluded",toJson s.skipped),("duplicates",toJson s.retries),("missingRequests",toJson missing),
      ("reasons",toJson reasons),("exported",toJson (r.exported.map (·.2.2)))])}
 
--- Parse every .vow file in the project. Broken documents are entries too,
+-- Parse every .fox file in the project. Broken documents are entries too,
 -- so a typo cannot quietly remove a process from CI.
 partial def discover (dir : System.FilePath) : IO (List String) := do
   let mut files := []
@@ -93,7 +93,7 @@ partial def discover (dir : System.FilePath) : IO (List String) := do
     if kind == .dir && !e.fileName.startsWith "." &&
         !["target","node_modules"].contains e.fileName then
       files := (← discover e.path) ++ files
-    else if kind == .file && e.path.extension == some "vow" then
+    else if kind == .file && e.path.extension == some "fox" then
       -- Report an unreadable file on its own line and keep the rest of the scan.
       let src ← try some <$> readSource e.path catch _ => pure none
       if let some doc := src.bind (Parser.parse · |>.toOption) then

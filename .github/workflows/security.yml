@@ -39,8 +39,8 @@ jobs:
           enable-cache: false
       - name: Audit the MCP server and its dependencies
         run: |
-          uv lock --no-build --script integrations/vow_mcp.py
-          uv audit --locked --script integrations/vow_mcp.py
+          uv lock --no-build --script integrations/vowfox_mcp.py
+          uv audit --locked --script integrations/vowfox_mcp.py
       - name: Audit the docs build and server
         if: ${{ !cancelled() }}
         run: npm audit --prefix docs --ignore-scripts
