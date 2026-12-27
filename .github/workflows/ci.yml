@@ -25,11 +25,11 @@ jobs:
       refresh: ${{ steps.metadata.outputs.refresh }}
       label: ${{ steps.metadata.outputs.label }}
       notes: ${{ steps.metadata.outputs.notes }}
-      # A push to main was already tested in its pull request, so it only builds and deploys.
+      # A push to main was already tested in its pull request, so it only builds, deploys and fills the caches.
       areas: >-
         ${{ (github.event_name == 'workflow_dispatch' || steps.metadata.outputs.version != '' || steps.metadata.outputs.refresh != '')
               && 'clean build proofs checks codegen packages full docs'
-            || github.event_name == 'push' && 'build docs'
+            || github.event_name == 'push' && 'build docs caches'
             || steps.filter.outputs.everything == 'true'
               && format('build proofs checks codegen packages docs {0}', steps.filter.outputs.changes)
             || steps.filter.outputs.changes }}
@@ -122,6 +122,24 @@ jobs:
           path: .lake/build/bin/playground
           include-hidden-files: true
           if-no-files-found: error
+
+  # A pull request can restore only its own caches and those of main.
+  caches:
+    needs: changes
+    if: contains(needs.changes.outputs.areas, 'caches')
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04-arm, macos-15]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - *checkout
+      - uses: ./.github/actions/lake-build
+        with:
+          targets: vow
+          label: ${{ needs.changes.outputs.label }}
+          clean: false
 
   proofs:
     needs: [changes, build]
