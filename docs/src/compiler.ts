@@ -10,12 +10,14 @@ export type Result = Report & { status: string, variant: Variant }
 const styles = [
   ["error", /^error\[|^ *\| *\^/],
   ["warning", /^inconclusive\[|^warning:|^partial  /],
-  ["location", /^ *-->/],
   ["success", /^ok  |^ *= help:/],
 ] as const
 
 export function reportLines(output: string) {
-  return output.split(/(?<=\n)/).map(text => ({ text, style: styles.find(([, pattern]) => pattern.test(text))?.[0] }))
+  return output.split(/(?<=\n)/).map(text => ({
+    text,
+    style: text.trimStart().startsWith("--> ") ? "location" : styles.find(([, pattern]) => pattern.test(text))?.[0],
+  }))
 }
 
 export async function compile(action: Action, name: string, source: string): Promise<Result> {
