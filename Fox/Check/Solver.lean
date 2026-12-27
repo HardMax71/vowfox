@@ -33,14 +33,19 @@ def script (qs : Array Query) (models := false) : String := Id.run do
 
 def proofToolchain := (include_str "../../lean-toolchain").trimAscii.toString
 
--- A release archive carries our modules, and Z3 on Linux x86-64. Everything else comes from PATH.
+-- A release archive carries Z3, and the one for proofs carries our modules too. Lean comes from PATH.
 def runtimeTool (name : String) : IO IO.Process.SpawnArgs := do
   let runtime := (← IO.appDir) / "runtime"
   unless ← runtime.isDir do return { cmd := name }
+  let modules := runtime / "lib" / "lean"
+  if name == "lean" && !(← modules.isDir) then
+    throw <| IO.userError s!"inconclusive: this download can't run Lean proofs\n  \
+      Get the archive with \"-proofs\" in its name from https://github.com/HardMax71/vowfox/releases \
+      and install {proofToolchain} with Elan."
   let bundled := runtime / "bin" / name
   return { cmd := if ← bundled.pathExists then bundled.toString else name
            env := #[("ELAN_TOOLCHAIN", some proofToolchain),
-                    ("LEAN_PATH", some (runtime / "lib" / "lean").toString),
+                    ("LEAN_PATH", some modules.toString),
                     ("LEAN_SYSROOT", none)] }
 
 private def z3 (text : String) : IO (List String) := do

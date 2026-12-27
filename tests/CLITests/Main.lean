@@ -10,7 +10,7 @@ private def suites : List (String × IO (List Case)) := [
   ("agents", pure agents),
   ("check", check),
   ("mcp", pure mcp),
-  ("package", package),
+  ("package", pure package),
   ("replay", pure replay)
 ]
 

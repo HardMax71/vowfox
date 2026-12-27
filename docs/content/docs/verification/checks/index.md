@@ -14,9 +14,14 @@ If you already have `vowfox`, [check a refund claim](commands.md), [read a diagn
 
 ## Install Vowfox
 
-The [Linux x86-64 archive](https://github.com/HardMax71/vowfox/releases/latest) includes the examples, the Fox modules and Z3. Checking a process or replaying a log needs no separate Lean installation.
+Each [release](https://github.com/HardMax71/vowfox/releases/latest) has two archives per platform.
 
-On Linux ARM64 or Apple silicon, set `file` below to `vowfox-linux-arm64.tar.gz` or `vowfox-macos-arm64.tar.gz`. Install Z3 on your PATH. On macOS, Homebrew provides [Z3](https://formulae.brew.sh/formula/z3) and [Elan](https://formulae.brew.sh/formula/elan-init) with `brew install z3 elan-init`. Keep the extracted directory together and run its top-level `./vowfox`.
+| Archive | Size | What it runs |
+| --- | --- | --- |
+| `vowfox-linux-x86_64.tar.gz` | 20 MB | `check`, `replay`, `diff` and `decide`, with nothing else to install |
+| `vowfox-linux-x86_64-proofs.tar.gz` | 55 MB | The same, and `prove`, `verify` and `generate` after you install Lean |
+
+On Linux ARM64 or Apple silicon, replace `linux-x86_64` with `linux-arm64` or `macos-arm64`. Every archive includes Z3 and the examples. Keep the extracted directory together and run its top-level `./vowfox`.
 
 Use a recent [GitHub CLI](https://cli.github.com/) to download a specific version. [Verify the release and the archive](https://cli.github.com/manual/gh_release_verify-asset) before extracting anything.
 
@@ -34,7 +39,9 @@ cd "${file%.tar.gz}"
 ./vowfox check examples/limit.fox examples/handoff.fox
 ```
 
-For `prove`, `verify` and `generate`, install [Elan](https://lean-lang.org/install/) and run `elan toolchain install "$(cat lean-toolchain)"` from the extracted directory. `./vowfox` selects that toolchain, and proofs then run offline.
+For `prove`, `verify`, `generate` and `extract --original`, set `file` to the archive with `-proofs` in its name. Install [Elan](https://lean-lang.org/install/) and run `elan toolchain install "$(cat lean-toolchain)"` from the extracted directory. `./vowfox` selects that toolchain, and proofs then run offline.
+
+The included Z3 needs glibc 2.27 on x86-64, glibc 2.38 on ARM64 (Ubuntu 24.04 or Debian 13) or macOS 13.3. On an older system, delete `runtime/bin/z3` and put your own [Z3](https://github.com/Z3Prover/z3/releases) on your PATH.
 
 ### Verify where a download came from
 
