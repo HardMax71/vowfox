@@ -23,7 +23,7 @@ Use a recent [GitHub CLI](https://cli.github.com/) to download a specific versio
 ```sh
 set -e
 repo=HardMax71/vowfox
-tag=v0.0.7
+tag=v0.0.8
 file=vow-linux-x86_64.tar.gz
 gh release download "$tag" -R "$repo" -p "$file"
 gh release verify "$tag" -R "$repo"
@@ -49,7 +49,7 @@ gh attestation verify "$file" -R "$repo" --deny-self-hosted-runners \
 
 The [build workflow](https://github.com/HardMax71/vowfox/blob/main/.github/workflows/ci.yml) publishes a release when the version in `lakefile.toml` differs from the latest one. The compiler and documentation checks must pass on that `main` commit first, and only the publishing job can write releases. The older `v0.0.1-alpha` predates these checks.
 
-In v0.0.7, you can [generate a Python, Scala or Rust core](../generated-code/generate.md#freeze-a-python-scala-or-rust-core) and [recover the original Fox files from a proof](../generated-code/generate.md#recover-and-upgrade). If you have certificates from an earlier version, use the matching compiler to verify them or run `prove` or `generate` again with the new compiler.
+In v0.0.8, generated Python, Scala and Rust code [keeps its types in a separate file](../generated-code/generate.md#freeze-a-python-scala-or-rust-core). It also moves to a newer Lean version, so run the `elan` command above again after you upgrade. If you have certificates from an earlier version, use the matching compiler to verify them or run `prove` or `generate` again with the new compiler.
 
 ## Use a coding agent
 
