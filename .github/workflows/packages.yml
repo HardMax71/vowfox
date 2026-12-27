@@ -1,0 +1,96 @@
+name: Packages
+
+on:
+  workflow_call:
+    inputs:
+      label: {type: string, required: true}
+      full: {type: boolean, required: true}
+      clean: {type: boolean, required: true}
+      release: {type: boolean, required: true}
+
+permissions:
+  contents: read
+
+env:
+  VOW_VERSION: ${{ inputs.label }}
+  UV_PYTHON: '3.12'
+
+jobs:
+  linux:
+    name: vow-linux-x86_64
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/linux-build
+      - &uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
+        with:
+          version: '0.13.15'
+          enable-cache: true
+          cache-dependency-glob: .github/workflows/packages.yml
+          cache-suffix: pytest
+      - env:
+          FULL: ${{ inputs.full }}
+        run: cmake -S release -B target/package -D "FULL=$FULL"
+      - run: cmake --build target/package --target package
+      - run: uvx --from pytest==9.2.0 pytest tests/packages --ignore tests/packages/test_full.py
+      - if: inputs.full
+        run: uvx --from pytest==9.2.0 pytest tests/packages/test_full.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: native-vow-linux-x86_64
+          path: target/vow-linux-x86_64*
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+
+  native:
+    name: ${{ matrix.asset }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04-arm
+            asset: vow-linux-arm64
+          - runner: macos-15
+            asset: vow-macos-arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    env:
+      VOW_PACKAGE: ${{ matrix.asset }}
+    steps:
+      - *checkout
+      - uses: ./.github/actions/lake-build
+        with:
+          targets: vow
+          label: ${{ inputs.label }}
+          clean: ${{ inputs.clean }}
+      - *uv
+      - run: cmake -S release -B target/package
+      - run: cmake --build target/package --target package
+      - run: uvx --from pytest==9.2.0 pytest tests/packages/test_archive.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: inputs.release
+        with:
+          name: native-${{ matrix.asset }}
+          path: target/${{ matrix.asset }}.tar.gz*
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+
+  release-policy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - *checkout
+      - *uv
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: uvx --from pytest==9.2.0 pytest tests/release
+      - run: node --test --test-isolation=none tests/release/publish.test.cts
