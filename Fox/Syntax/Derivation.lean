@@ -19,7 +19,7 @@ private def digits (cs : List Nat) :=
   if cs.head? == some 48 then [48] else cs.takeWhile digit
 
 private def lexeme (c : Nat) (cs : List Nat) : List Nat :=
-  if letter c then c :: cs.takeWhile nameChar
+  if letter c then c :: cs.takeWhile fun t => nameChar t || (c >= 97 && t == 95)
   else if digit c then
     let ns := digits (c :: cs)
     let rest := cs.drop (ns.length-1)

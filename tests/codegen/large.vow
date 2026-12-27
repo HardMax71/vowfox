@@ -1,0 +1,21 @@
+module Demo
+key Claim
+type Score = Int[1..3]
+source Desk = Submit(class: Score)
+process Test by Claim {
+  state Small | Large
+  start Desk.Submit(class) {
+    when class * 2147483647 * 2147483647 > 5000000000000000000 -> Large
+    else -> Small
+  }
+  otherwise reject AlreadyFiled
+}
+contracts complete otherwise reject AlreadyFiled
+contract SmallN {
+  in fresh on Desk.Submit when event.class == 1
+  must commit Small requests exactly []
+}
+contract Big {
+  in fresh on Desk.Submit when event.class >= 2
+  must commit Large requests exactly []
+}
