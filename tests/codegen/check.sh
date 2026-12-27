@@ -23,6 +23,7 @@ check_count "$out"/*/App_*.lean
 if [[ $target == rust || $target == all ]]; then
   check_count "$out"/*/test_App_*.rs
   check_count "$out"/*/App_*.rs
+  check_count "$out"/*/types_App_*.rs
   cp tests/codegen/invalid.rs "$out/"
   (
     cd "$out"
@@ -50,6 +51,7 @@ fi
 
 if [[ $target == scala || $target == all ]]; then
   check_count "$out"/*/App_*.scala
+  check_count "$out"/*/types_App_*.scala
   check_count "$out"/*/Test_App_*.scala
   if [[ -z ${SCALA3_CP:-} ]]; then
     cat >"$out/pom.xml" <<'XML'
@@ -80,7 +82,13 @@ fi
 
 if [[ $target == python || $target == all ]]; then
   check_count "$out"/*/App_*.py
+  check_count "$out"/*/types_App_*.py
+  check_count "$out"/*/rules_App_*.py
   check_count "$out"/*/test_App_*.py
+  if grep -nE '\b(isinstance|issubclass|type)\(|__class__' "$out"/*/*.py; then
+    echo 'generated Python must match on its own classes' >&2
+    exit 1
+  fi
   PYTHONPATH="$out/current" python3 -Werror tests/codegen/invalid.py
   # Each ignored error must exist, because a wider signature would let broken clients compile.
   cat >"$out/current/bad_calls.py" <<'PY'

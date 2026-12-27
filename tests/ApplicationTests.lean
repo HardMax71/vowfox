@@ -49,19 +49,24 @@ private def nativeTests : IO Unit := do
       let bad := Record.mk "Draft" [("limit",.num 10),("used",.num 11)]
       rejects "violates an invariant" (Codegen.scenario m "invalid draft" bad [(0,.wake)])
     for t in Codegen.targets do
-      let code ← IO.ofExcept (Codegen.emit t m normalized)
-      requireTest ((← IO.ofExcept (Codegen.extract t code (some input))) == normalized) "native recovery"
-      rejects "trailing code" (Codegen.extract t (code ++ "extra"))
+      let files ← IO.ofExcept (Codegen.emit t m normalized)
+      let edited := fun (old new : String) => files.map fun (name,text) => (name, text.replace old new)
+      requireTest ((← IO.ofExcept (Codegen.extract t files (some input))) == normalized) "native recovery"
+      rejects "trailing code" (Codegen.extract t (files.map fun (name,text) => (name, text ++ "extra")))
+      rejects "differs" (Codegen.extract t files.dropLast)
+      for (name,_) in files.tail do
+        let changed := files.map fun (other,text) => (other, if other == name then text ++ "extra" else text)
+        rejects s!"generated code in {name} differs" (Codegen.extract t changed)
       if m.name == "Shop.Returns" then
-        rejects "differs" (Codegen.extract t (code.replace "state_amount < " "state_amount <= "))
-        rejects "differs" (Codegen.extract t (code.replace "RefundsPay" "RefundsDuplicate"))
-        rejects "supplied Fox source" (Codegen.extract t code (some ⟨source.replace "SaveTerms" "NewName",[]⟩))
+        rejects "differs" (Codegen.extract t (edited "state_amount < " "state_amount <= "))
+        rejects "differs" (Codegen.extract t (edited "RefundsPay" "RefundsDuplicate"))
+        rejects "supplied Fox source" (Codegen.extract t files (some ⟨source.replace "SaveTerms" "NewName",[]⟩))
       if m.name == "Tiny" then
         let pair : String := match t.name with
-          | "python" => "LogAck(), LogAck()"
+          | "python" => "t.LogAck(), t.LogAck()"
           | "rust" => "Request::LogAck, Request::LogAck"
           | _ => "Request.LogAck, Request.LogAck"
-        rejects "differs" (Codegen.extract t (code.replace pair "LogAck"))
+        rejects "differs" (Codegen.extract t (edited pair "LogAck"))
   IO.FS.withTempDir fun dir => do
     let src := dir / "Demo.vow"
     let lib := dir / "App_Demo.lean"

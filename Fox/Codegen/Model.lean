@@ -11,19 +11,6 @@ structure Text where
 
 def Text.grouped (x : Text) := if x.compound then "(" ++ x.text ++ ")" else x.text
 
-/-- What the shared code needs to know about a language. -/
-structure Syntax where
-  comment : String := "// "
-  and : String := "&&"
-  or : String := "||"
-  not : String := "!"
-  truth : Bool → String := toString
-  empty : String := ""
-  literal : Int → String
-  read : String → String := id
-  binding : Nat → String → String := fun _ f => f
-  choose : String → Text → Text → String
-
 def comma := String.intercalate ", "
 def lines := String.intercalate "\n"
 def indent (n : Nat) (s : String) : String :=
@@ -60,9 +47,9 @@ def Kind.ctor (k : Kind) (m : Program) (tag : String) : String := Id.run do
   if k == .event && tag == "Undo" then return "Undo"
   let name := simple tag
   let reserved := ["Fresh", "Undo", "State", "Event", "Request", "Answer", "Store", "Commit", "Reject",
-    "True", "False", "None", "ValueError", "TypeAlias", "NoReturn", "Self", "Some", "Ok", "Err",
-    "Default", "BigInt", "String", "Vec", "HashSet", "Option", "Result", "Left", "Right", "Either",
-    "Set", "Vector", "List", "Nil", "Boolean", "Int", "Unit", "Any", "Nothing", "Null", "Object"]
+    "True", "False", "None", "ValueError", "ClassVar", "Literal", "TypeAlias", "NoReturn", "Self", "Some",
+    "Ok", "Err", "Default", "BigInt", "String", "Vec", "HashSet", "Option", "Result", "Left", "Right",
+    "Either", "Set", "Vector", "List", "Nil", "Boolean", "Int", "Unit", "Any", "Nothing", "Null", "Object"]
   if name.startsWith "Fox" || reserved.contains name || kinds.any (fun other =>
       (variants m other).any fun (alt,_) => (other != k || alt != tag) && simple alt == name) then
     let size := match tag.splitOn "." with
@@ -70,6 +57,22 @@ def Kind.ctor (k : Kind) (m : Program) (tag : String) : String := Id.run do
       | _ => ""
     return "Fox" ++ k.name ++ size ++ name
   return name
+
+/-- What the shared code needs to know about a language. -/
+structure Syntax where
+  comment : String := "// "
+  and : String := "&&"
+  or : String := "||"
+  not : String := "!"
+  truth : Bool → String := toString
+  empty : String := ""
+  scope : Kind → String := fun _ => ""
+  literal : Int → String
+  read : String → String := id
+  binding : Nat → String → String := fun _ f => f
+  choose : String → Text → Text → String
+
+def Syntax.ctor (l : Syntax) (m : Program) (k : Kind) (tag : String) := l.scope k ++ k.ctor m tag
 
 /-- Rust exposes positional fields. Use their position for a private binding
     when the original spelling would violate rustc's naming rules. A Fox
@@ -184,12 +187,12 @@ structure Handler where
   save : Bool
   delay : Option Nat
 
-private def pattern (m : Program) (k : Kind) (tag : String) (vs : Values) (used : List String) : String :=
+private def pattern (l : Syntax) (m : Program) (k : Kind) (tag : String) (vs : Values) (used : List String) : String :=
   let names := vs.map fun (name,v) =>
     match v with
     | .var id => if used.contains name then id else "_"
     | _ => "_"
-  k.ctor m tag ++ (if names.isEmpty then "" else "(" ++ comma names ++ ")")
+  l.ctor m k tag ++ (if names.isEmpty then "" else "(" ++ comma names ++ ")")
 
 private def bindCases (vs : Values) (body : Cases) : Cases :=
   let bindRecord := fun (r : Record) => {r with fields := r.fields.map fun (f,e) => (f, e.subst vs)}
@@ -204,8 +207,8 @@ def handlers (l : Syntax) (m : Program) : List Handler :=
     let used := refs body.fallback ++ body.tests.flatMap (fun (test,a) => test.names ++ refs a)
     let state := bindings l .state (m.states.lookup r.state).get!
     let event := bindings l .event ((m.events.lookup r.event).getD [])
-    let e := if r.event == "after" then "" else pattern m .event r.event event used
-    ⟨pattern m .state r.state state used, e, bindCases (state ++ event) body,
+    let e := if r.event == "after" then "" else pattern l m .event r.event event used
+    ⟨pattern l m .state r.state state used, e, bindCases (state ++ event) body,
       r.reversible, if e.isEmpty then m.timers.lookup r.state else none⟩
 
 def hasDefault (m : Program) := reversible m || m.routes.any (!·.explicit)
@@ -245,7 +248,7 @@ def expr (l : Syntax) : Expr → Text
   | .choose p x y => ⟨l.choose (expr l p).text (expr l x) (expr l y),true⟩
 
 def record (m : Program) (l : Syntax) (k : Kind) (r : Record) : String :=
-  k.ctor m r.tag ++ if r.fields.isEmpty then l.empty else
+  l.ctor m k r.tag ++ if r.fields.isEmpty then l.empty else
     "(" ++ comma (r.fields.map (fun (_,x) => (expr l x).text)) ++ ")"
 
 def header (l : Syntax) (m : Program) (notes : List String) : String :=

@@ -13,6 +13,18 @@ class InvalidInputs(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "InvalidInput"):
                 shop.post(shop.Store(), "bad", 0, 0, shop.DeskOpen(value, 50))
 
+    def test_bad_delivery(self) -> None:
+        for error, message_id, revision, now_ms in (
+            ("InvalidInput", 1, 0, 0),
+            ("InvalidInput", ["bad"], 0, 0),
+            ("StaleRevision", "bad", False, 0),
+            ("StaleRevision", "bad", 0.0, 0),
+            ("StaleTime", "bad", 0, True),
+            ("StaleTime", "bad", 0, 0.5),
+        ):
+            with self.assertRaisesRegex(ValueError, error):
+                shop.post(shop.Store(), message_id, revision, now_ms, None)
+
     def test_broken_invariant(self) -> None:
         with self.assertRaisesRegex(ValueError, "InvalidInput"):
             draft = budget.Store(budget.Draft(10, 11))

@@ -30,17 +30,19 @@ for ext in py rs scala; do cmp "$tmp/recovered.vow" "$tmp/$ext.vow"; done
 # A missing or edited native file cannot be verified via its Lean pair.
 app="$tmp/handoff/App_Help_Handoff"
 lake env "$bin" verify --json examples/handoff.vow "$app.py" |
-  jq -e '.artifacts == ["App_Help_Handoff.py", "test_App_Help_Handoff.py"]
+  jq -e '.artifacts == ["App_Help_Handoff.py", "types_App_Help_Handoff.py",
+      "rules_App_Help_Handoff.py", "test_App_Help_Handoff.py"]
     and .leanCertified == true and .certified == false and .nativeCheck == "regeneration"'
 lake env "$bin" extract --original "$app.proof.lean" | cmp - examples/handoff.vow
 LEAN_PATH=$(lake env printenv LEAN_PATH)
 export LEAN_PATH
+reject 'missing Fox descriptor' extract "$tmp/handoff/types_App_Help_Handoff.py"
 suite="$tmp/handoff/test_App_Help_Handoff.py"
 cp "$suite" "$tmp/original.py"
 echo '# drift' >> "$suite"
 reject 'stale or changed artifact' verify examples/handoff.vow "$app.py"
 mv "$tmp/original.py" "$suite"
-sed -i 's/300000, Commit/300001, Commit/' "$app.py"
+sed -i 's/300000, t.Commit/300001, t.Commit/' "$tmp/handoff/rules_App_Help_Handoff.py"
 # The generated test must detect the one-millisecond regression on its own.
 if python3 -B -Werror -m unittest discover -s "$tmp/handoff" >"$tmp/timer" 2>&1; then
   echo 'generated test missed the changed deadline' >&2

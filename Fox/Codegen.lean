@@ -26,41 +26,50 @@ def checkInput (input : Snapshot) : Check Unit := do
   if (unit.all "annotation").any (·.has "journal") then
     throw "native targets do not support journals yet, use --target lean"
 
-private def render (t : Target) (m : Program) (normalized : String) : Check String := do
+/-- File names with their text, the entry first. -/
+abbrev Files := List (String × String)
+
+private def render (t : Target) (m : Program) (normalized : String) : Check Files := do
   checkSupported m
   -- Handwritten source comments may use the reserved '// fox ' prefix.
   -- Never copy line terminators or Unicode escapes through a line comment.
   unless normalized.toList.all (fun c => c == '\n' || (' ' ≤ c && c ≤ '~' && c != '\\')) do
     throw "unsupported character in native descriptor"
-  let notes := (normalized.splitOn "\n").filter (·.startsWith "// fox ")
-  let code := t.render m notes
-  let body := (normalized.splitOn "\n").dropLast.map (fun line => t.comment ++ "| " ++ line)
-  return code ++ "\n" ++ lines ([t.comment ++ "BEGIN FOX"] ++ body ++ [t.comment ++ "END FOX",""])
+  let source := (normalized.splitOn "\n").dropLast
+  let notes := source.filter (·.startsWith "// fox ")
+  let saved := source.map (fun line => t.comment ++ "| " ++ line)
+  let entry := lines ([header t.toSyntax m notes, t.entry m, "", t.comment ++ "BEGIN FOX"] ++ saved ++
+    [t.comment ++ "END FOX", ""])
+  let modules := t.modules.map fun (_,print) => lines [header t.toSyntax m [], print m, ""]
+  return (t.files (Generate.moduleName m)).zip (entry :: modules)
 
-def extract (t : Target) (text : String) (against : Option Snapshot := none) : Check String := do
-  let source ← descriptor text
+def extract (t : Target) (files : Files) (against : Option Snapshot := none) : Check String := do
+  let some (_,entry) := files.head? | throw "missing Fox descriptor"
+  let source ← descriptor entry
   let input : Snapshot := ⟨source,[]⟩
   checkInput input
   unless (← Application.normalizeSnapshot input) == source do throw "noncanonical Fox descriptor"
-  unless (← render t (← input.compile) source) == text do
-    throw "generated code differs from its Fox descriptor, regenerate in a fresh directory"
+  let expected ← render t (← input.compile) source
+  unless files == expected do
+    let changed := (expected.filter (!files.contains ·)).map Prod.fst
+    throw s!"generated code in {comma changed} differs from its Fox descriptor, regenerate in a fresh directory"
   if let some original := against then
     unless (← Application.normalizeSnapshot original) == source do
       throw "recovered decisions or declarations differ from the supplied Fox source"
   return source
 
-def emit (t : Target) (m : Program) (normalized : String) : Check String := do
-  let text ← render t m normalized
-  match extract t text with
+def emit (t : Target) (m : Program) (normalized : String) : Check Files := do
+  let files ← render t m normalized
+  match extract t files with
   | .error msg => throw msg
   | .ok actual =>
-    if actual = normalized then return text
+    if actual = normalized then return files
     else throw "native roundtrip changed the normalized process"
 
 /-- Recovery of the saved model and byte consistency, with no assertion
     about the semantics of a third-party language or compiler. -/
-theorem roundtrip {t m normalized text} (ok : emit t m normalized = .ok text) :
-    extract t text = .ok normalized := by
+theorem roundtrip {t m normalized files} (ok : emit t m normalized = .ok files) :
+    extract t files = .ok normalized := by
   unfold emit at ok
   cases h : render t m normalized with
   | error e => simp [h,Bind.bind,Except.bind] at ok
@@ -74,11 +83,15 @@ theorem roundtrip {t m normalized text} (ok : emit t m normalized = .ok text) :
         assumption
       · contradiction
 
+/-- Read an entry file together with the modules next to it. -/
+def readFiles (t : Target) (entry : FilePath) : IO Files := do
+  discard <| IO.ofExcept (descriptor (← readSource entry))
+  (t.files (entry.fileStem.getD "")).mapM fun name => return (name, ← readSource (entry.withFileName name))
+
 def writeTarget (dir : FilePath) (t : Target) (m : Program) (spec : String)
     (cases : List Scenario) : IO Unit := do
-  let code ← IO.ofExcept (emit t m spec)
-  IO.FS.writeFile (dir / (Generate.moduleName m ++ "." ++ t.ext)) code
-  IO.FS.writeFile (dir / t.testName m) (Tests.render t m cases)
+  for (name,text) in ← IO.ofExcept (emit t m spec) do IO.FS.writeFile (dir / name) text
+  IO.FS.writeFile (dir / t.testName m) (Tests.render t.toSuite m cases)
 
 def writeReport (dir : FilePath) (r : Report) (requested : List Target) : IO String := do
   let library ← Application.writeReport dir r
