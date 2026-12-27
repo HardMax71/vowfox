@@ -1,4 +1,4 @@
-import Fox.Flow
+import Fox.Flow.Evidence
 import Fox.Check.Branch
 
 namespace Fox.CLI.FlowCoverage

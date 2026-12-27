@@ -1,5 +1,4 @@
 import Fox.Syntax.Grammar
-import Lean.Elab.Command
 
 namespace Fox.Parser
 
@@ -12,28 +11,37 @@ private def buckets (ls : List String) (keys : List Nat) :=
 private def groupLiterals (ls : List String) :=
   buckets ls (ls.map initial).eraseDups
 
+private def quotePattern : Pattern → Lean.Term
+  | .sym s => Lean.Syntax.mkCApp ``Pattern.sym #[Lean.quote s]
+  | .seq p q => Lean.Syntax.mkCApp ``Pattern.seq #[quotePattern p,quotePattern q]
+  | .alt p q => Lean.Syntax.mkCApp ``Pattern.alt #[quotePattern p,quotePattern q]
+  | .group p => Lean.Syntax.mkCApp ``Pattern.group #[quotePattern p]
+  | .opt p => Lean.Syntax.mkCApp ``Pattern.opt #[quotePattern p]
+  | .many p => Lean.Syntax.mkCApp ``Pattern.many #[quotePattern p]
+  | .plus p => Lean.Syntax.mkCApp ``Pattern.plus #[quotePattern p]
+
+private instance : Lean.Quote Pattern := ⟨quotePattern⟩
+
 -- Precompute the table once. The proof below checks the precomputation
--- against the parser productions, independent of the command elaborator.
-open Lean Elab Command in
-run_cmd do
+-- against the parser productions, independent of the macro.
+local macro "grammar_tables " ls:ident ts:ident rs:ident lits:ident index:ident : command => do
   let lines ← match Grammar.lines with
-    | .error msg => throwError "{msg}"
+    | .error msg => Lean.Macro.throwError msg
     | .ok ls => pure ls
-  let some tokens := Grammar.bodyTokens lines | throwError "invalid grammar tokens in Fox.g4"
-  let some (rs,ls) := Grammar.readRules tokens | throwError "invalid EBNF production in Fox.g4"
-  for (decl,v) in [("def grammarLines : List String := ",repr lines),
-                   ("private def grammarTokens : List String := ",repr tokens),
-                   ("def rules : List (String × Pattern) := ",repr rs),
-                   ("def literals : List String := ",repr ls),
-                   ("private def literalIndex : List (Nat × List String) := ",repr (groupLiterals ls))] do
-    match Lean.Parser.runParserCategory (← getEnv) `command (decl ++ v.pretty 10000000) with
-    | .error msg => throwError "{msg}"
-    | .ok cmd => elabCommand cmd
+  let some tokens := Grammar.bodyTokens lines | Lean.Macro.throwError "invalid grammar tokens in Fox.g4"
+  let some (rules,literals) := Grammar.readRules tokens | Lean.Macro.throwError "invalid EBNF production in Fox.g4"
+  `(def $ls : List String := $(Lean.quote lines)
+    private def $ts : List String := $(Lean.quote tokens)
+    def $rs : List (String × Pattern) := $(Lean.quote rules)
+    def $lits : List String := $(Lean.quote literals)
+    private def $index : List (Nat × List String) := $(Lean.quote (groupLiterals literals)))
 
 set_option maxHeartbeats 8000000
 set_option maxRecDepth 32768
 
--- Both directions use the same checked token stream. The elaborator's
+grammar_tables grammarLines grammarTokens rules literals literalIndex
+
+-- Both directions use the same checked token stream. The macro's
 -- precomputation is justified once, independently of either grammar tree.
 private theorem scanned : Grammar.bodyTokens grammarLines = some grammarTokens := by
   decide +kernel

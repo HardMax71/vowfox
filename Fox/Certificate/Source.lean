@@ -2,9 +2,8 @@ import Fox.Certificate.Generate
 import Fox.Syntax.Derivation
 import Fox.Extension.Commitment
 import Fox.Check.Plan
-import Lean.Elab.Command
 
-/- The certificate elaborator reads a snapshot and emits the surface decisions
+/- `fox_source` runs this to read a snapshot and emit the surface decisions
    without calling compile, lower, obligations, or the solver. It shares the
    grammar, import resolution and nominal schema with the checker. -/
 namespace Fox.Source
@@ -328,19 +327,3 @@ def evidenceInputs (snapshot : Snapshot) (transcript : String) : Check (List Str
     "def extensionQueries := localExtra ++ Fox.History.certifiedQueries typedProgram historyPolicy historyRounds"]
 
 end Fox.Source
-
--- A certificate is self-contained with respect to the input files. Rechecking
--- it elaborates the quoted source again, independently of the emitted rules.
-open Lean Elab Command in
-elab "fox_source " raw:str libs:str* " using " bits:str : command => do
-  let snapshot : Fox.Snapshot := ⟨raw.getString, libs.toList.map (·.getString)⟩
-  let result := do
-    let cmds ← Fox.Source.declarations snapshot
-    return (← Fox.Source.inputDeclarations (snapshot.source :: snapshot.libraries)) ++ cmds ++ (← Fox.Source.evidenceInputs snapshot bits.getString)
-  let cmds ← match result with
-    | .error msg => throwError "{msg}"
-    | .ok cmds => pure cmds
-  for cmd in cmds do
-    match Lean.Parser.runParserCategory (← getEnv) `command cmd with
-    | .error msg => throwError "{msg}"
-    | .ok cmd => elabCommand cmd

@@ -10,6 +10,10 @@ globs = ["Fox.+"]
 [[lean_exe]]
 name = "vowfox"
 root = "Fox.CLI"
+# Generated files import these modules, and the command itself doesn't.
+needs = ["+Fox.Application.Audit:olean", "+Fox.ExtensionProof:olean", "+Fox.Flow:olean"]
+# The command never elaborates Lean, so it can leave Lean's compiler out.
+moreLinkArgs = ["-linitialize_minimal"]
 
 [[lean_lib]]
 name = "FoxTests"
