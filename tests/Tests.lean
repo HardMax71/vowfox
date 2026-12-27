@@ -1,3 +1,4 @@
+import Std.Internal.Async.Basic
 import Fox.Flow.Review
 import Fox.Timed
 import ReviewTests
@@ -797,6 +798,7 @@ private def runSuite (name : String) (test : IO Unit) : IO Unit := do
   catch err => throw <| IO.userError s!"{name} failed: {err}"
   IO.println s!"{name} passed in {(← IO.monoMsNow) - start}ms"
 
+open Std.Internal.IO.Async in
 def main (args : List String) : IO Unit := do
   match args with
   | ["--list"] => IO.println (Lean.toJson (suites.map Prod.fst)).compress
@@ -804,10 +806,6 @@ def main (args : List String) : IO Unit := do
     let some test := suites.lookup name | throw <| IO.userError s!"unknown test suite {name}"
     runSuite name test
   | [] =>
-    -- Limit concurrent Lean subprocesses on developer machines.
-    let tasks ← (List.range 4).mapM fun worker => IO.asTask (prio := .dedicated) do
-      for ((name, test), i) in suites.zipIdx do
-        if i % 4 == worker then runSuite name test
-    let results ← (tasks.mapM IO.wait : BaseIO _)
-    results.forM IO.ofExcept
+    let jobs : Array (Async Unit) := suites.toArray.map fun (name, test) => liftM (runSuite name test)
+    discard <| (Async.concurrentlyAll jobs).block
   | _ => throw <| IO.userError "usage: lake test [-- SUITE | -- --list]"
