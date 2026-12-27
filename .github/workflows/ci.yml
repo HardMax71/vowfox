@@ -27,7 +27,8 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
       - name: Install Lean and Z3
@@ -64,24 +65,20 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
-  compiler:
-    needs: native
-    if: ${{ !cancelled() }}
+  build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 30
     outputs:
       version: ${{ steps.version.outputs.tag }}
       refresh: ${{ steps.version.outputs.refresh }}
       notes: ${{ steps.notes.outputs.body }}
-      package: ${{ steps.packages.outputs.artifact-id }}
-      checksums: ${{ steps.digests.outputs.checksums }}
+      suites: ${{ steps.suites.outputs.names }}
+      label: ${{ steps.version.outputs.label }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Require both native smoke tests
-        run: test "${{ needs.native.result }}" = success
       - name: Identify the build
         id: version
         env:
@@ -110,6 +107,7 @@ jobs:
           fi
           sed -i "s/Vowfox development/Vowfox $version/" Fox/CLI.lean
           echo "VOW_VERSION=Vowfox $version" >> "$GITHUB_ENV"
+          echo "label=Vowfox $version" >> "$GITHUB_OUTPUT"
       - name: Prepare release notes
         id: notes
         env:
@@ -121,24 +119,27 @@ jobs:
           done
           # Encode Markdown as a single output line, including literal shell examples.
           echo "body=$(jq -cn --arg body "$notes" '$body')" >> "$GITHUB_OUTPUT"
-      - name: Install Lean and Z3
+      - &install-lean
+        name: Install Lean and Z3
         run: |
           sudo apt-get update
           sudo apt-get install -y elan z3
           elan toolchain install "$(cat lean-toolchain)"
           lean --version
           z3 --version
-      - run: lake build vow playground
+      - run: lake build vow playground tests
       - run: test "$(.lake/build/bin/vow --version)" = "$VOW_VERSION"
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
+      - id: suites
+        run: echo "names=$(.lake/build/bin/tests --list)" >> "$GITHUB_OUTPUT"
+      - name: Share the Linux binaries and Lean modules
+        run: tar --zstd -cf linux.tar.zst .lake/build/bin/{vow,tests} .lake/build/lib/lean
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          version: '0.13.15'
-          enable-cache: false
-      - name: Check CLI responses and local MCP tools
-        run: |
-          lake env python3 .github/test-agents.py
-          timeout 240 lake env python3 .github/test-mcp.py
-      - run: lake test
+          name: linux-build
+          path: linux.tar.zst
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: github.ref == 'refs/heads/main'
         with:
@@ -146,21 +147,103 @@ jobs:
           path: .lake/build/bin/playground
           include-hidden-files: true
           if-no-files-found: error
-      - name: Check coverage gates and timed failures
-        run: .github/test-cli.sh
+
+  proofs:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: ${{ fromJSON(needs.build.outputs.suites) }}
+    steps:
+      - *checkout
+      - *install-lean
+      - &download-linux
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: linux-build
+          digest-mismatch: error
+      - &unpack-linux
+        run: tar --zstd -xf linux.tar.zst
+      - name: Run Lean suite
+        env:
+          SUITE: ${{ matrix.suite }}
+        run: lake env .lake/build/bin/tests "$SUITE"
+
+  checks:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [cli, replay, agents, mcp, packages]
+    steps:
+      - *checkout
+      - *install-lean
+      - *download-linux
+      - *unpack-linux
+      - if: matrix.suite == 'mcp'
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
+        with:
+          version: '0.13.15'
+          enable-cache: false
+      - if: matrix.suite == 'agents'
+        run: lake env python3 .github/test-agents.py
+      - if: matrix.suite == 'mcp'
+        run: timeout 240 lake env python3 .github/test-mcp.py
+      - if: matrix.suite == 'cli'
+        run: tests/cli/check.sh
+      - if: matrix.suite == 'replay'
+        run: tests/cli/replay.sh
       - name: Build and test both Linux packages
+        if: matrix.suite == 'packages'
+        env:
+          VOW_VERSION: ${{ needs.build.outputs.label }}
         run: |
           .github/package-linux.sh
           .github/test-packages.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: matrix.suite == 'packages'
+        with:
+          name: ${{ needs.build.outputs.version != '' && 'native-vow-linux-x86_64' || 'vow-packages' }}
+          path: |
+            target/vow-linux-x86_64
+            target/vow-linux-x86_64.sha256
+            target/vow-linux-x86_64.tar.gz*
+            ${{ needs.build.outputs.version != '' && 'target/vow-linux-x86_64-full*' || '' }}
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+
+  compiler:
+    needs: [build, native, proofs, checks]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      version: ${{ needs.build.outputs.version }}
+      refresh: ${{ needs.build.outputs.refresh }}
+      notes: ${{ needs.build.outputs.notes }}
+      package: ${{ steps.packages.outputs.artifact-id }}
+      checksums: ${{ steps.digests.outputs.checksums }}
+    steps:
+      - name: Require every build and test
+        run: |
+          test "${{ needs.build.result }}" = success
+          test "${{ needs.native.result }}" = success
+          test "${{ needs.proofs.result }}" = success
+          test "${{ needs.checks.result }}" = success
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        if: steps.version.outputs.tag != ''
+        if: needs.build.outputs.version != ''
         with:
           pattern: native-vow-*
           path: target
           merge-multiple: true
           digest-mismatch: error
       - name: Record the ten tested files
-        if: steps.version.outputs.tag != ''
+        if: needs.build.outputs.version != ''
         id: digests
         working-directory: target
         run: |
@@ -172,15 +255,11 @@ jobs:
             echo 'EOF'
           } >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: needs.build.outputs.version != ''
         id: packages
         with:
           name: vow-packages
-          path: |
-            target/vow-linux-x86_64
-            target/vow-linux-x86_64.sha256
-            target/vow-linux-x86_64.tar.gz*
-            ${{ steps.version.outputs.tag != '' && 'target/vow-*-arm64.tar.gz*' || '' }}
-            ${{ steps.version.outputs.tag != '' && 'target/vow-linux-x86_64-full*' || '' }}
+          path: target/vow-*
           compression-level: 0
           retention-days: 1
           if-no-files-found: error
