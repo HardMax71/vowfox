@@ -16,6 +16,7 @@ concurrency:
 
 jobs:
   dependencies:
+    name: Audit dependencies
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -34,20 +35,12 @@ jobs:
         run: |
           uv lock --no-build --script integrations/vow_mcp.py
           uv audit --locked --script integrations/vow_mcp.py
-      - name: Preview the npm lockfile update
-        working-directory: docs
-        run: |
-          npm pkg set devDependencies.astro=7.5.3 devDependencies.@astrojs/markdown-remark=7.4.0 overrides.parse5=8.1.1 overrides.katex=0.19.1 overrides.svgo.css-select=7.0.0 overrides.svgo.css-what=8.1.0
-          npm install --package-lock-only --ignore-scripts --no-audit
-          npm update --package-lock-only --ignore-scripts --no-audit svgo css-select css-what domutils i18next http-cache-semantics postcss-selector-parser
-          git diff -- package.json package-lock.json
-          npm ci --ignore-scripts --no-audit
-          npm run build
       - name: Audit the docs build and server
         if: ${{ !cancelled() }}
         run: npm audit --prefix docs --ignore-scripts
 
   codeql:
+    name: CodeQL (${{ matrix.language }})
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
