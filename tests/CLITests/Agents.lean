@@ -1,0 +1,736 @@
+import CLITests.Harness
+
+open Lean
+
+namespace CLITests
+
+private def requestText (rows : List Json) : String :=
+  "\n".intercalate (rows.map Json.compress)
+
+private def lastString (json : Json) (path : String) : IO String := do
+  let some last := (← items json path).back?
+    | throw <| IO.userError s!"{path} is empty"
+  IO.ofExcept last.getStr?
+
+/-- The only diagnostic of a result. -/
+private def diagnostic (row : Json) : IO Json := do
+  let #[issue] ← items row "diagnostics"
+    | throw <| IO.userError s!"expected one diagnostic in {row.compress}"
+  return issue
+
+private def errors : IO Unit := do
+  let source ← IO.FS.readFile limit
+  expect (← one #["parse", "-"] (stdin := source)) <| json% {kind: "process"}
+  expect (← one #["decide"] 2) <| json% {status: "invalid"}
+  let unfinished ← one #["check", "-"] 1 "module X"
+  same (← get unfinished "diagnostics.0.code") "syntax"
+  let broken ← one #["check", "-"] 1 (← swap source "amount < 5000 ->" "amount <= 5000 ->")
+  expect broken <| json% {status: "failed", diagnostics: [{
+    code: "contract", line: 9, contract: "AtLimitOrMore",
+    expected: {state: {tag: "Review"}}, actual: {state: {tag: "Auto"}}}]}
+  same (← get broken "diagnostics.0.input.event.fields") <| json% {amount: 5000}
+  let weak ← before source "contracts complete"
+  expect (← one #["check", "-"] (stdin := weak)) <| json% {status: "partial"}
+  let issue ← diagnostic (← one #["check", "--strict", "-"] 1 weak)
+  require (!(← items issue "report.coverage.gaps").isEmpty) "the report names no gaps"
+
+private def scan : IO Unit := do
+  let results ← rows #["check", "--strict", "examples/dispatch"]
+  expect (.arr results) <| json% [{kind: "flow"}, {kind: "process"}, {kind: "process"}]
+  let some graph := (← items (.arr results) "0.graphs").back?
+    | throw <| IO.userError "the flow has no graphs"
+  expect graph <| json% {cases: 2}
+  let source ← swap (← IO.FS.readFile "examples/dispatch/flow.vow") "Bench 1" "Bench 2"
+  let issue ← diagnostic (← one #["check", "-"] 1 source "examples/dispatch")
+  require (!(← items issue "trace").isEmpty) "the flow error has no trace"
+  IO.FS.withTempDir fun dir => do
+    expect (← one #["check", dir.toString] 1) <| json% {status: "failed"}
+    IO.FS.createDir (dir / "nested")
+    IO.FS.writeFile (dir / "nested" / "bad.vow") "module"
+    IO.FS.writeFile (dir / "ok.vow") (← IO.FS.readFile limit)
+    IO.FS.writeBinFile (dir / "bad_encoding.vow") ⟨#[0xff]⟩
+    discard <| run {cmd := "ln", args := #["-s", dir.toString, s!"{dir}/link"]}
+    let results ← rows #["check", "--strict", dir.toString] 1
+    expect (.arr results) <| json% [{status: "failed"}, {status: "failed"}, {status: "ok"}]
+
+private def checkout (source : String) (code : UInt32 := 0) (strict : Array String := #[]) :
+    IO Json :=
+  one (#["check"] ++ strict ++ #["-"]) code source "examples/advanced"
+
+private def numericLimit : IO Unit := do
+  let single ← checkout (← IO.FS.readFile "examples/advanced/checkout.vow")
+  same (← get single "graphs") <| json% [{cases: 1, configurations: 5}]
+  let pair ← IO.FS.readFile "examples/advanced/paired-checkout.vow"
+  same (← get (← checkout pair (strict := #["--strict"])) "graphs")
+    <| json% [{cases: 1, configurations: 61}]
+  -- Another cart can act before the first reaches review.
+  let wrong ← diagnostic (← checkout (← swap pair "AF(Cart.Review)" "AX(Cart.Review)") 1)
+  expect wrong <| json% {code: "flow"}
+  contains (← lastString wrong "trace") "+1800001 ms Cart.after"
+  contains (← lastString wrong "notes") "Second.fresh"
+  let multiple ← checkout (code := 3) <|
+    ← swap pair "check possible(Cart.Held and Second.Held)" "check 2 cases AX(AX(deadlock))"
+  expect multiple <| json% {status: "inconclusive"}
+  let issue ← diagnostic multiple
+  expect issue <| json% {code: "budget", line: 7}
+  same (← get issue "budget") <| json% {
+    search: "explicit", resource: "fieldValues", endpoint: "Second.Checkout.Paid",
+    field: "amount", count: 99999, limit: 2048}
+  require ((← items issue "notes").contains "numeric partitioning requires one case after cutoff")
+    s!"unexpected notes in {issue.compress}"
+
+private def numericConstraints : IO Unit := do
+  let pair ← IO.FS.readFile "examples/advanced/paired-checkout.vow"
+  let accept := "  accept Cart.Shop.Hold"
+  let forbidden ← diagnostic <| ← checkout (code := 1) <|
+    ← swap pair accept s!"  avoid Cart.Held and Second.Held\n{accept}"
+  contains (← string forbidden "message") "forbidden combination"
+  contains (← string forbidden "notes.0") "Second.Shop.Hold"
+  contains (← string forbidden "notes.0") "Cart.Shop.Hold"
+  let third ← diagnostic <| ← checkout (code := 3) <| ← swap pair accept
+    s!"  use Shop.Checkout as Last finish Shipping | Review\n  accept Last.Shop.Hold\n{accept}"
+  expect third <| json% {code: "budget"}
+  require ((← items third "notes").contains
+    "numeric partitioning requires a finite clock plan without clock zones")
+    s!"unexpected notes in {third.compress}"
+
+/-- Check a flow that must exceed a search budget. -/
+private def overBudget (dir : System.FilePath) (flow : String) : IO Json := do
+  let result ← one #["check", "-"] 3 flow dir
+  expect result <| json% {status: "inconclusive", diagnostics: [{code: "budget"}]}
+  diagnostic result
+
+private def pairFlow (steps : String) := s!"flow Pair \{
+  use Watch as Left finish Done
+  use Watch as Right finish Done
+  accept Left.S.Begin
+{steps}
+}"
+
+private def payloadBudget : IO Unit := IO.FS.withTempDir fun dir => do
+  IO.FS.writeFile (dir / "watch.vow") "module Watch
+key K
+type Amount = Int[1..50]
+source S = Begin(n: Amount, m: Amount)
+process P by K {
+  state Done
+  start S.Begin(n, m) -> Done
+  otherwise reject Bad
+}"
+  let issue ← overBudget dir (pairFlow "  check AF(finished)")
+  expect issue <| json% {line: 4, budget: {
+    endpoint: "Left.S.Begin", field: "m", resource: "payloads", count: 2500, limit: 2048}}
+  same (← get issue "budget.factors") <| json% {n: 50, m: 50}
+  require ((← items issue "notes").contains
+    "numeric flow partition requires at most one key and one bounded number in S.Begin")
+    s!"unexpected notes in {issue.compress}"
+
+private def keyBudget : IO Unit := IO.FS.withTempDir fun dir => do
+  -- The first row fits. Once a key is live, matching it and submitting another key count separately.
+  IO.FS.writeFile (dir / "watch.vow") "module Watch
+key Ticket
+type Amount = Int[1..1025]
+source S = Ask(id: Ticket) | Begin(id: Ticket, amount: Amount)
+process Payment by Ticket {
+  state Due(id: Ticket) | Done
+  start S.Ask(id) -> Due(id)
+  in Due(id) {
+    on S.Begin {
+      matching id else -> reject Wrong
+      -> Done
+    }
+  }
+  otherwise reject Bad
+}"
+  let live := pairFlow "  accept Left.S.Ask\n  check possible(Left.Done)"
+  same (← get (← one #["check", "-"] 0 live dir) "graphs.0.configurations") 3
+  let issue ← overBudget dir <|
+    pairFlow "  accept Left.S.Ask\n  check 2 cases AX(AX(deadlock))"
+  expect issue <| json% {line: 4, budget: {count: 2050}}
+  same (← get issue "budget.factors") <| json% {amount: 1025, "key patterns": 2}
+  contains (← string issue "notes.1") "Left.S.Ask"
+
+private def configurationBudget : IO Unit := IO.FS.withTempDir fun dir => do
+  IO.FS.writeFile (dir / "watch.vow") "module Watch
+key K
+type Amount = Int[1..2000]
+source S = Begin(n: Amount)
+process P by K {
+  state Done(n: Amount)
+  start S.Begin(n) -> Done(n)
+  otherwise reject Bad
+}"
+  let reduced ← one #["check", "-"] 0 (pairFlow "  check possible(Left.Done)") dir
+  same (← get reduced "graphs.0.configurations") 2
+  let issue ← overBudget dir (pairFlow "  offer Left.S.Begin(n = 1) check AF(finished)")
+  expect issue <| json% {line: 5}
+  same (← get issue "budget") <| json% {
+    search: "explicit", resource: "configurations", count: 2001, limit: 2000, slots: 1}
+  contains (← string issue "notes.0") "fresh ->"
+  expect (← overBudget dir (pairFlow "  check 1000000 cases AX(AX(deadlock))"))
+    <| json% {line: 5, budget: {resource: "participantRecords", count: 2000000}}
+
+private def clockBudget : IO Unit := IO.FS.withTempDir fun dir => do
+  IO.FS.writeFile (dir / "handoff.vow") (← IO.FS.readFile "examples/handoff.vow")
+  let issue ← overBudget dir "flow Wait {
+  use Help.Handoff as A finish Done | Queued
+  use Help.Handoff as B finish Done | Queued
+  use Help.Handoff as C finish Done | Queued
+  accept A.Desk.Ask
+  accept B.Desk.Ask
+  accept C.Desk.Ask
+  check 513 cases AX(AX(deadlock))
+}"
+  expect issue <| json% {line: 8}
+  same (← get issue "budget") <| json% {
+    search: "zones", resource: "predecessorSlots", count: 263169, limit: 262144, slots: 513}
+
+private def assertionBudget : IO Unit := IO.FS.withTempDir fun dir => do
+  IO.FS.writeFile (dir / "handoff.vow") (← IO.FS.readFile "examples/handoff.vow")
+  IO.FS.writeFile (dir / "counter.vow") "module Count
+key Task
+type Step = Int[1..66]
+source S = Begin | Next
+process Work by Task {
+  state Counting(n: Step) | Done
+  start S.Begin -> Counting(n = 1)
+  in Counting(n) {
+    on S.Next {
+      when n < 66 -> Counting(n = n + 1)
+      else -> Done
+    }
+    after 1min -> Done
+  }
+  otherwise reject Bad
+}"
+  let issue ← overBudget dir "flow Wait {
+  use Count as A finish Done
+  use Help.Handoff as B finish Queued
+  use Help.Handoff as C finish Queued
+  accept A.S.Begin
+  accept A.S.Next
+  accept B.Desk.Ask
+  accept C.Desk.Ask
+  check AF(A.Done)
+}"
+  -- The solver reports one stop condition for both fixed point bounds, so the budget shows both.
+  expect issue <| json% {line: 9, budget: {
+    search: "zones", resource: "assertion", roundLimit: 64, extraLimit: 4096}}
+  let budget ← get issue "budget"
+  require ((← IO.ofExcept (budget.getObjValAs? Nat "controls")) > 0) "no controls were counted"
+  require ((field? budget "count").isNone) s!"unexpected count in {budget.compress}"
+
+private def sharedLine : IO Unit := IO.FS.withTempDir fun dir => do
+  let policy := s!"{dir}/inline.vow"
+  IO.FS.writeFile policy
+    (← swap (← IO.FS.readFile limit) "-> Auto\n    else" "-> Auto else")
+  let result ← one #["replay", "--coverage", "--exact", policy, "examples/replay/limit.json",
+    "examples/replay/limit.jsonl"]
+  expect result <| json% {branchCoverage: {hits: [
+    {line: 9, kind: "when", index: 1}, {line: 9, kind: "else", index: 2}]}}
+
+private def compare (file source : String) (code : UInt32 := 1) : IO Json :=
+  one #["diff", file, "-"] code source
+
+private def hasChange (result : Json) (kind : String) : IO Unit := do
+  let kinds ← (← items result "changes").mapM (string · "kind")
+  require (kinds.contains kind) s!"expected a {kind} change, got {kinds}"
+
+private def diff : IO Unit := do
+  let source ← IO.FS.readFile limit
+  expect (← compare limit ("\n" ++ source) 0) <| json% {status: "unchanged"}
+  expect (← compare limit (← swap source "< 5000 ->" "<= 4999 ->") 0) <| json% {changes: []}
+  let moved ← compare limit (← swap (← swap source "< 5000" "<= 5000") ">= 5000" "> 5000")
+  expect moved <| json% {status: "changed"}
+  let #[prior] := (← items moved "changes").filter
+      fun change => field? change "kind" == some "prior_contract"
+    | throw <| IO.userError s!"expected one prior contract in {moved.compress}"
+  expect prior <| json% {contract: "AtLimitOrMore", input: {event: {fields: {amount: 5000}}}}
+  hasChange (← compare limit (← before source "contracts complete")) "weaker_coverage"
+  hasChange (← compare limit (← swap source "50000" "60000")) "schema"
+  expect (← compare limit (← swap source "amount < 5000 ->" "amount <= 5000 ->"))
+    <| json% {status: "failed"}
+  let handoff := "examples/handoff.vow"
+  let later ← compare handoff (← swap (← IO.FS.readFile handoff) "5min" "10min")
+  require ((← items later "changes").any
+    fun change => field? change "afterMs" == some 600000)
+    s!"no change at the new deadline in {later.compress}"
+
+private def turn (request : Json) (code : UInt32 := 0) : IO Json :=
+  one #["decide", "examples/handoff.vow", "--input", "-"] code
+    (Json.mergeObj (json% {state: "Waiting"}) request).compress
+
+private def turns : IO Unit := do
+  expect (← turn <| json% {event: "wake", ageMs: 300000}) <| json% {wakeInMs: 1}
+  expect (← turn <| json% {event: "AI.Answer", ageMs: 300000}) <| json% {state: "Done"}
+  let late ← turn <| json% {event: "AI.Answer", ageMs: 300001}
+  expect late <| json% {state: "Queued", reason: "Closed",
+    answers: [{decision: "commit"}, {decision: "reject"}]}
+  same (← get late "requests") <| json% [{fields: {}, port: "Human.Assign"}]
+  discard <| turn (json% {event: "AI.Answer"}) 1
+  discard <| turn (json% {event: "after", ageMs: 42}) 1
+  discard <| turn (json% {event: "AI.Answer", ageMs: 42, unexpected: true}) 1
+  let args := #["decide", "examples/replay/fulfillment.vow", "--input", "-"]
+  let request := (json% {state: "fresh",
+    event: {port: "Shop.Paid", fields: {order: "A", amount: "42.00"}}}).compress
+  let paid ← one args (stdin := request)
+  expect paid <| json% {fields: {amount: "42.00"}}
+  same (← get paid "requests.0.fields") <| json% {order: "A"}
+  discard <| one args 1 (← swap request "42.00" "42.0")
+
+private def batches : IO Unit := do
+  let args := #["decide", "examples/handoff.vow", "--input", "-"]
+  let answer (age : Nat) := (json% {state: "Waiting", ageMs: $age, event: "AI.Answer"}).compress
+  let wake (age : Nat) := (json% {state: "Waiting", ageMs: $age, event: "wake"}).compress
+  let requests := [answer 300000, "{broken", answer 300001, wake 1, wake 300001]
+  let results ← rows (args ++ #["--batch", "--explain"]) 1 ("\n".intercalate requests)
+  let #[onTime, bad, late, idle, awake] := results
+    | throw <| IO.userError s!"expected 5 rows, got {results.size}"
+  expect (.arr results) <| json% [
+    {inputLine: 1}, {inputLine: 2}, {inputLine: 3}, {inputLine: 4}, {inputLine: 5}]
+  expect bad <| json% {status: "failed"}
+  expect onTime <| json% {state: "Done"}
+  same (← get onTime "explanations.0.contracts.0.name") "Reply"
+  expect idle <| json% {explanations: []}
+  same (← get awake "explanations") (.arr #[← get late "explanations.0"])
+  expect late <| json% {explanations: [
+    {state: "Waiting", event: "after", kind: "expiry", line: 13, deadlineMs: 300000},
+    {state: "Queued", event: "AI.Answer", kind: "process default", line: 15}]}
+  same (← get late "explanations.0.contracts.0.line") 22
+  same (← get late "explanations.1.contracts.0.line") 18
+  let baseline ← one args (stdin := answer 300001)
+  same late <| baseline.mergeObj <| json% {
+    inputLine: 3, explanations: $(← get late "explanations")}
+  require ((field? baseline "inputLine").isNone) "a single turn names an input line"
+  require ((field? baseline "explanations").isNone)
+    "a turn without --explain has explanations"
+  discard <| one (args ++ #["--batch"]) 1
+  discard <| one (args ++ #["--batch", "--batch"]) 2
+  discard <| one #["decide", "--batch", "-", "--input", "-"] 2
+  IO.FS.withTempDir fun dir => do
+    let input := s!"{dir}/in.jsonl"
+    IO.FS.writeFile input s!"{answer 300000}\n{answer 300001}\n"
+    expect (.arr (← rows #["decide", "--batch", "examples/handoff.vow", "--input", input]))
+      <| json% [{state: "Done"}, {state: "Queued"}]
+    let weak ← before (← IO.FS.readFile limit) "contracts complete"
+    let problem ← one #["decide", "--batch", "-", "--input", input] 1 weak
+    require ((field? problem "inputLine").isNone) "a policy error names an input line"
+    same (← get problem "diagnostics.0.code") "coverage"
+
+private def branchOrigins : IO Unit := do
+  let draft := json% {state: "Draft", fields: {limit: 50, used: 3}}
+  let reserve (units : Nat) := draft.mergeObj <| json% {
+    event: {port: "Owner.Reserve", fields: {units: $units}}}
+  let requests := [reserve 0, reserve 1, reserve 50, draft.mergeObj <| json% {event: "undo"}]
+  let results ← rows #["decide", "--batch", "--explain", "examples/budget.vow", "--input", "-"]
+    (stdin := requestText requests)
+  for result in results, kind in ["require", "when", "else", "undo"] do
+    same (← get result "explanations.0.kind") kind
+  let #[_, _, _, undone] := results
+    | throw <| IO.userError s!"expected 4 rows, got {results.size}"
+  expect undone <| json% {reason: "NothingToUndo"}
+  require ((field? (← get undone "explanations.0") "line").isNone)
+    "an undo has no source line"
+
+private def branchIdentity (branch : Json) : IO String := do
+  return s!"{← get branch "state"} {← get branch "event"} {← get branch "index"}"
+
+/-- The case mapping rejects mismatched keys before these branches can run. -/
+private def wrongOrder : IO Unit := do
+  let file := "examples/replay/fulfillment.vow"
+  let replay ← one #["replay", "--coverage", "--exact", file, "examples/replay/fulfillment.json",
+    "examples/replay/fulfillment.jsonl"]
+  expect replay <| json% {branchCoverage: {covered: 22, total: 27}}
+  let shipped := json% {port: "Depot.Shipped", fields: {order: "Other"}}
+  let refunded := json% {port: "Bank.Refunded", fields: {order: "Other", amount: "42.00"}}
+  let attempted := json% {order: "Private", amount: "42.00", attempt: 2}
+  let requests := [
+    json% {state: "Packing", ageMs: 0, fields: $attempted, event: $shipped},
+    json% {state: "Cancelling", ageMs: 0, fields: $attempted, event: $shipped},
+    json% {state: "AwaitingShipment", ageMs: 0, fields: {order: "Private"}, event: $shipped},
+    json% {state: "Review", ageMs: 0, fields: $attempted, event: $shipped},
+    json% {state: "Refunding", ageMs: 0, fields: {order: "Private", amount: "42.00"},
+      event: $refunded}]
+  let results ← rows #["decide", "--batch", "--explain", file, "--input", "-"]
+    (stdin := requestText requests)
+  let missed ← (← items replay "branchCoverage.missed").toList.mapM branchIdentity
+  let reached ← results.toList.mapM fun result => do
+    branchIdentity (← get result "explanations.0")
+  require (missed.mergeSort == reached.mergeSort) s!"missed {missed}, reached {reached}"
+  for result in results do
+    expect result <| json% {reason: "WrongOrder", requests: []}
+    same (← get result "explanations.0.kind") "matching"
+    require (!(← get result "explanations").compress.contains "Private")
+      "an explanation shows a private key"
+
+private def branchCoverage : IO Unit := do
+  let args := #["replay", "--coverage", "--exact", "examples/handoff.vow",
+    "examples/replay/handoff.json"]
+  let log := "examples/replay/handoff.jsonl"
+  expect (← one (args.push log)) <| json% {duplicates: 1, branchCoverage: {
+    covered: 4, total: 4, missed: [], defaults: [{line: 15}]}}
+  let partialReplay ← one #["replay", "--coverage", "--exact", "examples/printing.vow",
+    "examples/replay/printing.json", "examples/replay/printing.jsonl"]
+  expect partialReplay <| json% {branchCoverage: {
+    covered: 3, total: 6, missed: [{line: 17}, {line: 19}, {line: 22}]}}
+  let [onTime, late, _, unsure] ← lines log
+    | throw <| IO.userError s!"{log} should have four cases"
+  -- Wrong work after a retry. The event index counts the retry, the trace leaves it out.
+  let answer := (← get (← parse late) "events.1").mergeObj <|
+    json% {requests: [{port: "Human.Assign"}]}
+  let unsure ← parse unsure
+  let bad := unsure.mergeObj <| json% {
+    weight: 3, events: $((← items unsure "events").push answer)}
+  IO.FS.withTempDir fun dir => do
+    let path := s!"{dir}/test.jsonl"
+    IO.FS.writeFile path s!"{onTime}\n{bad.compress}"
+    let result ← one (args.push path) 1
+    expect result <| json% {matched: 1, disagreed: 3, reasons: [{logLine: 2, event: 4}],
+      branchCoverage: {hits: [{line: 9}, {line: 11}], missed: [{line: 12}, {line: 13}],
+        defaults: []}}
+    require ((← items result "reasons.0.trace").size == 3) "the trace should have three steps"
+
+private def linkedCoverage : IO Unit := do
+  let args := #["replay", "--exact", "--coverage", "examples/dispatch/flow.vow",
+    "examples/replay/dispatch.json"]
+  let log := "examples/replay/dispatch.jsonl"
+  let report ← get (← one (args.push log)) "branchCoverage"
+  expect report <| json% {covered: 4, total: 4, committedBatches: 4, participants: {Pack: {
+    commits: [{line: 9}, {line: 13}], refusals: [{line: 12}], rolledBack: [{line: 9}]}}}
+  same (← get report "blocked") <| json% {capacity: 1, refusal: 1, finished: 0}
+  let cart ← get (← one #["replay", "--coverage", "--exact", "examples/advanced/checkout.vow",
+    "examples/replay/checkout.json", "examples/replay/checkout.jsonl"]) "branchCoverage"
+  expect cart <| json% {covered: 4, total: 10}
+  let kinds ← (← items cart "participants.Cart.hits").mapM (string · "kind")
+  require (kinds.contains "expiry") s!"no expiry in {kinds}"
+  IO.FS.withTempDir fun dir => do
+    let path := s!"{dir}/scenarios.jsonl"
+    let source ← IO.FS.readFile log
+    let recorded ← parse source
+    let first ← get recorded "events.0"
+    let closed := first.mergeObj <| json% {outcome: "blocked"}
+    IO.FS.writeFile path (recorded.mergeObj <| json% {events: [$first, $closed]}).compress
+    expect (← one (args.push path)) <| json% {branchCoverage: {blocked: {finished: 1}, covered: 2}}
+    IO.FS.writeFile path <| ← swap source
+      "[{\"port\":\"Pack.Transport.Collect\",\"fields\":{\"parcel\":\"B\"}}]" "[]"
+    let bad ← get (← one (args.push path) 1) "branchCoverage"
+    expect bad <| json% {covered: 0, committedBatches: 0}
+    same (← get bad "blocked") <| json% {capacity: 0, refusal: 0, finished: 0}
+
+/-- Two aliases of one process compete for one slot. The second has a proposal but no hit. -/
+private def sharedSlot : IO Unit := IO.FS.withTempDir fun dir => do
+  IO.FS.writeFile (dir / "limit.vow") (← IO.FS.readFile limit)
+  let policy := s!"{dir}/both.vow"
+  IO.FS.writeFile policy "flow Both {
+  use Shop.Limit as First finish Review
+  use Shop.Limit as Second finish Review
+  capacity Desk 1 when First.Auto | Second.Auto
+  offer First.Desk.Request(amount = 1)
+  offer Second.Desk.Request(amount = 1)
+  check possible(First.Auto)
+}"
+  let mapping := s!"{dir}/map.json"
+  IO.FS.writeFile mapping (json% {events: [
+    {label: "First", port: "First.Desk.Request"},
+    {label: "Second", port: "Second.Desk.Request"}]}).compress
+  let path := s!"{dir}/scenarios.jsonl"
+  let states := json% {First: "Auto", Second: "fresh"}
+  IO.FS.writeFile path (json% {key: "one", cases: 1, events: [
+    {case: 1, afterMs: 0, name: "First", fields: {amount: 1}, outcome: "commit", requests: [],
+      states: $states},
+    {case: 1, afterMs: 0, name: "Second", fields: {amount: 1}, outcome: "blocked", requests: [],
+      states: $states}]}).compress
+  let result ← one #["replay", "--coverage", "--exact", policy, mapping, path]
+  let second ← get result "branchCoverage.participants.Second"
+  expect second <| json% {covered: 0, total: 2}
+  require ((← items second "rolledBack").size == 1) "one proposal should be rolled back"
+
+/-- Replay a written bundle and return its failures. -/
+private def bundle (dir : System.FilePath) (result : Json) (flags : String) : IO (Array Json) := do
+  let manifest ← parse (← IO.FS.readFile (dir / "manifest.json"))
+  same (← get manifest "cases") (← get result "repro.cases")
+  same (← get manifest "redactedKeys") (← get result "repro.redactedKeys")
+  let command ← string manifest "command"
+  same command s!"vow replay{flags} model.vow mapping.json failures.jsonl"
+  let again ← one ((command.splitOn " ").toArray.drop 1) 1 (cwd := dir)
+  expect again <| json% {matched: 0, excluded: 0}
+  let failed ← (← items again "reasons").mapM (·.getObjValAs? Nat "event" |> IO.ofExcept)
+  let kept ← (← items manifest "cases").mapM fun row => return (← items row "keptEvents").size
+  require (failed.toList.mergeSort == kept.toList.mergeSort)
+    s!"failures at events {failed}, bundles keep {kept}"
+  (← lines (dir / "failures.jsonl")).toArray.mapM parse
+
+private def onlyCase (dir : System.FilePath) (result : Json) (flags : String) : IO Json := do
+  let failures ← bundle dir result flags
+  let #[failure] := failures
+    | throw <| IO.userError s!"expected one failure, got {failures.size}"
+  return failure
+
+private def differs (json : Json) (path : String) (values : List Json) : IO Unit := do
+  let value ← get json path
+  require (!values.contains value) s!"{path} was not redacted: {value.compress}"
+
+private def repro : IO Unit := IO.FS.withTempDir fun dir => do
+  let out := dir / "invoices"
+  let source := "examples/replay/invoices.vow"
+  let mapping := "examples/replay/invoices.json"
+  let invoices := "examples/replay/invoices.jsonl"
+  let args := #["replay", "--strict", "--repro", out.toString, "--redact", source, mapping, invoices]
+  let result ← one args 1
+  let failures ← bundle out result " --strict"
+  expect (.arr failures) <| json% [{weight: 14}, {weight: 3}]
+  expect result <| json% {repro: {cases: [
+    {originalLine: 3, oneMinimal: true, keptEvents: [1, 2]},
+    {originalLine: 4, oneMinimal: true, keptEvents: [1, 2]}]}}
+  for failure in failures do differs failure "key" ["ICG", "GCI"]
+  require ((← IO.FS.readBinFile (out / "mapping.json")) == (← IO.FS.readBinFile mapping))
+    "the bundle changed the mapping"
+  IO.FS.writeFile (out / "manifest.json") "keep"
+  discard <| one args 1
+  require ((← IO.FS.readFile (out / "manifest.json")) == "keep") "a second run replaced the bundle"
+  discard <| one #["replay", "--redact", source, mapping, invoices] 2
+  discard <| one #["replay", "--repro", out.toString, "--out", dir.toString, source, mapping,
+    invoices] 2
+  let empty := dir / "empty"
+  let log := s!"{dir}/log.jsonl"
+  let recorded ← lines invoices
+  IO.FS.writeFile log (recorded.headD "")
+  let matching ← one #["replay", "--repro", empty.toString, source, mapping, log]
+  require ((field? matching "repro").isNone) "a matching log needs no bundle"
+  IO.FS.writeFile log (recorded.getLastD "" ++ "\n{")
+  discard <| one #["replay", "--repro", empty.toString, source, mapping, log] 1
+  require (!(← empty.pathExists)) "a malformed log left a bundle behind"
+
+private def reproRetries : IO Unit := IO.FS.withTempDir fun dir => do
+  let log := s!"{dir}/log.jsonl"
+  let args (out : System.FilePath) := #["replay", "--repro", out.toString, "--redact",
+    "examples/replay/orders.vow", "examples/replay/orders.json", log]
+  let [_, order] ← lines "examples/replay/orders.jsonl"
+    | throw <| IO.userError "orders.jsonl should have two cases"
+  let order ← parse order
+  let #[first, second] ← items order "events"
+    | throw <| IO.userError "the second order should have two events"
+  let paid := first.mergeObj <| json% {delivery: "K1_1"}
+  let retry := paid.mergeObj <| json% {requests: []}
+  let last := second.mergeObj <| json% {atMs: 2}
+  IO.FS.writeFile log (order.mergeObj <| json% {events: [$paid, $retry, $second, $last]}).compress
+  let out := dir / "orders"
+  let result ← one (args out) 1
+  expect result <| json% {repro: {cases: [
+    {originalEvent: 3, keptEvents: [1, 3], oneMinimal: true}]}}
+  let failure ← onlyCase out result ""
+  let #[a, b] ← items failure "events"
+    | throw <| IO.userError s!"expected two events in {failure.compress}"
+  differs failure "key" ["O2", "K1_1"]
+  same (← get a "fields.order") (← get failure "key")
+  same (← get a "fields") (← get a "requests.0.fields")
+  differs a "delivery" ["K1_1", "c", ← get b "delivery"]
+  -- A duplicate that issued work must still be a duplicate after trimming.
+  IO.FS.writeFile log (order.mergeObj <| json% {events: [$paid, $paid]}).compress
+  let out := dir / "duplicates"
+  let failure ← onlyCase out (← one (args out) 1) ""
+  same (← get failure "events.0.delivery") (← get failure "events.1.delivery")
+
+private def reproTimers : IO Unit := IO.FS.withTempDir fun dir => do
+  let log := s!"{dir}/log.jsonl"
+  let out := dir / "timeout"
+  let [_, _, silence, _] ← lines "examples/replay/handoff.jsonl"
+    | throw <| IO.userError "handoff.jsonl should have four cases"
+  IO.FS.writeFile log (← swap silence "[{\"port\":\"Human.Assign\"}]" "[]")
+  let result ← one #["replay", "--exact", "--repro", out.toString, "examples/handoff.vow",
+    "examples/replay/handoff.json", log] 1
+  expect (← onlyCase out result " --exact") <| json% {
+    key: "silence", events: [{atMs: 0}, {atMs: 300001}]}
+
+private def reproReceipts : IO Unit := IO.FS.withTempDir fun dir => do
+  let log := s!"{dir}/log.jsonl"
+  let out := dir / "journal"
+  IO.FS.writeFile log <| ← swap (← IO.FS.readFile "examples/replay/printing.jsonl")
+    "\"outcome\":\"reject Duplicate\"" "\"outcome\":\"Printing\""
+  let result ← one #["replay", "--exact", "--repro", out.toString, "--redact",
+    "examples/printing.vow", "examples/replay/printing.json", log] 1
+  let failure ← onlyCase out result " --exact"
+  let #[start, count, fix, duplicate] ← items failure "events"
+    | throw <| IO.userError s!"expected four events in {failure.compress}"
+  same (← get start "fields.job") (← get failure "key")
+  same (← get count "id") (← get fix "fields.receipt")
+  differs count "id" ["a"]
+  same (← get fix "id") (← get duplicate "id")
+  same (← get fix "fields.actor") "Press"
+
+private def reproBudget : IO Unit := IO.FS.withTempDir fun dir => do
+  let log := s!"{dir}/log.jsonl"
+  let out := dir / "bundle"
+  let opened := json% {name: "opened", atMs: 0, fields: {limit: 500}, requests: []}
+  let reserved := (Array.range 150).map fun index => json% {
+    name: "reserved", atMs: $(index + 1), fields: {units: 1}, outcome: "Draft", requests: []}
+  let published := json% {name: "published", atMs: 151, requests: []}
+  let events := #[opened] ++ reserved ++ #[published]
+  IO.FS.writeFile log (json% {key: "z", events: $events}).compress
+  let result ← one #["replay", "--exact", "--repro", out.toString, "examples/budget.vow",
+    "examples/replay/budget.json", log] 1
+  expect result <| json% {repro: {cases: [{attempts: 128, oneMinimal: false}]}}
+  same (← get (← onlyCase out result " --exact") "events") (.arr events)
+
+private def reproRefund : IO Unit := IO.FS.withTempDir fun dir => do
+  let log := s!"{dir}/log.jsonl"
+  let out := dir / "bundle"
+  let recorded ← lines "examples/replay/fulfillment.jsonl"
+  let some row := recorded.find? (·.startsWith "{\"key\":\"B\",")
+    | throw <| IO.userError "fulfillment.jsonl has no order B"
+  IO.FS.writeFile log <| ← swap row
+    "\"port\":\"Payments.Refund\",\"fields\":{\"order\":\"B\",\"amount\":19.99}"
+    "\"port\":\"Payments.Refund\",\"fields\":{\"order\":\"B\",\"amount\":19.98}"
+  let result ← one #["replay", "--exact", "--repro", out.toString, "--redact",
+    "examples/replay/fulfillment.vow", "examples/replay/fulfillment.json", log] 1
+  expect result <| json% {repro: {cases: [{keptEvents: [1, 2, 4, 5]}]}}
+  let events ← items (← onlyCase out result " --exact") "events"
+  let #[paid, _, _, refund] := events
+    | throw <| IO.userError s!"expected four events, got {events.size}"
+  same (← get paid "fields.amount") <| json% 19.99
+  same (← get refund "requests.0.fields.amount") <| json% 19.98
+
+private def flowRepro (old new cause : String) (kept : List Nat) : IO Unit :=
+  IO.FS.withTempDir fun dir => do
+    let log := s!"{dir}/log.jsonl"
+    let out := dir / "bundle"
+    IO.FS.writeFile log (← swap (← IO.FS.readFile "examples/replay/dispatch.jsonl") old new)
+    let result ← one #["replay", "--exact", "--coverage", "--repro", out.toString, "--redact",
+      "examples/dispatch/flow.vow", "examples/replay/dispatch.json", log] 1
+    contains (← string result "reasons.0.message") cause
+    expect result <| json% {branchCoverage: {covered: 0}, repro: {cases: [{keptEvents: $kept}]}}
+    let dependencies := (← out.readDir).filter fun file =>
+      file.fileName.startsWith "dependency" && file.fileName.endsWith ".vow"
+    require (dependencies.size == 3) s!"expected 3 dependencies, got {dependencies.size}"
+    let failure ← onlyCase out result " --exact"
+    expect failure <| json% {cases: 2}
+    differs failure "events.0.fields.parcel" ["A", "B"]
+
+private def pending (session outcome : String) (delay : Nat) : String :=
+  (json% {case: 1, afterMs: $delay, name: "pending", fields: {session: $session},
+    outcome: $outcome, states: {Cart: "Held"}, requests: []}).compress
+
+private def checkoutRepro : IO Unit := IO.FS.withTempDir fun dir => do
+  let log := s!"{dir}/log.jsonl"
+  let out := dir / "checkout"
+  let flow ← before (← IO.FS.readFile "examples/advanced/checkout.vow") "  check"
+  let policy := s!"{dir}/checkout.vow"
+  IO.FS.writeFile policy
+    (flow ++ "  accept Cart.Checkout.Pending\n  check possible(Cart.Review)\n}")
+  IO.FS.writeFile (dir / "stripe.vow") (← IO.FS.readFile "examples/advanced/stripe.vow")
+  let mapping ← parse (← IO.FS.readFile "examples/replay/checkout.json")
+  let events := (← items mapping "events").push <|
+    json% {label: "pending", port: "Cart.Checkout.Pending"}
+  let map := s!"{dir}/map.json"
+  IO.FS.writeFile map (mapping.mergeObj <| json% {events: $events}).compress
+  let [_, expired] ← lines "examples/replay/checkout.jsonl"
+    | throw <| IO.userError "checkout.jsonl should have two cases"
+  -- Pending keeps the timer running. The second pending event has the wrong session, so its delay
+  -- must not be added.
+  let delayed ← swap expired "{\"case\":1,\"afterMs\":1800001"
+    s!"{pending "S2" "commit" 600001},{pending "S1" "blocked" 900001},\{\"case\":1,\"afterMs\":1200000"
+  IO.FS.writeFile log (← swap delayed "\"Cart\":\"Review\"" "\"Cart\":\"Shipping\"")
+  let result ← one #["replay", "--exact", "--repro", out.toString, "--redact", policy, map, log] 1
+  expect result <| json% {repro: {cases: [{keptEvents: [1, 4, 5]}]}}
+  let failure ← onlyCase out result " --exact"
+  expect failure <| json% {events: [{afterMs: 0}, {afterMs: 1800001}, {afterMs: 0}]}
+  let amounts := (← IO.FS.readFile (out / "failures.jsonl")).splitOn "42.00"
+  require (amounts.length == 4) s!"expected three amounts of 42.00, got {amounts.length - 1}"
+  same (← get failure "events.0.fields.session") (← get failure "events.2.requests.0.fields.session")
+
+private def exactReplay (file name : String) (count : Nat) : IO Unit := do
+  let result ← one #["replay", "--exact", file, s!"examples/replay/{name}.json",
+    s!"examples/replay/{name}.jsonl"]
+  expect result <| json% {matched: $count, excluded: 0}
+
+private def incompleteProcess : IO Unit := IO.FS.withTempDir fun dir => do
+  let mapping := s!"{dir}/map.json"
+  let log := s!"{dir}/events.jsonl"
+  let args := #["replay", "--exact", limit, mapping, log]
+  let recorded ← IO.FS.readFile "examples/replay/limit.json"
+  let original ← IO.FS.readFile "examples/replay/limit.jsonl"
+  IO.FS.writeFile mapping recorded
+  IO.FS.writeFile log ""
+  expect (← one args 3) <| json% {status: "inconclusive"}
+  IO.FS.writeFile log (← swap original "\"outcome\":\"Auto\",\"requests\":[]" "\"outcome\":\"Auto\"")
+  discard <| one args 1
+  IO.FS.writeFile log (← swap original ",\"outcome\":\"Auto\"" "")
+  discard <| one args 1
+  IO.FS.writeFile log (← swap original "\"Auto\"" "\"Review\"")
+  expect (← one args 1) <| json% {disagreed: 1}
+  IO.FS.writeFile mapping (← swap recorded "recorded" "commit")
+  IO.FS.writeFile log original
+  discard <| one args 1
+
+private def incompleteFlow : IO Unit := IO.FS.withTempDir fun dir => do
+  let log := s!"{dir}/events.jsonl"
+  let files := #["examples/dispatch/flow.vow", "examples/replay/dispatch.json", log]
+  let exact := #["replay", "--exact"] ++ files
+  let original ← IO.FS.readFile "examples/replay/dispatch.jsonl"
+  let secondBuy := "{\"case\":2,\"afterMs\":0,\"name\":\"buy\",\"fields\":{\"parcel\":\"B\"},\"outcome\":\"blocked\""
+  let withoutRequests ← swap original s!",\"requests\":[]},{secondBuy}" s!"},{secondBuy}"
+  IO.FS.writeFile log <| ← swap withoutRequests ",\"states\":{\"Sale\":\"fresh\",\"Pack\":\"fresh\"}" ""
+  expect (← one (#["replay"] ++ files)) <| json% {
+    status: "partial", missingRequests: 1, incompleteEvents: 2}
+  discard <| one exact 1
+  let silent ← swap original
+    "[{\"port\":\"Pack.Transport.Collect\",\"fields\":{\"parcel\":\"B\"}}]" "[]"
+  IO.FS.writeFile log silent
+  let result ← one exact 1
+  expect result <| json% {reasons: [{logLine: 1, event: 6}]}
+  require (!(← items result "reasons.0.trace").isEmpty) "the disagreement has no trace"
+  let states := ",\"states\":{\"Sale\":\"Confirmed\",\"Pack\":\"Waiting\"},\"requests\":[]}"
+  IO.FS.writeFile log (← swap silent s!"{states},{secondBuy}" s!",\"requests\":[]},{secondBuy}")
+  discard <| one exact 1
+
+private def certificate : IO Unit := IO.FS.withTempDir fun dir => do
+  expect (← one #["prove", "--out", dir.toString, limit])
+    <| json% {status: "proved", certified: true}
+  expect (← one #["verify", limit, s!"{dir}/Shop_Limit.lean"]) <| json% {certified: true}
+
+def agents : List Case := [
+  ("errors", errors),
+  ("scan", scan),
+  ("numeric limit", numericLimit),
+  ("numeric constraints", numericConstraints),
+  ("payload budget", payloadBudget),
+  ("key budget", keyBudget),
+  ("configuration budget", configurationBudget),
+  ("clock budget", clockBudget),
+  ("assertion budget", assertionBudget),
+  ("shared line", sharedLine),
+  ("diff", diff),
+  ("turns", turns),
+  ("batches and explanations", batches),
+  ("branch origins", branchOrigins),
+  ("wrong order", wrongOrder),
+  ("branch coverage", branchCoverage),
+  ("linked coverage", linkedCoverage),
+  ("shared slot", sharedSlot),
+  ("repro", repro),
+  ("repro retries", reproRetries),
+  ("repro timers", reproTimers),
+  ("repro receipts", reproReceipts),
+  ("repro budget", reproBudget),
+  ("repro refund", reproRefund),
+  ("flow repro on capacity", flowRepro
+    "\"outcome\":\"blocked\",\"states\":{\"Sale\":\"fresh\"" "\"outcome\":\"commit\",\"states\":{\"Sale\":\"fresh\""
+    "capacity Bench" [1, 2]),
+  ("flow repro on a refusal", flowRepro
+    "\"outcome\":\"blocked\",\"states\":{\"Sale\":\"Confirmed\""
+    "\"outcome\":\"commit\",\"states\":{\"Sale\":\"Confirmed\"" "refusal WrongParcel" [1, 3]),
+  ("checkout repro", checkoutRepro),
+  ("exact replay of limit", exactReplay limit "limit" 3),
+  ("exact replay of budget", exactReplay "examples/budget.vow" "budget" 1),
+  ("exact replay of printing", exactReplay "examples/printing.vow" "printing" 1),
+  ("exact replay of handoff", exactReplay "examples/handoff.vow" "handoff" 4),
+  ("exact replay of fulfillment",
+    exactReplay "examples/replay/fulfillment.vow" "fulfillment" 9),
+  ("exact replay of dispatch", exactReplay "examples/dispatch/flow.vow" "dispatch" 1),
+  ("exact replay of checkout", exactReplay "examples/advanced/checkout.vow" "checkout" 2),
+  ("incomplete process log", incompleteProcess),
+  ("incomplete flow log", incompleteFlow),
+  ("certificate", certificate)
+]
+
+end CLITests

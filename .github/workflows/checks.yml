@@ -15,25 +15,19 @@ jobs:
       fail-fast: false
       matrix:
         suite: [check, replay, agents, mcp]
-    env:
-      UV_PYTHON: '3.12'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
       - uses: ./.github/actions/linux-build
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
+      - if: matrix.suite == 'mcp'
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
         with:
           version: '0.13.15'
           enable-cache: true
-          cache-dependency-glob: |
-            .github/workflows/checks.yml
-            integrations/vow_mcp.py
-          cache-suffix: ${{ matrix.suite == 'mcp' && 'mcp' || 'pytest' }}
-      - if: matrix.suite != 'mcp'
-        env:
+          cache-dependency-glob: integrations/vow_mcp.py
+          cache-suffix: mcp
+      - env:
           SUITE: ${{ matrix.suite }}
-        run: lake env uvx --from pytest==9.2.0 pytest "tests/cli/test_$SUITE.py"
-      - if: matrix.suite == 'mcp'
-        timeout-minutes: 4
-        run: lake env uvx --from pytest==9.2.0 --with mcp==2.4.1 pytest tests/mcp
+        timeout-minutes: ${{ matrix.suite == 'mcp' && 4 || 30 }}
+        run: lake env .lake/build/bin/cli-tests "$SUITE"

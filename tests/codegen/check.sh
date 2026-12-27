@@ -82,5 +82,22 @@ if [[ $target == python || $target == all ]]; then
   check_count "$out"/*/App_*.py
   check_count "$out"/*/test_App_*.py
   PYTHONPATH="$out/current" python3 -Werror tests/codegen/invalid.py
-  uv run --python 3.13 tests/codegen/strict.py "${folders[@]}"
+  # Each ignored error must exist, because a wider signature would let broken clients compile.
+  cat >"$out/current/bad_calls.py" <<'PY'
+import App_Shop_Returns as shop
+
+shop.DeskOpen("4999", 5000)  # type: ignore[arg-type]  # pyright: ignore[reportArgumentType]
+shop.post(shop.Store(), "id", 0, 0, shop.Pending(4999, 5000))  # type: ignore[arg-type]  # pyright: ignore[reportArgumentType]
+PY
+  tools=(uv run --python 3.13 --with mypy==1.17.1 --with pyright==1.1.414 --with ruff==0.17.8)
+  for folder in "${folders[@]}"; do
+    cd "$folder"
+    echo '{"typeCheckingMode": "strict", "pythonVersion": "3.10", "enableTypeIgnoreComments": false,
+      "reportUnnecessaryTypeIgnoreComment": true}' >pyrightconfig.json
+    "${tools[@]}" python -Werror -m unittest discover
+    "${tools[@]}" mypy --strict --warn-unreachable --disallow-any-expr --python-version 3.10 ./*.py
+    "${tools[@]}" pyright --warnings --project . ./*.py
+    "${tools[@]}" ruff check --isolated --target-version py310 \
+      --extend-select ANN,B,I,RUF,SIM,UP ./*.py
+  done
 fi

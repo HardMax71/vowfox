@@ -1,0 +1,114 @@
+import CLITests.Harness
+
+open Lean
+
+namespace CLITests
+
+private abbrev pipes : IO.Process.StdioConfig := {stdin := .piped, stdout := .piped}
+
+private structure Session where
+  server : IO.Process.Child pipes
+  nextId : IO.Ref Nat
+
+private def Session.send (session : Session) (message : Json) : IO Unit := do
+  session.server.stdin.putStrLn message.compress
+  session.server.stdin.flush
+
+/-- Read up to the answer to one request. Notifications in between have no id. -/
+private partial def Session.answer (session : Session) (id : Nat) : IO Json := do
+  let line ← session.server.stdout.getLine
+  require (!line.isEmpty) s!"the server stopped before it answered request {id}"
+  let message ← parse line
+  if field? message "id" == some (toJson id) then get message "result"
+  else session.answer id
+
+private def Session.request (session : Session) (method : String) (params : Json) : IO Json := do
+  let id ← session.nextId.modifyGet fun id => (id, id + 1)
+  session.send <| json% {jsonrpc: "2.0", id: $id, method: $method, params: $params}
+  session.answer id
+
+private def withServer (test : Session → IO Unit) : IO Unit := do
+  let binary ← IO.FS.realPath ".lake/build/bin/vow"
+  let server ← IO.Process.spawn {
+    toStdioConfig := pipes, cmd := "uv", args := #["run", "--script", "integrations/vow_mcp.py"],
+    env := #[("VOW_BIN", some binary.toString)], setsid := true}
+  let session := {server, nextId := ← IO.mkRef 1}
+  try
+    discard <| session.request "initialize" <| json% {
+      protocolVersion: "2025-06-18", capabilities: {},
+      clientInfo: {name: "cli-tests", version: "1"}}
+    session.send <| json% {jsonrpc: "2.0", method: "notifications/initialized"}
+    test session
+  finally
+    server.kill
+    discard server.wait
+
+private def Session.call (session : Session) (tool : String) (arguments : Json) : IO Json := do
+  let reply ← session.request "tools/call" <| json% {name: $tool, arguments: $arguments}
+  same (← get reply "isError") false s!"error flag of {reply.compress}"
+  get reply "structuredContent"
+
+private def limitProject : IO Json := do
+  return json% {files: {"limit.vow": $(← IO.FS.readFile limit)}, entry: "limit.vow"}
+
+private def recorded (name : String) : IO Json := do
+  let mapping ← parse (← IO.FS.readFile s!"examples/replay/{name}.json")
+  let log ← IO.FS.readFile s!"examples/replay/{name}.jsonl"
+  return json% {mapping: $mapping, log: $log}
+
+private def listTools : IO Unit := withServer fun session => do
+  let tools ← items (← session.request "tools/list" (json% {})) "tools"
+  let names ← tools.mapM (string · "name")
+  require (names.toList.mergeSort == ["check", "decide", "diff", "prove", "replay"])
+    s!"unexpected tools {names}"
+
+private def checkAndProve (tool status : String) : IO Unit := withServer fun session => do
+  expect (← session.call tool (← limitProject)) <| json% {status: $status}
+
+private def identicalProcesses : IO Unit := withServer fun session => do
+  let files ← get (← limitProject) "files"
+  let reply ← session.call "diff" <| json% {before: $files, after: $files, entry: "limit.vow"}
+  expect reply <| json% {status: "unchanged"}
+
+private def decisionAtLimit : IO Unit := withServer fun session => do
+  let request := (← limitProject).mergeObj <| json% {
+    request: {state: "fresh", event: {port: "Desk.Request", fields: {amount: 5000}}}}
+  expect (← session.call "decide" request) <| json% {state: "Review"}
+  let explained ← session.call "decide" <| request.mergeObj <| json% {explain: true}
+  same (← get explained "explanations.0.contracts.0.name") "AtLimitOrMore"
+
+private def replayProcess : IO Unit := withServer fun session => do
+  let request := (← limitProject).mergeObj (← recorded "limit")
+  expect (← session.call "replay" request) <| json% {matched: 3}
+  let covered ← session.call "replay" <| request.mergeObj <| json% {coverage: true}
+  expect covered <| json% {branchCoverage: {covered: 2}}
+
+private def replayFlow : IO Unit := withServer fun session => do
+  let mut files := []
+  for file in ← System.FilePath.readDir "examples/dispatch" do
+    if file.path.extension == some "vow" then
+      files := (file.fileName, toJson (← IO.FS.readFile file.path)) :: files
+  let request := (← recorded "dispatch").mergeObj <| json% {
+    files: $(Json.mkObj files), entry: "flow.vow", coverage: true}
+  let coverage ← get (← session.call "replay" request) "branchCoverage"
+  same (← get coverage "blocked") <| json% {capacity: 1, refusal: 1, finished: 0}
+  expect coverage <| json% {participants: {Pack: {covered: 3}}}
+
+private def invalidFilename (name : String) : IO Unit := withServer fun session => do
+  let files := Json.mkObj [(name, ← IO.FS.readFile limit)]
+  let reply ← session.request "tools/call" <| json% {
+    name: "check", arguments: {entry: $name, files: $files}}
+  expect reply <| json% {isError: true}
+
+def mcp : List Case := [
+  ("list tools", listTools),
+  ("check", checkAndProve "check" "ok"),
+  ("prove", checkAndProve "prove" "proved"),
+  ("identical processes", identicalProcesses),
+  ("decision at the limit", decisionAtLimit),
+  ("replay a process", replayProcess),
+  ("replay a flow", replayFlow)
+] ++ ["../escape.vow", "/outside.vow", "--help", "data.lean"].map fun name =>
+  (s!"invalid filename {name}", invalidFilename name)
+
+end CLITests

@@ -21,6 +21,16 @@ name = "tests"
 srcDir = "tests"
 root = "Tests"
 
+[[lean_lib]]
+name = "CLITests"
+srcDir = "tests"
+globs = ["CLITests.+"]
+
+[[lean_exe]]
+name = "cli-tests"
+srcDir = "tests"
+root = "CLITests.Main"
+
 [[lean_exe]]
 name = "playground"
 root = "Fox.CLI.Playground"
