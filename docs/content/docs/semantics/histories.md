@@ -5,7 +5,7 @@ sidebar:
   order: 3
 ---
 
-A manager approves a refund twice. The [shop](../../../examples/refund.vow) requests payment on the first approval during review and refuses the second. Replaying that example leaves a broader question. Could a longer sequence of events make the shop request payment twice for the same claim?
+A manager approves a refund twice. The [shop](../../../examples/refund.fox) requests payment on the first approval during review and refuses the second. Replaying that example leaves a broader question. Could a longer sequence of events make the shop request payment twice for the same claim?
 
 ## One payment per claim
 
@@ -33,7 +33,7 @@ Vowfox can also [explore histories](../../../../Fox/History/Paths.lean) directly
 
 A customer wants to stop a shipment. The warehouse refuses the first cancellation. The shop tries again. If it reuses the first request number, a delayed confirmation could refund an order that is still on its way. The pair `(order, attempt)` identifies the request.
 
-Consider the warehouse requests in [Fulfillment](../../../examples/replay/fulfillment.vow). While packing, a saved attempt number of 2 means the shop can still send request 2. While cancelling, the same number means the shop has already sent it. Moving to human review leaves the cancellation pending.
+Consider the warehouse requests in [Fulfillment](../../../examples/replay/fulfillment.fox). While packing, a saved attempt number of 2 means the shop can still send request 2. While cancelling, the same number means the shop has already sent it. Moving to human review leaves the cancellation pending.
 
 For a key component in $$[L,H]$$, number its possible values from 1 to $$C=H-L+1$$. Let $$B(s)$$ bound the numbers issued so far. It starts at zero. For a saved field $$x$$, the checker tries $$x-L+1$$ while the exchange is pending and $$x-L$$ otherwise. A stage that drops the field gets the full bound $$C$$.
 

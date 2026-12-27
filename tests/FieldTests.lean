@@ -50,7 +50,7 @@ private def recordedTests : IO Unit := do
   for (name,matchesCount,deviations,groups,retries) in
       [("loans",2932,843,1,0),("invoices",168163,17,2,0),("orders",1,1,1,1)] do
     let path := s!"docs/examples/replay/{name}"
-    let m ← IO.ofExcept (Snapshot.compile ⟨← readSource (path ++ ".vow"),[]⟩)
+    let m ← IO.ofExcept (Snapshot.compile ⟨← readSource (path ++ ".fox"),[]⟩)
     let cfg ← IO.ofExcept (Lean.Json.parse (← readSource (path ++ ".json")) >>= Lean.fromJson?)
     let r ← Recorded.collect m cfg (path ++ ".jsonl")
     expectField (r.matched == matchesCount && r.deviations == deviations && r.skipped == 0 &&
@@ -99,12 +99,12 @@ private def recordedTests : IO Unit := do
       expectField (disagreed.mismatch.any (·.contains "observed Requested")) "ignored recorded outcome"
       problem (compare #[again,e]) "missing outcome"
       IO.FS.withTempDir fun dir => do
-        let code ← Recorded.run (path ++ ".vow") (path ++ ".json") (path ++ ".jsonl") (some dir)
-        let copy ← analyze (← readSource (dir / "Orders_Shipping.replay.vow"))
+        let code ← Recorded.run (path ++ ".fox") (path ++ ".json") (path ++ ".jsonl") (some dir)
+        let copy ← analyze (← readSource (dir / "Orders_Shipping.replay.fox"))
         expectField (code == 1 && copy.examples == 1) "replay exported a mismatch or retry"
 
 private def timerTests : IO Unit := do
-  let deadline ← analyze (← readSource "docs/examples/deadline.vow")
+  let deadline ← analyze (← readSource "docs/examples/deadline.fox")
   expectField (deadline.examples == 1) "retry lost original deadline"
   let config : Recorded.Config := ⟨"ordered","error",#[
     ⟨"open","Desk.Ask","Waiting"⟩,⟨"timeout","wake","Queued"⟩],none⟩
@@ -116,7 +116,7 @@ private def timerTests : IO Unit := do
   expectField (← IO.ofExcept (timed [cancel,assign])).mismatch.isNone "timeout requests"
   for wrong in [[assign,cancel],[assign],[cancel,assign,assign]] do
     expectField (← IO.ofExcept (timed wrong)).mismatch.isSome "ordered timeout requests"
-  let src ← readSource "docs/examples/support.vow"
+  let src ← readSource "docs/examples/support.fox"
   let m ← IO.ofExcept (Snapshot.compile ⟨src,[]⟩)
   let cfg : Recorded.Config := ⟨"ordered","exclude",#[
     ⟨"open","Customer.Ask","commit"⟩,⟨"wait","wake","idle"⟩,
@@ -149,7 +149,7 @@ example : runTimed (.S_WaitingForAI 1) 300001 (some (.E_Agent_Confident 2)) =
 example : runTimed (.S_WaitingForAI 1) 300001 (some .E_after) = none := by rfl
 ")
     kernelCheck file
-    let path ← Application.write dir (← readSource "docs/examples/upgrade/before.vow")
+    let path ← Application.write dir (← readSource "docs/examples/upgrade/before.fox")
     let timer ← readSource (dir / path)
     let changed := timer.replace "some 300000" "some 300001"
     IO.FS.writeFile (dir / path) changed
@@ -163,7 +163,7 @@ example : runTimed (.S_WaitingForAI 1) 300001 (some .E_after) = none := by rfl
     throw <| IO.userError "altered timer certified"
 
 private def approvalTests : IO Unit := do
-  let src ← readSource "docs/examples/approvals.vow"
+  let src ← readSource "docs/examples/approvals.fox"
   let shared := src.replace "key Proposal\nkey Person\ntype Roster = set[Person,3]"
     "import People.Types { User as Person, Group as Roster } key Proposal"
   discard <| IO.ofExcept (Snapshot.compile ⟨shared,["library People.Types key User type Group = set[User,3]"]⟩)
@@ -208,7 +208,7 @@ private def approvalTests : IO Unit := do
       must commit to Open ensuring not contains(next.team, event.who) requests exactly []
     }"
   expectField (setOps.findings.all Finding.matches) "failed set operations"
-  let billing ← readSource "docs/examples/billing.vow"
+  let billing ← readSource "docs/examples/billing.fox"
   let bills ← analyze billing
   expectField (bills.examples == 1) "invoice examples"
   for bad in [billing.replace "members(id)" "members(id,id)",
@@ -218,7 +218,7 @@ private def approvalTests : IO Unit := do
     expectField (findings.any (!·.matches)) "unsafe set update passed"
 
 private def migrationTests : IO Unit := do
-  let load := fun name => readSource s!"docs/examples/upgrade/{name}.vow"
+  let load := fun name => readSource s!"docs/examples/upgrade/{name}.fox"
   let before ← IO.ofExcept (Parser.parse (← load "before"))
   let map ← IO.ofExcept (Parser.parse (← load "map"))
   let src ← load "after"
@@ -252,7 +252,7 @@ private def searchTests : IO Unit := do
     cover Published { in Working on Desk.Publish yields commit to Done requests exactly [] }"
   expectField (buttons.paths == 11 && buttons.covers.length == 1) "duplicate symbolic paths"
   IO.FS.withTempDir fun dir => do
-    IO.FS.writeFile (dir / "job.vow") "module Desk.Work key Job source Desk = Finish
+    IO.FS.writeFile (dir / "job.fox") "module Desk.Work key Job source Desk = Finish
       process Work by Job { state Done start Desk.Finish -> Done otherwise reject Closed }"
     discard <| Flow.analyze dir "flow Workers { use Desk.Work as Worker finish Done
       accept Worker.Desk.Finish check 8 cases always(possible(finished)) }"
@@ -279,9 +279,9 @@ private def searchTests : IO Unit := do
   throw <| IO.userError "accepted an impossible clock claim"
 
 private def scalarTests : IO Unit := do
-  let before ← readSource "docs/examples/rates/before.vow"
-  let after ← readSource "docs/examples/rates/after.vow"
-  let mapping ← readSource "docs/examples/rates/upgrade.vow"
+  let before ← readSource "docs/examples/rates/before.fox"
+  let after ← readSource "docs/examples/rates/after.fox"
+  let mapping ← readSource "docs/examples/rates/upgrade.fox"
   let parse := fun s => IO.ofExcept (Parser.parse s)
   let a ← parse before
   let b ← parse after
@@ -321,7 +321,7 @@ private def scalarTests : IO Unit := do
   problem (replay "{\"price\":100,\"tier\":\"Regular\"}") "wrong decimal scale"
   let (_,app) ← IO.ofExcept (Application.emit before)
   problem (Application.extract app (some (before.replace "Regular" "Saver"))) "differ"
-  let tags ← readSource "docs/examples/membership.vow"
+  let tags ← readSource "docs/examples/membership.fox"
   discard <| analyze tags
   problem (compile (tags.replace "Paid -> Plus" "")) "incomplete match"
   problem (compile (tags.replace "Paid -> Plus" "Free -> Plus")) "repeated"
@@ -341,7 +341,7 @@ private def scalarTests : IO Unit := do
     for src in [before,tags,exact] do discard <| Application.write dir src
 
 private def collectionTests : IO Unit := do
-  let queue ← readSource "docs/examples/queue.vow"
+  let queue ← readSource "docs/examples/queue.fox"
   let compile := fun src => Snapshot.compile ⟨src,[]⟩
   problem (compile (queue.replace "Score,2" "Score,17")) "capacity"
   problem (compile (queue.replace "atOr(state.queue, 0" "atOr(state.queue, 2")) "index"

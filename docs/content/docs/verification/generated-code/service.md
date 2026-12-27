@@ -9,10 +9,10 @@ A customer asks for help. The agent answers after the five-minute deadline. The 
 
 ## Connect your own service
 
-[HandoffHost](../../../../examples/HandoffHost.lean) connects the [AI handoff](../../../../examples/handoff.vow) to an in-memory ticket store. Run it from a source checkout after `lake build`.
+[HandoffHost](../../../../examples/HandoffHost.lean) connects the [AI handoff](../../../../examples/handoff.fox) to an in-memory ticket store. Run it from a source checkout after `lake build`.
 
 ```sh
-lake exe vow generate --out target/handoff docs/examples/handoff.vow
+lake exe vow generate --out target/handoff docs/examples/handoff.fox
 lake env lean -o target/handoff/App_Help_Handoff.olean target/handoff/App_Help_Handoff.lean
 lake env bash -c 'LEAN_PATH="$PWD/target/handoff:$LEAN_PATH" lean --run docs/examples/HandoffHost.lean'
 ```
@@ -25,7 +25,7 @@ Call `adapter.submit machine key command` to process a delivery. Your applicatio
 
 ## Save a decision and its work together
 
-Start with `initial`. Call `post store id revision now input` with a delivery ID, the current revision, a monotonic time in milliseconds and `.event e`, `.wake` or `.undo`. The [runtime](../../../../../Fox/Application/Runtime.lean) applies a due expiry first. An undo restores the last reversible record. Publication in [Budget](../../../../examples/budget.vow) clears the undo stack.
+Start with `initial`. Call `post store id revision now input` with a delivery ID, the current revision, a monotonic time in milliseconds and `.event e`, `.wake` or `.undo`. The [runtime](../../../../../Fox/Application/Runtime.lean) applies a due expiry first. An undo restores the last reversible record. Publication in [Budget](../../../../examples/budget.fox) clears the undo stack.
 
 On success the result contains the answers and the next store. Save the whole store only if the previous revision still matches. Every processed delivery consumes its ID, including an ordinary refusal or an early wake. A retry of that ID returns `Duplicate`. The outbox retains the requests in order, including repeated identical requests. The theorem `Runtime.posts_sound` proves that this order survives any number of turns and that a processed ID stays blocked after later posts. Use the case key and position in that list to identify each request. The host must persist the store, schedule wake-ups and handle delivery retries.
 
@@ -33,7 +33,7 @@ On success the result contains the answers and the next store. Save the whole st
 
 At a print shop, a press operator can correct the number of copies credited to an earlier receipt. [The journal](../../language/receipts.md#correct-one-entry-in-a-journal) keeps later receipts intact.
 
-[Printing](../../../../examples/printing.vow) uses `postJournal book id revision command`. Begin with an empty `Journal.Book`. An ordinary command carries a record with its fields in declaration order. Adjustments supply the operation, actor, receipt and amount. Authenticate the actor before submission. Only accepted journal entries advance the revision. Save the returned book and any work together.
+[Printing](../../../../examples/printing.fox) uses `postJournal book id revision command`. Begin with an empty `Journal.Book`. An ordinary command carries a record with its fields in declaration order. Adjustments supply the operation, actor, receipt and amount. Authenticate the actor before submission. Only accepted journal entries advance the revision. Save the returned book and any work together.
 
 ## Recover after a restart
 

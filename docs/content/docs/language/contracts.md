@@ -9,7 +9,7 @@ A project owner has reserved 6 units of a 10-unit budget. A reservation of 4 sho
 
 ## Say what must happen
 
-In [Budget](../../../examples/budget.vow), the invariant checks the limit. The contract also requires the exact increase and keeps the original limit.
+In [Budget](../../../examples/budget.fox), the invariant checks the limit. The contract also requires the exact increase and keeps the original limit.
 
 ```fox
 invariant WithinLimit {
@@ -32,7 +32,7 @@ Use `in fresh` for an opening, `in A | B` for a group of saved states, or `in an
 
 ## How much of the decision is specified?
 
-In the [refund process](../../../examples/refund.vow), a manager who approves before inspection gets `OutOfOrder`. The amount stays on the claim and no money goes out. After inspection, approval of a claim in review must request the full amount exactly once. Which parts of these decisions does each requirement protect?
+In the [refund process](../../../examples/refund.fox), a manager who approves before inspection gets `OutOfOrder`. The amount stays on the claim and no money goes out. After inspection, approval of a claim in review must request the full amount exactly once. Which parts of these decisions does each requirement protect?
 
 | Requirement | What it protects |
 | --- | --- |

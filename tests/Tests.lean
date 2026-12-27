@@ -32,12 +32,12 @@ private def syntaxTests : IO Unit := do
     "unparenthesized choice under repetition"
   let mut sources := 0
   for file in ← System.FilePath.walkDir "docs/examples" do
-    if file.extension == some "vow" then
+    if file.extension == some "fox" then
       let src ← IO.FS.readFile file
       let tree ← IO.ofExcept (Parser.parse src)
       expect (Parser.accepts (src.splitOn "\n") tree) s!"invalid derivation for {file}"
       sources := sources + 1
-  let mixed ← IO.FS.readFile "tests/codegen/names.vow"
+  let mixed ← IO.FS.readFile "tests/codegen/names.fox"
   let names ← IO.ofExcept (Parser.parse mixed)
   expect (Parser.accepts (mixed.splitOn "\n") names) "snake case derivation"
   expect (!Parser.accepts ((mixed.replace "order_id" "orderId").splitOn "\n") names) "altered identifier"
@@ -87,7 +87,7 @@ private def mutate (src old newPart message : String) : IO Unit := do
   let changed := head ++ newPart ++ String.intercalate old tail
   fails message (discard <| analyze changed)
 
-private def read (s : String) := IO.FS.readFile ("docs/examples/" ++ s ++ ".vow")
+private def read (s : String) := IO.FS.readFile ("docs/examples/" ++ s ++ ".fox")
 
 -- Keep every successful query from the original, but change the normalized
 -- handler independently. The proof of Local must fail on the actual model.
@@ -398,7 +398,7 @@ private def batchTests : IO Unit := IO.FS.withTempDir fun dir => do
     check AX(AX(Left.Done and Right.Waiting))
     check AF(finished) }"
   let run := fun s => discard (Flow.analyze dir s)
-  let write := IO.FS.writeFile (dir / "watch.vow")
+  let write := IO.FS.writeFile (dir / "watch.fox")
   -- Two timers start together. An ordinary message cannot commit while
   -- either is waiting. The old millisecond enumeration exceeded 2,048.
   write (timed.replace "1ms" "5min")
@@ -436,7 +436,7 @@ private def batchTests : IO Unit := IO.FS.withTempDir fun dir => do
     |>.replace "Out = Chain" "Out = Chain(x: K)"
     |>.replace "S.Begin -> Waiting emit Out.Chain" "S.Begin -> Waiting"
   write typed
-  IO.FS.writeFile (dir / "other.vow") (typed.replace "module Watch" "module Other")
+  IO.FS.writeFile (dir / "other.fox") (typed.replace "module Watch" "module Other")
   fails "nominal types" (run (pair.replace "Watch as Right" "Other as Right"))
   write (typed.replace "key K" "type T = Int[0..5000] key K" |>.replace "x: K" "x: T")
   -- Neither accepted port can commit from Waiting. The timer must fire

@@ -38,9 +38,9 @@ example Small { Desk.Put(n = 0) -> A emit Log.Sent(n = 0) emit Log.Ack emit Log.
 "
 
 private def nativeTests : IO Unit := do
-  for source in [tinySource, ← readSource "docs/examples/refund.vow", ← readSource "docs/examples/budget.vow",
-      ← readSource "docs/examples/replay/fulfillment.vow", ← readSource "docs/examples/membership.vow",
-      ← readSource "tests/codegen/names.vow", ← readSource "tests/codegen/collisions.vow"] do
+  for source in [tinySource, ← readSource "docs/examples/refund.fox", ← readSource "docs/examples/budget.fox",
+      ← readSource "docs/examples/replay/fulfillment.fox", ← readSource "docs/examples/membership.fox",
+      ← readSource "tests/codegen/names.fox", ← readSource "tests/codegen/collisions.fox"] do
     let input : Snapshot := ⟨source,[]⟩
     let m ← IO.ofExcept input.compile
     let normalized ← IO.ofExcept (Application.normalize source)
@@ -68,7 +68,7 @@ private def nativeTests : IO Unit := do
           | _ => "Request.LogAck, Request.LogAck"
         rejects "differs" (Codegen.extract t (edited pair "LogAck"))
   IO.FS.withTempDir fun dir => do
-    let src := dir / "Demo.vow"
+    let src := dir / "Demo.fox"
     let lib := dir / "App_Demo.lean"
     Artifacts.update dir src true fun tmp => IO.FS.writeFile (tmp / "App_Demo.lean") "first"
     let file := dir / "App_Demo.py"
@@ -92,7 +92,7 @@ private def profileTests : IO Unit := do
   let check := fun s => (Parser.parse s).bind compile
   rejects "built-in" (check (tinySource.replace "key K" "key Bool key K"))
   rejects "unknown Missing" (check (tinySource ++ "cover Lost { in A | Missing on Desk.Put }"))
-  rejects "duplicate Reimburse" (check ((← readSource "docs/examples/delivery.vow") ++ " example Reimburse { undo -> reject Bad }"))
+  rejects "duplicate Reimburse" (check ((← readSource "docs/examples/delivery.fox") ++ " example Reimburse { undo -> reject Bad }"))
   let shared := "module Groups key K type X = Int[0..4] type Y = Int[0..4]
     source Desk = Put(n: X) | Apply
     process P by K {
@@ -104,7 +104,7 @@ private def profileTests : IO Unit := do
   rejects "inconsistent bindings" (check (shared.replace "in A | B" "in A(n) | B(n)" |>.replace "state.n" "n"))
   discard <| IO.ofExcept (check (shared.replace "B(n: Y)" "B(n: X)"))
   for name in ["budget","printing"] do
-    discard <| IO.ofExcept (Application.emit (← readSource s!"docs/examples/{name}.vow"))
+    discard <| IO.ofExcept (Application.emit (← readSource s!"docs/examples/{name}.fox"))
 
 private def snapshotTests : IO Unit := IO.FS.withTempDir fun dir => do
   let input := ["// Проверка 🦊\r\n\n", "x\r", ""]
@@ -119,19 +119,19 @@ private def snapshotTests : IO Unit := IO.FS.withTempDir fun dir => do
   kernelCheck path
   IO.FS.writeFile path (test (input.map (·.replace "\r" "")))
   negativeProof path "false"
-  IO.FS.writeBinFile (dir / "bad.vow") ⟨#[0xFF]⟩
-  let bad ← try discard <| readSource (dir / "bad.vow"); pure false
+  IO.FS.writeBinFile (dir / "bad.fox") ⟨#[0xFF]⟩
+  let bad ← try discard <| readSource (dir / "bad.fox"); pure false
             catch _ => pure true
   requireTest bad "accepted invalid UTF-8"
 
 private def recoverTests : IO Unit := do
   for name in ["credit","delivery","heartbeat","polling","manufacturing","refund","support","retry","intervention"] do
-    let s ← readSource s!"docs/examples/{name}.vow"
+    let s ← readSource s!"docs/examples/{name}.fox"
     let (_,app) ← IO.ofExcept (Application.emit s)
     let recovered ← IO.ofExcept (Extract.recover app)
     let norm ← IO.ofExcept (Application.normalize s)
     requireTest (recovered == norm && (← IO.ofExcept (Application.normalize norm)) == norm) name
-  let s ← readSource "docs/examples/refund.vow"
+  let s ← readSource "docs/examples/refund.fox"
   let (_,app) ← IO.ofExcept (Application.emit s)
   let changed := app.replace "state_amount < state_limit" "state_amount ≤ state_limit"
   let newText ← IO.ofExcept (Application.extract changed)
@@ -191,7 +191,7 @@ example : runCase .S_A (.E_Desk_Put 2) = some (.reject \"Already\") := by rfl
 
 private def adapterTests : IO Unit := IO.FS.withTempDir fun dir => do
   let check := fun name (extra : String) => do
-    let src ← readSource s!"docs/examples/{name}.vow"
+    let src ← readSource s!"docs/examples/{name}.fox"
     let (moduleName,app) ← IO.ofExcept (Application.emit src)
     let use := dir / (moduleName ++ ".lean")
     IO.FS.writeFile use (app ++ "\nopen " ++ moduleName ++ "\n" ++ extra)
@@ -268,7 +268,7 @@ example : postJournal {} \"bad\" 0 (.ordinary ⟨\"Desk.Start\",[]⟩) =
 example : (postJournal {} \"open\" 0 (.ordinary ⟨\"Desk.Start\",[(\"job\",.num 7),(\"total\",.num 12)]⟩)).toOption.map
     (fun p => p.2.state.tag) = some \"Printing\" := by rfl
 "
-  let src ← readSource "docs/examples/dispatch/sale.vow"
+  let src ← readSource "docs/examples/dispatch/sale.fox"
   let snap ← loadSnapshot "docs/examples/dispatch" src
   let (_,app) ← IO.ofExcept (Application.emitSnapshot snap)
   let recovered ← IO.ofExcept (Application.extractSnapshot app (some snap))
@@ -276,7 +276,7 @@ example : (postJournal {} \"open\" 0 (.ordinary ⟨\"Desk.Start\",[(\"job\",.num
   rejects "inconsistent" (Application.extract (app.replace "Runtime.post machine" "Runtime.post evil"))
 
 private def replayTests : IO Unit := IO.FS.withTempDir fun dir => do
-  let m ← IO.ofExcept (Snapshot.compile ⟨← readSource "docs/examples/printing.vow",[]⟩)
+  let m ← IO.ofExcept (Snapshot.compile ⟨← readSource "docs/examples/printing.fox",[]⟩)
   let some j := (← IO.ofExcept (plan m)).journal | throw <| IO.userError "no journal"
   let entry : String × Nat × Journal.Command :=
     ("open",0,.ordinary ⟨"Desk.Start",[("job",.num 7),("total",.num 12)]⟩)
@@ -284,7 +284,7 @@ private def replayTests : IO Unit := IO.FS.withTempDir fun dir => do
   requireTest (book.accepted == [entry] && book.state.tag == "Printing") "journal replay"
   rejects "invalid journal entry" (Audit.replayJournal m j [entry,entry])
 
-  IO.FS.writeFile (dir / "job.vow") "module Test.Flow key Job type Amount = Int[1..316]
+  IO.FS.writeFile (dir / "job.fox") "module Test.Flow key Job type Amount = Int[1..316]
     source Desk = Finish(n: Amount)
     process Work by Job { state Done(n: Amount) start Desk.Finish(n) -> Done(n) otherwise reject Closed }"
   let v ← Flow.analyze dir "flow Workers { use Test.Flow as Worker finish Done

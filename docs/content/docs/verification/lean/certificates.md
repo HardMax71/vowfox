@@ -5,7 +5,7 @@ sidebar:
   order: 1
 ---
 
-A manager sends two approvals for one [refund](../../../../examples/refund.vow). The shop wants to rule out two payment requests on **any** sequence of events. Run `./vow prove --out /tmp/shop examples/refund.vow` and open `/tmp/shop/Shop_Returns.lean`. Look for `examplesVerified` for the recorded approvals and `historyVerified` for the claim across histories.
+A manager sends two approvals for one [refund](../../../../examples/refund.fox). The shop wants to rule out two payment requests on **any** sequence of events. Run `./vow prove --out /tmp/shop examples/refund.fox` and open `/tmp/shop/Shop_Returns.lean`. Look for `examplesVerified` for the recorded approvals and `historyVerified` for the claim across histories.
 
 ## What does Lean prove?
 
@@ -29,7 +29,7 @@ Open the saved certificate and look for the theorem you want to check. Process t
 
 ## Flows and timers
 
-For [dispatch](../../../../examples/dispatch/flow.vow), the proof covers all permitted uses of the packing bench in the declared populations. For [shared support](../../../../examples/shared.vow), it also has to account for elapsed time.
+For [dispatch](../../../../examples/dispatch/flow.fox), the proof covers all permitted uses of the packing bench in the declared populations. For [shared support](../../../../examples/shared.fox), it also has to account for elapsed time.
 
 | Result | What it establishes |
 | --- | --- |

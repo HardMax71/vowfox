@@ -86,7 +86,7 @@ def dependencies (dir : System.FilePath) (documents : List String) : IO (Table (
   if documents.isEmpty then return []
   let mut found := []
   for entry in ← dir.readDir do
-    if entry.path.extension != some "vow" then continue
+    if entry.path.extension != some "fox" then continue
     let src ← readSource entry.path
     let .ok doc := Parser.parse src | continue
     if !["unit","library"].contains doc.kind then continue

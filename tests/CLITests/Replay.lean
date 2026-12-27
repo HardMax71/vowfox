@@ -12,7 +12,7 @@ private def edit (dir : System.FilePath) (name old new : String) : IO String := 
 private def removedShipment : IO Unit := IO.FS.withTempDir fun dir => do
   let paid := s!"{dir}/paid.jsonl"
   IO.FS.writeFile paid <| (← lines (logs "orders.jsonl")).headD ""
-  let source ← edit dir "orders.vow" " emit Warehouse.Ship(order)" ""
+  let source ← edit dir "orders.fox" " emit Warehouse.Ship(order)" ""
   contains (← vow #["check", source] 1) "ShipOnPayment"
   IO.FS.writeFile source (← before (← IO.FS.readFile source) "contracts complete")
   contains (← vow #["replay", "--strict", source, logs "orders.json", paid] 1) "observed []"
@@ -23,7 +23,7 @@ private def exclusionBlocksExport : IO Unit := IO.FS.withTempDir fun dir => do
     | throw <| IO.userError "orders.jsonl should have two cases"
   let log := s!"{dir}/log.jsonl"
   IO.FS.writeFile log s!"{first}\n{← swap second "paid" "unknown"}\n"
-  let files := #[logs "orders.vow", mapping, log]
+  let files := #[logs "orders.fox", mapping, log]
   contains (← vow (#["replay"] ++ files)) "1 matched, 0 disagreed, 1 excluded"
   let exports := s!"{dir}/exports"
   let error ← vow (#["replay", "--strict", "--out", exports] ++ files) 1
@@ -31,12 +31,12 @@ private def exclusionBlocksExport : IO Unit := IO.FS.withTempDir fun dir => do
   require (!(← System.FilePath.pathExists exports)) "a refused replay left an export behind"
 
 private def loansWithoutRequests : IO Unit := do
-  let report ← vow #["replay", logs "loans.vow", logs "loans.json", logs "loans.jsonl"] 1
+  let report ← vow #["replay", logs "loans.fox", logs "loans.json", logs "loans.jsonl"] 1
   contains report "2932 matched, 843 disagreed, 0 excluded"
   contains report "no request list recorded for 11728 events in matching cases"
 
 private def tiesHideDisagreements : IO Unit := IO.FS.withTempDir fun dir => do
-  let source := logs "invitations.vow"
+  let source := logs "invitations.fox"
   let log := logs "invitations.jsonl"
   let report ← vow #["replay", source, logs "invitations.json", log] 1
   contains report "0 matched, 100 disagreed, 0 excluded"
@@ -47,10 +47,10 @@ private def tiesHideDisagreements : IO Unit := IO.FS.withTempDir fun dir => do
   contains excluded "98 × excluded tied timestamps"
 
 private def fulfillmentExport : IO Unit := IO.FS.withTempDir fun dir => do
-  let report ← vow #["replay", "--strict", "--out", dir.toString, logs "fulfillment.vow",
+  let report ← vow #["replay", "--strict", "--out", dir.toString, logs "fulfillment.fox",
     logs "fulfillment.json", logs "fulfillment.jsonl"]
   contains report "9 matched, 0 disagreed, 0 excluded, 2 duplicate"
-  let exported := s!"{dir}/Orders_Fulfillment.replay.vow"
+  let exported := s!"{dir}/Orders_Fulfillment.replay.fox"
   contains (← vow #["prove", "--strict", exported]) "9 examples passed"
   contains (← IO.FS.readFile exported)
     "emit Desk.Investigate(order = \"D\", attempt = 1) then Refunding"
@@ -58,20 +58,20 @@ private def fulfillmentExport : IO Unit := IO.FS.withTempDir fun dir => do
 private def badFulfillment (old new diagnostic : String) : IO Unit :=
   IO.FS.withTempDir fun dir => do
     let log ← edit dir "fulfillment.jsonl" old new
-    let files := #[logs "fulfillment.vow", logs "fulfillment.json", log]
+    let files := #[logs "fulfillment.fox", logs "fulfillment.json", log]
     contains (← vow (#["replay", "--strict"] ++ files) 1) diagnostic
 
 private def missingOutcomeExclusion : IO Unit := IO.FS.withTempDir fun dir => do
   let log ← edit dir "fulfillment.jsonl" "\"outcome\":\"reject WrongAmount\"," ""
   let mapping ← edit dir "fulfillment.json" "\"missing\": \"error\"" "\"missing\": \"exclude\""
-  let error ← vow #["replay", "--strict", logs "fulfillment.vow", mapping, log] 1
+  let error ← vow #["replay", "--strict", logs "fulfillment.fox", mapping, log] 1
   contains error "replay excluded 1 case under --strict"
 
 private def undoAndPublication : IO Unit := IO.FS.withTempDir fun dir => do
-  let files := #["docs/examples/budget.vow", logs "budget.json"]
+  let files := #["docs/examples/budget.fox", logs "budget.json"]
   let report ← vow (#["replay", "--strict", "--out", dir.toString] ++ files ++ #[logs "budget.jsonl"])
   contains report "1 matched, 0 disagreed, 0 excluded, 1 duplicate"
-  let draft := s!"{dir}/Project_Allocation.replay.vow"
+  let draft := s!"{dir}/Project_Allocation.replay.fox"
   let exported ← IO.FS.readFile draft
   contains exported "at 4ms undo -> Draft(limit = 50, used = 20)"
   contains exported "at 7ms undo -> reject NothingToUndo"
@@ -82,9 +82,9 @@ private def undoAndPublication : IO Unit := IO.FS.withTempDir fun dir => do
 
 private def journalRepeatedId : IO Unit := IO.FS.withTempDir fun dir => do
   let files := #[logs "printing.json", logs "printing.jsonl"]
-  let report ← vow (#["replay", "--strict", "--out", dir.toString, "docs/examples/printing.vow"] ++ files)
+  let report ← vow (#["replay", "--strict", "--out", dir.toString, "docs/examples/printing.fox"] ++ files)
   contains report "1 matched, 0 disagreed, 0 excluded, 1 duplicate"
-  let book := s!"{dir}/Print_Orders.replay.vow"
+  let book := s!"{dir}/Print_Orders.replay.fox"
   let exported ← IO.FS.readFile book
   contains exported "history Recorded1"
   contains exported
@@ -93,11 +93,11 @@ private def journalRepeatedId : IO Unit := IO.FS.withTempDir fun dir => do
   discard <| vow #["check", "--strict", book]
   let again := dir / "again"
   discard <| vow (#["replay", "--strict", "--out", again.toString, book] ++ files)
-  contains (← IO.FS.readFile (again / "Print_Orders.replay.vow")) "history Recorded2"
+  contains (← IO.FS.readFile (again / "Print_Orders.replay.fox")) "history Recorded2"
 
 private def badJournal (old new diagnostic : String) : IO Unit := IO.FS.withTempDir fun dir => do
   let bad ← edit dir "printing.jsonl" old new
-  contains (← vow #["replay", "docs/examples/printing.vow", logs "printing.json", bad] 1) diagnostic
+  contains (← vow #["replay", "docs/examples/printing.fox", logs "printing.json", bad] 1) diagnostic
 
 def replay : List Case := [
   ("removed shipment", removedShipment),

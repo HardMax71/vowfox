@@ -3,7 +3,7 @@ import CLITests.Harness
 namespace CLITests
 
 /-- The archive keeps the examples at its top level. -/
-private def bundled := "examples/limit.vow"
+private def bundled := "examples/limit.fox"
 
 private def setting (name : String) : IO String := do
   let some value ← IO.getEnv name | throw <| IO.userError s!"{name} is not set"
@@ -40,7 +40,7 @@ private def standardInput : IO Unit := withArchive fun archive => do
   expect (← parse report) <| json% {status: "ok"}
 
 private def replayExample : IO Unit := withArchive fun archive => do
-  discard <| packed archive #["replay", "--exact", "examples/dispatch/flow.vow",
+  discard <| packed archive #["replay", "--exact", "examples/dispatch/flow.fox",
     "examples/replay/dispatch.json", "examples/replay/dispatch.jsonl"]
 
 private def proof : IO Unit := withArchive fun archive => IO.FS.withTempDir fun dir => do
@@ -49,8 +49,8 @@ private def proof : IO Unit := withArchive fun archive => IO.FS.withTempDir fun 
 
 private def emptyPath : IO Unit := withArchive fun archive => do
   let empty := some "/nonexistent"
-  discard <| packed archive (path := empty) #["check", bundled, "examples/handoff.vow",
-    "examples/refund.vow", "examples/shared.vow"]
+  discard <| packed archive (path := empty) #["check", bundled, "examples/handoff.fox",
+    "examples/refund.fox", "examples/shared.fox"]
   let toolchain := (← IO.FS.readFile (archive / "lean-toolchain")).trimAscii
   contains (← packed archive #["prove", bundled] 3 (path := empty)) s!"Install {toolchain} with Elan"
 

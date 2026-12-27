@@ -8,12 +8,12 @@
   <a href="https://github.com/HardMax71/vowfox/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/HardMax71/vowfox/ci.yml?branch=main&amp;label=build" alt="Build status"></a>
 </p>
 
-Vowfox is a language and compiler for business processes. Write your rules and the outcomes you expect in a `.vow` file. If they disagree, the compiler can show you a case where someone would get the wrong answer.
+Vowfox is a language and compiler for business processes. Write your rules and the outcomes you expect in a `.fox` file. If they disagree, the compiler can show you a case where someone would get the wrong answer.
 
 Try it in the [playground](https://vowfox-site.fly.dev/playground/) or run the [latest release](https://github.com/HardMax71/vowfox/releases/latest) on Linux x86-64.
 
 ```sh
 gh release download -R HardMax71/vowfox -p vow-linux-x86_64.tar.gz &&
 gh release verify-asset -R HardMax71/vowfox vow-linux-x86_64.tar.gz &&
-tar xzf vow-linux-x86_64.tar.gz && cd vow-linux-x86_64 && ./vow check examples/handoff.vow
+tar xzf vow-linux-x86_64.tar.gz && cd vow-linux-x86_64 && ./vow check examples/handoff.fox
 ```

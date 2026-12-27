@@ -270,7 +270,7 @@ jobs:
           docker build --quiet --tag playground --file docs/Dockerfile .
           docker run --detach --publish 8080:8080 --memory 1g playground
           curl -sS --retry 10 --retry-all-errors http://127.0.0.1:8080/api/health
-          jq -n --rawfile source docs/examples/limit.vow '{action: "check", name: "limit.vow", $source}' |
+          jq -n --rawfile source docs/examples/limit.fox '{action: "check", name: "limit.fox", $source}' |
             curl -sS --json @- http://127.0.0.1:8080/api/compile | tee /dev/stderr | jq -e '.status == "ok"'
       - uses: superfly/flyctl-actions/setup-flyctl@bbcd1a56a152a17ba6a0f72011ea586b7364cbaa
         with:

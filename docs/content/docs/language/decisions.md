@@ -9,7 +9,7 @@ An engineer issues drawing A at revision 2. A supervisor opens that version. Bef
 
 ## Decide which rule applies
 
-The [factory](../../../examples/manufacturing.vow) keeps one order per `OrderId`. While the order is `Awaiting`, the engineer can raise its revision. Only a supervisor who names the current drawing and revision can queue it.
+The [factory](../../../examples/manufacturing.fox) keeps one order per `OrderId`. While the order is `Awaiting`, the engineer can raise its revision. Only a supervisor who names the current drawing and revision can queue it.
 
 ```fox
 in Awaiting(drawing, revision) {

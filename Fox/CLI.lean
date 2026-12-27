@@ -15,17 +15,17 @@ open Lean (toJson Json)
 
 private def version := "Vowfox development"
 
-private def usage := "./vow parse FILE.vow ...
-./vow check [--strict] [--verbose] [--out DIR] FILE.vow|DIR|- ...
-./vow prove [--allow-partial | --strict] [--verbose] [--out DIR] FILE.vow ...
-./vow verify [--allow-partial | --strict] FILE.vow CERTIFICATE.lean|APP.py|APP.scala|APP.rs
-./vow migrate BEFORE.vow MAP.vow AFTER.vow
-./vow replay [--strict | --exact] [--coverage] [--out DIR | --repro DIR [--redact]] FILE.vow MAP.json LOG.jsonl
-./vow generate [--allow-partial | --strict] [--target lean|python|scala|rust|all] --out DIR FILE.vow
-./vow extract [--against FILE.vow] FILE.lean|APP.py|APP.scala|APP.rs
+private def usage := "./vow parse FILE.fox ...
+./vow check [--strict] [--verbose] [--out DIR] FILE.fox|DIR|- ...
+./vow prove [--allow-partial | --strict] [--verbose] [--out DIR] FILE.fox ...
+./vow verify [--allow-partial | --strict] FILE.fox CERTIFICATE.lean|APP.py|APP.scala|APP.rs
+./vow migrate BEFORE.fox MAP.fox AFTER.fox
+./vow replay [--strict | --exact] [--coverage] [--out DIR | --repro DIR [--redact]] FILE.fox MAP.json LOG.jsonl
+./vow generate [--allow-partial | --strict] [--target lean|python|scala|rust|all] --out DIR FILE.fox
+./vow extract [--against FILE.fox] FILE.lean|APP.py|APP.scala|APP.rs
 ./vow extract --original [--out DIR] APP.proof.lean
-./vow decide [--explain] [--batch] FILE.vow --input REQUEST|-
-./vow diff BEFORE.vow AFTER.vow
+./vow decide [--explain] [--batch] FILE.fox --input REQUEST|-
+./vow diff BEFORE.fox AFTER.fox
 
 Add --json for one JSON object per input file. Read a process or flow
 from stdin with parse - or check -. Resolve imports in the current directory.
@@ -63,7 +63,7 @@ private def runFile (mode file source : String) (out : Option System.FilePath)
   let verified := fun (path : System.FilePath) => s!"\n  verified {path} against current source and dependencies"
   let generated := fun (name : String) => s!"\n  generated {name}, verified recovery and proof"
   let doc ← IO.ofExcept (Parser.parse source)
-  if doc.kind == "migration" then throw <| IO.userError "unsupported standalone migration, use ./vow migrate BEFORE.vow MAP.vow AFTER.vow"
+  if doc.kind == "migration" then throw <| IO.userError "unsupported standalone migration, use ./vow migrate BEFORE.fox MAP.fox AFTER.fox"
   if doc.kind == "library" then throw <| IO.userError "check a process that imports this library"
   if doc.kind == "flow" then
     unless requested.isEmpty do
@@ -153,8 +153,8 @@ private def help (mode : String) : String :=
   let synopsis := ((usage.splitOn "\n").find? (·.startsWith ("./vow " ++ mode ++ " "))).getD usage
   let detail := match mode with
     | "check" => "Directories include processes and flows recursively. Use --strict for complete coverage.\nExample: ./vow check --strict --json examples/dispatch"
-    | "replay" => "Use --strict to reject exclusions. --exact also requires a concrete outcome and requests on every event. --coverage lists untested branches per process or flow participant.\n--repro writes failing cases, mapping and source to a new directory. --redact replaces log identifiers only.\nExample: ./vow replay --exact examples/limit.vow examples/replay/limit.json examples/replay/limit.jsonl"
-    | "decide" => "Supply state, fields, event and ageMs for timed states. Use wake to poll a timer. --explain identifies the rules and contracts for each answer. --batch reads independent JSON lines and returns one result per line.\nExample: echo '{\"state\":\"Waiting\",\"ageMs\":300001,\"event\":\"AI.Answer\"}' | ./vow decide examples/handoff.vow --input -"
+    | "replay" => "Use --strict to reject exclusions. --exact also requires a concrete outcome and requests on every event. --coverage lists untested branches per process or flow participant.\n--repro writes failing cases, mapping and source to a new directory. --redact replaces log identifiers only.\nExample: ./vow replay --exact examples/limit.fox examples/replay/limit.json examples/replay/limit.jsonl"
+    | "decide" => "Supply state, fields, event and ageMs for timed states. Use wake to poll a timer. --explain identifies the rules and contracts for each answer. --batch reads independent JSON lines and returns one result per line.\nExample: echo '{\"state\":\"Waiting\",\"ageMs\":300001,\"event\":\"AI.Answer\"}' | ./vow decide examples/handoff.fox --input -"
     | "diff" => "Compare one-step decisions, contracts and deadlines. Exit 1 for a change, 3 if inconclusive. No certificate is generated."
     | "parse" => "Check syntax only. Use - for stdin."
     | "verify" => "Have Lean recheck saved evidence without Z3. Pass a native core to compare its bytes, the files next to it and the Lean pair."

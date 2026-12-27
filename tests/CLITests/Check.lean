@@ -2,20 +2,20 @@ import CLITests.Harness
 
 namespace CLITests
 
-private def exceptions := ["docs/examples/credit.vow", "docs/examples/dispatch/types.vow",
-  "docs/examples/upgrade/map.vow", "docs/examples/rates/upgrade.vow"]
+private def exceptions := ["docs/examples/credit.fox", "docs/examples/dispatch/types.fox",
+  "docs/examples/upgrade/map.fox", "docs/examples/rates/upgrade.fox"]
 
 private def partialExample : IO Unit := IO.FS.withTempDir fun dir => do
-  let source := "docs/examples/credit.vow"
+  let source := "docs/examples/credit.fox"
   contains (← vow #["check", source]) "partial  "
   contains (← vow #["check", "--strict", source] 1) "error[coverage]"
   contains (← vow #["prove", "--out", dir.toString, source] 1) "error[coverage]"
   require (!(← (dir / "Billing_Credits.lean").pathExists)) "a refused proof was written"
 
 private def flowAssertions : IO Unit := IO.FS.withTempDir fun dir => do
-  IO.FS.writeFile (dir / "retry.vow") (← IO.FS.readFile "docs/examples/retry.vow")
-  let source := s!"{dir}/shared.vow"
-  let body ← before (← IO.FS.readFile "docs/examples/shared.vow") "  check "
+  IO.FS.writeFile (dir / "retry.fox") (← IO.FS.readFile "docs/examples/retry.fox")
+  let source := s!"{dir}/shared.fox"
+  let body ← before (← IO.FS.readFile "docs/examples/shared.fox") "  check "
   IO.FS.writeFile source (body ++ "}\n")
   contains (← vow #["prove", source] 1) "no flow assertions"
   IO.FS.writeFile source (body ++ "  check 2 cases always(not deadlock)\n}\n")
@@ -23,7 +23,7 @@ private def flowAssertions : IO Unit := IO.FS.withTempDir fun dir => do
 
 /-- Write the limit example without its contracts. -/
 private def partialLimit (dir : System.FilePath) : IO String := do
-  let source := s!"{dir}/limit.vow"
+  let source := s!"{dir}/limit.fox"
   IO.FS.writeFile source (← before (← IO.FS.readFile limit) "contracts complete")
   return source
 
@@ -42,9 +42,9 @@ private def partialGeneration : IO Unit := IO.FS.withTempDir fun dir => do
 
 private def partialParticipant (action : String) : IO Unit := IO.FS.withTempDir fun dir => do
   let flow ← copyDispatch dir
-  let sale := flow / "sale.vow"
+  let sale := flow / "sale.fox"
   IO.FS.writeFile sale (← before (← IO.FS.readFile sale) "contracts complete")
-  contains (← vow #[action, "--out", dir.toString, s!"{flow}/flow.vow"] 1)
+  contains (← vow #[action, "--out", dir.toString, s!"{flow}/flow.fox"] 1)
     "Shipping.Sale: incomplete step contracts"
 
 /-- Verification must use saved evidence, so the `z3` it finds here records any call. -/
@@ -59,7 +59,7 @@ private def withoutSolver (dir : System.FilePath)
 
 private def certificateTracksImports : IO Unit := IO.FS.withTempDir fun dir => do
   let flow ← copyDispatch dir
-  let source := s!"{flow}/flow.vow"
+  let source := s!"{flow}/flow.fox"
   let proof := s!"{dir}/Dispatch-Flow.lean"
   discard <| vow #["prove", "--out", dir.toString, source]
   discard <| vow #["generate", "--strict", "--out", dir.toString, source]
@@ -67,7 +67,7 @@ private def certificateTracksImports : IO Unit := IO.FS.withTempDir fun dir => d
     discard <| vow #["verify", source, proof] (env := env)
     discard <| vow #["verify", "--strict", source, s!"{dir}/App_Dispatch_Flow.proof.lean"]
       (env := env)
-    append (flow / "types.vow") "// changed library\n"
+    append (flow / "types.fox") "// changed library\n"
     contains (← vow #["verify", source, proof] 1 env) "stale or changed artifact"
 
 private def suppliedLean (action file artifact : String) (strict : Array String)
@@ -99,9 +99,9 @@ private def invalidWitness : IO Unit := IO.FS.withTempDir fun dir => do
     contains (← vow args 1 env) "incomplete evidence"
 
 private def handoffRoundTrip : IO Unit := IO.FS.withTempDir fun dir => do
-  let source := "docs/examples/handoff.vow"
+  let source := "docs/examples/handoff.fox"
   discard <| vow #["generate", "--out", dir.toString, source]
-  let recovered := s!"{dir}/recovered.vow"
+  let recovered := s!"{dir}/recovered.fox"
   IO.FS.writeFile recovered
     (← vow #["extract", "--against", source, s!"{dir}/App_Help_Handoff.lean"])
   discard <| vow #["check", "--strict", recovered]
@@ -114,7 +114,7 @@ private def handoffRoundTrip : IO Unit := IO.FS.withTempDir fun dir => do
 
 def check : IO (List Case) := do
   let files := (← System.FilePath.walkDir "docs/examples").map (·.toString)
-  let sources := files.filter fun file => file.endsWith ".vow" && !exceptions.contains file
+  let sources := files.filter fun file => file.endsWith ".fox" && !exceptions.contains file
   let examples := sources.toList.mergeSort.map fun source =>
     (source, discard <| vow #["check", "--strict", source])
   return examples ++ [

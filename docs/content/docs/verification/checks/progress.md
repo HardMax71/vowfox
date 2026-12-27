@@ -4,22 +4,22 @@ sidebar:
   order: 6
 ---
 
-The [support desk](../../../../examples/support.vow) asks AI for a draft. If the agent is unsure or its five minutes run out, a person takes over. The desk can schedule a handoff, but it needs someone to answer the ticket before it can request a reply.
+The [support desk](../../../../examples/support.fox) asks AI for a draft. If the agent is unsure or its five minutes run out, a person takes over. The desk can schedule a handoff, but it needs someone to answer the ticket before it can request a reply.
 
 ## Will a customer get an answer?
 
 ```sh
-./vow prove --out /tmp/support examples/support.vow
-./vow prove --out /tmp/support examples/countdown.vow
+./vow prove --out /tmp/support examples/support.fox
+./vow prove --out /tmp/support examples/countdown.fox
 ```
 
-In [Support](../../../../examples/support.vow) the first promise is to stop waiting for the agent. It depends on timer delivery. The second is to request a reply. It also depends on a person answering the ticket. Neither promise establishes that the customer received the message.
+In [Support](../../../../examples/support.fox) the first promise is to stop waiting for the agent. It depends on timer delivery. The second is to request a reply. It also depends on a person answering the ticket. Neither promise establishes that the customer received the message.
 
-A fair event must eventually commit if it stays continuously available. The checker looks for an eligible payload using saved fields and values at the ends of the declared ranges. In [Countdown](../../../../examples/countdown.vow) a tick carrying 3 is refused, while 5 works. The proof must cover every accepted value. It also checks that the assumptions allow a continuation.
+A fair event must eventually commit if it stays continuously available. The checker looks for an eligible payload using saved fields and values at the ends of the declared ranges. In [Countdown](../../../../examples/countdown.fox) a tick carrying 3 is refused, while 5 works. The proof must cover every accepted value. It also checks that the assumptions allow a continuation.
 
 ## Check that a loop makes progress
 
-The [countdown](../../../../examples/countdown.vow) isolates one part of a retry policy. A pause keeps the budget. A tick with a signal above 3 spends one unit, or finishes the case if the budget is already zero. A stream of pauses alone would keep the case open. The progress claim assumes that eligible ticks keep coming.
+The [countdown](../../../../examples/countdown.fox) isolates one part of a retry policy. A pause keeps the budget. A tick with a signal above 3 spends one unit, or finishes the case if the budget is already zero. A stream of pauses alone would keep the case open. The progress claim assumes that eligible ticks keep coming.
 
 A countdown can start at 100,000. Vowfox can prove progress without trying every starting value. It checks that pauses never increase the budget and every accepted tick either finishes the case or reduces the budget. A nonnegative budget cannot decrease forever.
 

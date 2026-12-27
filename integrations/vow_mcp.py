@@ -32,8 +32,8 @@ def run(command: str, *args: str, projects: dict[str, dict[str, str]],
         for folder, files in projects.items():
             (root / folder).mkdir()
             for name, source in files.items():
-                if not re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_.-]*\.vow", name):
-                    raise ToolError("Supply sibling .vow files using plain filenames.")
+                if not re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_.-]*\.fox", name):
+                    raise ToolError("Supply sibling .fox files using plain filenames.")
                 with (root / folder / name).open("x", encoding="utf-8") as f:
                     f.write(source)
         for name, content in (data or {}).items():

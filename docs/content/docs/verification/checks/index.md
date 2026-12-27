@@ -5,7 +5,7 @@ sidebar:
   order: 1
 ---
 
-Use the local compiler to check private rules. The installation command checks two small files. [Refund limit](../../../../examples/limit.vow) sends a $50 claim for review. [AI handoff](../../../../examples/handoff.vow) assigns a ticket to a person if the agent is unsure or stays silent for five minutes.
+Use the local compiler to check private rules. The installation command checks two small files. [Refund limit](../../../../examples/limit.fox) sends a $50 claim for review. [AI handoff](../../../../examples/handoff.fox) assigns a ticket to a person if the agent is unsure or stays silent for five minutes.
 
 <span id="what-the-compiler-checks"></span>
 <span id="why-a-passing-check-can-have-warnings"></span>
@@ -31,7 +31,7 @@ gh release verify-asset "$tag" "$file" -R "$repo"
 tar xzf "$file"
 cd "${file%.tar.gz}"
 ./vow --version
-./vow check examples/limit.vow examples/handoff.vow
+./vow check examples/limit.fox examples/handoff.fox
 ```
 
 For `prove`, `verify` and `generate`, install [Elan](https://lean-lang.org/install/) and run `elan toolchain install "$(cat lean-toolchain)"` from the extracted directory. `./vow` selects that toolchain, and proofs then run offline.
@@ -69,7 +69,7 @@ Agents with shell access can use [JSON output](results.md#read-json-output) dire
 }
 ```
 
-The first run downloads the Python dependencies. The five tools accept source text by filename. For example, call `check` with `entry` set to `limit.vow` and `files` mapping that name to the file contents. Include sibling dependencies. Each call runs in a fresh temporary directory with a 90-second limit. `check` defaults to strict coverage, `prove` discards its temporary certificate, `diff` takes separate before and after file sets, `decide` returns proposed work and `replay` requires exact observations. Pass the original JSON Lines text as `log` to preserve decimal places. Keep customer data out of prompts and use redacted cases.
+The first run downloads the Python dependencies. The five tools accept source text by filename. For example, call `check` with `entry` set to `limit.fox` and `files` mapping that name to the file contents. Include sibling dependencies. Each call runs in a fresh temporary directory with a 90-second limit. `check` defaults to strict coverage, `prove` discards its temporary certificate, `diff` takes separate before and after file sets, `decide` returns proposed work and `replay` requires exact observations. Pass the original JSON Lines text as `log` to preserve decimal places. Keep customer data out of prompts and use redacted cases.
 
 Set `explain` to `true` on [`decide`](commands.md#find-the-rule-behind-each-answer) for source locations. On [replay](replay.md#which-branches-did-the-log-exercise), set `coverage` to `true` to find untested branches and [blocked flow attempts](replay.md#which-attempts-used-the-bench). To save a [reproducible failure](replay.md#reproduce-a-disagreement), run the CLI locally.
 
@@ -79,7 +79,7 @@ Install [Lean with Elan](https://lean-lang.org/install/) and [Z3](https://github
 
 ```sh
 lake build
-lake exe vow check --out /tmp/refund docs/examples/refund.vow
+lake exe vow check --out /tmp/refund docs/examples/refund.fox
 ```
 
 Open `/tmp/refund/Shop_Returns.review.md` to see each decision alongside its requests and the contract that applies. In a copy of the refund process, change `amount < limit` to `amount <= limit` and run the check again.
@@ -87,8 +87,8 @@ Open `/tmp/refund/Shop_Returns.review.md` to see each decision alongside its req
 Z3 looks for inputs that exercise or break a rule. To get a proof that Lean can check independently, use `prove`. The second command rechecks the saved proof against your current files without running Z3.
 
 ```sh
-lake exe vow prove --out /tmp/refund docs/examples/refund.vow
-lake exe vow verify docs/examples/refund.vow /tmp/refund/Shop_Returns.lean
+lake exe vow prove --out /tmp/refund docs/examples/refund.fox
+lake exe vow verify docs/examples/refund.fox /tmp/refund/Shop_Returns.lean
 ```
 
 `lake test` checks the examples, reproduces rule mistakes and asks Lean to reject altered proofs. It also checks replay and delivery retries with in-memory inputs.

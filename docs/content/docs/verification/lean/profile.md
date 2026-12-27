@@ -4,11 +4,11 @@ sidebar:
   order: 2
 ---
 
-The [refund file](../../../../examples/refund.vow) checks who can approve a claim and how many payment requests it can produce. Proving those claims can take longer than running the checks. To find out why, time the compiler first, then inspect the Lean work for that claim. Run these commands from a [source checkout](../checks/index.md#build-from-source).
+The [refund file](../../../../examples/refund.fox) checks who can approve a claim and how many payment requests it can produce. Proving those claims can take longer than running the checks. To find out why, time the compiler first, then inspect the Lean work for that claim. Run these commands from a [source checkout](../checks/index.md#build-from-source).
 
 ## Where does proof time go?
 
-After `lake build`, compare `time lake exe vow check docs/examples/refund.vow` with `time lake exe vow prove --out /tmp/shop docs/examples/refund.vow`. To measure Lean alone, replay the saved certificate from the repository root.
+After `lake build`, compare `time lake exe vow check docs/examples/refund.fox` with `time lake exe vow prove --out /tmp/shop docs/examples/refund.fox`. To measure Lean alone, replay the saved certificate from the repository root.
 
 ```sh
 lake env lean -s65536 --profile -j1 -DElab.async=false /tmp/shop/Shop_Returns.lean

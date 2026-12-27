@@ -6,7 +6,7 @@ namespace CLITests
 
 abbrev Case := String × IO Unit
 
-def limit := "docs/examples/limit.vow"
+def limit := "docs/examples/limit.fox"
 
 def require (ok : Bool) (message : String) : IO Unit :=
   unless ok do throw <| IO.userError message

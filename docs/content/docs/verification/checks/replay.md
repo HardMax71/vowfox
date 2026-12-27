@@ -9,11 +9,11 @@ A store receives two payment notifications for each order. For one order, the pa
 
 ## Replay recorded work
 
-The [shipping process](../../../../examples/replay/orders.vow) requests one shipment per order. The [event map](../../../../examples/replay/orders.json) says a payment should commit. The [log](../../../../examples/replay/orders.jsonl) contains one retry and one second payment.
+The [shipping process](../../../../examples/replay/orders.fox) requests one shipment per order. The [event map](../../../../examples/replay/orders.json) says a payment should commit. The [log](../../../../examples/replay/orders.jsonl) contains one retry and one second payment.
 
 ```sh
-./vow replay --out /tmp/recorded examples/replay/orders.vow examples/replay/orders.json examples/replay/orders.jsonl
-./vow check /tmp/recorded/Orders_Shipping.replay.vow
+./vow replay --out /tmp/recorded examples/replay/orders.fox examples/replay/orders.json examples/replay/orders.jsonl
+./vow check /tmp/recorded/Orders_Shipping.replay.fox
 ```
 
 The first command exits with status 1. Order O1 repeats the same delivery. Order O2 has a new delivery ID and the process refuses it. Replay groups the first disagreement in each case by stage, port and outcome, with a shortest observed prefix for each group. The output file contains only distinct matching examples. Choose a new directory for another run.
@@ -26,13 +26,13 @@ An invoice was cleared before the goods arrived. Which events does a developer n
 
 ```sh
 ./vow replay --strict --repro /tmp/invoice-repro --redact \
-  examples/replay/invoices.vow examples/replay/invoices.json examples/replay/invoices.jsonl
+  examples/replay/invoices.fox examples/replay/invoices.json examples/replay/invoices.jsonl
 ```
 
 Replay exits with status 1. Fourteen cases have only the invoice when someone tries to clear it. Three have only the goods receipt. The new directory contains one example of each disagreement, with the original weights. Both stop at the attempt to clear the invoice.
 
 ```sh
-./vow replay --strict /tmp/invoice-repro/model.vow \
+./vow replay --strict /tmp/invoice-repro/model.fox \
   /tmp/invoice-repro/mapping.json /tmp/invoice-repro/failures.jsonl
 ```
 
@@ -49,7 +49,7 @@ Each example has a budget of 128 trials. When `oneMinimal` is true, removing any
 Run the four [handoff cases](../../../../examples/replay/handoff.jsonl) with branch coverage.
 
 ```sh
-./vow replay --coverage --exact examples/handoff.vow \
+./vow replay --coverage --exact examples/handoff.fox \
   examples/replay/handoff.json examples/replay/handoff.jsonl
 ```
 
@@ -98,19 +98,19 @@ With `recorded`, each event needs a concrete `outcome`. Supply the destination s
 A log saying only that a refund succeeded would accept both automatic payment and a manager's review. Use `--exact` with cases approved independently of the rules under test.
 
 ```sh
-./vow replay --exact examples/limit.vow examples/replay/limit.json examples/replay/limit.jsonl
-./vow replay --exact examples/handoff.vow examples/replay/handoff.json examples/replay/handoff.jsonl
+./vow replay --exact examples/limit.fox examples/replay/limit.json examples/replay/limit.jsonl
+./vow replay --exact examples/handoff.fox examples/replay/handoff.json examples/replay/handoff.jsonl
 ```
 
 The [three refund cases](../../../../examples/replay/limit.jsonl) cover one cent below the limit, the limit itself and one cent above. The [handoff log](../../../../examples/replay/handoff.jsonl) covers silence, a timely answer, a late answer and a repeated delivery. Each mapped label needs a specific outcome or `"expect":"recorded"` with an outcome on the row. Every row must include the complete ordered `requests` list, including `[]` for no work. Exclusions fail the check. With `--exact --out`, any disagreement prevents export.
 
 ## Replay a linked flow
 
-Two orders share one [packing bench](../../../../examples/dispatch/flow.vow). The second order is blocked until the warehouse packs the first parcel. The [recorded attempts](../../../../examples/replay/dispatch.jsonl) include a wrong parcel, the retry and both collection requests.
+Two orders share one [packing bench](../../../../examples/dispatch/flow.fox). The second order is blocked until the warehouse packs the first parcel. The [recorded attempts](../../../../examples/replay/dispatch.jsonl) include a wrong parcel, the retry and both collection requests.
 
 ```sh
-./vow replay --exact examples/dispatch/flow.vow examples/replay/dispatch.json examples/replay/dispatch.jsonl
-./vow replay --exact examples/advanced/checkout.vow examples/replay/checkout.json examples/replay/checkout.jsonl
+./vow replay --exact examples/dispatch/flow.fox examples/replay/dispatch.json examples/replay/dispatch.jsonl
+./vow replay --exact examples/advanced/checkout.fox examples/replay/checkout.json examples/replay/checkout.jsonl
 ```
 
 A [flow map](../../../../examples/replay/dispatch.json) uses the participant alias in each port. Each line starts an independent population with a unique `key`, a positive `cases` count and an ordered `events` array. The second attempt in the packing example looks like this.
@@ -124,7 +124,7 @@ Number cases from 1. Measure `afterMs` from the last committed batch for that ca
 ### Which attempts used the bench?
 
 ```sh
-./vow replay --coverage --exact examples/dispatch/flow.vow \
+./vow replay --coverage --exact examples/dispatch/flow.fox \
   examples/replay/dispatch.json examples/replay/dispatch.jsonl
 ```
 
@@ -139,7 +139,7 @@ The budget and printing logs below include specific outcomes and complete reques
 An owner reserves 20 units, then another 5. A third reservation exceeds the budget. The owner undoes the last successful reservation, and the same undo arrives a second time. Publication must apply exactly 20 units.
 
 ```sh
-./vow replay --strict --out /tmp/drafts examples/budget.vow \
+./vow replay --strict --out /tmp/drafts examples/budget.fox \
   examples/replay/budget.json examples/replay/budget.jsonl
 ```
 
@@ -154,9 +154,9 @@ A print shop starts a run of 12 copies. The press reports 8 left, then corrects 
 ```
 
 ```sh
-./vow replay --strict --out /tmp/jobs examples/printing.vow \
+./vow replay --strict --out /tmp/jobs examples/printing.fox \
   examples/replay/printing.json examples/replay/printing.jsonl
-./vow check --strict /tmp/jobs/Print_Orders.replay.vow
+./vow check --strict /tmp/jobs/Print_Orders.replay.fox
 ```
 
 Give every event in a [journal](../../language/receipts.md#correct-one-entry-in-a-journal) its command `id` and expected `revision`, including ordinary inputs. Start at revision zero. A successful post advances it by one. Use the same key syntax for IDs and receipt references as for other Fox keys.
@@ -173,6 +173,6 @@ Use the source name for `actor` and a whole number for `amount`. In the [log](..
 
 Choose `ties` as `ordered` to trust the supplied order or `exclude` to skip tied cases. Choose `missing` as `error` or `exclude` for incomplete, unmapped or out-of-order observations. Exclusions have separate counts and reasons. With `replay --strict`, any exclusion fails a comparison before matching cases are exported. If no case can be compared the result is inconclusive.
 
-The host owns one durable record per case key. Set `caseField` to a fixed key such as `order` to check the routing of events carrying that field. Keep the same `delivery` ID within a case on a transport retry. Reusing an ID with changed content is a disagreement. A new business attempt gets a new identity and passes through the process rules. Use an [exchange](../../../../examples/retry.vow) to refuse stale replies.
+The host owns one durable record per case key. Set `caseField` to a fixed key such as `order` to check the routing of events carrying that field. Keep the same `delivery` ID within a case on a transport retry. Reusing an ID with changed content is a disagreement. A new business attempt gets a new identity and passes through the process rules. Use an [exchange](../../../../examples/retry.fox) to refuse stale replies.
 
 [Replay eight cancellations and shipments](recorded-cases.md) or [see why excluding tied timestamps matters](recorded-cases.md#what-do-tied-timestamps-hide).

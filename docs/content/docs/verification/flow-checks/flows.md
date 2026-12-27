@@ -5,18 +5,18 @@ sidebar:
   order: 1
 ---
 
-A customer places an order for delivery. The [store](../../../../examples/dispatch/sale.vow) confirms the sale and sends `Packing.Prepare`. The [warehouse](../../../../examples/dispatch/pack.vow) handles that request in the same step. It holds the only packing bench until `Warehouse.Packed` names the right parcel. It then frees the bench and asks the carrier to collect.
+A customer places an order for delivery. The [store](../../../../examples/dispatch/sale.fox) confirms the sale and sends `Packing.Prepare`. The [warehouse](../../../../examples/dispatch/pack.fox) handles that request in the same step. It holds the only packing bench until `Warehouse.Packed` names the right parcel. It then frees the bench and asks the carrier to collect.
 
-One case is one purchase. While the bench is in use, the store refuses a second purchase. The caller must try again. The last assertion in [Dispatch](../../../../examples/dispatch/flow.vow) asks whether two parcels can ever occupy it together.
+One case is one purchase. While the bench is in use, the store refuses a second purchase. The caller must try again. The last assertion in [Dispatch](../../../../examples/dispatch/flow.fox) asks whether two parcels can ever occupy it together.
 
 ## What does a flow check cover?
 
 ```sh
-./vow prove --out /tmp/shipping examples/dispatch/flow.vow
-./vow verify examples/dispatch/flow.vow /tmp/shipping/Dispatch-Flow.lean
+./vow prove --out /tmp/shipping examples/dispatch/flow.fox
+./vow verify examples/dispatch/flow.fox /tmp/shipping/Dispatch-Flow.lean
 ```
 
-Open `/tmp/shipping/Dispatch-Flow.review.md`. The [dispatch flow](../../../../examples/dispatch/flow.vow) has separate checks for one and two cases. Each row describes a reachable arrangement of the participants, a shortest way to get there and the possible next steps. A two-case check covers two cases. [Declare the population you need](shared.md#what-if-many-cases-share-an-agent) even when the compiler can use a smaller search.
+Open `/tmp/shipping/Dispatch-Flow.review.md`. The [dispatch flow](../../../../examples/dispatch/flow.fox) has separate checks for one and two cases. Each row describes a reachable arrangement of the participants, a shortest way to get there and the possible next steps. A two-case check covers two cases. [Declare the population you need](shared.md#what-if-many-cases-share-an-agent) even when the compiler can use a smaller search.
 
 ## What counts as one step?
 
@@ -41,17 +41,17 @@ Use `Pack.Waiting[2]` to select the second case. `finished` covers the populatio
 
 ## Check the price of a late payment
 
-In the [checkout flow](../../../../examples/advanced/checkout.vow) the shop holds one item for 30 minutes. A matching payment can start shipping. Once the hold expires, the only successful next step sends a matching payment to review.
+In the [checkout flow](../../../../examples/advanced/checkout.fox) the shop holds one item for 30 minutes. A matching payment can start shipping. Once the hold expires, the only successful next step sends a matching payment to review.
 
 ```sh
-./vow prove --strict --verbose --out /tmp/checkout examples/advanced/checkout.vow
+./vow prove --strict --verbose --out /tmp/checkout examples/advanced/checkout.fox
 ```
 
 The flow admits `Hold` and `Paid`. Its five configurations cover [every price](limits.md#what-if-a-price-has-99999-possible-values) in the declared range. Add `accept Cart.Checkout.Pending` before the checks and run again. A pending notification can repeat while the hold stays open. With no fairness assumption, `eventually(finished)` now fails. Even the original check says nothing about when the bank will respond.
 
 ### What changes with two carts?
 
-In [PairedCheckout](../../../../examples/advanced/paired-checkout.vow), one case contains two carts. Suppose the first hold expires before either cart receives a payment. The second cart can take a payment while the first is still waiting for review.
+In [PairedCheckout](../../../../examples/advanced/paired-checkout.fox), one case contains two carts. Suppose the first hold expires before either cart receives a payment. The second cart can take a payment while the first is still waiting for review.
 
 ```fox
   check always(Cart.Released implies AF(Cart.Review))
@@ -60,7 +60,7 @@ In [PairedCheckout](../../../../examples/advanced/paired-checkout.vow), one case
 `AF` allows other steps before review. Replacing it with `AX` asks for review on the very next successful step. That stronger check fails because the second cart can act first. The [61 configurations](limits.md#what-if-a-price-has-99999-possible-values) cover both shared and distinct session keys.
 
 ```sh
-./vow prove --strict --out /tmp/paired examples/advanced/paired-checkout.vow
+./vow prove --strict --out /tmp/paired examples/advanced/paired-checkout.fox
 ```
 
 ## Include changes after a decision

@@ -7,7 +7,7 @@ sidebar:
 
 A manager approves a refund before the inspector has seen the item. Should the shop pay, save the approval for later or refuse it?
 
-In the [refund process](../../../examples/refund.vow), the shop refuses. The claim stays open. If the inspector later sends the claim for review, the manager must approve it again.
+In the [refund process](../../../examples/refund.fox), the shop refuses. The claim stays open. If the inspector later sends the claim for review, the manager must approve it again.
 
 One case is one refund claim. When the returns desk opens it, the shop saves the amount and the approval limit in cents. The inspector can fail the item, which ends the claim, or pass it. At or above the limit, a manager must approve the claim after it passes inspection.
 
@@ -40,7 +40,7 @@ A claim starts without a saved record. The desk supplies the amount and the shop
 | `process Refund by Claim` | Which key the application uses to find the case. |
 | `state Pending(amount: Cents, limit: Cents) \| Review(amount: Cents) \| Requested \| Declined` | Which records the application can save. |
 
-The application supplies the routing key separately. If a reply also carries an order number, check it against the saved number. In [Support](../../../examples/support.vow), `fixed ticket: Ticket` copies the ticket from every opening event into every saved state. Omit it from state declarations, state patterns and destinations. Include it in concrete expected records and in requests that need it.
+The application supplies the routing key separately. If a reply also carries an order number, check it against the saved number. In [Support](../../../examples/support.fox), `fixed ticket: Ticket` copies the ticket from every opening event into every saved state. Omit it from state declarations, state patterns and destinations. Include it in concrete expected records and in requests that need it.
 
 ## File and naming rules
 

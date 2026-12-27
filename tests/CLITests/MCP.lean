@@ -49,7 +49,7 @@ private def Session.call (session : Session) (tool : String) (arguments : Json) 
   get reply "structuredContent"
 
 private def limitProject : IO Json := do
-  return json% {files: {"limit.vow": $(← IO.FS.readFile limit)}, entry: "limit.vow"}
+  return json% {files: {"limit.fox": $(← IO.FS.readFile limit)}, entry: "limit.fox"}
 
 private def recorded (name : String) : IO Json := do
   let mapping ← parse (← IO.FS.readFile s!"docs/examples/replay/{name}.json")
@@ -67,7 +67,7 @@ private def checkAndProve (tool status : String) : IO Unit := withServer fun ses
 
 private def identicalProcesses : IO Unit := withServer fun session => do
   let files ← get (← limitProject) "files"
-  let reply ← session.call "diff" <| json% {before: $files, after: $files, entry: "limit.vow"}
+  let reply ← session.call "diff" <| json% {before: $files, after: $files, entry: "limit.fox"}
   expect reply <| json% {status: "unchanged"}
 
 private def decisionAtLimit : IO Unit := withServer fun session => do
@@ -86,10 +86,10 @@ private def replayProcess : IO Unit := withServer fun session => do
 private def replayFlow : IO Unit := withServer fun session => do
   let mut files := []
   for file in ← System.FilePath.readDir "docs/examples/dispatch" do
-    if file.path.extension == some "vow" then
+    if file.path.extension == some "fox" then
       files := (file.fileName, toJson (← IO.FS.readFile file.path)) :: files
   let request := (← recorded "dispatch").mergeObj <| json% {
-    files: $(Json.mkObj files), entry: "flow.vow", coverage: true}
+    files: $(Json.mkObj files), entry: "flow.fox", coverage: true}
   let coverage ← get (← session.call "replay" request) "branchCoverage"
   same (← get coverage "blocked") <| json% {capacity: 1, refusal: 1, finished: 0}
   expect coverage <| json% {participants: {Pack: {covered: 3}}}
@@ -108,7 +108,7 @@ def mcp : List Case := [
   ("decision at the limit", decisionAtLimit),
   ("replay a process", replayProcess),
   ("replay a flow", replayFlow)
-] ++ ["../escape.vow", "/outside.vow", "--help", "data.lean"].map fun name =>
+] ++ ["../escape.fox", "/outside.fox", "--help", "data.lean"].map fun name =>
   (s!"invalid filename {name}", invalidFilename name)
 
 end CLITests

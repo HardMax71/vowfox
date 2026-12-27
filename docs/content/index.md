@@ -60,7 +60,7 @@ Private rules stay on your computer. There are [builds for Linux and Apple silic
 gh release download -R HardMax71/vowfox -p vow-linux-x86_64.tar.gz &&
 gh release verify-asset -R HardMax71/vowfox vow-linux-x86_64.tar.gz &&
 tar xzf vow-linux-x86_64.tar.gz &&
-cd vow-linux-x86_64 && ./vow check examples/handoff.vow
+cd vow-linux-x86_64 && ./vow check examples/handoff.fox
 ```
 
 </section>

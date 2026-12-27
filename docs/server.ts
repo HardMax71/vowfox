@@ -21,7 +21,7 @@ const reply = (status: number, output: string) =>
 
 const submission = z.object({
   action: z.enum(["check", "preview"], { error: "Choose check or preview." }),
-  name: z.string().regex(/^[a-zA-Z][a-zA-Z0-9_-]{0,62}\.vow$/, "Use a simple .vow filename.").default("example.vow"),
+  name: z.string().regex(/^[a-zA-Z][a-zA-Z0-9_-]{0,62}\.fox$/, "Use a simple .fox filename.").default("example.fox"),
   source: z.string().refine(s => s.trim() && s.isWellFormed(), "Enter a Fox process first."),
 })
 
@@ -106,7 +106,7 @@ export function playground(slots = 2) {
     root: site,
     onFound(file, c) {
       if (file.endsWith(".md")) c.header("Content-Type", "text/markdown; charset=utf-8")
-      if (/\.(vow|lean|g4|jsonl)$/.test(file)) c.header("Content-Type", "text/plain; charset=utf-8")
+      if (/\.(fox|lean|g4|jsonl)$/.test(file)) c.header("Content-Type", "text/plain; charset=utf-8")
       c.header("X-Content-Type-Options", "nosniff")
     },
   }))
