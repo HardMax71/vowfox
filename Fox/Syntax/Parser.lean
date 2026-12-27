@@ -53,7 +53,7 @@ def lexLine (literals : List String) (line : Nat) (s : String) : Except String (
     let mut value := ""
     let mut kind := ""
     if c.isAlpha then
-      value := String.ofList (cs.takeWhile (·.isAlphanum))
+      value := String.ofList (cs.takeWhile fun t => t.isAlphanum || (c.isLower && t == '_'))
       if !literals.contains value then kind := if c.isUpper then "NAME" else "ID"
     else if c.isDigit then
       let digits := if c == '0' then ['0'] else cs.takeWhile (·.isDigit)

@@ -37,6 +37,11 @@ private def syntaxTests : IO Unit := do
       let tree ← IO.ofExcept (Parser.parse src)
       expect (Parser.accepts (src.splitOn "\n") tree) s!"invalid derivation for {file}"
       sources := sources + 1
+  let mixed ← IO.FS.readFile "tests/codegen/names.vow"
+  let names ← IO.ofExcept (Parser.parse mixed)
+  expect (Parser.accepts (mixed.splitOn "\n") names) "snake case derivation"
+  expect (!Parser.accepts ((mixed.replace "order_id" "orderId").splitOn "\n") names) "altered identifier"
+  expect ((Parser.parse (mixed.replace "order_id" "_id")).toOption.isNone) "invalid leading underscore"
   let src := "module M key K source S = E process P by K { state A start S.E -> A otherwise reject R } "
   let tree ← IO.ofExcept (Parser.parse src)
   let lib := "library L key K"

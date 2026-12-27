@@ -185,6 +185,28 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
+  codegen:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [python, rust, scala, roundtrip]
+    steps:
+      - *checkout
+      - *install-lean
+      - *toolchain
+      - *download-linux
+      - *unpack-linux
+      - *uv
+      - if: matrix.suite == 'roundtrip'
+        run: bash tests/codegen/roundtrip.sh
+      - if: matrix.suite != 'roundtrip'
+        env:
+          TARGET: ${{ matrix.suite }}
+        run: bash tests/codegen/check.sh "$TARGET"
+
   release-policy:
     runs-on: ubuntu-24.04
     steps:
@@ -198,7 +220,7 @@ jobs:
       - run: node --test --test-isolation=none tests/release/publish.test.cts
 
   compiler:
-    needs: [build, native, proofs, checks, release-policy]
+    needs: [build, native, proofs, checks, codegen, release-policy]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15

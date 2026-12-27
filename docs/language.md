@@ -41,7 +41,7 @@ The application supplies the routing key separately. If a reply also carries an 
 
 ## File and naming rules
 
-Use one UTF-8 file per module, library or flow. Write `//` for a comment through the end of the line. Names are case-sensitive. Use ASCII letters followed by letters or digits. Start module segments, types, states, ports, message names, refusal reasons and property names with a capital letter. Start fields and local bindings with a lower-case letter. The [grammar](../spec/Fox.g4) lists the reserved words.
+Use one UTF-8 file per module, library or flow. Write `//` for a comment through the end of the line. Names are case-sensitive. Use ASCII letters followed by letters or digits. Start module segments, types, states, ports, message names, refusal reasons and property names with a capital letter. Start fields and local bindings with a lower-case letter. They may also contain underscores. For example, `orderId` and `order_id` are distinct fields. The [grammar](../spec/Fox.g4) lists the reserved words.
 
 Keep names unique within each group of types, ports, states and properties. Contracts, invariants, examples, covers, histories, exchanges, progress claims, commitments and compensation names share the property names. Several handlers can refuse for the same reason.
 

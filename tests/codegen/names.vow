@@ -1,0 +1,31 @@
+module Names
+key Job
+type Count = Int[1..3]
+source Desk = Open(orderId: Count, order_id: Count) | Confirm
+sink Log = Saved(orderId: Count, order_id: Count)
+
+process Save by Job {
+  state Pending(orderId: Count, order_id: Count) | Done
+  start Desk.Open(orderId, order_id) -> Pending(orderId, order_id)
+  in Pending(orderId, order_id) {
+    on Desk.Confirm {
+      when orderId < order_id -> Done emit Log.Saved(orderId, order_id)
+      else -> reject WrongOrder
+    }
+  }
+  otherwise reject Closed
+}
+
+contracts complete otherwise reject Closed
+contract Open {
+  in fresh on Desk.Open
+  must commit Pending(orderId = event.orderId, order_id = event.order_id) requests exactly []
+}
+contract SaveBoth {
+  in Pending on Desk.Confirm when state.orderId < state.order_id
+  must commit Done requests exactly [Log.Saved(orderId = state.orderId, order_id = state.order_id)]
+}
+contract WrongOrder {
+  in Pending on Desk.Confirm when state.orderId >= state.order_id
+  must reject WrongOrder
+}
