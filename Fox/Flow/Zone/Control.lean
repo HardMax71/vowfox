@@ -145,7 +145,8 @@ def valid (m : Model) (cs : Array Control) (count := 1) (plan : Plan := none) :=
 
 theorem valid_parts {m cs n plan} (h : valid m cs n plan) :
     dense m ∧ known cs (flat (initial m n)) ∧ ∀ j (hj : j < cs.size), validRow m cs plan cs[j] := by
-  simpa only [valid,audit,Bool.and_eq_true,Array.all_eq_true,and_assoc] using h
+  simp only [valid,audit,Bool.and_eq_true,Array.all_eq_true,and_assoc] at h
+  exact h
 
 private def decisionLimit := 100000
 

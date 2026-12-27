@@ -139,7 +139,6 @@ theorem total (h : valid m cs n (some pins)) (safe : (system m cs n).safe = some
   intro bad
   change s.excludes s.errors = some true at safe
   unfold System.excludes at safe
-  dsimp only at safe
   split at safe
   · rename_i empty
     obtain ⟨q,a⟩ := represented h hp

@@ -234,7 +234,7 @@ theorem child_step {m : Program} {ρ : Assignment} {p q : Path}
       apply (Core.compilation_preserves_semantics ..).mp
       exact ⟨Rule.denote env b,List.mem_map.mpr ⟨b,hb,rfl⟩,ok.2.2,by simp [Rule.denote,eq,evaluateAnswer]⟩
     have step := Step.commit hr (show r.state = (p.read ρ).state.tag from beq_iff_eq.mp tag) ok.2.1 answer
-    exact ⟨ok.1,by simpa [Path.read,List.map_map,Function.comp_def,record_correct,env] using step⟩
+    exact ⟨ok.1,by simpa [Path.read,List.map_map,Function.comp_def,record_correct,env,show (p.state.evaluate ρ).tag = p.state.tag from rfl] using step⟩
 
 theorem step_child {m : Program} {ρ : Assignment} {p : Path} {l : Log}
     (ok : p.condition.Holds ρ) (step : Step m ρ (p.read ρ) l) :

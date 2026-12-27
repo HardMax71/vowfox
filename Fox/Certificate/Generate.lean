@@ -388,7 +388,7 @@ def generate (snapshot : Snapshot) (m : Program) (findings : Array Finding)
     (application : Option (String × String) := none) (probes : Array Finding := #[]) : String :=
   let input := String.intercalate " " ((snapshot.source :: snapshot.libraries).map reprStr)
   let tactic := if findings.any (fun f => conditional f.query.formula) then
-    "(first | grind (splits := 64) | omega)" else "omega"
+    "(first | grind (branches := 65536) | omega)" else "omega"
   let bits := String.ofList (findings.toList.map fun f => if f.sat then '1' else '0')
   -- Diagnostic answers can affect the coverage gate. Prove each distinct
   -- formula separately, keeping them out of the source obligation sequence.
@@ -399,7 +399,7 @@ def generate (snapshot : Snapshot) (m : Program) (findings : Array Finding)
       if seen.contains (f.query.formula,f.sat) then continue
       seen := seen.insert (f.query.formula,f.sat)
       let q := { f.query with witness := f.sat }
-      let method := if conditional q.formula then "(first | grind (splits := 64) | omega)" else "omega"
+      let method := if conditional q.formula then "(first | grind (branches := 65536) | omega)" else "omega"
       out := out ++ obligation method (findings.size + seen.size - 1) {f with query := q}
     return out
   tape (findings ++ probes) ++

@@ -108,7 +108,9 @@ theorem next_ok {m l t a} (state : Framed m l.state) (mv : Moves m l t a)
   · intro suffix
     exact (suffix_independent cv suffix env env).trans valid
   · intro suffix
-    simpa only [List.append_nil] using suffix_independent cr suffix [] env
+    have h := suffix_independent cr suffix [] env
+    rw [List.append_nil] at h
+    exact h
 
 -- An edit may change any values preserving the state invariant. Undo
 -- may also restore the source tag of a reversible transition. Neither

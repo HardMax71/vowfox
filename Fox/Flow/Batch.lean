@@ -329,6 +329,7 @@ theorem closedPort_delay (m : Model) (c : Case) (dt : Nat) (ep : Endpoint) :
     obtain ⟨name,slot⟩ := p
     simp only [advance,List.map_cons,closedPort] at ih ⊢
     rw [tick]
+    dsimp only
     split <;> simp only [List.lookup_cons] <;> split <;> first | rfl | exact ih
 
 -- Raw lags are obtained from sampled lags by adding the same constant

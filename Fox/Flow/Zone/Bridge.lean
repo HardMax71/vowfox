@@ -90,7 +90,8 @@ theorem row_parts {r : Control} (h : validRow m cs plan r) :
     (∀ i < r.slots.size, eligible m r.slots i) ∧
     (∀ t ∈ moves m r.slots, known cs (canonical plan t.target)) ∧
     r.edges = ((moves m r.slots).map (edge cs plan)).eraseDups := by
-  simpa only [validRow,checkRow,Bool.and_eq_true,decide_eq_true_eq,List.all_eq_true,List.mem_range,and_assoc] using h
+  simp only [validRow,checkRow,Bool.and_eq_true,decide_eq_true_eq,List.all_eq_true,List.mem_range,and_assoc] at h
+  exact h
 
 theorem enabled (h : valid m cs n plan) (hc : known cs (flat p)) (hi : i < p.size)
     (allow : Allowed m p[i]! d e) (notRefused : decision m (flat p) i e ≠ .ok none)
@@ -303,8 +304,10 @@ theorem pred_at (h : valid m cs n plan) (hc : known cs (flat p)) (x : Sets) :
 theorem pred_exact (h : valid m cs n) (hp : Host.Reachable m n p) (x : Sets) :
     (system m cs n).Mem (predecessors m.roles.length cs (system m cs n).full x) p ↔
       ∃ q, Host.Step m p q ∧ (system m cs n).Mem x q := by
-  simpa only [aligned,show ∀ z, orderFor none z = #[] from fun _ => rfl,source_empty,Function.comp_id,
-    show ∀ z, canonical none z = z from fun _ => rfl] using pred_at h (reached h hp) x
+  have step := pred_at h (reached h hp) x
+  simp only [aligned,show ∀ z, orderFor none z = #[] from fun _ => rfl,source_empty,Function.comp_id,
+    show ∀ z, canonical none z = z from fun _ => rfl] at step
+  exact step
 
 theorem stuck_exact (h : valid m cs n) (hp : Host.Reachable m n p) :
     (system m cs n).Mem (system m cs n).stuck p ↔ Host.Stuck m p := by
@@ -352,10 +355,9 @@ theorem atom_at (h : valid m cs n plan) (hc : known cs (flat p))
     simp only [Host.Atom,reads,Bool.true_and,beq_self_eq_true,↓reduceIte]
     cases eq : (p : Population).all m.finished <;> simp [st]
   | finished idx =>
-    cases idx <;> simp only [Host.Atom,reads] <;> split <;> simp_all
+    split <;> cases idx <;> simp_all [Host.Atom,reads]
   | state k role tag =>
-    simp only [Host.Atom,reads]
-    split <;> simp_all
+    split <;> simp_all [Host.Atom,reads]
 
 theorem atom_exact (h : valid m cs n) (hp : Host.Reachable m n p) (a : Observation) :
     (system m cs n).Mem ((system m cs n).solver.atom a) p ↔ Host.Atom m p a :=
