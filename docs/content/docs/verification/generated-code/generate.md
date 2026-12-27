@@ -65,18 +65,29 @@ Try changing the payment comparison in a copy of the library. `extract` prints t
 
 The returns team owns the refund policy. Your service owns the database, payment client and scheduler. Keep those adapters outside the generated directory. A normal application build compiles the reviewed files without calling Vowfox. Run generation explicitly when the policy changes.
 
-The native targets need v0.0.7 or later. Run the commands from the [release directory](../checks/index.md#install-vowfox). Choose `python`, `scala`, `rust` or `all`. Each native target writes a core and a test file alongside the Lean library and proof. The default target is `lean`.
+Run the commands from the [release directory](../checks/index.md#install-vowfox). Choose `python`, `scala`, `rust` or `all`. The default target is `lean`.
 
 ```sh
 ./vow generate --target all --out target/returns examples/refund.vow
 ./vow verify examples/refund.vow target/returns/App_Shop_Returns.py
 ```
 
+Types, rules and tests go into separate files. Your code imports the core, and the core exports the types.
+
+| | Python | Scala | Rust |
+| --- | --- | --- | --- |
+| Core | `App_Shop_Returns.py` | `App_Shop_Returns.scala` | `App_Shop_Returns.rs` |
+| Types | `types_App_Shop_Returns.py` | `types_App_Shop_Returns.scala` | `types_App_Shop_Returns.rs` |
+| Rules and `post` | `rules_App_Shop_Returns.py` | in the core | in the core |
+| Tests | `test_App_Shop_Returns.py` | `Test_App_Shop_Returns.scala` | `test_App_Shop_Returns.rs` |
+
+Keep the files of one language in the same directory, next to the Lean library and proof. This layout needs v0.0.8 or later. v0.0.7 writes the types and rules into the core, and newer versions refuse those files. Generate them again in a fresh directory.
+
 Try the same claim in each language. Passing inspection at the limit saves the amount for review. Change the first `5000` to `4999` to see the payment request.
 
 ### Python 3.10+
 
-Put the caller next to the generated module or add the output directory to `PYTHONPATH`. Run the tests from the release directory with the standard library.
+Put the caller next to the generated modules or add the output directory to `PYTHONPATH`. The modules import each other by name, so moving them into a package breaks the imports. Run the tests from the release directory with the standard library.
 
 ```sh
 python3 -Werror -m unittest discover -s target/returns
@@ -92,10 +103,10 @@ print(case.state, case.outbox)
 
 ### Scala 3
 
-Compile the core with the caller. The test file has its own main method. With Scala CLI, run it directly.
+Compile the core and the types with the caller. The test file has its own main method. With Scala CLI, run it directly.
 
 ```sh
-scala run target/returns/App_Shop_Returns.scala target/returns/Test_App_Shop_Returns.scala --main-class Test_App_Shop_Returns --scalac-option -Werror
+scala run target/returns/App_Shop_Returns.scala target/returns/types_App_Shop_Returns.scala target/returns/Test_App_Shop_Returns.scala --main-class Test_App_Shop_Returns --scalac-option -Werror
 ```
 
 ```scala
@@ -111,7 +122,7 @@ import App_Shop_Returns.Event.*
 
 ### Rust
 
-Put both generated `.rs` files beside `main.rs`. Add `num-bigint = "0.4"` to Cargo's dependencies. Cargo includes the test module only in test builds.
+Put the three generated `.rs` files beside `main.rs`. The core loads the other two. Add `num-bigint = "0.4"` to Cargo's dependencies. Cargo includes the test module only in test builds.
 
 ```sh
 cargo clippy --all-targets -- -D warnings
@@ -142,13 +153,13 @@ The refund suite replays `RepeatedApproval`. A manager approves the return twice
 
 The [Lean interpreter](../../../../../Fox/Application/Interpret.lean) supplies the expected answers, states, requests, undo stack and next wake time. Each suite checks duplicate delivery, stale revisions and backwards time. Branch tests can start from an invariant-preserving snapshot selected using the saved proof. Such a test says nothing about whether a customer can reach that snapshot. A branch without a suitable sample gets no test.
 
-Run `verify` on the core to compare both files with regenerated output. Run the tests separately in the target language. Neither command needs the other two language toolchains.
+Run `verify` on the core to compare all files of that language with regenerated output. Run the tests separately in the target language. Neither command needs the other two language toolchains.
 
 ### Names and types
 
 The field names `orderId` and `order_id` stay distinct. Python and Scala expose them as written. Rust uses positional enum fields and prints the Fox names beside the types. A private Rust binding may use the field position to satisfy the compiler. Port names and message names join to form a constructor such as `DeskOpen`. The generator escapes reserved names and disambiguates collisions such as `AB.C` and `A.BC`.
 
-Python exposes frozen dataclasses and unions of the allowed states, events and requests. Passing a state to `post` as an event fails static checking. Passing an integer outside the Fox range fails when `post` checks the event.
+Python exposes frozen dataclasses and unions of the allowed states, events and requests. Passing a state to `post` as an event fails static checking. An amount of `True`, `49.5` or an integer outside the Fox range fails when `post` checks the event.
 
 CI treats warnings in generated code as errors. It runs strict mypy and Pyright, Ruff and Python with `-Werror`, Clippy with `-D warnings` and Scala 3 with `-Werror` and unused code checks. To check the generator from a checkout with Lean and Z3, run `lake build vow` and then `bash tests/codegen/check.sh rust`, `scala` or `python`. Rust uses Cargo and Clippy. Scala uses a JDK and Maven, or an existing compiler classpath in `SCALA3_CP`. Python uses uv. Omit the target to run all three suites.
 
@@ -168,8 +179,8 @@ Use `Undo` on a process that declares undo. A reversible commit saves its previo
 ./vow extract --original --out target/original target/returns/App_Shop_Returns.proof.lean
 ```
 
-The first command works with one generated file. It reads the normalized Fox text at the end and checks every byte by regeneration. Keep the comments and exclude generated files from formatters. The second command also compares the result with your source. The third rebuilds and checks the certificate before restoring the original UTF-8 files, including comments and imported libraries. The filenames come from module names. Omit `--out` for the main file on stdout. Treat certificates as copies of the input data.
+The first command reads the normalized Fox text at the end of the core. It generates the core, types and rules again and compares every byte, so all of them have to be there. Keep the comments and exclude generated files from formatters. The second command also compares the result with your source. The third rebuilds and checks the certificate before restoring the original UTF-8 files, including comments and imported libraries. The filenames come from module names. Omit `--out` for the main file on stdout. Treat certificates as copies of the input data.
 
-Commit the spec, generated files and proof together. Pin the generator version. In CI, run `verify` on each shipped native core. Keep the matching test file next to it. Passing the proof alone checks only the Lean pair. Repeating native generation leaves identical files untouched and refuses to overwrite different bytes. Use a fresh directory for a replacement. Review the [decision diff](../checks/commands.md#compare-two-policies), replay old cases and build the callers. Check [open cases](migrate.md) before switching versions. Keep old cases on the previous core if the upgrade requires a migration you have yet to validate.
+Commit the spec, generated files and proof together. Pin the generator version. In CI, run `verify` on each shipped native core. Keep the other generated files next to it. Passing the proof alone checks only the Lean pair. Repeating native generation leaves identical files untouched and refuses to overwrite different bytes. Use a fresh directory for a replacement. Review the [decision diff](../checks/commands.md#compare-two-policies), replay old cases and build the callers. Check [open cases](migrate.md) before switching versions. Keep old cases on the previous core if the upgrade requires a migration you have yet to validate.
 
 [What recovery and verification establish](../../semantics/code.md#what-a-frozen-file-can-tell-you)

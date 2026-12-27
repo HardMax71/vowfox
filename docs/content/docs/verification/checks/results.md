@@ -109,7 +109,7 @@ Add `--json` to get one object per input on standard output, including failed ch
 
 For the broken limit rule, a contract diagnostic identifies the rule and contract lines, the input, the expected answer and the actual answer. Positions start at 1. Numeric counterexamples use the model's storage units, including scaled integers for decimals and numeric identifiers for keys. For a flow assertion, inspect `cases` and `trace`.
 
-For a native target, `status` is `generated` or `verified` on complete coverage. `artifacts` lists each native core and its test file. `leanCertified` refers to the Lean companion, `nativeCheck` is `regeneration` and `certified` is false. See [the scope of recovery](../../semantics/code.md#what-a-frozen-file-can-tell-you).
+For a native target, `status` is `generated` or `verified` on complete coverage. `artifacts` lists the generated native files, each core first. `leanCertified` refers to the Lean companion, `nativeCheck` is `regeneration` and `certified` is false. See [the scope of recovery](../../semantics/code.md#what-a-frozen-file-can-tell-you).
 
 A successful draft check can still say `partial`. For a fully covered Lean proof require both `status` equal to `proved` and `certified` equal to `true`. For [policy comparisons](commands.md#compare-two-policies), distinguish `changed` from `failed`. Both exit with 1.
 
