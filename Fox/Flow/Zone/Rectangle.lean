@@ -76,6 +76,7 @@ theorem prune_iff (k : Nat) (xs : Family n) : Mem s (prune k xs) p ↔ Mem s xs 
   | nil => rfl
   | cons x xs ih =>
     rw [prune,mem_cons,← ih]
+    dsimp only
     split
     · rename_i h
       obtain ⟨y,mem,sub⟩ := List.any_eq_true.mp h

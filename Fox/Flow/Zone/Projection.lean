@@ -84,7 +84,7 @@ theorem batch_rule
         rw [capacity m p i (Host.advance m p[i]! d) b]
         unfold applyBatch
         cases allowed m (p.set! i (stamp m (Host.advance m p[i]! d) b.population[0]! b.reset)) <;>
-          cases e.2.tag == "after" <;> cases htime : onTime m (Host.advance m p[i]! d) b.watch <;> simp [pure,Except.pure,htime]
+          cases e.2.tag == "after" <;> cases htime : onTime m (Host.advance m p[i]! d) b.watch <;> simp [pure,Except.pure,throw,throwThe,MonadExceptOf.throw,htime]
 
 theorem access (ok : Host.Permitted m p ⟨i,c,e⟩) : i < p.size ∧ Access m p i := by
   cases h : Host.lock m p with

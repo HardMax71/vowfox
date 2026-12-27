@@ -189,13 +189,13 @@ theorem Logic.until_correct (h : Logic s m n rep) {p q out : α} {fuel : Nat}
     intro a X ha base safe result
     have more := h.meet hp (h.step b ha)
     rw [iterate] at result
+    dsimp only at result
     split at result
     · rename_i sub
       cases result
       apply h.congr ha
       intro v hv
       exact ⟨safe v hv, least base (fun u hu hP hn => h.subset more ha sub u hu ⟨hP,hn⟩) hv⟩
-    dsimp only at result
     split at result
     · apply ih _ _ (h.join ha more) _ _ result
       · exact fun v hv hq => .inl (base v hv hq)

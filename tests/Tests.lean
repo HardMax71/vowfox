@@ -1,4 +1,4 @@
-import Std.Internal.Async.Basic
+import Std.Async.Basic
 import Fox.Flow.Review
 import Fox.Timed
 import ReviewTests
@@ -809,7 +809,7 @@ private def runSuite (name : String) (test : IO Unit) : IO Unit := do
   catch err => throw <| IO.userError s!"{name} failed: {err}"
   IO.println s!"{name} passed in {(← IO.monoMsNow) - start}ms"
 
-open Std.Internal.IO.Async in
+open Std.Async in
 def main (args : List String) : IO Unit := do
   match args with
   | ["--list"] => IO.println (Lean.toJson (suites.map Prod.fst)).compress

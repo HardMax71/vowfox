@@ -88,6 +88,7 @@ theorem System.closed {s : System} (ok : s.Adequate) {x y : Sets} {fuel : Nat}
   | zero => contradiction
   | succ k ih =>
     rw [Solver.iterate] at eq
+    dsimp only at eq
     split at eq
     · rename_i sub
       cases eq
@@ -96,7 +97,6 @@ theorem System.closed {s : System} (ok : s.Adequate) {x y : Sets} {fuel : Nat}
       apply ok.sound.subset _ _ sub p hp
       exact (ok.sound.meet p hp _ _).mpr ⟨ok.domain p hp,
         (ok.sound.step p hp false y).mpr ⟨q,.inl step,mem⟩⟩
-    dsimp only at eq
     split at eq
     · obtain ⟨base,step⟩ := ih eq
       exact ⟨fun p hp hx => base p hp ((ok.sound.join p hp _ _).mpr (.inl hx)),step⟩
@@ -105,7 +105,6 @@ theorem System.closed {s : System} (ok : s.Adequate) {x y : Sets} {fuel : Nat}
 theorem System.no_error {s : System} (ok : s.Adequate) (safe : s.safe = some true)
     (hp : Host.Reachable s.model s.count p) : ¬s.Mem s.errors p := by
   unfold System.safe System.excludes at safe
-  dsimp only at safe
   split at safe
   · rename_i empty
     exact System.empty_of_all empty p
