@@ -1,5 +1,5 @@
 name = "vowfox"
-version = "0.0.6"
+version = "0.0.7"
 defaultTargets = ["vow"]
 testDriver = "tests"
 

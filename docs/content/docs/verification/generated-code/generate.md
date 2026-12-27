@@ -65,18 +65,18 @@ Try changing the payment comparison in a copy of the library. `extract` prints t
 
 The returns team owns the refund policy. Your service owns the database, payment client and scheduler. Keep those adapters outside the generated directory. A normal application build compiles the reviewed files without calling Vowfox. Run generation explicitly when the policy changes.
 
-The native targets are available in the source checkout after v0.0.6. Use `lake exe vow` from the checkout. Choose `python`, `scala`, `rust` or `all`. Each native target writes a core and a test file alongside the Lean library and proof. The default target is `lean`.
+The native targets need v0.0.7 or later. Run the commands from the [release directory](../checks/index.md#install-vowfox). Choose `python`, `scala`, `rust` or `all`. Each native target writes a core and a test file alongside the Lean library and proof. The default target is `lean`.
 
 ```sh
-lake exe vow generate --target all --out target/returns examples/refund.vow
-lake exe vow verify examples/refund.vow target/returns/App_Shop_Returns.py
+./vow generate --target all --out target/returns examples/refund.vow
+./vow verify examples/refund.vow target/returns/App_Shop_Returns.py
 ```
 
 Try the same claim in each language. Passing inspection at the limit saves the amount for review. Change the first `5000` to `4999` to see the payment request.
 
 ### Python 3.10+
 
-Put the caller next to the generated module or add the output directory to `PYTHONPATH`. Run the tests from the checkout with the standard library.
+Put the caller next to the generated module or add the output directory to `PYTHONPATH`. Run the tests from the release directory with the standard library.
 
 ```sh
 python3 -Werror -m unittest discover -s target/returns
@@ -163,9 +163,9 @@ Use `Undo` on a process that declares undo. A reversible commit saves its previo
 ### Recover and upgrade
 
 ```sh
-lake exe vow extract target/returns/App_Shop_Returns.rs > target/recovered.vow
-lake exe vow extract --against examples/refund.vow target/returns/App_Shop_Returns.scala
-lake exe vow extract --original --out target/original target/returns/App_Shop_Returns.proof.lean
+./vow extract target/returns/App_Shop_Returns.rs > target/recovered.vow
+./vow extract --against examples/refund.vow target/returns/App_Shop_Returns.scala
+./vow extract --original --out target/original target/returns/App_Shop_Returns.proof.lean
 ```
 
 The first command works with one generated file. It reads the normalized Fox text at the end and checks every byte by regeneration. Keep the comments and exclude generated files from formatters. The second command also compares the result with your source. The third rebuilds and checks the certificate before restoring the original UTF-8 files, including comments and imported libraries. The filenames come from module names. Omit `--out` for the main file on stdout. Treat certificates as copies of the input data.
