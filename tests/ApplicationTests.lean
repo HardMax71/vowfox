@@ -57,10 +57,10 @@ private def nativeTests : IO Unit := do
         rejects "differs" (Codegen.extract t (code.replace "RefundsPay" "RefundsDuplicate"))
         rejects "supplied Fox source" (Codegen.extract t code (some ⟨source.replace "SaveTerms" "NewName",[]⟩))
       if m.name == "Tiny" then
-        let pair : String := match t with
-          | .python => "LogAck(), LogAck()"
-          | .rust => "Request::LogAck, Request::LogAck"
-          | .scala => "Request.LogAck, Request.LogAck"
+        let pair : String := match t.name with
+          | "python" => "LogAck(), LogAck()"
+          | "rust" => "Request::LogAck, Request::LogAck"
+          | _ => "Request.LogAck, Request.LogAck"
         rejects "differs" (Codegen.extract t (code.replace pair "LogAck"))
   IO.FS.withTempDir fun dir => do
     let src := dir / "Demo.vow"

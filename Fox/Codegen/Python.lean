@@ -1,6 +1,17 @@
-import Fox.Codegen.Model
+import Fox.Codegen.Tests
 
 namespace Fox.Codegen.Python
+
+private def language : Syntax where
+  comment := "# "
+  and := "and"
+  or := "or"
+  not := "not "
+  truth b := if b then "True" else "False"
+  empty := "()"
+  literal i := if i.natAbs < 10^640 then toString i else
+    (if i < 0 then "-" else "") ++ "0x" ++ String.ofList (Nat.toDigits 16 i.natAbs)
+  choose c a b := s!"{a.grouped} if {c} else {b.grouped}"
 
 -- Escape Python keywords and protect the escape prefix against collisions.
 private def field (f : String) : String :=
@@ -34,10 +45,10 @@ private def valid (m : Program) (k : Kind) : String := Id.run do
     let checks := fs.map fun (f,ty) =>
       let v := "value." ++ field f
       let (l,h) := bounds m ty
-      if isKey m ty then s!"_key({v})" else s!"_number({v}, {literal .python l}, {literal .python h})"
+      if isKey m ty then s!"_key({v})" else s!"_number({v}, {language.literal l}, {language.literal h})"
     let values := fs.map fun (f,_) => ("state_" ++ f, Expr.var ("value." ++ field f))
     let inv := (m.inv tag).subst values
-    let checks := if k == .state && inv != .yes then checks ++ [expr .python inv] else checks
+    let checks := if k == .state && inv != .yes then checks ++ [(expr language inv).grouped] else checks
     if checks.isEmpty then
       empty := empty ++ [k.ctor m tag]
       continue
@@ -54,17 +65,17 @@ private def valid (m : Program) (k : Kind) : String := Id.run do
 private def answer (m : Program) (save : Bool) : Answer → String
   | .reject reason => s!"Reject(\"{reason}\")"
   | .commit s ws =>
-    let rs := comma (ws.map (record m .python .request))
+    let rs := comma (ws.map (record m language .request))
     let work := if ws.isEmpty then "" else ", (" ++ rs ++ (if ws.length == 1 then "," else "") ++ ")"
-    "Commit(" ++ record m .python .state s ++ work ++ (if save then ", reversible=True" else "") ++ ")"
+    "Commit(" ++ record m language .state s ++ work ++ (if save then ", reversible=True" else "") ++ ")"
 
 private def decision (m : Program) : String := Id.run do
   let mut rows := ["def _decide(state: State, event: Event) -> Answer:", "    match state, event:"]
-  for h in handlers .python m do
+  for h in handlers language m do
     if h.delay.isSome then continue
     rows := rows ++ [s!"        case {call h.state}, {call h.event}:"]
     for (test,a) in h.body.tests do
-      rows := rows ++ [s!"            if {guardExpr .python test}:", "                return " ++ answer m h.save a]
+      rows := rows ++ [s!"            if {(expr language test).text}:", "                return " ++ answer m h.save a]
     rows := rows ++ ["            return " ++ answer m h.save h.body.fallback]
   -- Python checkers cannot always prove exhaustiveness across two unions.
   return lines (rows ++ ["        case _:", "            return " ++ answer m false (otherwise m)])
@@ -73,9 +84,9 @@ private def expiry (m : Program) : String := Id.run do
   let mut rows := ["def _timer(state: State) -> tuple[int, Commit] | None:"]
   if !m.timers.isEmpty then
     rows := rows ++ ["    match state:"]
-    for h in handlers .python m do
+    for h in handlers language m do
       let some d := h.delay | continue
-      rows := rows ++ [s!"        case {call h.state}:", s!"            return {literal .python d}, {answer m false h.body.fallback}"]
+      rows := rows ++ [s!"        case {call h.state}:", s!"            return {language.literal d}, {answer m false h.body.fallback}"]
     return lines (rows ++ ["        case _:", "            return None"])
   return lines (rows ++ ["    return None"])
 
@@ -173,7 +184,7 @@ private def undo := r#"    if type(event) is Undo:
     elif event is not None:
 "#
 
-def render (m : Program) (notes : List String) : String :=
+private def render (m : Program) (notes : List String) : String :=
   let rt := runtime ++ (if reversible m then undo else "    if event is not None:\n") ++ finish m
   let fields := (m.states ++ m.events).flatMap Prod.snd
   let validators := (if fields.any (fun (_,ty) => !isKey m ty) then [number] else []) ++
@@ -183,7 +194,38 @@ def render (m : Program) (notes : List String) : String :=
     fs.any fun (_,ty) => (fieldType m fs ty).startsWith "_builtins."
   let imports := (if shadow then "import builtins as _builtins\n" else "") ++
     "from dataclasses import dataclass\nfrom typing import " ++ typing
-  String.intercalate "\n\n\n" <| [header .python m notes ++ "\n" ++ imports] ++
+  String.intercalate "\n\n\n" <| [header language m notes ++ "\n" ++ imports] ++
     kinds.map (data m) ++ [types] ++ validators ++ [valid m .state, valid m .event, decision m, expiry m, rt]
+
+private def delivery := r#"class ProcessTests(unittest.TestCase):
+    def test_delivery(self) -> None:
+        store, _ = app.post(app.Store(), "one", 0, 1, None)
+        self.assertEqual(store.revision, 1)
+        with self.assertRaisesRegex(ValueError, "Duplicate"):
+            app.post(store, "one", 0, 1, None)
+        with self.assertRaisesRegex(ValueError, "StaleRevision"):
+            app.post(store, "two", 0, 1, None)
+        with self.assertRaisesRegex(ValueError, "StaleTime"):
+            app.post(store, "two", 1, 0, None)"#
+
+def target : Target := { language with
+  name := "python"
+  ext := "py"
+  render
+  scope := fun _ => "app."
+  list := fun xs => "(" ++ comma xs ++ (if xs.length == 1 then "," else "") ++ ")"
+  some := id
+  reject := fun code => s!"app.Reject(\"{code}\")"
+  commit := fun state requests save =>
+    s!"app.Commit({state}, {requests}" ++ (if save then ", reversible=True)" else ")")
+  wakeAt := "wake_at"
+  step := fun _ params answers checks =>
+    [s!"store, answers = app.post(store, {params})", s!"self.assertEqual(answers, {answers})"] ++
+    checks.map fun (attr,v) => s!"self.assertEqual(store.{attr}, {v})"
+  test := fun i name initial body =>
+    lines [s!"def test_{i}_{Tests.snake name}(self) -> None:", s!"    store = app.Store({initial.getD ""})", indent 4 body]
+  file := fun library tests =>
+    ["import unittest", "", s!"import {library} as app", "", "", delivery, "",
+      indent 4 (String.intercalate "\n\n" tests), ""] }
 
 end Fox.Codegen.Python

@@ -1,6 +1,10 @@
-import Fox.Codegen.Model
+import Fox.Codegen.Tests
 
 namespace Fox.Codegen.Scala
+
+private def language : Syntax where
+  literal i := s!"BigInt(\"{i}\")"
+  choose c a b := s!"if ({c}) {a.grouped} else {b.grouped}"
 
 private def field (f : String) :=
   let conflicts := ["ordinal", "copy", "productArity", "productPrefix", "productIterator", "productElementNames",
@@ -27,14 +31,14 @@ private def data (m : Program) (k : Kind) : String := Id.run do
 private def valid (m : Program) (k : Kind) : String := Id.run do
   let mut rows := ["private def valid" ++ k.name ++ "(value: " ++ k.name ++ "): Boolean = value match {"]
   for (tag,fs) in variants m k do
-    let vs := args .scala k fs
+    let vs := args language k fs
     let pat := k.ctor m tag ++ if vs.isEmpty then "" else "(" ++ comma vs ++ ")"
     let checks := (vs.zip fs).map fun (v,_,ty) =>
       let (l,h) := bounds m ty
       if isKey m ty then s!"{v} != null && {v}.matches(\"[a-zA-Z0-9_@.-]+\")"
-      else s!"{v} != null && {literal .scala l} <= {v} && {v} <= {literal .scala h}"
+      else s!"{v} != null && {language.literal l} <= {v} && {v} <= {language.literal h}"
     let inv := m.inv tag
-    let checks := if k == .state && inv != .yes then checks ++ [expr .scala inv] else checks
+    let checks := if k == .state && inv != .yes then checks ++ [(expr language inv).grouped] else checks
     let test := if checks.isEmpty then "true" else String.intercalate " &&\n    " checks
     rows := rows ++ [s!"  case {pat} => {test}"]
   return lines (rows ++ ["}"])
@@ -42,17 +46,17 @@ private def valid (m : Program) (k : Kind) : String := Id.run do
 private def answer (m : Program) (save : Bool) : Answer → String
   | .reject reason => s!"Reject(\"{reason}\")"
   | .commit s ws =>
-    let rs := comma (ws.map fun w => "Request." ++ record m .scala .request w)
+    let rs := comma (ws.map fun w => "Request." ++ record m language .request w)
     let work := if ws.isEmpty then "" else ", List(" ++ rs ++ ")"
-    "Commit(" ++ record m .scala .state s ++ work ++ (if save then ", reversible = true" else "") ++ ")"
+    "Commit(" ++ record m language .state s ++ work ++ (if save then ", reversible = true" else "") ++ ")"
 
 private def decision (m : Program) : String := Id.run do
   let mut rows := ["private def decide(state: State, event: Event): Answer = (state, event) match {"]
-  for h in handlers .scala m do
+  for h in handlers language m do
     if h.delay.isSome then continue
     rows := rows ++ [s!"  case ({h.state}, {h.event}) =>"]
     let tests := h.body.tests.map fun (test,a) =>
-      s!"if ({guardExpr .scala test}) {answer m h.save a}"
+      s!"if ({(expr language test).text}) {answer m h.save a}"
     rows := rows ++ ["    " ++ String.intercalate "\n    else " (tests ++ [answer m h.save h.body.fallback])]
   if hasDefault m then
     rows := rows ++ ["  case _ => " ++ answer m false (otherwise m)]
@@ -62,9 +66,9 @@ private def expiry (m : Program) : String := Id.run do
   let sig := "private def timer(state: State): Option[(BigInt, Commit)] = "
   if m.timers.isEmpty then return sig ++ "None"
   let mut rows := [sig ++ "state match {"]
-  for h in handlers .scala m do
+  for h in handlers language m do
     let some d := h.delay | continue
-    rows := rows ++ [s!"  case {h.state} => Some(({literal .scala d}, {answer m false h.body.fallback}))"]
+    rows := rows ++ [s!"  case {h.state} => Some(({language.literal d}, {answer m false h.body.fallback}))"]
   return lines (rows ++ ["  case _ => None", "}"])
 
 private def types := r#"sealed trait Answer
@@ -127,10 +131,40 @@ private def finish := r#"    case e => applyAnswer(decide(next.state, e))
   Right((next, answers.result()))
 }"#
 
-def render (m : Program) (notes : List String) : String :=
+private def render (m : Program) (notes : List String) : String :=
   let rt := store ++ "\n" ++ (if reversible m then undo else "") ++ finish
   let parts := kinds.map (data m) ++ [types, valid m .state, valid m .event, decision m, expiry m, rt]
-  header .scala m notes ++ "\nobject " ++ Generate.moduleName m ++ " {\n" ++
+  header language m notes ++ "\nobject " ++ Generate.moduleName m ++ " {\n" ++
     indent 2 (String.intercalate "\n\n" parts) ++ "\n}\n"
+
+private def delivery := r#"  def main(args: Array[String]): Unit = {
+    val (store, _) = post(Store(), "one", 0, 1, None).toOption.get
+    assert(store.revision == 1)
+    assert(post(store, "one", 0, 1, None) == Left("Duplicate"))
+    assert(post(store, "two", 0, 1, None) == Left("StaleRevision"))
+    assert(post(store, "two", 1, 0, None) == Left("StaleTime"))"#
+
+def target : Target := { language with
+  name := "scala"
+  ext := "scala"
+  suite := "Test_"
+  render
+  number := fun x => if x.natAbs < 2^31 then toString x else language.literal x
+  scope := fun k => k.name ++ "."
+  list := fun xs => "List(" ++ comma xs ++ ")"
+  outbox := fun xs => "Vector(" ++ comma xs ++ ")"
+  stack := id
+  reject := fun code => s!"Reject(\"{code}\")"
+  commit := fun state requests save => s!"Commit({state}, {requests}, {save})"
+  wakeAt := "wakeAt"
+  step := fun i params answers checks =>
+    [s!"val (s{i+1}, a{i+1}) = post(s{i}, {params}).toOption.get", s!"assert(a{i+1} == {answers})"] ++
+    checks.map fun (attr,v) => s!"assert(s{i+1}.{attr} == {v})"
+  test := fun i name initial body =>
+    lines [s!"private def test{i}(): Unit = " ++ "{", "  // " ++ name, s!"  val s0 = Store({initial.getD ""})", indent 2 body, "}"]
+  file := fun library tests =>
+    let calls := lines (tests.zipIdx.map fun (_,i) => s!"    test{i}()")
+    ["object Test_" ++ library ++ " {", s!"  import {library}.*", "", delivery, calls, "  }", "",
+      indent 2 (String.intercalate "\n\n" tests), "}", ""] }
 
 end Fox.Codegen.Scala

@@ -8,6 +8,8 @@ import Fox.Codegen.Tests
 namespace Fox.Codegen
 open System
 
+def targets := [Python.target, Scala.target, Rust.target]
+
 def select (s : String) : Option (List Target) :=
   if s == "lean" then some [] else if s == "all" then some targets
   else (targets.find? (·.name == s)).map (fun t => [t])
@@ -31,13 +33,9 @@ private def render (t : Target) (m : Program) (normalized : String) : Check Stri
   unless normalized.toList.all (fun c => c == '\n' || (' ' ≤ c && c ≤ '~' && c != '\\')) do
     throw "unsupported character in native descriptor"
   let notes := (normalized.splitOn "\n").filter (·.startsWith "// fox ")
-  let code := match t with
-    | .python => Python.render m notes
-    | .scala => Scala.render m notes
-    | .rust => Rust.render m notes
-  let marker := if t == .python then "# " else "// "
-  let body := (normalized.splitOn "\n").dropLast.map (fun line => marker ++ "| " ++ line)
-  return code ++ "\n" ++ lines ([marker ++ "BEGIN FOX"] ++ body ++ [marker ++ "END FOX",""])
+  let code := t.render m notes
+  let body := (normalized.splitOn "\n").dropLast.map (fun line => t.comment ++ "| " ++ line)
+  return code ++ "\n" ++ lines ([t.comment ++ "BEGIN FOX"] ++ body ++ [t.comment ++ "END FOX",""])
 
 def extract (t : Target) (text : String) (against : Option Snapshot := none) : Check String := do
   let source ← descriptor text

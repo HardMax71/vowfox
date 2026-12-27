@@ -4,24 +4,25 @@ import Fox.Application.Generate
    refusal separate, so the output grows with handlers, not state × event. -/
 namespace Fox.Codegen
 
-inductive Target where
-  | python | scala | rust
-  deriving BEq, Repr, Inhabited
+/-- An expression and whether it needs parentheses inside another one. -/
+structure Text where
+  text : String
+  compound : Bool := false
 
-def targets := [Target.python, .scala, .rust]
+def Text.grouped (x : Text) := if x.compound then "(" ++ x.text ++ ")" else x.text
 
-def Target.name : Target → String
-  | .python => "python"
-  | .scala => "scala"
-  | .rust => "rust"
-
-def Target.ext : Target → String
-  | .python => "py"
-  | .scala => "scala"
-  | .rust => "rs"
-
-def Target.testName (t : Target) (m : Program) :=
-  (if t == .scala then "Test_" else "test_") ++ Generate.moduleName m ++ "." ++ t.ext
+/-- What the shared code needs to know about a language. -/
+structure Syntax where
+  comment : String := "// "
+  and : String := "&&"
+  or : String := "||"
+  not : String := "!"
+  truth : Bool → String := toString
+  empty : String := ""
+  literal : Int → String
+  read : String → String := id
+  binding : Nat → String → String := fun _ f => f
+  choose : String → Text → Text → String
 
 def comma := String.intercalate ", "
 def lines := String.intercalate "\n"
@@ -73,13 +74,11 @@ def Kind.ctor (k : Kind) (m : Program) (tag : String) : String := Id.run do
 /-- Rust exposes positional fields. Use their position for a private binding
     when the original spelling would violate rustc's naming rules. A Fox
     field cannot start with a digit, so no user field can capture it. -/
-def args (t : Target) (k : Kind) (fs : Fields) : List String :=
-  fs.zipIdx.map fun ((f,_),i) =>
-    let localName := if t == .rust && (f.any Char.isUpper || f.contains "__") then toString i else f
-    k.side ++ "_" ++ localName
+def args (l : Syntax) (k : Kind) (fs : Fields) : List String :=
+  fs.zipIdx.map fun ((f,_),i) => k.side ++ "_" ++ l.binding i f
 
-def bindings (t : Target) (k : Kind) (fs : Fields) : Values :=
-  (fs.zip (args t k fs)).map fun ((f,_),v) => (k.side ++ "_" ++ f, Expr.var v)
+def bindings (l : Syntax) (k : Kind) (fs : Fields) : Values :=
+  (fs.zip (args l k fs)).map fun ((f,_),v) => (k.side ++ "_" ++ f, Expr.var v)
 
 def checkSupported (m : Program) : Check Unit := do
   if m.annotations.any (·.kind == "journal") then
@@ -199,12 +198,12 @@ private def bindCases (vs : Values) (body : Cases) : Cases :=
     | .commit s ws => .commit (bindRecord s) (ws.map bindRecord)
   ⟨body.tests.map (fun (t,a) => (t.subst vs, bind a)), bind body.fallback⟩
 
-def handlers (t : Target) (m : Program) : List Handler :=
+def handlers (l : Syntax) (m : Program) : List Handler :=
   (m.routes.filter (·.explicit)).map fun r =>
     let body := lower r.handler
     let used := refs body.fallback ++ body.tests.flatMap (fun (test,a) => test.names ++ refs a)
-    let state := bindings t .state (m.states.lookup r.state).get!
-    let event := bindings t .event ((m.events.lookup r.event).getD [])
+    let state := bindings l .state (m.states.lookup r.state).get!
+    let event := bindings l .event ((m.events.lookup r.event).getD [])
     let e := if r.event == "after" then "" else pattern m .event r.event event used
     ⟨pattern m .state r.state state used, e, bindCases (state ++ event) body,
       r.reversible, if e.isEmpty then m.timers.lookup r.state else none⟩
@@ -224,63 +223,35 @@ def bounds (m : Program) (ty : String) : Nat × Nat :=
   | some .instant => (0, 2^63-1)
   | _ => (1,0)
 
-def literal (t : Target) (i : Int) : String :=
-  match t with
-  | .python => if i.natAbs < 10^640 then toString i else
-      (if i < 0 then "-" else "") ++ "0x" ++ String.ofList (Nat.toDigits 16 i.natAbs)
-  | .scala => "BigInt(\"" ++ toString i ++ "\")"
-  | .rust => if i.natAbs < 2^63 then s!"BigInt::from({i}i64)"
-      else s!"\"{i}\".parse::<BigInt>().unwrap()"
+private def binary (l : Syntax) (op : String) (x y : Expr) (a b : Text) : Text :=
+  let sign := match op with | "and" => l.and | "or" => l.or | _ => op
+  match x, y with
+  | .var u, .var v =>
+    if ["==","!=","<",">","<=",">="].contains op then ⟨s!"{u} {op} {v}",true⟩
+    else ⟨s!"{a.text} {sign} {b.text}",true⟩
+  | _, _ => ⟨s!"{a.grouped} {sign} {b.grouped}",true⟩
 
-private def operator (t : Target) : String → String
-  | "and" => if t == .python then "and" else "&&"
-  | "or" => if t == .python then "or" else "||"
-  | op => op
-
-private def variableName (t : Target) (v : String) :=
-  if t == .rust then v ++ ".clone()" else v
-
-private def binary (t : Target) (op : String) (x y : Expr) (a b : String) : String :=
-  let (l,r) := match t, x, y with
-    | .rust, .var u, .var v =>
-      if ["==","!=","<",">","<=",">="].contains op then (u,v) else (a,b)
-    | _, _, _ => (a,b)
-  "(" ++ l ++ " " ++ operator t op ++ " " ++ r ++ ")"
-
-private def ungroup (text : String) : String :=
-  if text.startsWith "(" then (text.drop 1 |>.dropEnd 1).toString else text
-
-def expr (t : Target) : Expr → String
-  | .num i => literal t i
-  | .var v => variableName t v
-  | .truth b => if t == .python then (if b then "True" else "False") else toString b
+def expr (l : Syntax) : Expr → Text
+  | .num i => {text := l.literal i}
+  | .var v => {text := l.read v}
+  | .truth b => {text := l.truth b}
   | .op "not" (.op op x y) _ =>
     let inverse := [("==","!="), ("!=","=="), ("<",">="), (">","<="), ("<=",">"), (">=","<")]
     match inverse.lookup op with
-    | some relation => binary t relation x y (expr t x) (expr t y)
-    | none => (if t == .python then "not " else "!") ++ expr t (.op op x y)
-  | .op "not" x _ => (if t == .python then "not " else "!") ++ "(" ++ expr t x ++ ")"
-  | .op op x y => binary t op x y (expr t x) (expr t y)
-  | .choose p x y =>
-    let a := expr t x
-    let b := expr t y
-    let c := ungroup (expr t p)
-    match t with
-    | .python => s!"({a} if {c} else {b})"
-    | .scala => s!"(if ({c}) {a} else {b})"
-    | .rust => "(if " ++ c ++ " { " ++ ungroup a ++ " } else { " ++ ungroup b ++ " })"
+    | some relation => binary l relation x y (expr l x) (expr l y)
+    | none => {text := l.not ++ (expr l (.op op x y)).grouped}
+  | .op "not" x _ => {text := l.not ++ "(" ++ (expr l x).grouped ++ ")"}
+  | .op op x y => binary l op x y (expr l x) (expr l y)
+  | .choose p x y => ⟨l.choose (expr l p).text (expr l x) (expr l y),true⟩
 
-def guardExpr (t : Target) (e : Expr) := ungroup (expr t e)
+def record (m : Program) (l : Syntax) (k : Kind) (r : Record) : String :=
+  k.ctor m r.tag ++ if r.fields.isEmpty then l.empty else
+    "(" ++ comma (r.fields.map (fun (_,x) => (expr l x).text)) ++ ")"
 
-def record (m : Program) (t : Target) (k : Kind) (r : Record) : String :=
-  k.ctor m r.tag ++ if r.fields.isEmpty && t != .python then "" else
-    "(" ++ comma (r.fields.map (fun (_,x) => guardExpr t x)) ++ ")"
-
-def header (t : Target) (m : Program) (notes : List String) : String :=
-  let marker := if t == .python then "# " else "// "
+def header (l : Syntax) (m : Program) (notes : List String) : String :=
   let intro := ["Generated by vow from " ++ m.name ++ ". DO NOT EDIT. Regenerate from Fox.",
     "Use integer minor units for decimals and zero-based indices for choices."]
-  lines <| (intro ++ notes.map (fun s => (s.drop 7).toString)).map (marker ++ ·)
+  lines <| (intro ++ notes.map (fun s => (s.drop 7).toString)).map (l.comment ++ ·)
 
 def call (pat : String) := if pat.endsWith ")" then pat else pat ++ "()"
 
