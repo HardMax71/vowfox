@@ -1,3 +1,4 @@
+import Std.Internal.Async.Basic
 import Fox.Flow.Review
 import Fox.Timed
 import ReviewTests
@@ -762,32 +763,49 @@ private def flowTests : IO Unit := do
   discard <| Flow.analyze "examples" timeout
   IO.println "Flows, alias isolation, capacity, offers, expiry and temporal assertions OK"
 
-def main : IO Unit := do
-  syntaxTests
-  fieldTests
-  numericFlowTests
-  clockZoneTests
-  extensionProofTests
-  reviewTests
-  applicationTests
-  temporalTests
-  historyTests
-  historyExtensionTests
-  mutations
-  certificateTests
-  extensions
-  flowTests
-  flowHistoryTests
-  batchTests
-  mistranslation
-  let mut count := 0
-  let mut traces := 0
-  for name in ["heartbeat","polling","budget","credit","delivery","manufacturing","printing","refund","support","retry",
-      "replay/fulfillment"] do
-    let r ← analyze (← read name)
-    count := count + r.findings.size
-    traces := traces + r.examples + r.histories
-    IO.FS.withTempDir fun dir => r.write dir true
-    if name == "refund" then disagree r
-    IO.println s!"Lean checked {r.program.name} ({r.findings.size} formulas)"
-  IO.println s!"{count} standalone formulas, {traces} traces plus both flow proofs OK"
+private def exampleTest (name : String) : IO Unit := do
+  let r ← analyze (← read name)
+  IO.FS.withTempDir fun dir => r.write dir true
+  if name == "refund" then disagree r
+  IO.println s!"Lean checked {r.program.name} ({r.findings.size} formulas, {r.examples + r.histories} traces)"
+
+-- Each group has independent fixtures. CI reads this list so a new group
+-- automatically runs both locally and on its own runner.
+private def suites : List (String × IO Unit) := [
+  ("numeric", numericFlowTests),
+  ("histories", do historyTests; historyExtensionTests),
+  ("fields", do fieldTests; applicationTests; extensionProofTests),
+  ("timers", do clockZoneTests; batchTests; temporalTests),
+  ("flows", do flowTests; flowHistoryTests),
+  ("evidence", do
+    syntaxTests
+    reviewTests
+    mutations
+    certificateTests
+    extensions
+    mistranslation
+    exampleTest "refund"
+    exampleTest "credit"),
+  ("processes", ["heartbeat", "polling", "budget", "delivery", "manufacturing"].forM exampleTest),
+  ("replay", ["printing", "support", "retry", "replay/fulfillment"].forM exampleTest)
+]
+
+private def runSuite (name : String) (test : IO Unit) : IO Unit := do
+  let start ← IO.monoMsNow
+  IO.println s!"Running {name}"
+  (← IO.getStdout).flush
+  try test
+  catch err => throw <| IO.userError s!"{name} failed: {err}"
+  IO.println s!"{name} passed in {(← IO.monoMsNow) - start}ms"
+
+open Std.Internal.IO.Async in
+def main (args : List String) : IO Unit := do
+  match args with
+  | ["--list"] => IO.println (Lean.toJson (suites.map Prod.fst)).compress
+  | [name] =>
+    let some test := suites.lookup name | throw <| IO.userError s!"unknown test suite {name}"
+    runSuite name test
+  | [] =>
+    let jobs : Array (Async Unit) := suites.toArray.map fun (name, test) => liftM (runSuite name test)
+    discard <| (Async.concurrentlyAll jobs).block
+  | _ => throw <| IO.userError "usage: lake test [-- SUITE | -- --list]"

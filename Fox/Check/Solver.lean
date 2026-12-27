@@ -50,7 +50,9 @@ def runtimeTool (name : String) : IO IO.Process.SpawnArgs := do
 private def z3 (text : String) : IO (List String) := do
   let child ← IO.Process.spawn { (← runtimeTool "z3") with args := #["-in","-smt2"], stdin := .piped, stdout := .piped, stderr := .inherit }
   let (input, child) ← child.takeStdin
-  let reader ← IO.asTask child.stdout.readToEnd
+  -- As in IO.Process.output, drain stdout even if every Lean worker is
+  -- waiting for a child. A full pipe would otherwise block Z3 mid-query.
+  let reader ← IO.asTask child.stdout.readToEnd .dedicated
   input.putStr (text ++ "(exit)\n")
   input.flush
   let code ← child.wait
