@@ -19,8 +19,8 @@ runs:
         path: |
           .lake/build/ir
           .lake/build/lib
-        key: lake-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lakefile.toml', 'lake-manifest.json', 'spec/Fox.g4') }}-${{ hashFiles('Fox/**/*.lean', 'tests/**/*.lean') }}
-        restore-keys: lake-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lakefile.toml', 'lake-manifest.json', 'spec/Fox.g4') }}-
+        key: lake-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lakefile.toml', 'lake-manifest.json', 'Fox/Syntax/Fox.g4') }}-${{ hashFiles('Fox/**/*.lean', 'tests/**/*.lean') }}
+        restore-keys: lake-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lakefile.toml', 'lake-manifest.json', 'Fox/Syntax/Fox.g4') }}-
         lookup-only: ${{ inputs.version != '' }}
     - if: inputs.version != ''
       shell: bash

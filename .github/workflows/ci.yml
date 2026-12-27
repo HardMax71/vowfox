@@ -52,7 +52,7 @@ jobs:
             everything:
               - '**'
               - '!{LICENSE,README.md,fly.toml}'
-              - '!{assets,docs,integrations,skills}/**'
+              - '!{docs,integrations,skills}/**'
               - '!tests/{CLITests,codegen}/**'
               - '!tests/*.lean'
               - '!.github/workflows/{checks,codegen,docs,proofs,security,title}.yml'
@@ -74,7 +74,7 @@ jobs:
             build: [*proofs, *checks, *codegen, *packages]
             docs:
               - '{README.md,fly.toml}'
-              - '{assets,docs}/**'
+              - 'docs/**'
               - '.github/workflows/docs.yml'
 
   build:

@@ -18,10 +18,11 @@ export const getStaticPaths = (async () => {
     return { params: { source: id + ".md" }, props: { markdown } }
   })
   const files = globSync(["examples/**/*.vow", "examples/*.lean", "examples/replay/*.{json,jsonl}",
-    "spec/Fox.g4", "Fox/**/*.lean", "assets/fox.svg"], { cwd: ".." })
+    "Fox/**/*.{g4,lean}"], { cwd: ".." })
   return [
     ...pages, { params: { source: "README.md" }, props: pages.find(p => p.params.source === "get-started.md")!.props },
     ...files.map(source => ({ params: { source }, props: { file: "../" + source } })),
+    { params: { source: "assets/fox.svg" }, props: { file: "src/assets/fox.svg" } },
     { params: { source: "assets/icons-license.txt" }, props: { file: "node_modules/@tabler/icons/LICENSE" } },
   ]
 }) satisfies GetStaticPaths

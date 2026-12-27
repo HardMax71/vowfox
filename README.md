@@ -1,5 +1,5 @@
 <h1 align="center">
-  <img src="assets/fox.svg" width="88" height="88" alt=""><br>
+  <img src="docs/src/assets/fox.svg" width="88" height="88" alt=""><br>
   Vowfox
 </h1>
 
