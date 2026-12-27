@@ -64,27 +64,35 @@ def project(files: dict[str, str], entry: str, folder: str = "project") -> str:
 
 @server.tool()
 def check(files: dict[str, str], entry: str, strict: bool = True) -> Object:
-    """Check a Fox process or flow. Supply filename-to-source pairs including dependencies."""
+    """Checks a business rule (refund limit, approval, timeout, retry, handoff) against its expected
+    outcomes and finds an input where they disagree. Takes Fox source by filename with its imports.
+    """
     return run("check", *(["--strict"] if strict else []), project(files, entry),
                projects={"project": files})
 
 
 @server.tool()
 def prove(files: dict[str, str], entry: str) -> Object:
-    """Run Lean on a fully covered Fox process or flow. Return the result without saving files."""
+    """Proves in Lean that a business rule always meets its stated outcomes. The rule must be fully
+    covered. The proof itself isn't saved.
+    """
     return run("prove", project(files, entry), projects={"project": files})
 
 
 @server.tool()
 def decide(files: dict[str, str], entry: str, request: Object, explain: bool = False) -> Object:
-    """Simulate one process turn. Set explain to include the rules and contracts for each answer."""
+    """Simulates one event against a business rule, such as a refund at the limit or an answer after
+    the deadline. Set explain to include the rules and contracts for each answer.
+    """
     return run("decide", *(["--explain"] if explain else []), project(files, entry), "--input", "input.json",
                projects={"project": files}, data={"input.json": json.dumps(request)})
 
 
 @server.tool()
 def diff(before: dict[str, str], after: dict[str, str], entry: str) -> Object:
-    """Compare process decisions and requirements in two projects with the same entry name."""
+    """Compares two versions of a business rule and shows where decisions or requirements differ.
+    Both versions use the same entry name.
+    """
     return run("diff", project(before, entry, "before"), project(after, entry, "after"),
                projects={"before": before, "after": after})
 
@@ -92,7 +100,8 @@ def diff(before: dict[str, str], after: dict[str, str], entry: str) -> Object:
 @server.tool()
 def replay(files: dict[str, str], entry: str, mapping: Object, log: str,
            coverage: bool = False) -> Object:
-    """Replay exact outcomes and requests. Keep the original JSON Lines text for decimals.
+    """Replays a log of past events, retries and duplicates included, through a business rule and
+    shows where outcomes or requests differ. Keep the original JSON Lines text for decimals.
 
     Set coverage to see missed branches per process or flow participant and blocked batches.
     """

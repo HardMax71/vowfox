@@ -121,7 +121,7 @@ The first command asks Z3 the individual questions again. A satisfying assignmen
 
 `verify` reads [saved answers](../../../../../Fox/Certificate/Replay.lean) from the first line of each process certificate. It rebuilds the questions from the current Fox files, checks each witness against its question and asks Lean to prove each exclusion. For a flow, keep the participant certificates beside the flow proof. Vowfox reconstructs the flow and rechecks the assertions too.
 
-Vowfox runs Lean only on files it writes in a temporary directory. It compares all the saved Lean files with those files byte for byte. Editing a comment, an import, a participant or a generated library can invalidate a proof. Use the same toolchain for both runs. Certificates from v0.0.1 lack the saved answers. Run `prove` or `generate` again to replace them.
+Vowfox runs Lean only on files it writes in a temporary directory. It compares all the saved Lean files with those files byte for byte. Editing a comment, an import, a participant or a generated library can invalidate a proof. Use the same toolchain for both runs. Certificates from before v0.1.0 start with a different marker. Run `prove` or `generate` again to replace them.
 
 When you use `--out`, Vowfox tracks the files it published for that input in a hidden `.vowfox-*` index. A new check or proof clears the previous report and evidence for the same path before reading the input. A failed Lean-only generation clears its earlier application pair. Native generation uses a separate directory and preserves the existing files on failure. Use separate directories for independent runs that share module names. Keep the index with the files.
 

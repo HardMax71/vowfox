@@ -23,7 +23,7 @@ Use a recent [GitHub CLI](https://cli.github.com/) to download a specific versio
 ```sh
 set -e
 repo=HardMax71/vowfox
-tag=v0.0.8
+tag=v0.1.0
 file=vowfox-linux-x86_64.tar.gz
 gh release download "$tag" -R "$repo" -p "$file"
 gh release verify "$tag" -R "$repo"
@@ -49,7 +49,13 @@ gh attestation verify "$file" -R "$repo" --deny-self-hosted-runners \
 
 The [build workflow](https://github.com/HardMax71/vowfox/blob/main/.github/workflows/ci.yml) publishes a release when the version in `lakefile.toml` differs from the latest one. The compiler and documentation checks must pass on that `main` commit first, and only the publishing job can write releases. The older `v0.0.1-alpha` predates these checks.
 
-In v0.0.8, generated Python, Scala and Rust code [keeps its types in a separate file](../generated-code/generate.md#freeze-a-python-scala-or-rust-core). It also moves to a newer Lean version, so run the `elan` command above again after you upgrade. If you have certificates from an earlier version, use the matching compiler to verify them or run `prove` or `generate` again with the new compiler.
+### Upgrade from an older version
+
+Since v0.1.0 the command is called `vowfox` instead of `vow`, and rules live in `.fox` files instead of `.vow`. The language is the same, so renaming your files is enough.
+
+Proofs and generated code from older versions don't pass `verify` any more. Run `prove` or `generate` again in a fresh directory, or keep the old compiler for the old files. Run the `elan` command above again too, since v0.0.8 moved to a newer Lean.
+
+If you use the MCP server, point your client at `vowfox_mcp.py` and rename `VOW_BIN` to `VOWFOX_BIN`.
 
 ## Use a coding agent
 

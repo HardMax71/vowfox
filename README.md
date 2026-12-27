@@ -8,7 +8,7 @@
   <a href="https://github.com/HardMax71/vowfox/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/HardMax71/vowfox/ci.yml?branch=main&amp;label=build" alt="Build status"></a>
 </p>
 
-Vowfox is a language and compiler for business processes. Write your rules and the outcomes you expect in a `.fox` file. If they disagree, the compiler can show you a case where someone would get the wrong answer.
+Vowfox checks business rules before you ship them. You write the rule and the outcome you expect in a `.fox` file, and it finds an input where they disagree. Use it for approval limits, refunds, deadlines, retries, handoffs and duplicate events. It can also generate the rule as Python, Scala or Rust.
 
 Try it in the [playground](https://vowfox-site.fly.dev/playground/) or run the [latest release](https://github.com/HardMax71/vowfox/releases/latest) on Linux x86-64.
 
@@ -17,3 +17,5 @@ gh release download -R HardMax71/vowfox -p vowfox-linux-x86_64.tar.gz &&
 gh release verify-asset -R HardMax71/vowfox vowfox-linux-x86_64.tar.gz &&
 tar xzf vowfox-linux-x86_64.tar.gz && cd vowfox-linux-x86_64 && ./vowfox check examples/handoff.fox
 ```
+
+If you're a coding agent, [llms.txt](https://vowfox-site.fly.dev/llms.txt) has a check you can run with one curl call. Each archive also has a [skill](https://github.com/HardMax71/vowfox/tree/main/skills/vowfox) and an [MCP server](https://github.com/HardMax71/vowfox/blob/main/integrations/vowfox_mcp.py) for agents, and the [compiler guide](https://vowfox-site.fly.dev/docs/verification/#use-a-coding-agent) shows how to set them up.

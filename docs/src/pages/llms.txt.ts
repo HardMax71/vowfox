@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs"
 import type { APIRoute } from "astro"
 import { getCollection } from "astro:content"
 
@@ -5,5 +6,37 @@ export const GET: APIRoute = async ({ site }) => {
   const guides = await getCollection("docs")
   const links = guides.sort((a, b) => a.id.localeCompare(b.id)).map(({ data, id }) =>
     `- [${data.title}](${new URL(id + ".md", site)})`)
-  return new Response(["# Vowfox", "", ...links, ""].join("\n"))
+  const limit = readFileSync("examples/limit.fox", "utf8")
+  const source = limit.replace("when amount <", "when amount <=")
+  const request = JSON.stringify({ action: "check", name: "limit.fox", source })
+  return new Response(`# Vowfox
+
+> Vowfox checks business rules before you ship them. You write the rule and the outcome you expect, and it finds an input where they disagree.
+
+Use it for approval limits, refunds, deadlines, retries, handoffs and duplicate events. It can also generate the rule as Python, Scala or Rust.
+
+## Try it with one call
+
+A shop wants a person to review every refund of $50 or more. The rule below says \`amount <= 5000\` (in cents) where it needs \`<\`.
+
+\`\`\`sh
+curl -sS ${new URL("api/compile", site)} -H 'Content-Type: application/json' -d '${request}'
+\`\`\`
+
+The answer is HTTP 422, and \`output\` names the refund that skips the review.
+
+\`\`\`text
+= input: fresh + Desk.Request(amount = 5000)
+= expected: Review, no requests
+=    found: Auto, no requests
+\`\`\`
+
+A rule that passes gets a 200. A 429 means both compiler slots are busy, so try again in a few seconds. The playground takes one file of up to 32 KiB.
+
+Send it sample data only. For private rules, [install Vowfox](${new URL("docs/verification.md#install-vowfox", site)}) and run \`./vowfox check FILE\` on your own machine. The [same guide](${new URL("docs/verification.md#use-a-coding-agent", site)}) covers the skill and the MCP server for coding agents.
+
+## Guides
+
+${links.join("\n")}
+`)
 }

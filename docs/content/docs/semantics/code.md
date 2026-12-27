@@ -62,7 +62,7 @@ Stable output matters when reviewers read generated diffs. An [ogen ordering bug
 
 Tools that compile Lean to other languages exist. [Lungo](https://github.com/machinefabric/lungo-rs) and [leanfran](https://github.com/conao3/lean-leanfran) accept any Lean program, so their output is shaped for a compiler. Lungo's Python calls a compiled library, and leanfran's needs its own runtime package. [Dafny](https://github.com/dafny-lang/dafny) and [Temper](https://github.com/temperlang/temper) compile their own languages, so we'd still need a printer from Fox to one of those. None of the four writes Scala.
 
-A Fox process is much smaller than a Lean program. It has states, events, guards, requests and timers, and one small [printer](../../../../Fox/Codegen) per language covers that. In return, a reviewer can read the refund rule in the generated file. Python and Scala run on their standard library and Rust adds only [num-bigint](https://docs.rs/num-bigint).
+A Fox process is much smaller than a Lean program. It has states, events, guards, requests and timers, and one small [printer](../../../../Fox/Codegen.lean) per language covers that. In return, a reviewer can read the refund rule in the generated file. Python and Scala run on their standard library and Rust adds only [num-bigint](https://docs.rs/num-bigint).
 
 The core also carries its Fox text. Our [reader](../../../../Fox/Codegen/Recover.lean) uses it to recover the rules and to notice hand edits. A general compiler knows nothing about that text.
 
