@@ -150,7 +150,7 @@ def TerminalTable (body : List String) : List String :=
 
 -- Process and flow proofs share this grammar. syntaxTests checks that
 -- the embedded productions match the source after an incremental build.
-def source := include_str "../../spec/Fox.g4"
+def source := include_str "Fox.g4"
 
 -- Changes to token classes must be reflected in the two lexers.
 def lexer := "DECIMAL : DIGITS '.' [0-9]+ ;

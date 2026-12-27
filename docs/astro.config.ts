@@ -16,7 +16,7 @@ const site = "https://vowfox-site.fly.dev/"
 const section = (label: string, directory: string) => ({
   label, collapsed: true, items: [{ autogenerate: { directory: `content/${directory}` } }],
 })
-const patterns = foxRules(readFileSync("../spec/Fox.g4", "utf8")).map(({ name, regex }) => ({ name, match: regex.source }))
+const patterns = foxRules(readFileSync("../Fox/Syntax/Fox.g4", "utf8")).map(({ name, regex }) => ({ name, match: regex.source }))
 
 // Keep relative links usable on GitHub and in downloaded Markdown.
 const guideLinks: RemarkPlugin = () => (tree, file) => {
@@ -100,7 +100,7 @@ export default defineConfig({
       "playground",
     ],
     routeMiddleware: "./src/routeData.ts",
-    logo: { src: "../assets/fox.svg" }, favicon: "/assets/fox.svg",
+    logo: { src: "./src/assets/fox.svg" }, favicon: "/assets/fox.svg",
     social: [{ icon: "github", label: "GitHub", href: "https://github.com/HardMax71/vowfox" }],
     head: [{ tag: "link", attrs: { rel: "describedby", href: "/llms.txt" } }],
     markdown: { processedDirs: ["content"] },

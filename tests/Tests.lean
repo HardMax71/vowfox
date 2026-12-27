@@ -15,7 +15,7 @@ private def expect (ok : Bool) (message : String) : IO Unit :=
 
 private def syntaxTests : IO Unit := do
   expect (String.intercalate "\n" Parser.grammarLines ++ "\n" ++ Parser.Grammar.lexer ++ "\n" ==
-    (← IO.FS.readFile "spec/Fox.g4")) "compiled grammar does not match Fox.g4"
+    (← IO.FS.readFile "Fox/Syntax/Fox.g4")) "compiled grammar does not match Fox.g4"
   for text in ["","module Shop.Orders","Київ","fox 🦊"] do
     expect (Parser.Grammar.chars text == text.toList) "grammar character decoding"
   for s in Parser.literals ++ ["","moduleX","Module","крок","🦊"] do

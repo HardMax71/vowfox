@@ -39,7 +39,7 @@
   import play from "@tabler/icons/outline/player-play.svg?url"
   import download from "@tabler/icons/outline/download.svg?url"
   import saveAs from "file-saver"
-  import grammar from "../../spec/Fox.g4?raw"
+  import grammar from "../../Fox/Syntax/Fox.g4?raw"
   import catalog from "./catalog.json"
   import { compile, diagnostics, reportLines, type Action, type Result } from "./compiler.ts"
   import { colors, foxLanguage, lean } from "./languages.ts"
