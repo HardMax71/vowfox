@@ -1,0 +1,103 @@
+name: Publish a verified release
+
+on:
+  workflow_call:
+    inputs:
+      version: {type: string, required: true}
+      refresh: {type: string, required: true}
+      notes: {type: string, required: true}
+      package: {type: string, required: true}
+      checksums: {type: string, required: true}
+
+permissions: {}
+
+jobs:
+  attest:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && inputs.version != ''
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      attestations: write
+      id-token: write
+    steps:
+      - name: Load the digests from the tested build
+        env:
+          CHECKSUMS: ${{ inputs.checksums }}
+        run: printf '%s\n' "$CHECKSUMS" > checksums.txt
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-checksums: checksums.txt
+          create-storage-record: false
+
+  publish:
+    needs: attest
+    if: >-
+      ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
+          (needs.attest.result == 'success' ||
+           (needs.attest.result == 'skipped' && inputs.refresh != '' && inputs.version == '')) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      attestations: read
+    env:
+      TAG: ${{ inputs.version || inputs.refresh }}
+      NOTES: ${{ fromJSON(inputs.notes) }}
+      CHECKSUMS: ${{ inputs.checksums }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: release
+      - name: Refresh the current immutable release description
+        if: inputs.version == ''
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        with:
+          script: await require('./release/publish.cts')({github, context}).refresh()
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        if: inputs.version != ''
+        with:
+          artifact-ids: ${{ inputs.package }}
+          path: assets
+          merge-multiple: true
+          digest-mismatch: error
+      - name: Compare all downloaded files with the tested build
+        if: inputs.version != ''
+        run: python3 release/manifest.py
+      - name: Verify the build attestations and draft ownership
+        if: inputs.version != ''
+        id: guard
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        with:
+          script: await require('./release/publish.cts')({github, context, core, exec}).prepare()
+      - name: Upload the tested files to a draft
+        if: inputs.version != '' && !steps.guard.outputs.published
+        id: draft
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3
+        with:
+          tag_name: ${{ inputs.version }}
+          name: ${{ inputs.version }}
+          target_commitish: ${{ github.sha }}
+          draft: true
+          body: ${{ env.NOTES }}
+          files: assets/vow-*
+          fail_on_unmatched_files: true
+      - name: Match the uploaded digests before locking the release
+        if: steps.draft.outcome == 'success'
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd
+        env:
+          RELEASE_ID: ${{ steps.draft.outputs.id }}
+        with:
+          script: await require('./release/publish.cts')({github, context}).publish(Number(process.env.RELEASE_ID))
+      - name: Verify the immutable release and each asset before marking latest
+        if: inputs.version != ''
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_ID: ${{ steps.guard.outputs.published || steps.draft.outputs.id }}
+        with:
+          script: await require('./release/publish.cts')({github, context, exec}).promote(Number(process.env.RELEASE_ID))

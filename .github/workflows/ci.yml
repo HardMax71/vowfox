@@ -15,7 +15,67 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  metadata:
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    outputs:
+      version: ${{ steps.metadata.outputs.version }}
+      refresh: ${{ steps.metadata.outputs.refresh }}
+      label: ${{ steps.metadata.outputs.label }}
+      notes: ${{ steps.metadata.outputs.notes }}
+      reuse: ${{ steps.merged.outcome == 'success' && steps.merged.outputs.result == 'true' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: metadata
+        env:
+          BEFORE: ${{ github.event.before }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 release/metadata.py prepare
+      - name: Find a successful run of this workflow for the same tree
+        id: duplicate
+        if: >-
+          github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          github.ref_protected && !github.event.forced && github.run_attempt == 1 &&
+          steps.metadata.outputs.version == '' && steps.metadata.outputs.refresh == ''
+        continue-on-error: true
+        uses: fkirc/skip-duplicate-actions@b974a9395958c231af965b70070979a577efa578 # v5
+        with:
+          skip_summary: true
+      # The Actions API compares PR heads. Checkout tests the merge ref, so
+      # require the same PR, the exact base before this push and a passing gate.
+      - name: Verify the merged pull request and its compiler check
+        id: merged
+        if: steps.duplicate.outcome == 'success' && steps.duplicate.outputs.reason == 'skip_after_successful_duplicate'
+        continue-on-error: true
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        env:
+          PREVIOUS: ${{ steps.duplicate.outputs.skipped_by }}
+        with:
+          script: |
+            const previous = JSON.parse(process.env.PREVIOUS)
+            if (previous.event !== 'pull_request' || previous.repo !== process.env.GITHUB_REPOSITORY) return false
+            const { data: pulls } = await github.rest.repos.listPullRequestsAssociatedWithCommit({
+              ...context.repo, commit_sha: context.sha
+            })
+            const pr = pulls.find(p => p.merged_at && p.merge_commit_sha === context.sha &&
+              p.base.ref === 'main' && p.head.sha === previous.commitHash && p.head.repo?.full_name === previous.repo)
+            if (!pr) return false
+            const { data: { jobs } } = await github.rest.actions.listJobsForWorkflowRun({
+              ...context.repo, run_id: previous.id, per_page: 100
+            })
+            const check = `Check PR #${pr.number} against main@${context.payload.before}`
+            return jobs.some(job => job.name === 'compiler' && job.conclusion === 'success' &&
+              job.steps?.some(step => step.name === check && step.conclusion === 'success'))
+
   native:
+    needs: metadata
+    if: needs.metadata.outputs.reuse != 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -26,38 +86,50 @@ jobs:
             asset: vow-macos-arm64
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
+    env:
+      VOW_VERSION: ${{ needs.metadata.outputs.label }}
+      VOW_PACKAGE: ${{ matrix.asset }}
     steps:
       - &checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Install Lean and Z3
-        run: |
-          if [[ "$RUNNER_OS" == macOS ]]; then
-            brew install elan-init z3
-          else
-            sudo apt-get update
-            sudo apt-get install -y elan z3
-          fi
-          elan toolchain install "$(cat lean-toolchain)"
-          lean --version
-          z3 --version
-      - name: Build and verify the extracted native archive
-        env:
-          ASSET: ${{ matrix.asset }}
-        run: |
-          export VOW_VERSION="Vowfox development"
-          if [[ "$GITHUB_REF" == refs/heads/main ]]; then
-            current=$(awk -F '"' '/^version = /{print $2}' lakefile.toml)
-            [[ "$current" =~ ^[0-9]+[.][0-9]+[.][0-9]+$ ]]
-            export VOW_VERSION="Vowfox v$current"
-            sed "s/Vowfox development/$VOW_VERSION/" Fox/CLI.lean > Fox/CLI.tmp
-            mv Fox/CLI.tmp Fox/CLI.lean
-          fi
-          lake build vow
-          .github/package-native.sh "$ASSET"
+      - &install-lean
+        name: Install Lean and Z3 on Linux
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y elan z3
+      - if: runner.os == 'macOS'
+        run: brew install elan-init z3
+      - &toolchain
+        run: elan toolchain install "$(cat lean-toolchain)"
+      - &uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
+        with: &uv-settings
+          version: '0.13.15'
+          enable-cache: true
+          cache-dependency-glob: |
+            .github/workflows/ci.yml
+            integrations/vow_mcp.py
+            tests/codegen/strict.py
+          cache-suffix: ${{ matrix.suite == 'mcp' && 'mcp' || matrix.suite == 'python' && 'python' || 'pytest' }}
+      # Lake rechecks the module traces and links fresh binaries. Releases and
+      # manual runs start clean and can seed the default branch's cache.
+      - &lake-cache
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: |
+            .lake/build/ir
+            .lake/build/lib
+          key: lake-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lakefile.toml', 'lake-manifest.json', 'spec/Fox.g4') }}-${{ hashFiles('Fox/**/*.lean', 'tests/**/*.lean') }}
+          restore-keys: lake-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lakefile.toml', 'lake-manifest.json', 'spec/Fox.g4') }}-
+          lookup-only: ${{ github.event_name == 'workflow_dispatch' || needs.metadata.outputs.version != '' || needs.metadata.outputs.refresh != '' }}
+      - run: python3 release/metadata.py stamp
+      - run: lake build vow
+      - run: cmake -S release -B target/package
+      - run: cmake --build target/package --target package
+      - run: uvx --python 3.12 --from pytest==9.2.0 pytest tests/packages/test_archive.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: github.ref == 'refs/heads/main'
+        if: needs.metadata.outputs.version != ''
         with:
           name: native-${{ matrix.asset }}
           path: target/${{ matrix.asset }}.tar.gz*
@@ -66,74 +138,32 @@ jobs:
           if-no-files-found: error
 
   build:
+    needs: metadata
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     outputs:
-      version: ${{ steps.version.outputs.tag }}
-      refresh: ${{ steps.version.outputs.refresh }}
-      notes: ${{ steps.notes.outputs.body }}
+      version: ${{ needs.metadata.outputs.version }}
+      refresh: ${{ needs.metadata.outputs.refresh }}
+      notes: ${{ needs.metadata.outputs.notes }}
       suites: ${{ steps.suites.outputs.names }}
-      label: ${{ steps.version.outputs.label }}
+      reuse: ${{ needs.metadata.outputs.reuse }}
+      label: ${{ needs.metadata.outputs.label }}
+    env:
+      VOW_VERSION: ${{ needs.metadata.outputs.label }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - name: Identify the build
-        id: version
-        env:
-          BEFORE: ${{ github.event.before }}
-          GH_REPO: ${{ github.repository }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          version="development (${GITHUB_SHA:0:12})"
-          read_version() { python3 -c 'import sys,tomllib; print(tomllib.loads(sys.stdin.read())["version"])'; }
-          current=$(read_version < lakefile.toml)
-          previous=$(git show HEAD^:lakefile.toml | read_version)
-          [[ "$current" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
-          [[ "$(printf '%s\n' "$current" "${previous%%-*}" | sort -V | tail -1)" == "$current" ]]
-          echo "current=v$current" >> "$GITHUB_OUTPUT"
-          if [[ "$GITHUB_REF" == refs/heads/main && "$GITHUB_EVENT_NAME" != pull_request ]]; then
-            # A newer merge can supersede the first run for a pending version.
-            latest=$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)
-            if [[ "$latest" != "v$current" ]]; then
-              [[ "$(printf '%s\n' "$current" "${latest#v}" | sed 's/-.*//' | sort -V | tail -1)" == "$current" ]]
-              version="v$current"
-              echo "tag=$version" >> "$GITHUB_OUTPUT"
-            elif [[ "$GITHUB_EVENT_NAME" == push && "$BEFORE" != 0000000000000000000000000000000000000000 ]]; then
-              changed=$(git diff --name-only "$BEFORE" "$GITHUB_SHA" -- .github/release-notes.md)
-              if [[ -n "$changed" ]]; then echo "refresh=$latest" >> "$GITHUB_OUTPUT"; fi
-            fi
-          fi
-          sed -i "s/Vowfox development/Vowfox $version/" Fox/CLI.lean
-          echo "VOW_VERSION=Vowfox $version" >> "$GITHUB_ENV"
-          echo "label=Vowfox $version" >> "$GITHUB_OUTPUT"
-      - name: Prepare release notes
-        id: notes
-        env:
-          tag: ${{ steps.version.outputs.current }}
-        run: |
-          notes=$(sed "s/@TAG@/$tag/g" .github/release-notes.md)
-          for asset in vow-linux-x86_64{,.tar.gz,-full} vow-{linux,macos}-arm64.tar.gz; do
-            grep -Fq "/releases/download/$tag/$asset)" <<< "$notes"
-          done
-          # Encode Markdown as a single output line, including literal shell examples.
-          echo "body=$(jq -cn --arg body "$notes" '$body')" >> "$GITHUB_OUTPUT"
-      - &install-lean
-        name: Install Lean and Z3
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y elan z3
-          elan toolchain install "$(cat lean-toolchain)"
-          lean --version
-          z3 --version
+      - *checkout
+      - *install-lean
+      - *toolchain
+      - *lake-cache
+      - run: python3 release/metadata.py stamp
       - run: lake build vow playground tests
-      - run: test "$(.lake/build/bin/vow --version)" = "$VOW_VERSION"
       - id: suites
         run: echo "names=$(.lake/build/bin/tests --list)" >> "$GITHUB_OUTPUT"
       - name: Share the Linux binaries and Lean modules
-        run: tar --zstd -cf linux.tar.zst .lake/build/bin/{vow,tests} .lake/build/lib/lean
+        if: needs.metadata.outputs.reuse != 'true'
+        run: tar --zstd -cf linux.tar.zst .lake/build/bin/vow .lake/build/bin/tests .lake/build/lib/lean
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: needs.metadata.outputs.reuse != 'true'
         with:
           name: linux-build
           path: linux.tar.zst
@@ -150,6 +180,7 @@ jobs:
 
   proofs:
     needs: build
+    if: needs.build.outputs.reuse != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -159,6 +190,7 @@ jobs:
     steps:
       - *checkout
       - *install-lean
+      - *toolchain
       - &download-linux
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
@@ -173,38 +205,36 @@ jobs:
 
   checks:
     needs: build
+    if: needs.build.outputs.reuse != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        suite: [cli, replay, agents, mcp, packages]
+        suite: [check, replay, agents, mcp, packages]
+    env:
+      VOW_VERSION: ${{ needs.build.outputs.label }}
+      UV_PYTHON: '3.12'
     steps:
       - *checkout
       - *install-lean
+      - *toolchain
       - *download-linux
       - *unpack-linux
-      - &install-uv
-        if: matrix.suite == 'mcp' || matrix.suite == 'python'
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
-        with:
-          version: '0.13.15'
-          enable-cache: false
-      - if: matrix.suite == 'agents'
-        run: lake env python3 .github/test-agents.py
+      - *uv
       - if: matrix.suite == 'mcp'
-        run: timeout 240 lake env python3 .github/test-mcp.py
-      - if: matrix.suite == 'cli'
-        run: tests/cli/check.sh
-      - if: matrix.suite == 'replay'
-        run: tests/cli/replay.sh
-      - name: Build and test both Linux packages
-        if: matrix.suite == 'packages'
+        timeout-minutes: 4
+        run: lake env uvx --from pytest==9.2.0 --with mcp==2.4.1 pytest tests/mcp
+      - if: matrix.suite != 'mcp' && matrix.suite != 'packages'
         env:
-          VOW_VERSION: ${{ needs.build.outputs.label }}
-        run: |
-          .github/package-linux.sh
-          .github/test-packages.sh
+          SUITE: ${{ matrix.suite }}
+        run: lake env uvx --from pytest==9.2.0 pytest "tests/cli/test_$SUITE.py"
+      - if: matrix.suite == 'packages'
+        run: cmake -S release -B target/package
+      - if: matrix.suite == 'packages'
+        run: cmake --build target/package --target package
+      - if: matrix.suite == 'packages'
+        run: uvx --from pytest==9.2.0 pytest tests/packages
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: matrix.suite == 'packages'
         with:
@@ -220,6 +250,7 @@ jobs:
 
   codegen:
     needs: build
+    if: needs.build.outputs.reuse != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -229,9 +260,17 @@ jobs:
     steps:
       - *checkout
       - *install-lean
+      - *toolchain
       - *download-linux
       - *unpack-linux
-      - *install-uv
+      - if: matrix.suite == 'python'
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
+        with: *uv-settings
+      - if: matrix.suite == 'scala' || matrix.suite == 'rust'
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ${{ matrix.suite == 'scala' && '~/.m2/repository' || '~/.cargo/registry/cache' }}
+          key: ${{ runner.os }}-${{ runner.arch }}-${{ matrix.suite }}-${{ hashFiles('tests/codegen/check.sh') }}
       - if: matrix.suite == 'roundtrip'
         run: bash tests/codegen/roundtrip.sh
       - if: matrix.suite != 'roundtrip'
@@ -239,8 +278,20 @@ jobs:
           TARGET: ${{ matrix.suite }}
         run: bash tests/codegen/check.sh "$TARGET"
 
+  release-policy:
+    runs-on: ubuntu-24.04
+    steps:
+      - *checkout
+      - *uv
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: uvx --python 3.12 --from pytest==9.2.0 pytest tests/release
+      - run: node --test --test-isolation=none tests/release/publish.test.cts
+
   compiler:
-    needs: [build, native, proofs, checks, codegen]
+    needs: [build, native, proofs, checks, codegen, release-policy]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -251,38 +302,36 @@ jobs:
       package: ${{ steps.packages.outputs.artifact-id }}
       checksums: ${{ steps.digests.outputs.checksums }}
     steps:
-      - name: Require every build and test
-        run: |
-          test "${{ needs.build.result }}" = success
-          test "${{ needs.native.result }}" = success
-          test "${{ needs.proofs.result }}" = success
-          test "${{ needs.checks.result }}" = success
-          test "${{ needs.codegen.result }}" = success
+      - name: >-
+          ${{ github.event_name == 'pull_request' &&
+              format('Check PR #{0} against {1}@{2}', github.event.number, github.base_ref, github.event.pull_request.base.sha)
+              || 'Require every build and test' }}
+        uses: re-actors/alls-green@b5b5b37504aa4183270bd3d855c52a67f212be35 # v1
+        with:
+          jobs: ${{ toJSON(needs) }}
+          allowed-skips: ${{ needs.build.outputs.reuse == 'true' && 'native,proofs,checks,codegen' || '[]' }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        if: needs.build.outputs.version != ''
+        with:
+          persist-credentials: false
+          sparse-checkout: release
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         if: needs.build.outputs.version != ''
         with:
           pattern: native-vow-*
-          path: target
+          path: assets
           merge-multiple: true
           digest-mismatch: error
       - name: Record the ten tested files
         if: needs.build.outputs.version != ''
         id: digests
-        working-directory: target
-        run: |
-          files=(vow-linux-x86_64{,.tar.gz,-full} vow-{linux,macos}-arm64.tar.gz)
-          sha256sum --check "${files[@]/%/.sha256}"
-          {
-            echo 'checksums<<EOF'
-            sha256sum "${files[@]}" "${files[@]/%/.sha256}"
-            echo 'EOF'
-          } >> "$GITHUB_OUTPUT"
+        run: python3 release/manifest.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: needs.build.outputs.version != ''
         id: packages
         with:
           name: vow-packages
-          path: target/vow-*
+          path: assets/vow-*
           compression-level: 0
           retention-days: 1
           if-no-files-found: error
@@ -292,46 +341,51 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - name: Check the branch name and pull request title
-        env:
-          BRANCH: ${{ github.head_ref }}
-          TITLE: ${{ github.event.pull_request.title }}
-        run: |
-          types='feat|fix|docs|chore|refactor|perf|ci|build|test|style|revert'
-          branch_re="^(${types}|feature)/.+"
-          title_re="^(${types})(\\([^)]+\\))?!?: .+"
-          if [[ "$BRANCH" == dependabot/* || "$BRANCH" == release-please--* ]]; then
-            exit 0
-          fi
-          if [[ ! "$BRANCH" =~ $branch_re ]]; then
-            echo "::error::Use a branch name such as fix/refund-limit."
-            exit 1
-          fi
-          if [[ ! "$TITLE" =~ $title_re ]]; then
-            echo "::error::Use a title such as 'fix: require review at the refund limit'."
-            exit 1
-          fi
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        with:
+          script: |
+            const { head, title } = context.payload.pull_request
+            if (/^(dependabot\/|release-please--)/.test(head.ref)) return
+            const types = 'feat|fix|docs|chore|refactor|perf|ci|build|test|style|revert'
+            if (!new RegExp('^(' + types + '|feature)/.+').test(head.ref))
+              core.setFailed('Use a branch name such as fix/refund-limit.')
+            if (!new RegExp('^(' + types + ')(\\([^)]+\\))?!?: .+').test(title))
+              core.setFailed("Use a title such as 'fix: require review at the refund limit'.")
 
   documentation:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
+      - *checkout
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 24
           cache: npm
           cache-dependency-path: docs/package-lock.json
-      - name: Build searchable documentation
-        run: |
-          npm ci --prefix docs --ignore-scripts --prefer-offline
-          npm --prefix docs run build
+      - run: npm ci --prefix docs --ignore-scripts --prefer-offline
+      - run: npm --prefix docs run build
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: github.ref == 'refs/heads/main'
         with:
           name: docs
           path: target/site
           if-no-files-found: error
+
+  release:
+    if: >-
+      ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
+          (needs.compiler.outputs.version != '' || needs.compiler.outputs.refresh != '') }}
+    needs: [compiler, documentation]
+    uses: ./.github/workflows/release.yml
+    permissions:
+      contents: write
+      attestations: write
+      id-token: write
+    with:
+      version: ${{ needs.compiler.outputs.version }}
+      refresh: ${{ needs.compiler.outputs.refresh }}
+      notes: ${{ needs.compiler.outputs.notes }}
+      package: ${{ needs.compiler.outputs.package }}
+      checksums: ${{ needs.compiler.outputs.checksums }}
 
   publish-docs:
     if: >-
@@ -348,178 +402,28 @@ jobs:
       contents: read
       actions: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - *checkout
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          persist-credentials: false
-      - name: Assemble the checked site and Linux compiler
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          test "$(gh api "repos/$GH_REPO/commits/main" --jq .sha)" = "$GITHUB_SHA"
-          gh run download "$GITHUB_RUN_ID" --name docs --dir target/site
-          gh run download "$GITHUB_RUN_ID" --name playground --dir target/runtime
-          chmod +x target/runtime/playground
+          name: docs
+          path: target/site
+          digest-mismatch: error
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: playground
+          path: target/runtime
+          digest-mismatch: error
+      - run: chmod +x target/runtime/playground
       - uses: superfly/flyctl-actions/setup-flyctl@bbcd1a56a152a17ba6a0f72011ea586b7364cbaa
         with:
           version: '0.5.33'
+      - name: Reject stale deployments
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd
+        with:
+          script: |
+            const { data } = await github.rest.repos.getCommit({ ...context.repo, ref: 'main' })
+            if (data.sha !== context.sha) core.setFailed('A newer commit is on main.')
       - name: Deploy the docs and playground to Fly
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
         run: flyctl deploy --local-only --ha=false --wait-timeout 4m
-
-  attest:
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.compiler.outputs.version != ''
-    needs: [compiler, documentation]
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-      attestations: write
-      id-token: write
-    steps:
-      - name: Prepare the digests from the tested build
-        env:
-          CHECKSUMS: ${{ needs.compiler.outputs.checksums }}
-        run: |
-          printf '%s\n' "$CHECKSUMS" > checksums.txt
-          test "$(grep -Ec '^[0-9a-f]{64}  (vow-linux-x86_64(-full|\.tar\.gz)?|vow-(linux|macos)-arm64\.tar\.gz)(\.sha256)?$' checksums.txt)" = 10
-      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
-        with:
-          subject-checksums: checksums.txt
-          create-storage-record: false
-
-  release:
-    needs: [compiler, documentation, attest]
-    if: >-
-      ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
-          needs.compiler.result == 'success' && needs.documentation.result == 'success' &&
-          (needs.attest.result == 'success' ||
-           (needs.attest.result == 'skipped' && needs.compiler.outputs.refresh != '' && needs.compiler.outputs.version == '')) }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    permissions:
-      contents: write
-      attestations: read
-    steps:
-      - name: Update only the description of the current immutable release
-        if: needs.compiler.outputs.refresh != ''
-        env:
-          GH_REPO: ${{ github.repository }}
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.compiler.outputs.refresh }}
-          NOTES: ${{ fromJSON(needs.compiler.outputs.notes) }}
-        run: |
-          set -euo pipefail
-          repo="repos/$GH_REPO"
-          test "$(gh api "$repo/commits/main" --jq .sha)" = "$GITHUB_SHA"
-          test -n "$NOTES"
-          id=$(gh api "$repo/releases/latest" | jq -er --arg tag "$TAG" '
-            select(.tag_name == $tag and .immutable and (.draft | not)) | .id')
-          gh api --method PATCH "$repo/releases/$id" -f body="$NOTES" |
-            jq -e --arg notes "$NOTES" '.immutable and .body == $notes'
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: needs.attest.result == 'success'
-        with:
-          artifact-ids: ${{ needs.compiler.outputs.package }}
-          merge-multiple: true
-          digest-mismatch: error
-      - name: Verify the build, publish and check the immutable release
-        if: needs.attest.result == 'success'
-        env:
-          GH_REPO: ${{ github.repository }}
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.compiler.outputs.version }}
-          NOTES: ${{ fromJSON(needs.compiler.outputs.notes) }}
-          CHECKSUMS: ${{ needs.compiler.outputs.checksums }}
-        run: |
-          set -euo pipefail
-          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          repo="repos/$GH_REPO"
-          files=(vow-linux-x86_64{,.tar.gz,-full} vow-{linux,macos}-arm64.tar.gz)
-          assets=("${files[@]}" "${files[@]/%/.sha256}")
-          test "$(sha256sum "${assets[@]}")" = "$CHECKSUMS"
-          for file in "${files[@]}"; do
-            sha256sum "$file" | cmp - "$file.sha256"
-          done
-
-          # GitHub can take a moment to index new attestations.
-          retry() {
-            for delay in 2 4 8 16 32; do
-              if "$@"; then return 0; fi
-              sleep "$delay"
-            done
-            "$@"
-          }
-          for file in "${files[@]}"; do
-            retry gh attestation verify "$file" -R "$GH_REPO" --deny-self-hosted-runners \
-              --signer-workflow "$GH_REPO/.github/workflows/ci.yml" \
-              --source-ref refs/heads/main --source-digest "$GITHUB_SHA"
-          done
-
-          # A tag may already exist even when no release is visible.
-          current() { test "$(gh api "$repo/commits/main" --jq .sha)" = "$GITHUB_SHA"; }
-          tag_target() {
-            gh api "$repo/git/matching-refs/tags/$TAG" |
-              jq -r --arg ref "refs/tags/$TAG" '.[] | select(.ref == $ref) | .object.sha'
-          }
-          current
-          target=$(tag_target)
-          [[ -z "$target" || "$target" == "$GITHUB_SHA" ]]
-          release=$(gh api "$repo/releases" --paginate | jq -sc --arg tag "$TAG" 'add | map(select(.tag_name == $tag)) | first')
-          if [[ "$release" == null ]]; then
-            test -z "$target"
-            test -n "$NOTES"
-            release=$(gh api "$repo/releases" -f tag_name="$TAG" -f name="$TAG" -F draft=true \
-              -f target_commitish="$GITHUB_SHA" -f body="$NOTES")
-          fi
-          id=$(jq -er '.id' <<< "$release")
-          if [[ $(jq -r .draft <<< "$release") == true ]]; then
-            test -z "$target"
-            jq -e '.author.login == "github-actions[bot]" and (.prerelease | not)' <<< "$release"
-            # Only resume our unpublished draft. A superseding main build
-            # may take it over if it descends from the previous target.
-            prior=$(jq -er .target_commitish <<< "$release")
-            if [[ "$prior" != "$GITHUB_SHA" ]]; then
-              [[ "$prior" =~ ^[0-9a-f]{40}$ ]]
-              test "$(gh api "$repo/compare/$prior...$GITHUB_SHA" --jq .status)" = ahead
-              current
-              gh api --method PATCH "$repo/releases/$id" -f target_commitish="$GITHUB_SHA" --silent
-            fi
-            # Rebuilding can change archive timestamps. Replace only missing
-            # or mismatched files while the release is still a draft.
-            pending=()
-            for file in "${assets[@]}"; do
-              hash=$(sha256sum "$file")
-              if ! jq -e --arg name "$file" --arg digest "sha256:${hash%% *}" \
-                '.assets | any(.name == $name and .state == "uploaded" and .digest == $digest)' \
-                <<< "$release" >/dev/null; then
-                pending+=("$file")
-              fi
-            done
-            if (( ${#pending[@]} )); then
-              current
-              gh api "$repo/releases/$id" | jq -e --arg sha "$GITHUB_SHA" --arg tag "$TAG" \
-                '.draft and .target_commitish == $sha and .tag_name == $tag'
-              gh release upload "$TAG" "${pending[@]}" --clobber
-            fi
-            expected=$(printf '%s\n' "$CHECKSUMS" | LC_ALL=C sort)
-            uploaded=$(gh api "$repo/releases/$id" |
-              jq -er --arg sha "$GITHUB_SHA" --arg tag "$TAG" '
-                select(.draft and .target_commitish == $sha and .tag_name == $tag and (.prerelease | not)) |
-                select((.assets | length) == 10) |
-                .assets[] | select(.state == "uploaded") | "\(.digest | sub("^sha256:"; ""))  \(.name)"' |
-              LC_ALL=C sort)
-            test "$uploaded" = "$expected"
-            current
-            test "$(tag_target)" = "$target"
-            gh api --method PATCH "$repo/releases/$id" -F draft=false -f make_latest=false --silent
-          fi
-          retry gh api "$repo/git/ref/tags/$TAG" --silent
-          test "$(gh api "$repo/commits/$TAG" --jq .sha)" = "$GITHUB_SHA"
-          gh api "$repo/releases/$id" | jq -e '.immutable and (.draft | not) and (.prerelease | not)'
-          retry gh release verify "$TAG"
-          for file in "${assets[@]}"; do
-            retry gh release verify-asset "$TAG" "$file"
-          done
-          current
-          gh api --method PATCH "$repo/releases/$id" -f make_latest=true --silent

@@ -46,7 +46,9 @@ gh attestation verify "$file" -R "$repo" --deny-self-hosted-runners \
   --source-ref refs/heads/main --source-digest "$sha"
 ```
 
-The [release workflow](https://github.com/HardMax71/vowfox/blob/main/.github/workflows/ci.yml) compares the version in `lakefile.toml` with the latest release. When a new version is pending, the current `main` commit must pass both the compiler and documentation checks. Only the publishing job can write releases. It compares all ten uploaded files with the build digests and verifies the signed release before marking it latest. When the [download instructions](https://github.com/HardMax71/vowfox/blob/main/.github/release-notes.md) change without a version bump, the job updates only the description of the matching latest release. The older `v0.0.1-alpha` predates these checks.
+For releases after `v0.0.6`, use `--signer-workflow "$repo/.github/workflows/release.yml"`. GitHub records the [reusable workflow](https://github.com/HardMax71/vowfox/blob/main/.github/workflows/release.yml) that signs the files.
+
+The [build workflow](https://github.com/HardMax71/vowfox/blob/main/.github/workflows/ci.yml) compares the version in `lakefile.toml` with the latest release. When a new version is pending, the current `main` commit must pass both the compiler and documentation checks. Only the publishing job can write releases. It compares all ten uploaded files with the build digests and verifies the signed release before marking it latest. When the [download instructions](https://github.com/HardMax71/vowfox/blob/main/release/notes.md) change without a version bump, the job updates only the description of the matching latest release. The older `v0.0.1-alpha` predates these checks.
 
 In v0.0.6, you can [trace a decision to its rule](verification/commands.md#find-the-rule-behind-each-answer), [save a failing replay](verification/replay.md#reproduce-a-disagreement) and [check two carts with independent prices](verification/flows.md#what-changes-with-two-carts). If you have certificates from an earlier version, use the matching compiler to verify them or run `prove` or `generate` again with the new compiler.
 
