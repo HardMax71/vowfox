@@ -778,7 +778,10 @@ private def exampleTest (name : String) : IO Unit := do
 -- automatically runs both locally and on its own runner.
 private def suites : List (String × IO Unit) := [
   ("numeric", numericFlowTests),
-  ("histories", do historyTests; historyExtensionTests),
+  ("histories", do historyTests; attemptTests),
+  ("searches", do historyExtensionTests; historyCycleTests; historyEditTests),
+  ("growth", historyGrowthTests),
+  ("conditional", historyConditionalTests),
   ("fields", do fieldTests; applicationTests; extensionProofTests),
   ("timers", do clockZoneTests; batchTests; temporalTests),
   ("flows", do flowTests; flowHistoryTests),
@@ -792,7 +795,10 @@ private def suites : List (String × IO Unit) := [
     exampleTest "refund"
     exampleTest "credit"),
   ("processes", ["heartbeat", "polling", "budget", "delivery", "manufacturing"].forM exampleTest),
-  ("replay", ["printing", "support", "retry", "replay/fulfillment"].forM exampleTest)
+  ("printing", exampleTest "printing"),
+  ("support", exampleTest "support"),
+  ("retry", exampleTest "retry"),
+  ("fulfillment", exampleTest "replay/fulfillment")
 ]
 
 private def runSuite (name : String) (test : IO Unit) : IO Unit := do
