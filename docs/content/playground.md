@@ -10,10 +10,10 @@ The [refund at the limit](playground.md?bug=limit) shows what happens when the d
 
 [AI handoff](playground.md?example=handoff) sends a ticket to a person if the agent is unsure or stays silent for five minutes. The check covers both the change of state and the assignment.
 
-The [simple examples](business-examples.md) and [advanced examples](advanced-examples.md) explain the decisions behind the sample files.
+The [simple examples](business-examples/index.md) and [advanced examples](advanced-examples/index.md) explain the decisions behind the sample files.
 
-Reset restores the selected example. You can switch examples without losing edits until you leave the page. [How to read the result](../../docs/verification/results.md#read-the-result).
+Reset restores the selected example. You can switch examples without losing edits until you leave the page. [How to read the result](docs/verification/checks/results.md#read-the-result).
 
-Preview Lean generates a decision and checks source recovery for a single process. Look for `post`, `runTimed` or `postJournal`. Use the CLI for imports and flows. [Run the compiler locally](../../docs/verification/generate.md#generate-and-recover-a-decision) to check the Lean proof.
+Preview Lean generates a decision and checks source recovery for a single process. Look for `post`, `runTimed` or `postJournal`. Use the CLI for imports and flows. [Run the compiler locally](docs/verification/generated-code/generate.md#generate-and-recover-a-decision) to check the Lean proof.
 
-Use sample data only. The first check sends the selected example to the server. After you edit it, Check and Preview Lean send the current file. [Check private rules on your computer](../../docs/verification.md#install-vowfox).
+Use sample data only. The first check sends the selected example to the server. After you edit it, Check and Preview Lean send the current file. [Check private rules on your computer](docs/verification/checks/index.md#install-vowfox).

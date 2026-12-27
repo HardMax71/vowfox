@@ -28,7 +28,7 @@ Both rules agree at $49.99 and $50.01. At **exactly $50**, the desk skips the ma
 
 Choose **Check** to see the mistake. Switch from **Auto** to **Review** to check the corrected rule. The file uses cents, so $50 appears as `5000`.
 
-[How does Vowfox check this?](../../docs/semantics.md#from-a-rule-to-a-counterexample)
+[How does Vowfox check this?](docs/semantics/index.md#from-a-rule-to-a-counterexample)
 
 </section>
 

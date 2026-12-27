@@ -1,5 +1,8 @@
 ---
 title: GitHub approvals after a new push
+sidebar:
+  label: GitHub merge checks
+  order: 5
 ---
 
 A reviewer approves revision 7 of a pull request. The build passes. Just before the bot asks GitHub to merge, someone pushes revision 8. The next build passes too. Is revision 8 ready?
