@@ -209,7 +209,7 @@ DURATION : DIGITS ('s' | 'min' | 'h') ;
 NAT : DIGITS ;
 fragment DIGITS : '0' | [1-9] [0-9]* ;
 NAME : [A-Z] [a-zA-Z0-9]* ;
-ID : [a-z] [a-zA-Z0-9]* ;
+ID : [a-z] [a-zA-Z0-9_]* ;
 KEY : '"' [A-Za-z0-9_@.-]+ '"' ;
 WHITESPACE : [ \t\r\n]+ -> skip ;
 COMMENT : '//' ~[\r\n]* -> skip ;

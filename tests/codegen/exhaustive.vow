@@ -1,0 +1,17 @@
+module Exact
+key Thing
+type Score = Int[0..100]
+source Desk = Add(int: Score, str: Score)
+process Test by Thing {
+  state A(int: Score, str: Score)
+  start Desk.Add(int, str) -> A(int, str)
+  in A { on Desk.Add -> reject Already }
+  otherwise reject Closed
+}
+
+contracts complete otherwise reject Closed
+contract Accept {
+  in fresh on Desk.Add
+  must commit A(int = event.int, str = event.str) requests exactly []
+}
+contract Refuse { in A on Desk.Add must reject Already }

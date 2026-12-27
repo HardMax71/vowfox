@@ -20,12 +20,12 @@ Run these commands from the [release directory](../verification.md#install-vowfo
 | `parse` | The file follows the grammar. You can parse a library or a proposed language feature. |
 | `check` | The declarations, rules, contracts and supplied examples passed their checks. Vowfox also explored the required histories or flow. |
 | `prove` | Lean checked a certificate for the supplied files and the obligations derived from them. |
-| `verify` | Lean rechecked the saved evidence against the current files, including dependencies and companion libraries. This command runs without Z3. |
+| `verify` | Lean rechecked the saved evidence against the current files, including dependencies and companion libraries. For a native core it also compared the core and its test file byte for byte. This command runs without Z3. |
 | `replay` | The mapped outcomes and any recorded request lists agree on every included case. Check the warnings for missing data. |
 | `decide` | One event was evaluated against a supplied state. The answer can include a refusal. |
 | `diff` | The two checked processes agree within the comparison below. |
 | `migrate` | Two checked processes differ only by the specified state renames. |
-| `generate` | Vowfox recovered the rules from the generated library and Lean checked the library's decisions. |
+| `generate` | Lean checked the generated Lean library. Vowfox checked recovery of each [native core](generate.md#freeze-a-python-scala-or-rust-core) and wrote its tests. |
 | `extract` | The library fits the supported format. Add `--against` to compare it with a particular source. |
 
 ## Check a project
@@ -120,6 +120,6 @@ The first command asks Z3 the individual questions again. A satisfying assignmen
 
 Vowfox runs Lean only on files it writes in a temporary directory. It compares all the saved Lean files with those files byte for byte. Editing a comment, an import, a participant or a generated library can invalidate a proof. Use the same toolchain for both runs. Certificates from v0.0.1 lack the saved answers. Run `prove` or `generate` again to replace them.
 
-When you use `--out`, Vowfox tracks the files it published for that input in a hidden `.vow-*` index. A new check or proof clears the previous report and evidence for the same path before reading the input. A failed generation clears its earlier application pair. Use separate directories for independent runs that share module names. Keep the index with the files.
+When you use `--out`, Vowfox tracks the files it published for that input in a hidden `.vow-*` index. A new check or proof clears the previous report and evidence for the same path before reading the input. A failed Lean-only generation clears its earlier application pair. Native generation uses a separate directory and preserves the existing files on failure. Use separate directories for independent runs that share module names. Keep the index with the files.
 
 [See what Lean checks](certificates.md) or [check whether a support ticket can stay open forever](progress.md).
