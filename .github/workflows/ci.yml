@@ -363,6 +363,25 @@ jobs:
           cache-dependency-path: docs/package-lock.json
       - run: npm ci --prefix docs --ignore-scripts --prefer-offline
       - run: npm --prefix docs run build
+      - name: Check that search covers every page
+        run: |
+          indexed=$(jq .languages.en.page_count target/site/pagefind/pagefind-entry.json)
+          pages=$(grep -o '<loc>' target/site/sitemap-0.xml | wc -l)
+          echo "Search covers $indexed of $pages pages."
+          test "$indexed" = "$pages"
+      # The disabled rules only fail on markup from Starlight and Web Awesome.
+      - name: Check every page with axe on a light desktop and a dark phone
+        working-directory: docs
+        run: |
+          PORT=8123 node server.ts &
+          curl --silent --show-error --fail --retry 10 --retry-connrefused --output /dev/null http://127.0.0.1:8123/
+          mapfile -t pages < <(grep -oP '<loc>https://[^/]+\K[^<]+' ../target/site/sitemap-0.xml | sed 's|^|http://127.0.0.1:8123|')
+          for screen in 'preferredColorScheme=1,screen-info={1440x900}' 'preferredColorScheme=0,screen-info={390x844}'; do
+            npx --no-install axe "${pages[@]}" --exit --load-delay 300 \
+              --disable landmark-unique,label-title-only,label-content-name-mismatch \
+              --chromedriver-path "$CHROMEWEBDRIVER/chromedriver" \
+              --chrome-options "blink-settings=$screen,start-maximized"
+          done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: github.ref == 'refs/heads/main'
         with:

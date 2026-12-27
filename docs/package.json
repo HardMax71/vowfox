@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "astro build && svelte-check --tsconfig ./tsconfig.json",
+    "build": "astro check && astro build && svelte-check --fail-on-warnings --tsconfig ./tsconfig.json",
     "start": "node server.ts",
     "dev": "astro dev"
   },
@@ -13,9 +13,11 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@astrojs/check": "0.9.12",
     "@astrojs/markdown-remark": "7.4.0",
     "@astrojs/starlight": "0.41.6",
     "@awesome.me/webawesome": "3.16.0",
+    "@axe-core/cli": "4.14.1",
     "@codemirror/language": "6.13.1",
     "@codemirror/legacy-modes": "6.5.5",
     "@codemirror/lint": "6.9.8",
