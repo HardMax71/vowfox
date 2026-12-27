@@ -34,6 +34,6 @@ export const lean = StreamLanguage.define(simpleMode({
 export const colors = syntaxHighlighting(HighlightStyle.define([
   { tag: [tags.keyword, tags.operator], color: "var(--sl-color-text-accent)", fontWeight: "bold" },
   { tag: [tags.typeName, tags.className, tags.definition(tags.variableName)], color: "var(--sl-color-blue-high)" },
-  { tag: [tags.number, tags.string], color: "var(--wa-color-success-on-quiet)" },
+  { tag: [tags.number, tags.string], color: "var(--sl-color-green-high)" },
   { tag: tags.comment, color: "var(--wa-color-text-quiet)", fontStyle: "italic" },
 ]))

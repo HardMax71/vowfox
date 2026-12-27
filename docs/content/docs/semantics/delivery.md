@@ -16,8 +16,10 @@ The sender has recorded acknowledgements for $$d$$ requests. A receiver can save
 Given $$r$$ receipts from the same point in time, [`Delivery.reconcile`](../../../../Fox/Application/Delivery.lean) checks
 
 $$
-r \in \{d,d+1\},\qquad r \le |W|,\qquad
+\begin{gathered}
+r \in \{d,d+1\},\qquad r \le |W|, \\
 \operatorname{requests}(\mathrm{receipts}) = W[0:r].
+\end{gathered}
 $$
 
 For a deterministic receiver update $$f$$ and initial state $$s_0$$, [`Delivery.reconcile_sound`](../../../../Fox/Application/Delivery.lean) gives the checked state

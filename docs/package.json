@@ -21,6 +21,7 @@
     "@codemirror/lint": "6.9.8",
     "@codemirror/state": "6.7.6",
     "@codemirror/view": "6.44.2",
+    "@fontsource-variable/familjen-grotesk": "5.3.1",
     "@lezer/highlight": "1.2.5",
     "@sveltejs/vite-plugin-svelte": "7.3.2",
     "@tabler/icons": "3.51.0",

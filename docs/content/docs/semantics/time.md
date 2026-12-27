@@ -35,7 +35,10 @@ Stop when the set stops growing. The initial node must belong to it. An unfinish
 In [three reviews](../../../../examples/reviews.vow), each timer runs for five minutes. Storing the age of every ticket separately would give a different configuration for every millisecond. A **zone** describes a set of possible ages. To see how two different deadlines would work, let $$x$$ and $$y$$ be the ages of two reviews with five- and ten-minute deadlines. Both are still on time and the first has been running at most two minutes longer than the second when
 
 $$
-0 \le x \le 300000,\qquad 0 \le y \le 600000,\qquad x-y \le 120000.
+\begin{gathered}
+0 \le x \le 300000,\qquad 0 \le y \le 600000, \\
+x-y \le 120000.
+\end{gathered}
 $$
 
 A difference bound matrix stores inequalities of the form $$x_i-x_j \le c$$. The reference clock $$x_0$$ stays at zero. Adding the same delay to two running clocks leaves their difference unchanged. Entering a new stage resets its clock. A decision that stays in the same stage keeps its age.

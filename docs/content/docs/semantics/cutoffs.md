@@ -12,11 +12,13 @@ One agent drafts replies for many customers. While it works for A in case 1,000,
 The [cutoff theorem](../../../../Fox/Flow/Zone/Cutoff.lean) applies to both independent and shared cases. A fresh case must hold no resources. Let $$n$$ be the declared population, $$r$$ the number of distinct case indices in the assertion, and $$C$$ the largest capacity (zero when there are no limits). For indexed reachability, safety and first-step checks, the search uses
 
 $$
-k=\min(n,\max(r+d,b)),\qquad
+\begin{gathered}
+k=\min(n,\max(r+d,b)), \\
 b=\begin{cases}
-C+1 & \text{if the model admits expiry inputs},\\
+C+1 & \text{with expiry inputs},\\
 1 & \text{otherwise}.
 \end{cases}
+\end{gathered}
 $$
 
 The extra slot $$d$$ is one for a supported outer `AX` or `EX` and zero otherwise. The batch bound $$b$$ covers errors anywhere in the population. If a timer would exceed a limit $$c$$, keep its case and the other holders of that resource. Each holder accounts for at least one unit, so there are at most $$c$$ others before the step. The [batch proof](../../../../Fox/Flow/Zone/Blockers.lean) preserves that failure even if the assertion mentions none of those cases. An ordinary request that exceeds capacity is simply refused. Without timers, one selected case suffices to expose a batch error.

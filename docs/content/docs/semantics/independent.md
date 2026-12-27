@@ -16,11 +16,12 @@ The checker represents a group of populations as a [product](../../../../Fox/Flo
 Let $$R$$ contain the states with no pending expiry. Write $$\operatorname{Reach}_1(X)$$ when one case can reach some state in $$X$$ from its start. The [reachability theorem](../../../../Fox/Flow/Zone/Reach.lean) gives an exact test for $$k > 0$$.
 
 $$
-\operatorname{Reach}_k(X_1 \times \cdots \times X_k)
-\iff
+\begin{gathered}
+\operatorname{Reach}_k(X_1 \times \cdots \times X_k) \iff \\
 \exists \ell \in \{1,\ldots,k\},\quad
-\operatorname{Reach}_1(X_\ell)
-\land \bigwedge_{j \ne \ell}\operatorname{Reach}_1(X_j \cap R).
+\operatorname{Reach}_1(X_\ell) \\
+{}\land \bigwedge_{j \ne \ell}\operatorname{Reach}_1(X_j \cap R).
+\end{gathered}
 $$
 
 Run each case except $$\ell$$ to its target with no expiry pending. Its clocks stay put while the other cases run. Run $$\ell$$ last, so it may end with work overdue. Conversely, every reachable population has this form because two cases cannot both have overdue work.

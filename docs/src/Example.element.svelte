@@ -134,7 +134,7 @@
 {#snippet source()}
   {#key id}
     <CodeMirror class="source" bind:value={drafts[id]} nodebounce onchange={clear} onready={ready}
-      lineWrapping useTab={false} {theme} extensions={[fox, centerInEditor, EditorView.contentAttributes.of({ "aria-label": "Fox source for " + selected })]}
+      lineWrapping useTab={false} {theme} extensions={[fox, centerInEditor, EditorView.contentAttributes.of({ "aria-label": "Fox source for " + selected, tabindex: "0" })]}
       keybindings={[{ key: "Mod-Enter", run: () => { void run(); return true } }]} />
   {/key}
 {/snippet}
@@ -169,7 +169,7 @@
 
 {#snippet report()}
   {#if result}
-    <pre class="report" aria-label="Compiler output">{#each reportLines(result.output) as line}<span class={line.style}>{line.text}</span>{/each}</pre>
+    <pre class="report" role="group" aria-label="Compiler output">{#each reportLines(result.output) as line}<span class={line.style}>{line.text}</span>{/each}</pre>
     {#if editor && issues.length}
       <wa-button size="s" appearance="outlined" {@attach onClick(jump)}>
         {issues.length === 1 ? "Go to line " + editor.state.doc.lineAt(issues[0].from).number : "Next issue"}

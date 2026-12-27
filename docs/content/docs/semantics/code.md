@@ -32,8 +32,10 @@ $$
 The generated theorem `runEncoded` compares the executable constructors with the records used for verification. Write $$C$$ for the corresponding encoding of a state, event or answer.
 
 $$
-\operatorname{decideStep}(p,C(s),C(e))=\operatorname{ok}(a)
-\iff \exists d.\ \operatorname{runCase}(s,e)=\operatorname{some}(d)\land C(d)=a
+\begin{gathered}
+\operatorname{decideStep}(p,C(s),C(e))=\operatorname{ok}(a) \iff \\
+\exists d.\ \operatorname{runCase}(s,e)=\operatorname{some}(d)\land C(d)=a
+\end{gathered}
 $$
 
 The answers must agree down to the refusal reason or the saved fields and ordered requests. For timed processes Lean also checks the results of a whole turn. The host still has to authenticate messages and store the decision with its requests. Delivery remains the host's responsibility.

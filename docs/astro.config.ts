@@ -14,7 +14,7 @@ import { foxRules } from "./src/languages.ts"
 
 const site = "https://vowfox-site.fly.dev/"
 const section = (label: string, directory: string) => ({
-  label, items: [{ autogenerate: { directory: `content/${directory}` } }],
+  label, collapsed: true, items: [{ autogenerate: { directory: `content/${directory}` } }],
 })
 const patterns = foxRules(readFileSync("../spec/Fox.g4", "utf8")).map(({ name, regex }) => ({ name, match: regex.source }))
 
@@ -83,12 +83,12 @@ export default defineConfig({
     title: "Vowfox",
     description: "Find cases where a business rule would give someone the wrong outcome.",
     sidebar: [
-      { label: "General", items: [
-        "get-started",
+      "get-started",
+      { label: "Examples", collapsed: true, items: [
         section("Simple examples", "business-examples"),
         section("Advanced examples", "advanced-examples"),
       ] },
-      { label: "Technical", items: [
+      { label: "Docs", collapsed: true, items: [
         "docs/technical",
         section("Write a process", "docs/language"),
         section("Check and replay", "docs/verification/checks"),
@@ -97,14 +97,16 @@ export default defineConfig({
         section("How verification works", "docs/semantics"),
         section("Lean certificates", "docs/verification/lean"),
       ] },
+      "playground",
     ],
+    routeMiddleware: "./src/routeData.ts",
     logo: { src: "../assets/fox.svg" }, favicon: "/assets/fox.svg",
     social: [{ icon: "github", label: "GitHub", href: "https://github.com/HardMax71/vowfox" }],
     head: [{ tag: "link", attrs: { rel: "describedby", href: "/llms.txt" } }],
     markdown: { processedDirs: ["content"] },
     expressiveCode: { shiki: { langs: [{ name: "fox", scopeName: "source.fox", repository: {}, patterns }] } },
-    components: { SiteTitle: "./src/Navigation.astro", MarkdownContent: "./src/Guide.astro", EditLink: "./src/Source.astro" },
-    customCss: ["./src/site.css"],
+    components: { SiteTitle: "./src/astro/Navigation.astro", Sidebar: "./src/astro/Sidebar.astro", ThemeSelect: "./src/astro/Theme.astro", Hero: "./src/astro/Home.astro", MarkdownContent: "./src/astro/Guide.astro", EditLink: "./src/astro/Source.astro" },
+    customCss: ["@fontsource-variable/familjen-grotesk/index.css", "./src/styles/site.css"],
   })],
   markdown: { processor: unified({
     smartypants: false, remarkPlugins: [[remarkMath, { singleDollarTextMath: false }], guideLinks],
@@ -115,6 +117,8 @@ export default defineConfig({
       { name: "editor", test: /node_modules\/(?:@codemirror|@lezer)\// },
     ] } } } },
     server: { fs: { allow: [".."] } },
+    // Prebundling Svelte for the server loads Astro's modules twice, and every dev page returns 500.
+    environments: { ssr: { optimizeDeps: { exclude: ["svelte"] } } },
     plugins: [svelte(), {
       name: "vowfox-compiler",
       configureServer(server) {

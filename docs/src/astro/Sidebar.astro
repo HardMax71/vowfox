@@ -1,0 +1,9 @@
+---
+import MobileMenuFooter from "@astrojs/starlight/components/MobileMenuFooter.astro"
+import SidebarSublist from "@astrojs/starlight/components/SidebarSublist.astro"
+---
+<SidebarSublist sublist={Astro.locals.starlightRoute.sidebar} />
+<div class="md:sl-hidden"><MobileMenuFooter /></div>
+<script>
+  document.querySelector(".sidebar [aria-current=page]")?.scrollIntoView({ block: "nearest" })
+</script>

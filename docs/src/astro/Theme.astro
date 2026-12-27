@@ -1,0 +1,28 @@
+---
+import ThemeSelect from "@astrojs/starlight/components/ThemeSelect.astro"
+---
+<div class="theme">
+  <div inert><ThemeSelect /></div>
+  <button type="button" title="Theme"></button>
+</div>
+<script>
+  const themes = Array.from(document.querySelectorAll(".theme"), theme => ({
+    button: theme.querySelector("button")!, select: theme.querySelector("select")!,
+  }))
+  function showNames() {
+    for (const { button, select } of themes) button.title = `Theme: ${select.selectedOptions[0].text}`
+  }
+  for (const { button, select } of themes) button.addEventListener("click", () => {
+    select.selectedIndex = (select.selectedIndex + 1) % select.length
+    select.dispatchEvent(new Event("change"))
+    showNames()
+  })
+  showNames()
+</script>
+<style>
+  .theme { position: relative; display: grid; place-items: center; width: 2.75rem; height: 2.75rem; margin-inline: -.75rem }
+  .theme :global(:is(select, .caret)) { display: none }
+  .theme :global(.label-icon) { position: static; transform: none; font-size: 1.25rem }
+  .theme:hover :global(label) { color: var(--sl-color-white) }
+  button { position: absolute; inset: 0; border: 0; background: none; cursor: pointer }
+</style>

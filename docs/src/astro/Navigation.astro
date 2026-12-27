@@ -1,0 +1,20 @@
+---
+import SiteTitle from "@astrojs/starlight/components/SiteTitle.astro"
+const folder = Astro.url.pathname.split("/")[1]
+const links = [
+  { label: "Get started", href: "/get-started/", folders: ["get-started"] },
+  { label: "Examples", href: "/business-examples/", folders: ["business-examples", "advanced-examples"] },
+  { label: "Docs", href: "/docs/technical/", folders: ["docs"] },
+  { label: "Playground", href: "/playground/", folders: ["playground"] },
+]
+---
+<SiteTitle />
+<nav class="sl-hidden md:sl-flex" aria-label="Sections">
+  {links.map(({ label, href, folders }) => <a href={href} aria-current={folders.includes(folder)}>{label}</a>)}
+</nav>
+<style>
+  nav { align-items: center; gap: 1.25rem; margin-inline-start: 2rem; font-size: .9rem }
+  a { text-decoration: none; color: var(--sl-color-white); font-weight: 600 }
+  a:hover { color: var(--sl-color-text-accent) }
+  a[aria-current=true] { text-decoration: underline 2px var(--sl-color-text-accent); text-underline-offset: .45em }
+</style>
