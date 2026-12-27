@@ -1,5 +1,5 @@
 import Fox.Recorded
-import Fox.Application.Runtime
+import Fox.Application.Interpret
 
 /- The request describes one turn. Reuse the replay codec and the same
    timer/undo semantics that generated Lean applications call. -/
@@ -18,15 +18,6 @@ def checkedProcess (path : String) (sink : Diagnostic.Sink) : IO Report := do
   Diagnostic.withSource path src (sink := sink) do
     let snapshot ← loadSnapshot ((System.FilePath.mk path).parent.getD ".") src
     analyzeSnapshot snapshot path (sink := sink)
-
-def runtime (m : Program) : Runtime.Machine Record Record Record where
-  run s e := (decideStep m s e).toOption
-  reversible s e := ((m.route s.tag e.tag).toOption.map Route.reversible).getD false
-  sameStage s t := s.tag == t.tag
-  canUndo := m.annotations.any (·.kind == "undo")
-  delay s := m.timers.lookup s.tag
-  internal e := e.tag == "after"
-  expiry := some {tag := "after"}
 
 -- Keep decimal trailing zeroes through JSON clients that parse numbers
 -- as floats. The log reader retains its existing numeric-only format.
@@ -78,7 +69,7 @@ def prepareDecision (r : Report) : Check DecisionPolicy := do
   let m := r.program
   if journaled m then throw "unsupported journal decision without a receipt history, use replay"
   let root ← r.snapshot.surface
-  return ⟨m,root,Scalar.literalTypes root,runtime m⟩
+  return ⟨m,root,Scalar.literalTypes root,m.runtime⟩
 
 private def explainTurn (policy : DecisionPolicy) (s e : Record) (age : Nat)
     (answers : List Answer) : Check Json := do

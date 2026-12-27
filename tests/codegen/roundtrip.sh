@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+bin=.lake/build/bin/vow
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+reject() {
+  local text=$1
+  shift
+  if "$bin" "$@" > "$tmp/log" 2>&1; then
+    echo "Expected failure from $*" >&2
+    exit 1
+  else
+    test "$?" = 1
+  fi
+  grep -F "$text" "$tmp/log"
+}
+
+lake env "$bin" generate --target all --out "$tmp/handoff" examples/handoff.vow
+test -s "$tmp/handoff/test_App_Help_Handoff.rs"
+test -s "$tmp/handoff/Test_App_Help_Handoff.scala"
+python3 -B -Werror -m unittest discover -s "$tmp/handoff"
+for ext in py rs scala; do
+  "$bin" extract --against examples/handoff.vow "$tmp/handoff/App_Help_Handoff.$ext" > "$tmp/$ext.vow"
+done
+"$bin" extract --against examples/handoff.vow "$tmp/handoff/App_Help_Handoff.lean" > "$tmp/recovered.vow"
+for ext in py rs scala; do cmp "$tmp/recovered.vow" "$tmp/$ext.vow"; done
+
+# A missing or edited native file cannot be verified via its Lean pair.
+app="$tmp/handoff/App_Help_Handoff"
+lake env "$bin" verify --json examples/handoff.vow "$app.py" |
+  jq -e '.artifacts == ["App_Help_Handoff.py", "test_App_Help_Handoff.py"]
+    and .leanCertified == true and .certified == false and .nativeCheck == "regeneration"'
+lake env "$bin" extract --original "$app.proof.lean" | cmp - examples/handoff.vow
+LEAN_PATH=$(lake env printenv LEAN_PATH)
+export LEAN_PATH
+suite="$tmp/handoff/test_App_Help_Handoff.py"
+cp "$suite" "$tmp/original.py"
+echo '# drift' >> "$suite"
+reject 'stale or changed artifact' verify examples/handoff.vow "$app.py"
+mv "$tmp/original.py" "$suite"
+sed -i 's/300000, Commit/300001, Commit/' "$app.py"
+# The generated test must detect the one-millisecond regression on its own.
+if python3 -B -Werror -m unittest discover -s "$tmp/handoff" >"$tmp/timer" 2>&1; then
+  echo 'generated test missed the changed deadline' >&2
+  exit 1
+fi
+grep -F 'FAIL: test_0_deadline_waiting' "$tmp/timer"
+reject 'differs from its Fox descriptor' extract "$app.py"
+reject 'stale or changed artifact' verify examples/handoff.vow "$app.py"
+reject 'native targets require a single process' generate --target rust --out "$tmp/blocked" examples/shared.vow
+reject 'native targets require scalar fields' generate --target scala --out "$tmp/blocked" examples/approvals.vow
+reject 'do not support journals' generate --target python --out "$tmp/blocked" examples/printing.vow
+
+# Restore the input directory from a proof alone, including imported types.
+"$bin" generate --target rust --out "$tmp/shipping" examples/dispatch/sale.vow
+proof="$tmp/shipping/App_Shipping_Sale.proof.lean"
+"$bin" extract --original --out "$tmp/restored" "$proof"
+cmp examples/dispatch/sale.vow "$tmp/restored/Shipping.Sale.vow"
+cmp examples/dispatch/types.vow "$tmp/restored/Shipping.Types.vow"
+"$bin" verify "$tmp/restored/Shipping.Sale.vow" "$tmp/shipping/App_Shipping_Sale.rs"
+echo '-- extra line' >> "$proof"
+reject 'certificate differs' extract --original --out "$tmp/edited" "$proof"
+test ! -e "$tmp/edited"
