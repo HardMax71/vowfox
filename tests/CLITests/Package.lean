@@ -13,7 +13,7 @@ private def setting (name : String) : IO String := do
 private def packed (archive : System.FilePath) (args : Array String) (code : UInt32 := 0)
     (stdin : String := "") (path : Option String := none) : IO String := do
   let process : IO.Process.SpawnArgs :=
-    {cmd := (archive / "vow").toString, args, cwd := archive}
+    {cmd := (archive / "vowfox").toString, args, cwd := archive}
   let process := match path with
     | some path => {process with env := #[("PATH", some path)], inheritEnv := false}
     | none => process
@@ -22,15 +22,15 @@ private def packed (archive : System.FilePath) (args : Array String) (code : UIn
 
 private def withArchive (test : System.FilePath → IO Unit) : IO Unit :=
   IO.FS.withTempDir fun dir => do
-    let name ← setting "VOW_PACKAGE"
+    let name ← setting "VOWFOX_PACKAGE"
     discard <| run {cmd := "tar", args := #["-xzf", s!"target/{name}.tar.gz", "-C", dir.toString]}
     test ((← IO.FS.realPath dir) / name)
 
 private def layout : IO Unit := withArchive fun archive => do
   let version ← packed archive #["--version"]
-  let expected := s!"Vowfox {← setting "VOW_VERSION"}"
+  let expected := s!"Vowfox {← setting "VOWFOX_VERSION"}"
   require (version.trimAscii.toString == expected) s!"version is {version}, expected {expected}"
-  for path in [".agents/skills/vowfox/SKILL.md", "integrations/vow_mcp.py", "lean-toolchain",
+  for path in [".agents/skills/vowfox/SKILL.md", "integrations/vowfox_mcp.py", "lean-toolchain",
       "LICENSE"] do
     require ((← (archive / path).metadata).byteSize > 0) s!"{path} is empty"
 
@@ -62,7 +62,7 @@ def package : IO (List Case) := do
     ("proof", proof)
   ]
   -- Only this archive includes Z3.
-  if (← setting "VOW_PACKAGE") == "vow-linux-x86_64" then
+  if (← setting "VOWFOX_PACKAGE") == "vowfox-linux-x86_64" then
     return cases ++ [("empty PATH", emptyPath)]
   return cases
 

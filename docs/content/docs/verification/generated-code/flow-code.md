@@ -10,9 +10,9 @@ The [dispatch flow](../../../../examples/dispatch/flow.fox) links a sale to a pa
 ## Generate a flow
 
 ```sh
-./vow generate --out /tmp/dispatch examples/dispatch/flow.fox
-./vow verify examples/dispatch/flow.fox /tmp/dispatch/App_Dispatch_Flow.proof.lean
-./vow extract --against examples/dispatch/flow.fox /tmp/dispatch/App_Dispatch_Flow.lean
+./vowfox generate --out /tmp/dispatch examples/dispatch/flow.fox
+./vowfox verify examples/dispatch/flow.fox /tmp/dispatch/App_Dispatch_Flow.proof.lean
+./vowfox extract --against examples/dispatch/flow.fox /tmp/dispatch/App_Dispatch_Flow.lean
 ```
 
 ## Dispatch a batch
@@ -38,19 +38,19 @@ A generated flow library constructs `boundModel` from [typed declarations](../..
 For a second example, [Shared](../../../../examples/shared.fox) allows only one AI draft at a time across all tickets. Generate the library before trying the edit below.
 
 ```sh
-./vow generate --out /tmp/shared examples/shared.fox
+./vowfox generate --out /tmp/shared examples/shared.fox
 ```
 
 Copy `/tmp/shared/App_Shared_Flow.lean` to `/tmp/shared/Changed.lean`. In the copy, change `.capacity "Agent" 1` to `.capacity "Agent" 2`. Keep the retry rules beside the recovered flow so the checker can find both participants.
 
 ```sh
 cp examples/retry.fox /tmp/shared/
-./vow extract /tmp/shared/Changed.lean > /tmp/shared/shared.fox
-./vow check /tmp/shared/shared.fox
+./vowfox extract /tmp/shared/Changed.lean > /tmp/shared/shared.fox
+./vowfox check /tmp/shared/shared.fox
 ```
 
 The recovered file says `capacity Agent 2`. The checker now reports a failed assertion. A in case 1 starts a draft. B in case 2 starts another at the same time. Neither ticket has released the agent.
 
-Run `./vow extract --against examples/shared.fox /tmp/shared/Changed.lean` to see the mismatch with the original flow. Use `verify` to check a saved proof against the intended source.
+Run `./vowfox extract --against examples/shared.fox /tmp/shared/Changed.lean` to see the mismatch with the original flow. Use `verify` to check a saved proof against the intended source.
 
 The reader recognizes earlier generated libraries with the array host, including those that used `fox_flow`. It checks the original adapter before returning the source. Regenerate the library to get indexed dispatch by default. Standalone proof files still use `fox_flow` to reconstruct the model. An application proof instead checks the library's executable model against the original Fox files.

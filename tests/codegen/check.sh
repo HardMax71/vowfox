@@ -29,7 +29,7 @@ if [[ $target == rust || $target == all ]]; then
     cd "$out"
     cat >Cargo.toml <<'TOML'
 [package]
-name = "vow-check"
+name = "vowfox-check"
 version = "0.1.0"
 edition = "2024"
 [dependencies]

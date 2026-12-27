@@ -1,6 +1,6 @@
 name = "vowfox"
 version = "0.0.8"
-defaultTargets = ["vow"]
+defaultTargets = ["vowfox"]
 testDriver = "tests"
 
 [[lean_lib]]
@@ -8,7 +8,7 @@ name = "Fox"
 globs = ["Fox.+"]
 
 [[lean_exe]]
-name = "vow"
+name = "vowfox"
 root = "Fox.CLI"
 
 [[lean_lib]]

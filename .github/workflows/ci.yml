@@ -92,11 +92,11 @@ jobs:
       - *checkout
       - uses: ./.github/actions/lake-build
         with:
-          targets: vow playground tests cli-tests
+          targets: vowfox playground tests cli-tests
           version: ${{ needs.changes.outputs.version }}
       - id: suites
         run: echo "names=$(.lake/build/bin/tests --list)" >> "$GITHUB_OUTPUT"
-      - run: tar --zstd -cf linux.tar.zst .lake/build/bin/{vow,tests,cli-tests} .lake/build/lib/lean
+      - run: tar --zstd -cf linux.tar.zst .lake/build/bin/{vowfox,tests,cli-tests} .lake/build/lib/lean
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: linux-build
@@ -139,37 +139,37 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {runner: ubuntu-24.04, package: vow-linux-x86_64}
-          - {runner: ubuntu-24.04-arm, package: vow-linux-arm64}
-          - {runner: macos-15, package: vow-macos-arm64}
+          - {runner: ubuntu-24.04, package: vowfox-linux-x86_64}
+          - {runner: ubuntu-24.04-arm, package: vowfox-linux-arm64}
+          - {runner: macos-15, package: vowfox-macos-arm64}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     env:
-      VOW_PACKAGE: ${{ matrix.package }}
-      VOW_VERSION: ${{ needs.changes.outputs.version || 'development' }}
+      VOWFOX_PACKAGE: ${{ matrix.package }}
+      VOWFOX_VERSION: ${{ needs.changes.outputs.version || 'development' }}
     steps:
       - *checkout
       - uses: ./.github/actions/lake-build
         with:
-          targets: vow cli-tests
+          targets: vowfox cli-tests
           version: ${{ needs.changes.outputs.version }}
       - name: Pack the archive
         shell: bash
         run: |
-          app="target/$VOW_PACKAGE"
+          app="target/$VOWFOX_PACKAGE"
           mkdir -p "$app"/{.agents/skills,integrations,licenses,runtime/bin,runtime/lib/lean}
-          cp -R .lake/build/bin/vow LICENSE lean-toolchain docs/examples "$app"
+          cp -R .lake/build/bin/vowfox LICENSE lean-toolchain docs/examples "$app"
           cp -R skills/vowfox "$app/.agents/skills"
-          cp integrations/vow_mcp.py "$app/integrations"
+          cp integrations/vowfox_mcp.py "$app/integrations"
           cp -R "$(lean --print-prefix)"/LICENSE* "$app/licenses"
-          if [ "$VOW_PACKAGE" = vow-linux-x86_64 ]; then
+          if [ "$VOWFOX_PACKAGE" = vowfox-linux-x86_64 ]; then
             cp "$(command -v z3)" "$app/runtime/bin"
             cp /usr/share/doc/z3/copyright "$app/licenses/Z3"
           fi
           # A restored cache can still hold modules that were deleted, so git names the ones to pack.
           git ls-files 'Fox/*.lean' ':!Fox/CLI/Playground.lean' | sed 's/lean$/olean/' |
             tar -cf - -C .lake/build/lib/lean -T - | tar -xf - -C "$app/runtime/lib/lean"
-          tar -czf "$app.tar.gz" -C target "$VOW_PACKAGE"
+          tar -czf "$app.tar.gz" -C target "$VOWFOX_PACKAGE"
       - run: .lake/build/bin/cli-tests package
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -224,18 +224,18 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          pattern: vow-*
+          pattern: vowfox-*
           merge-multiple: true
           digest-mismatch: error
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
-          subject-path: vow-*.tar.gz
+          subject-path: vowfox-*.tar.gz
           create-storage-record: false
       - env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           VERSION: ${{ needs.changes.outputs.version }}
-        run: gh release create "$VERSION" vow-*.tar.gz --target "$GITHUB_SHA" --generate-notes
+        run: gh release create "$VERSION" vowfox-*.tar.gz --target "$GITHUB_SHA" --generate-notes
 
   publish-docs:
     if: >-

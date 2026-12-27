@@ -8,7 +8,7 @@ The [refund file](../../../../examples/refund.fox) checks who can approve a clai
 
 ## Where does proof time go?
 
-After `lake build`, compare `time lake exe vow check docs/examples/refund.fox` with `time lake exe vow prove --out /tmp/shop docs/examples/refund.fox`. To measure Lean alone, replay the saved certificate from the repository root.
+After `lake build`, compare `time lake exe vowfox check docs/examples/refund.fox` with `time lake exe vowfox prove --out /tmp/shop docs/examples/refund.fox`. To measure Lean alone, replay the saved certificate from the repository root.
 
 ```sh
 lake env lean -s65536 --profile -j1 -DElab.async=false /tmp/shop/Shop_Returns.lean
@@ -17,7 +17,7 @@ lake env lean -s65536 -j1 -DElab.async=false -Dtrace.profiler=true \
   /tmp/shop/Shop_Returns.lean
 ```
 
-The source build of `vow` passes `-s65536` to Lean. This gives each worker a 64 MiB stack for large embedded syntax trees, including the [nine fulfillment orders](../checks/recorded-cases.md#replay-a-cancellation).
+The source build of `vowfox` passes `-s65536` to Lean. This gives each worker a 64 MiB stack for large embedded syntax trees, including the [nine fulfillment orders](../checks/recorded-cases.md#replay-a-cancellation).
 
 The first command reports time spent elaborating definitions, executing tactics and checking proofs. The second saves a trace for [Firefox Profiler](https://profiler.firefox.com/). It can contain source text and example data. Keep private traces local. One thread and sequential elaboration make it easier to attribute costs. Use ordinary `prove` runs for end-to-end comparisons.
 

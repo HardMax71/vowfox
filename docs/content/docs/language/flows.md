@@ -31,7 +31,7 @@ flow Dispatch {
 }
 ```
 
-One purchase can put an order on the bench. Can a second purchase do the same before the first parcel leaves? Change the capacity to two and run `./vow check examples/dispatch/flow.fox`. The last assertion fails. Read the two purchases in the report.
+One purchase can put an order on the bench. Can a second purchase do the same before the first parcel leaves? Change the capacity to two and run `./vowfox check examples/dispatch/flow.fox`. The last assertion fails. Read the two purchases in the report.
 
 Each alias has its own record. A link delivers matching fields to the next participant in the same case. Internal requests run in order before the batch completes. Unlinked requests leave the flow as work. `accept` admits every supported typed payload. An `offer` fixes a specific payload.
 
@@ -78,7 +78,7 @@ In [Recount](../../../examples/recount.fox) a print job starts with four copies.
   accept Run.reverse
 ```
 
-The correction replaces the amount on one live receipt with one copy. Try removing that line and run `./vow check examples/recount.fox`. The job can no longer finish. Reversing the original count leaves four copies outstanding.
+The correction replaces the amount on one live receipt with one copy. Try removing that line and run `./vowfox check examples/recount.fox`. The job can no longer finish. Reversing the original count leaves four copies outstanding.
 
 Use `accept Run.amend` for any new total in the declared range, or `offer Run.amend(5)` for a particular total. Similarly, `accept Run.correct` tries every replacement amount for each live receipt. A journal names the actor allowed to make each edit. The flow considers only the edits you expose.
 

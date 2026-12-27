@@ -9,7 +9,7 @@ The [order desk](../../../../examples/upgrade/before.fox) sends a job to a queue
 ## Rename a live state
 
 ```sh
-./vow migrate examples/upgrade/before.fox examples/upgrade/map.fox examples/upgrade/after.fox
+./vowfox migrate examples/upgrade/before.fox examples/upgrade/map.fox examples/upgrade/after.fox
 ```
 
 The [map](../../../../examples/upgrade/map.fox) changes `Waiting` to `Submitted`. Omitted states keep their names. Both processes must pass their checks. After resolving imports, the declarations, fields, rules, deadlines and annotations must match under a one-to-one rename. A field can change names if its value, type and position stay the same.
@@ -19,7 +19,7 @@ The [map](../../../../examples/upgrade/map.fox) changes `Waiting` to `Submitted`
 The [pricing process](../../../../examples/rates/before.fox) saves a shipping lane and a price when the cart submits an order. A new release calls the lane a service. Existing quotes must keep the original price and delivery choice.
 
 ```sh
-./vow migrate examples/rates/before.fox examples/rates/upgrade.fox examples/rates/after.fox
+./vowfox migrate examples/rates/before.fox examples/rates/upgrade.fox examples/rates/after.fox
 ```
 
 The [pricing map](../../../../examples/rates/upgrade.fox) renames `Priced(lane, price)` to `Quoted(service = lane, price)`. An explicit payload map copies every field once in declaration order. Rename shared fields consistently across states. The checker rejects a change to the threshold, choice order, price scale or public message shape.

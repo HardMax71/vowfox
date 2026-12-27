@@ -451,7 +451,7 @@ private def bundle (dir : System.FilePath) (result : Json) (flags : String) : IO
   same (← get manifest "cases") (← get result "repro.cases")
   same (← get manifest "redactedKeys") (← get result "repro.redactedKeys")
   let command ← string manifest "command"
-  same command s!"vow replay{flags} model.fox mapping.json failures.jsonl"
+  same command s!"vowfox replay{flags} model.fox mapping.json failures.jsonl"
   let again ← one ((command.splitOn " ").toArray.drop 1) 1 (cwd := dir)
   expect again <| json% {matched: 0, excluded: 0}
   let failed ← (← items again "reasons").mapM (·.getObjValAs? Nat "event" |> IO.ofExcept)

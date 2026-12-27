@@ -10,13 +10,13 @@ Use the local compiler to check private rules. The installation command checks t
 <span id="what-the-compiler-checks"></span>
 <span id="why-a-passing-check-can-have-warnings"></span>
 
-If you already have `vow`, [check a refund claim](commands.md), [read a diagnostic](results.md), [see why a check can pass with warnings](results.md#what-does-partial-coverage-mean) or [compare a rule with recorded orders](replay.md).
+If you already have `vowfox`, [check a refund claim](commands.md), [read a diagnostic](results.md), [see why a check can pass with warnings](results.md#what-does-partial-coverage-mean) or [compare a rule with recorded orders](replay.md).
 
 ## Install Vowfox
 
 The [Linux x86-64 archive](https://github.com/HardMax71/vowfox/releases/latest) includes the examples, the Fox modules and Z3. Checking a process or replaying a log needs no separate Lean installation.
 
-On Linux ARM64 or Apple silicon, set `file` below to `vow-linux-arm64.tar.gz` or `vow-macos-arm64.tar.gz`. Install Z3 on your PATH. On macOS, Homebrew provides [Z3](https://formulae.brew.sh/formula/z3) and [Elan](https://formulae.brew.sh/formula/elan-init) with `brew install z3 elan-init`. Keep the extracted directory together and run its top-level `./vow`.
+On Linux ARM64 or Apple silicon, set `file` below to `vowfox-linux-arm64.tar.gz` or `vowfox-macos-arm64.tar.gz`. Install Z3 on your PATH. On macOS, Homebrew provides [Z3](https://formulae.brew.sh/formula/z3) and [Elan](https://formulae.brew.sh/formula/elan-init) with `brew install z3 elan-init`. Keep the extracted directory together and run its top-level `./vowfox`.
 
 Use a recent [GitHub CLI](https://cli.github.com/) to download a specific version. [Verify the release and the archive](https://cli.github.com/manual/gh_release_verify-asset) before extracting anything.
 
@@ -24,17 +24,17 @@ Use a recent [GitHub CLI](https://cli.github.com/) to download a specific versio
 set -e
 repo=HardMax71/vowfox
 tag=v0.0.8
-file=vow-linux-x86_64.tar.gz
+file=vowfox-linux-x86_64.tar.gz
 gh release download "$tag" -R "$repo" -p "$file"
 gh release verify "$tag" -R "$repo"
 gh release verify-asset "$tag" "$file" -R "$repo"
 tar xzf "$file"
 cd "${file%.tar.gz}"
-./vow --version
-./vow check examples/limit.fox examples/handoff.fox
+./vowfox --version
+./vowfox check examples/limit.fox examples/handoff.fox
 ```
 
-For `prove`, `verify` and `generate`, install [Elan](https://lean-lang.org/install/) and run `elan toolchain install "$(cat lean-toolchain)"` from the extracted directory. `./vow` selects that toolchain, and proofs then run offline.
+For `prove`, `verify` and `generate`, install [Elan](https://lean-lang.org/install/) and run `elan toolchain install "$(cat lean-toolchain)"` from the extracted directory. `./vowfox` selects that toolchain, and proofs then run offline.
 
 ### Verify where a download came from
 
@@ -53,17 +53,17 @@ In v0.0.8, generated Python, Scala and Rust code [keeps its types in a separate 
 
 ## Use a coding agent
 
-Each archive includes a [Vowfox skill](https://github.com/HardMax71/vowfox/tree/main/skills/vowfox) in `.agents/skills/vowfox`. Copy that directory into your project's `.agents/skills/` if your agent reads skills there. Give it the path to `vow`, the policy to preserve and a few independently approved cases. Ask it to run [exact replay](replay.md#require-complete-observations) and show any policy changes before editing the expectations.
+Each archive includes a [Vowfox skill](https://github.com/HardMax71/vowfox/tree/main/skills/vowfox) in `.agents/skills/vowfox`. Copy that directory into your project's `.agents/skills/` if your agent reads skills there. Give it the path to `vowfox`, the policy to preserve and a few independently approved cases. Ask it to run [exact replay](replay.md#require-complete-observations) and show any policy changes before editing the expectations.
 
-Agents with shell access can use [JSON output](results.md#read-json-output) directly. For a local MCP client, use [uv](https://docs.astral.sh/uv/) to run the bundled [stdio server](https://github.com/HardMax71/vowfox/blob/main/integrations/vow_mcp.py). Use absolute paths in your client's configuration. A typical entry looks like this.
+Agents with shell access can use [JSON output](results.md#read-json-output) directly. For a local MCP client, use [uv](https://docs.astral.sh/uv/) to run the bundled [stdio server](https://github.com/HardMax71/vowfox/blob/main/integrations/vowfox_mcp.py). Use absolute paths in your client's configuration. A typical entry looks like this.
 
 ```json
 {
   "mcpServers": {
     "vowfox": {
       "command": "uv",
-      "args": ["run", "--script", "/opt/vowfox/integrations/vow_mcp.py"],
-      "env": {"VOW_BIN": "/opt/vowfox/vow"}
+      "args": ["run", "--script", "/opt/vowfox/integrations/vowfox_mcp.py"],
+      "env": {"VOWFOX_BIN": "/opt/vowfox/vowfox"}
     }
   }
 }
@@ -79,7 +79,7 @@ Install [Lean with Elan](https://lean-lang.org/install/) and [Z3](https://github
 
 ```sh
 lake build
-lake exe vow check --out /tmp/refund docs/examples/refund.fox
+lake exe vowfox check --out /tmp/refund docs/examples/refund.fox
 ```
 
 Open `/tmp/refund/Shop_Returns.review.md` to see each decision alongside its requests and the contract that applies. In a copy of the refund process, change `amount < limit` to `amount <= limit` and run the check again.
@@ -87,8 +87,8 @@ Open `/tmp/refund/Shop_Returns.review.md` to see each decision alongside its req
 Z3 looks for inputs that exercise or break a rule. To get a proof that Lean can check independently, use `prove`. The second command rechecks the saved proof against your current files without running Z3.
 
 ```sh
-lake exe vow prove --out /tmp/refund docs/examples/refund.fox
-lake exe vow verify docs/examples/refund.fox /tmp/refund/Shop_Returns.lean
+lake exe vowfox prove --out /tmp/refund docs/examples/refund.fox
+lake exe vowfox verify docs/examples/refund.fox /tmp/refund/Shop_Returns.lean
 ```
 
 `lake test` checks the examples, reproduces rule mistakes and asks Lean to reject altered proofs. It also checks replay and delivery retries with in-memory inputs.

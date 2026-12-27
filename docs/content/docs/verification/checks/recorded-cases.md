@@ -14,9 +14,9 @@ The [fulfillment process](../../../../examples/replay/fulfillment.fox) models on
 The [event map](../../../../examples/replay/fulfillment.json) reads the shop's decisions from [nine synthetic orders](../../../../examples/replay/fulfillment.jsonl). Each order records the exact warehouse, review and payment requests. The shop allows two cancellation attempts and gives each five minutes. These limits and the full refund rule belong to this example.
 
 ```sh
-./vow replay --strict --out /tmp/fulfillment examples/replay/fulfillment.fox \
+./vowfox replay --strict --out /tmp/fulfillment examples/replay/fulfillment.fox \
   examples/replay/fulfillment.json examples/replay/fulfillment.jsonl
-./vow check --strict /tmp/fulfillment/Orders_Fulfillment.replay.fox
+./vowfox check --strict /tmp/fulfillment/Orders_Fulfillment.replay.fox
 ```
 
 Expect nine matches, two duplicate deliveries and no exclusions.
@@ -38,7 +38,7 @@ Add [`--coverage --exact`](replay.md#which-branches-did-the-log-exercise) to the
 Test the handler directly with a parcel for another order. The decision should be `reject WrongOrder`, with no new work.
 
 ```sh
-./vow decide --explain examples/replay/fulfillment.fox --input - <<'JSON'
+./vowfox decide --explain examples/replay/fulfillment.fox --input - <<'JSON'
 {
   "state":"Review",
   "fields":{"order":"I","amount":"42.00","attempt":2},
@@ -53,7 +53,7 @@ The `StopWaiting` claim assumes the host delivers timers. It guarantees a way ou
 
 In a copy of the log, change only the amount on B's `Payments.Refund` request from `19.99` to `10.00`. Replay should flag that order even though the state is still `Refunding`. Keep the two decimal places. The exported examples use integer cents.
 
-To check the exported examples in Lean, run `./vow prove --strict --out /tmp/fulfillment/proof /tmp/fulfillment/Orders_Fulfillment.replay.fox`. The examples contain the decisions after replay has removed duplicate deliveries. The proof covers those decisions. The JSON importer and the accuracy of the original log remain outside the proof.
+To check the exported examples in Lean, run `./vowfox prove --strict --out /tmp/fulfillment/proof /tmp/fulfillment/Orders_Fulfillment.replay.fox`. The examples contain the decisions after replay has removed duplicate deliveries. The proof covers those decisions. The JSON importer and the accuracy of the original log remain outside the proof.
 
 ## Compare a policy with a log
 
@@ -62,8 +62,8 @@ In accounts payable, a clerk needs both a goods receipt and an invoice line befo
 Both of these commands return status 1. Each log records some decisions that the proposed policy refuses. The counts come from the supplied case weights.
 
 ```sh
-./vow replay examples/replay/invoices.fox examples/replay/invoices.json examples/replay/invoices.jsonl
-./vow replay examples/replay/loans.fox examples/replay/loans.json examples/replay/loans.jsonl
+./vowfox replay examples/replay/invoices.fox examples/replay/invoices.json examples/replay/invoices.jsonl
+./vowfox replay examples/replay/loans.fox examples/replay/loans.json examples/replay/loans.jsonl
 ```
 
 | Example | Matched | Disagreed | First disagreement |
@@ -80,9 +80,9 @@ The [review rule](../../../../examples/replay/invitations.fox) allows one invita
 Run each comparison separately. Both return status 1.
 
 ```sh
-./vow replay examples/replay/invitations.fox examples/replay/invitations.json examples/replay/invitations.jsonl
+./vowfox replay examples/replay/invitations.fox examples/replay/invitations.json examples/replay/invitations.jsonl
 sed 's/"ordered"/"exclude"/' examples/replay/invitations.json > /tmp/exclude.json
-./vow replay --strict examples/replay/invitations.fox /tmp/exclude.json examples/replay/invitations.jsonl
+./vowfox replay --strict examples/replay/invitations.fox /tmp/exclude.json examples/replay/invitations.jsonl
 ```
 
 | How to handle ties | Matched | Disagreed | Excluded |

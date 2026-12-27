@@ -12,7 +12,7 @@ A customer asks for help. The agent answers after the five-minute deadline. The 
 [HandoffHost](../../../../examples/HandoffHost.lean) connects the [AI handoff](../../../../examples/handoff.fox) to an in-memory ticket store. Run it from a source checkout after `lake build`.
 
 ```sh
-lake exe vow generate --out target/handoff docs/examples/handoff.fox
+lake exe vowfox generate --out target/handoff docs/examples/handoff.fox
 lake env lean -o target/handoff/App_Help_Handoff.olean target/handoff/App_Help_Handoff.lean
 lake env bash -c 'LEAN_PATH="$PWD/target/handoff:$LEAN_PATH" lean --run docs/examples/HandoffHost.lean'
 ```

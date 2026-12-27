@@ -10,7 +10,7 @@ A shop takes a return, inspects the item and asks a manager to approve larger re
 
 <span id="what-the-compiler-checks"></span>
 
-With the original refund file, `./vow check examples/refund.fox` prints one line.
+With the original refund file, `./vowfox check examples/refund.fox` prints one line.
 
 ```text
 ok  examples/refund.fox  (25/25 routes fully covered, 1 example passed)
@@ -60,7 +60,7 @@ A process check considers every record that fits the types. A shop may still hav
 
 The [bank transfer](../../../../examples/credit.fox) starts when the desk approves a payment to a particular account. The debt stays open until the bank confirms the full amount for that account. The file leaves some decisions unspecified, including what to do if the receipt arrives before approval.
 
-All written claims pass. Five routes still leave some inputs or decisions open. The local command `./vow check --out /tmp/shop examples/credit.fox` also saves a review file.
+All written claims pass. Five routes still leave some inputs or decisions open. The local command `./vowfox check --out /tmp/shop examples/credit.fox` also saves a review file.
 
 [Bank transfer](../../../playground.md?example=credit "matching account, amount")
 
@@ -84,13 +84,13 @@ One pair of state and event can have both partial and missing inputs. The report
 
 ## When should CI fail?
 
-Use `./vow check --strict FILE.fox` in CI. It rejects missing or partial step coverage, unreachable branches and unresolved reachability warnings. For flows, it also requires an assertion and checks the participants. Ordinary `check` lets you work on an incomplete file and reports `partial` with warnings.
+Use `./vowfox check --strict FILE.fox` in CI. It rejects missing or partial step coverage, unreachable branches and unresolved reachability warnings. For flows, it also requires an assertion and checks the participants. Ordinary `check` lets you work on an incomplete file and reports `partial` with warnings.
 
 `prove`, `generate` and `verify` apply the same checks as `check --strict` by default, including every participant of a flow. To work with a draft, add `--allow-partial` to each command. For example, the following commands report `partial proof` and show that only one of six routes has a complete contract.
 
 ```sh
-./vow generate --allow-partial --out /tmp/credit examples/credit.fox
-./vow verify --allow-partial examples/credit.fox /tmp/credit/App_Billing_Credits.proof.lean
+./vowfox generate --allow-partial --out /tmp/credit examples/credit.fox
+./vowfox verify --allow-partial examples/credit.fox /tmp/credit/App_Billing_Credits.proof.lean
 ```
 
 A broken requirement still fails. Use `contracts complete` to make coverage a written requirement. Lean checks the individual coverage and reachability questions used for diagnostics too. The compiler decides which diagnostic questions to ask. To require a particular reachable outcome in the proof, write a `cover`.

@@ -174,7 +174,7 @@ def exportFailures (opts : Options) (source : String) (deps : List String) (mapp
       ("attempts",toJson attempts),("oneMinimal",toJson minimal)]
   let result := Bundle.mk opts.dir entries opts.redact
   let flags := if exact then " --exact" else if strict then " --strict" else ""
-  let cmd := "vow replay" ++ flags ++ " model.fox mapping.json failures.jsonl"
+  let cmd := "vowfox replay" ++ flags ++ " model.fox mapping.json failures.jsonl"
   let manifest := Json.mkObj [("command",toJson cmd),("redactedKeys",toJson opts.redact),("cases",.arr entries)]
   -- Only write to a new directory. No input-controlled file names.
   IO.FS.createDirAll (opts.dir.parent.getD ".")

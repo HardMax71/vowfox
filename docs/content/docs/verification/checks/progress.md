@@ -9,8 +9,8 @@ The [support desk](../../../../examples/support.fox) asks AI for a draft. If the
 ## Will a customer get an answer?
 
 ```sh
-./vow prove --out /tmp/support examples/support.fox
-./vow prove --out /tmp/support examples/countdown.fox
+./vowfox prove --out /tmp/support examples/support.fox
+./vowfox prove --out /tmp/support examples/countdown.fox
 ```
 
 In [Support](../../../../examples/support.fox) the first promise is to stop waiting for the agent. It depends on timer delivery. The second is to request a reply. It also depends on a person answering the ticket. Neither promise establishes that the customer received the message.

@@ -43,8 +43,8 @@ def update (dir file : FilePath) (application : Bool) (build : FilePath → IO �
   let parent := file.parent.getD "."
   let root ← try IO.FS.realPath parent catch _ => pure parent
   let id := hash ((root / (file.fileName.getD "")).toString, application)
-  let index := dir / s!".vow-{id}"
-  let tmp := dir / s!".vow-stage-{← IO.monoNanosNow}"
+  let index := dir / s!".vowfox-{id}"
+  let tmp := dir / s!".vowfox-stage-{← IO.monoNanosNow}"
   IO.FS.createDir tmp
   try
     invalidate dir index

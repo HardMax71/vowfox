@@ -19,9 +19,9 @@ def run (process : IO.Process.SpawnArgs) (code : UInt32 := 0) (stdin : String :=
   return out
 
 /-- Run Vowfox for a person and return everything it prints. -/
-def vow (args : Array String) (code : UInt32 := 0) (env : Array (String × Option String) := #[]) :
+def vowfox (args : Array String) (code : UInt32 := 0) (env : Array (String × Option String) := #[]) :
     IO String := do
-  let out ← run {cmd := ".lake/build/bin/vow", args, env} code
+  let out ← run {cmd := ".lake/build/bin/vowfox", args, env} code
   return out.stdout ++ out.stderr
 
 def contains (text part : String) : IO Unit :=
@@ -85,7 +85,7 @@ partial def expect (actual expected : Json) (place : String := "result") : IO Un
 /-- Run Vowfox for a program, which reads only stdout and the exit code. -/
 def rows (args : Array String) (code : UInt32 := 0) (stdin : String := "")
     (cwd : Option System.FilePath := none) : IO (Array Json) := do
-  let binary ← IO.FS.realPath ".lake/build/bin/vow"
+  let binary ← IO.FS.realPath ".lake/build/bin/vowfox"
   let out ← run {cmd := binary.toString, args := #["--json"] ++ args, cwd} code stdin
   let rows ← (out.stdout.trimAscii.toString.splitOn "\n").toArray.mapM parse
   let mut worst := 0

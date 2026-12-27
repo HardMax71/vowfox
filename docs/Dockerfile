@@ -8,7 +8,7 @@ RUN --mount=type=cache,target=/root/.npm \
 COPY docs/server.ts docs/
 COPY target/site/ target/site/
 COPY target/runtime/ target/runtime/
-ENV VOW_BIN=/app/target/runtime/playground
+ENV VOWFOX_BIN=/app/target/runtime/playground
 USER node
 EXPOSE 8080
 CMD ["node", "docs/server.ts"]

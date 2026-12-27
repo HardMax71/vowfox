@@ -28,10 +28,10 @@ private def Session.request (session : Session) (method : String) (params : Json
   session.answer id
 
 private def withServer (test : Session → IO Unit) : IO Unit := do
-  let binary ← IO.FS.realPath ".lake/build/bin/vow"
+  let binary ← IO.FS.realPath ".lake/build/bin/vowfox"
   let server ← IO.Process.spawn {
-    toStdioConfig := pipes, cmd := "uv", args := #["run", "--script", "integrations/vow_mcp.py"],
-    env := #[("VOW_BIN", some binary.toString)], setsid := true}
+    toStdioConfig := pipes, cmd := "uv", args := #["run", "--script", "integrations/vowfox_mcp.py"],
+    env := #[("VOWFOX_BIN", some binary.toString)], setsid := true}
   let session := {server, nextId := ← IO.mkRef 1}
   try
     discard <| session.request "initialize" <| json% {

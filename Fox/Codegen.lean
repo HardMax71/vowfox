@@ -107,7 +107,7 @@ def writeReport (dir : FilePath) (r : Report) (requested : List Target) : IO Str
     so failed checks cannot invalidate a previously deployed version. -/
 def publish (dir : FilePath) (build : FilePath → IO α) : IO α := do
   IO.FS.createDirAll dir
-  let tmp := dir / s!".vow-stage-{← IO.monoNanosNow}"
+  let tmp := dir / s!".vowfox-stage-{← IO.monoNanosNow}"
   IO.FS.createDir tmp
   try
     let result ← build tmp

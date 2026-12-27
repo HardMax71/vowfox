@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-bin=.lake/build/bin/vow
+bin=.lake/build/bin/vowfox
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 

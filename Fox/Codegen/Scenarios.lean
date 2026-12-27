@@ -2,7 +2,7 @@ import Fox.Application.Interpret
 import Fox.Check.Solver
 import Fox.Codegen.Model
 
-/- Replay inputs with the same interpreter as vow decide. The test printers
+/- Replay inputs with the same interpreter as vowfox decide. The test printers
    receive concrete values only and never run the target decision tree. -/
 namespace Fox.Codegen
 

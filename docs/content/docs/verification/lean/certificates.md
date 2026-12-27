@@ -5,7 +5,7 @@ sidebar:
   order: 1
 ---
 
-A manager sends two approvals for one [refund](../../../../examples/refund.fox). The shop wants to rule out two payment requests on **any** sequence of events. Run `./vow prove --out /tmp/shop examples/refund.fox` and open `/tmp/shop/Shop_Returns.lean`. Look for `examplesVerified` for the recorded approvals and `historyVerified` for the claim across histories.
+A manager sends two approvals for one [refund](../../../../examples/refund.fox). The shop wants to rule out two payment requests on **any** sequence of events. Run `./vowfox prove --out /tmp/shop examples/refund.fox` and open `/tmp/shop/Shop_Returns.lean`. Look for `examplesVerified` for the recorded approvals and `historyVerified` for the claim across histories.
 
 ## What does Lean prove?
 

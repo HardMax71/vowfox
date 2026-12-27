@@ -5,7 +5,7 @@ import Lean.Data.Json
    exclusions. Rebuild variable names, formulas and Lean syntax from Fox. -/
 namespace Fox.Proof
 
-private def marker := "-- vow evidence "
+private def marker := "-- vowfox evidence "
 
 def tape (fs : Array Finding) : String :=
   let answers := fs.map fun f => if f.sat then some (f.values.map Prod.snd) else none

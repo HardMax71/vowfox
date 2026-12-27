@@ -18,16 +18,16 @@ from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
 server = MCPServer("Vowfox")
-binary = shutil.which(os.environ.get("VOW_BIN", "vow"))
+binary = shutil.which(os.environ.get("VOWFOX_BIN", "vowfox"))
 if not binary:
-    raise SystemExit("Set VOW_BIN to the Vowfox executable or add vow to PATH.")
-VOW = str(Path(binary).resolve())
+    raise SystemExit("Set VOWFOX_BIN to the Vowfox executable or add vowfox to PATH.")
+VOWFOX = str(Path(binary).resolve())
 Object = dict[str, Any]
 
 
 def run(command: str, *args: str, projects: dict[str, dict[str, str]],
         data: dict[str, str] | None = None) -> Object:
-    with tempfile.TemporaryDirectory(prefix="vow-") as directory:
+    with tempfile.TemporaryDirectory(prefix="vowfox-") as directory:
         root = Path(directory)
         for folder, files in projects.items():
             (root / folder).mkdir()
@@ -38,7 +38,7 @@ def run(command: str, *args: str, projects: dict[str, dict[str, str]],
                     f.write(source)
         for name, content in (data or {}).items():
             (root / name).write_text(content, encoding="utf-8")
-        with subprocess.Popen([VOW, command, "--json", *args], cwd=root,
+        with subprocess.Popen([VOWFOX, command, "--json", *args], cwd=root,
                               stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                               stderr=subprocess.PIPE, start_new_session=True) as proc:
             try:
@@ -50,7 +50,7 @@ def run(command: str, *args: str, projects: dict[str, dict[str, str]],
         try:
             result = json.loads(output)
         except ValueError:
-            raise ToolError("Invalid response. Check VOW_BIN and the Vowfox version.") from None
+            raise ToolError("Invalid response. Check VOWFOX_BIN and the Vowfox version.") from None
         if proc.returncode != result["exitCode"] or proc.returncode not in (0, 1, 3):
             raise ToolError("Unexpected Vowfox response. Check the installed version.")
         return result

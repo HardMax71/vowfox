@@ -12,8 +12,8 @@ One case is one purchase. While the bench is in use, the store refuses a second 
 ## What does a flow check cover?
 
 ```sh
-./vow prove --out /tmp/shipping examples/dispatch/flow.fox
-./vow verify examples/dispatch/flow.fox /tmp/shipping/Dispatch-Flow.lean
+./vowfox prove --out /tmp/shipping examples/dispatch/flow.fox
+./vowfox verify examples/dispatch/flow.fox /tmp/shipping/Dispatch-Flow.lean
 ```
 
 Open `/tmp/shipping/Dispatch-Flow.review.md`. The [dispatch flow](../../../../examples/dispatch/flow.fox) has separate checks for one and two cases. Each row describes a reachable arrangement of the participants, a shortest way to get there and the possible next steps. A two-case check covers two cases. [Declare the population you need](shared.md#what-if-many-cases-share-an-agent) even when the compiler can use a smaller search.
@@ -44,7 +44,7 @@ Use `Pack.Waiting[2]` to select the second case. `finished` covers the populatio
 In the [checkout flow](../../../../examples/advanced/checkout.fox) the shop holds one item for 30 minutes. A matching payment can start shipping. Once the hold expires, the only successful next step sends a matching payment to review.
 
 ```sh
-./vow prove --strict --verbose --out /tmp/checkout examples/advanced/checkout.fox
+./vowfox prove --strict --verbose --out /tmp/checkout examples/advanced/checkout.fox
 ```
 
 The flow admits `Hold` and `Paid`. Its five configurations cover [every price](limits.md#what-if-a-price-has-99999-possible-values) in the declared range. Add `accept Cart.Checkout.Pending` before the checks and run again. A pending notification can repeat while the hold stays open. With no fairness assumption, `eventually(finished)` now fails. Even the original check says nothing about when the bank will respond.
@@ -60,7 +60,7 @@ In [PairedCheckout](../../../../examples/advanced/paired-checkout.fox), one case
 `AF` allows other steps before review. Replacing it with `AX` asks for review on the very next successful step. That stronger check fails because the second cart can act first. The [61 configurations](limits.md#what-if-a-price-has-99999-possible-values) cover both shared and distinct session keys.
 
 ```sh
-./vow prove --strict --out /tmp/paired examples/advanced/paired-checkout.fox
+./vowfox prove --strict --out /tmp/paired examples/advanced/paired-checkout.fox
 ```
 
 ## Include changes after a decision

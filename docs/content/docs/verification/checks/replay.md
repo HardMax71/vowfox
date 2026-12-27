@@ -12,8 +12,8 @@ A store receives two payment notifications for each order. For one order, the pa
 The [shipping process](../../../../examples/replay/orders.fox) requests one shipment per order. The [event map](../../../../examples/replay/orders.json) says a payment should commit. The [log](../../../../examples/replay/orders.jsonl) contains one retry and one second payment.
 
 ```sh
-./vow replay --out /tmp/recorded examples/replay/orders.fox examples/replay/orders.json examples/replay/orders.jsonl
-./vow check /tmp/recorded/Orders_Shipping.replay.fox
+./vowfox replay --out /tmp/recorded examples/replay/orders.fox examples/replay/orders.json examples/replay/orders.jsonl
+./vowfox check /tmp/recorded/Orders_Shipping.replay.fox
 ```
 
 The first command exits with status 1. Order O1 repeats the same delivery. Order O2 has a new delivery ID and the process refuses it. Replay groups the first disagreement in each case by stage, port and outcome, with a shortest observed prefix for each group. The output file contains only distinct matching examples. Choose a new directory for another run.
@@ -25,18 +25,18 @@ The shortest example in each group includes its log line and the event that firs
 An invoice was cleared before the goods arrived. Which events does a developer need to see to reproduce the problem? Try the [invoice log](../../../../examples/replay/invoices.jsonl).
 
 ```sh
-./vow replay --strict --repro /tmp/invoice-repro --redact \
+./vowfox replay --strict --repro /tmp/invoice-repro --redact \
   examples/replay/invoices.fox examples/replay/invoices.json examples/replay/invoices.jsonl
 ```
 
 Replay exits with status 1. Fourteen cases have only the invoice when someone tries to clear it. Three have only the goods receipt. The new directory contains one example of each disagreement, with the original weights. Both stop at the attempt to clear the invoice.
 
 ```sh
-./vow replay --strict /tmp/invoice-repro/model.fox \
+./vowfox replay --strict /tmp/invoice-repro/model.fox \
   /tmp/invoice-repro/mapping.json /tmp/invoice-repro/failures.jsonl
 ```
 
-You can copy the directory to another machine with the same version of `vow`. Run the command in `manifest.json` from that directory. The bundle includes the model, imported sources and event map. `--repro` requires a new directory and writes nothing when there are no disagreements. Use `--out` separately to export matching process examples.
+You can copy the directory to another machine with the same version of `vowfox`. Run the command in `manifest.json` from that directory. The bundle includes the model, imported sources and event map. `--repro` requires a new directory and writes nothing when there are no disagreements. Use `--out` separately to export matching process examples.
 
 Replay starts with the shortest recorded prefix in each group and tries removing earlier events. Each removal must reproduce the disagreement at the same original event. The manifest lists the original line, event and retained event positions, all starting at 1. For a flow, replay adjusts each case's delays to preserve the times of the retained events.
 
@@ -49,7 +49,7 @@ Each example has a budget of 128 trials. When `oneMinimal` is true, removing any
 Run the four [handoff cases](../../../../examples/replay/handoff.jsonl) with branch coverage.
 
 ```sh
-./vow replay --coverage --exact examples/handoff.fox \
+./vowfox replay --coverage --exact examples/handoff.fox \
   examples/replay/handoff.json examples/replay/handoff.jsonl
 ```
 
@@ -82,7 +82,7 @@ The shipping contract requires one request on payment. A limit of `at most 1` al
 
 In the map, give each label a port. Use `wake` for a timer observation. The default `expect` is `commit`, which accepts any committed state. You can require a particular destination state, `reject Reason`, or `idle` for a wake.
 
-`vow replay` can read a different outcome for each occurrence of an event. A bank may report the wrong amount first and correct it later. Map the label with `{"label":"refunded","port":"Bank.Refunded","expect":"recorded"}` and keep the same name on both events.
+`vowfox replay` can read a different outcome for each occurrence of an event. A bank may report the wrong amount first and correct it later. Map the label with `{"label":"refunded","port":"Bank.Refunded","expect":"recorded"}` and keep the same name on both events.
 
 ```json
 [
@@ -98,8 +98,8 @@ With `recorded`, each event needs a concrete `outcome`. Supply the destination s
 A log saying only that a refund succeeded would accept both automatic payment and a manager's review. Use `--exact` with cases approved independently of the rules under test.
 
 ```sh
-./vow replay --exact examples/limit.fox examples/replay/limit.json examples/replay/limit.jsonl
-./vow replay --exact examples/handoff.fox examples/replay/handoff.json examples/replay/handoff.jsonl
+./vowfox replay --exact examples/limit.fox examples/replay/limit.json examples/replay/limit.jsonl
+./vowfox replay --exact examples/handoff.fox examples/replay/handoff.json examples/replay/handoff.jsonl
 ```
 
 The [three refund cases](../../../../examples/replay/limit.jsonl) cover one cent below the limit, the limit itself and one cent above. The [handoff log](../../../../examples/replay/handoff.jsonl) covers silence, a timely answer, a late answer and a repeated delivery. Each mapped label needs a specific outcome or `"expect":"recorded"` with an outcome on the row. Every row must include the complete ordered `requests` list, including `[]` for no work. Exclusions fail the check. With `--exact --out`, any disagreement prevents export.
@@ -109,8 +109,8 @@ The [three refund cases](../../../../examples/replay/limit.jsonl) cover one cent
 Two orders share one [packing bench](../../../../examples/dispatch/flow.fox). The second order is blocked until the warehouse packs the first parcel. The [recorded attempts](../../../../examples/replay/dispatch.jsonl) include a wrong parcel, the retry and both collection requests.
 
 ```sh
-./vow replay --exact examples/dispatch/flow.fox examples/replay/dispatch.json examples/replay/dispatch.jsonl
-./vow replay --exact examples/advanced/checkout.fox examples/replay/checkout.json examples/replay/checkout.jsonl
+./vowfox replay --exact examples/dispatch/flow.fox examples/replay/dispatch.json examples/replay/dispatch.jsonl
+./vowfox replay --exact examples/advanced/checkout.fox examples/replay/checkout.json examples/replay/checkout.jsonl
 ```
 
 A [flow map](../../../../examples/replay/dispatch.json) uses the participant alias in each port. Each line starts an independent population with a unique `key`, a positive `cases` count and an ordered `events` array. The second attempt in the packing example looks like this.
@@ -124,7 +124,7 @@ Number cases from 1. Measure `afterMs` from the last committed batch for that ca
 ### Which attempts used the bench?
 
 ```sh
-./vow replay --coverage --exact examples/dispatch/flow.fox \
+./vowfox replay --coverage --exact examples/dispatch/flow.fox \
   examples/replay/dispatch.json examples/replay/dispatch.jsonl
 ```
 
@@ -139,7 +139,7 @@ The budget and printing logs below include specific outcomes and complete reques
 An owner reserves 20 units, then another 5. A third reservation exceeds the budget. The owner undoes the last successful reservation, and the same undo arrives a second time. Publication must apply exactly 20 units.
 
 ```sh
-./vow replay --strict --out /tmp/drafts examples/budget.fox \
+./vowfox replay --strict --out /tmp/drafts examples/budget.fox \
   examples/replay/budget.json examples/replay/budget.jsonl
 ```
 
@@ -154,9 +154,9 @@ A print shop starts a run of 12 copies. The press reports 8 left, then corrects 
 ```
 
 ```sh
-./vow replay --strict --out /tmp/jobs examples/printing.fox \
+./vowfox replay --strict --out /tmp/jobs examples/printing.fox \
   examples/replay/printing.json examples/replay/printing.jsonl
-./vow check --strict /tmp/jobs/Print_Orders.replay.fox
+./vowfox check --strict /tmp/jobs/Print_Orders.replay.fox
 ```
 
 Give every event in a [journal](../../language/receipts.md#correct-one-entry-in-a-journal) its command `id` and expected `revision`, including ordinary inputs. Start at revision zero. A successful post advances it by one. Use the same key syntax for IDs and receipt references as for other Fox keys.
