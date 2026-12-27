@@ -23,7 +23,7 @@ Run these commands from the [release directory](index.md#install-vowfox). In a [
 | `parse` | The file follows the grammar. You can parse a library or a proposed language feature. |
 | `check` | The declarations, rules, contracts and supplied examples passed their checks. Vowfox also explored the required histories or flow. |
 | `prove` | Lean checked a certificate for the supplied files and the obligations derived from them. |
-| `verify` | Lean rechecked the saved evidence against the current files, including dependencies and companion libraries. For a native core it also compared the core and its test file byte for byte. This command runs without Z3. |
+| `verify` | Lean rechecked the saved evidence against the current files, including dependencies and companion libraries. For a native core it also compared the core, its types, rules and tests byte for byte. This command runs without Z3. |
 | `replay` | The mapped outcomes and any recorded request lists agree on every included case. Check the warnings for missing data. |
 | `decide` | One event was evaluated against a supplied state. The answer can include a refusal. |
 | `diff` | The two checked processes agree within the comparison below. |

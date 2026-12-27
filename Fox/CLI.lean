@@ -122,7 +122,7 @@ private def runFile (mode file source : String) (out : Option System.FilePath)
   let summary := r.result file prove verbose
   unless requested.isEmpty do
     let names := requested.flatMap fun t =>
-      [Generate.moduleName r.program ++ "." ++ t.ext, t.testName r.program]
+      t.files (Generate.moduleName r.program) ++ [t.testName r.program]
     let verb ← if let some path := artifact then do
         Artifacts.verify path (companions := names.tail) fun tmp => do
           discard <| Codegen.writeReport tmp r requested
@@ -132,7 +132,7 @@ private def runFile (mode file source : String) (out : Option System.FilePath)
         discard <| Codegen.writeReport out.get! r requested
         pure "generated"
     let scope := "Lean checked the companion. " ++ (if artifact.isSome then
-      "The core and tests match. Run the tests in the target language."
+      "The generated files match. Run the tests in the target language."
       else "Run the generated tests in the target language.")
     let details := info.mergeObj (Json.mkObj [("targets",toJson (requested.map (·.name))),
       ("artifacts",toJson names),("certified",toJson false),("leanCertified",toJson true),
@@ -157,7 +157,7 @@ private def help (mode : String) : String :=
     | "decide" => "Supply state, fields, event and ageMs for timed states. Use wake to poll a timer. --explain identifies the rules and contracts for each answer. --batch reads independent JSON lines and returns one result per line.\nExample: echo '{\"state\":\"Waiting\",\"ageMs\":300001,\"event\":\"AI.Answer\"}' | ./vow decide examples/handoff.vow --input -"
     | "diff" => "Compare one-step decisions, contracts and deadlines. Exit 1 for a change, 3 if inconclusive. No certificate is generated."
     | "parse" => "Check syntax only. Use - for stdin."
-    | "verify" => "Have Lean recheck saved evidence without Z3. Pass a native core to compare its bytes, test file and adjacent Lean pair."
+    | "verify" => "Have Lean recheck saved evidence without Z3. Pass a native core to compare its bytes, the files next to it and the Lean pair."
     | "prove" => "Have Lean check all obligations. Use --out to keep the certificate."
     | "generate" => "Generate a Lean application and check its proof. Native targets add standalone process code and tests in a fresh directory. Use all to emit all three."
     | "extract" => "Recover rules from a generated Lean application or a frozen native file. Add --against to compare with the current source. Use --original [--out DIR] APP.proof.lean for exact input files."
@@ -255,12 +255,11 @@ private def execute (args : List String) (json : Bool) : IO UInt32 := do
       | _ => (none, [])
     let [file] := files | return ← usageError
     return ← output file json fun _ => do
-      let code ← readSource file
       let text ← if let some t := Codegen.targetOf file then do
           let src ← against.mapM fun (f : String) => do
             loadSnapshot ((System.FilePath.mk f).parent.getD ".") (← readSource f)
-          IO.ofExcept (Codegen.extract t code src)
-        else Application.extractFile code against
+          IO.ofExcept (Codegen.extract t (← Codegen.readFiles t file) src)
+        else Application.extractFile (← readSource file) against
       return {text, details := Json.mkObj [("source",toJson text)]}
   if mode == "diff" then
     let [oldFile,newFile] := rest | return ← usageError

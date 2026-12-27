@@ -90,7 +90,7 @@ def main (args : List String) : IO Unit := do
       for target in targets do
         let dest := dir / (name ++ "." ++ target.ext)
         Codegen.writeTarget dir target model normalized (cases ++ extra)
-        let recovered ← IO.ofExcept (Codegen.extract target (← readSource dest) (some input))
+        let recovered ← IO.ofExcept (Codegen.extract target (← Codegen.readFiles target dest) (some input))
         unless recovered == normalized do throw <| IO.userError s!"recovery mismatch in {dest}"
     catch e => throw <| IO.userError s!"{file}: {e}"
   IO.println s!"{count} extra scenarios against the Lean interpreter"
