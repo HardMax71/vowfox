@@ -1,5 +1,8 @@
 ---
 title: Can two payment notifications trigger two shipments?
+sidebar:
+  label: Payment notifications
+  order: 4
 ---
 
 A customer pays for one order. The store receives the same payment notification twice. The warehouse should get one request to ship the parcel.
@@ -10,7 +13,7 @@ The store remembers whether it has already asked the warehouse to ship this orde
 
 [Shipping a paid order](../playground.md?example=orders "emit Warehouse.Ship(order)")
 
-The check counts requests for each order. The [shipping records](../../../docs/verification/replay.md#replay-recorded-work) show how to tell a repeated delivery of the same event from two separate events about the same order.
+The check counts requests for each order. The [shipping records](../docs/verification/checks/replay.md#replay-recorded-work) show how to tell a repeated delivery of the same event from two separate events about the same order.
 
 ## Can we refund an order while the warehouse is packing it?
 

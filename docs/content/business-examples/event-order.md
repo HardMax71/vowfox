@@ -1,5 +1,8 @@
 ---
 title: Which order of events counts?
+sidebar:
+  label: Invoices and loan offers
+  order: 5
 ---
 
 An invoice and a delivery can arrive in either order. Two loan offers can also arrive in either order, but the lender needs to know which one came last.
@@ -18,4 +21,4 @@ A lender sends an offer on Monday and another on Tuesday. While both are open, t
 
 ## What did people actually do?
 
-The [sample logs](../../../docs/verification/recorded-cases.md#compare-a-policy-with-a-log) include invoices that cleared early and customers who accepted the older offer. A disagreement is a reason to check the policy with the team. The clerk may have cleared an invoice too soon, or the log may be missing a delivery.
+The [sample logs](../docs/verification/checks/recorded-cases.md#compare-a-policy-with-a-log) include invoices that cleared early and customers who accepted the older offer. A disagreement is a reason to check the policy with the team. The clerk may have cleared an invoice too soon, or the log may be missing a delivery.

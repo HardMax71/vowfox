@@ -15,5 +15,5 @@ Try it in the [playground](https://vowfox-site.fly.dev/playground/) or run the [
 ```sh
 gh release download -R HardMax71/vowfox -p vow-linux-x86_64.tar.gz &&
 gh release verify-asset -R HardMax71/vowfox vow-linux-x86_64.tar.gz &&
-tar xzf vow-linux-x86_64.tar.gz && cd vow-linux-x86_64 && ./vow check examples/limit.vow
+tar xzf vow-linux-x86_64.tar.gz && cd vow-linux-x86_64 && ./vow check examples/handoff.vow
 ```

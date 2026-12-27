@@ -1,12 +1,13 @@
 import { docsSchema } from "@astrojs/starlight/schema"
 import { defineCollection } from "astro:content"
 import { glob } from "astro/loaders"
+import { publishedPath } from "./guidePaths.ts"
 
 export const collections = {
   docs: defineCollection({
     loader: glob({
-      pattern: ["*.md", "{content,language,semantics,verification}/**/*.md"],
-      generateId: ({ entry }) => ("docs/" + entry).replace(/^docs\/content\//, "").replace(/\.md$/, ""),
+      base: "./content", pattern: "**/*.md",
+      generateId: ({ entry }) => publishedPath(entry).replace(/\.md$/, ""),
     }),
     schema: docsSchema(),
   }),

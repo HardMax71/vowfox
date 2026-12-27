@@ -1,14 +1,19 @@
 import { globSync, readFileSync } from "node:fs"
+import { posix } from "node:path"
 import type { APIRoute, GetStaticPaths } from "astro"
 import { getCollection } from "astro:content"
+import { resolveGuideLink } from "../guidePaths.ts"
 
 export const getStaticPaths = (async () => {
   const guides = await getCollection("docs")
-  const pages = guides.map(({ id, data, body }) => {
-    // The public Markdown tree moves docs/content to the site root.
-    const depth = id.split("/").length - 1
-    const from = id.startsWith("docs/") ? "../".repeat(depth - 1) + "content/" : "../".repeat(depth + 2)
-    const content = body?.trimStart().replaceAll("](" + from, "](" + "../".repeat(depth))
+  const pages = guides.map(({ id, data, body, filePath }) => {
+    // Resolve links from the source file, then make them relative to the download.
+    const page = new URL(posix.relative("content", filePath!), "file:///")
+    const directory = posix.dirname("/" + id)
+    const content = body?.trimStart().replace(/\]\(([^\s)]+)/g, (match, href) => {
+      const url = resolveGuideLink(page, href)
+      return url ? "](" + posix.relative(directory, url.pathname) + url.search + url.hash : match
+    })
     const markdown = ["# " + data.title, data.description, content].filter(Boolean).join("\n\n")
     return { params: { source: id + ".md" }, props: { markdown } }
   })
@@ -17,10 +22,7 @@ export const getStaticPaths = (async () => {
   return [
     ...pages, { params: { source: "README.md" }, props: pages.find(p => p.params.source === "get-started.md")!.props },
     ...files.map(source => ({ params: { source }, props: { file: "../" + source } })),
-    ...["inter", "jetbrains-mono", "icons"].map(name => ({
-      params: { source: `assets/${name}-license.txt` },
-      props: { file: `node_modules/${name === "icons" ? "@tabler" : "@fontsource-variable"}/${name}/LICENSE` },
-    })),
+    { params: { source: "assets/icons-license.txt" }, props: { file: "node_modules/@tabler/icons/LICENSE" } },
   ]
 }) satisfies GetStaticPaths
 

@@ -1,0 +1,148 @@
+/* The homepage runs edge to edge and each section fills the window. Every other page keeps Starlight's layout. */
+:root:has(.leap) {
+  --screen: calc(100svh - var(--sl-nav-height));
+  --sky: light-dark(#bfe6e0, #0c2f38);
+  --rock: light-dark(#124a50, #0b3a42);
+  --fox: #fa5b16;
+  --fox-ink: #0b1f22;
+  --edge: max(clamp(1rem, 4vw, 3.5rem), 50% - 37.5rem);
+  --sl-main-pad: 0;
+  scroll-padding-top: var(--sl-nav-height);
+}
+/* Scroll screen by screen only where every section fits the window. On a phone the strict snap drags readers back. */
+@media (prefers-reduced-motion: no-preference) and (((width > 75rem) and (height >= 39rem)) or ((width > 62rem) and (height >= 47rem)) or ((width >= 48rem) and (height >= 64rem))) {
+  :root:has(.leap) { scroll-snap-type: y mandatory }
+}
+.leap, .leap ~ section, .leap ~ .sl-markdown-content > section { min-height: var(--screen); margin: 0; align-content: center; scroll-snap-align: start }
+:root:has(.leap) .content-panel { padding: 0 }
+:root:has(.leap) .sl-container { max-width: none }
+:root:has(.leap) .sl-container > *, .leap ~ .sl-markdown-content > section > * { margin: 0 }
+:root:has(.leap) .sl-container > footer { padding: 1.5rem var(--edge) 3rem; scroll-snap-align: end }
+.leap h1, .leap ~ section h2, .leap ~ .sl-markdown-content h2 { font-weight: 700; line-height: 1.02; text-wrap: balance }
+.leap ~ section h2, .leap ~ .sl-markdown-content h2 { font-size: clamp(1.9rem, min(3.7vw, 6svh), 3.25rem) }
+.leap ~ section, .leap ~ .sl-markdown-content > section { padding: clamp(1.5rem, 4svh, 5.5rem) var(--edge) }
+.leap ~ section > p { margin-top: .75rem; font-size: 1.125rem; line-height: 1.5; max-width: 46rem }
+.leap ~ section [hidden] { display: none }
+.leap ~ section button { min-height: 2.75rem; border: 0; background: none; color: inherit; font: inherit; font-weight: 600; cursor: pointer }
+.leap :focus-visible, .leap ~ * :focus-visible { outline: 3px solid var(--focus, var(--fox)); outline-offset: 3px }
+
+.leap {
+  --sun: light-dark(#fff1d6, #f4dcb4);
+  --h1: light-dark(#8ecbc4, #15505a);
+  --h1b: light-dark(#7bbcb5, #114650);
+  --h2: light-dark(#4f9f9b, #1c6871);
+  --h2b: light-dark(#3f8b88, #175a63);
+  --top: light-dark(#1f6b6a, #2f8a88);
+  --rockb: light-dark(#0d3a40, #082e35);
+  --haze: light-dark(#d9f2ed, #1a5b64);
+  --scene: min(56.5rem, 47.23vw, var(--screen) - 3.25rem);
+  position: relative;
+  align-content: start;
+  overflow: hidden;
+  background: var(--sky);
+  color: var(--sl-color-white);
+}
+.leap .words { position: relative; z-index: 1; align-content: center; width: fit-content; min-height: calc(var(--screen) - .37 * var(--scene)); padding: 1rem var(--edge) }
+.leap h1 { font-size: clamp(2.6rem, 5.3vw, 4.8rem); line-height: .98; letter-spacing: -.015em; max-width: 8em }
+.leap p { font-size: 1.2rem; line-height: 1.45; max-width: 25em; margin-block: 1.25rem 1.5rem }
+.leap .sl-link-button { border-radius: 0; padding: .95rem 1.5rem; font-size: 1.0625rem; font-weight: 700 }
+.leap .sl-link-button.primary { background: var(--fox); border-color: var(--fox); color: var(--fox-ink) }
+.leap .sl-link-button.primary:hover { background: #ff7d42 }
+.leap .sl-link-button.minimal { padding-inline-end: 0 }
+.leap .sl-link-button.minimal:hover { text-decoration: underline }
+.leap > svg { position: absolute; inset: auto 0 -1px; width: 100%; height: var(--scene); overflow: visible; pointer-events: none }
+.leap text { font: 700 28px/1 var(--__sl-font); text-anchor: middle }
+.leap a[data-case] { pointer-events: auto; fill: #a83208 }
+.leap a[data-case]:is(:hover, :focus-visible) { fill: var(--fox-ink) }
+.leap a[data-case]:is(:hover, :focus-visible) path { fill: var(--fox) }
+.leap a[data-case]:focus-visible { outline-color: #fff }
+.leap .fox { --leg: light-dark(#302732, #59302c); --leg2: light-dark(#1e1b24, #451f1c); overflow: visible }
+@media (prefers-reduced-motion: no-preference) {
+  .leap a[data-case] { animation: drift 3.6s ease-in-out infinite alternate; transform-box: fill-box; transform-origin: center }
+  .leap g:nth-of-type(2n) > a[data-case] { animation-duration: 4.7s; animation-delay: -2s }
+  @keyframes drift { from { transform: rotate(-3deg) } to { transform: rotate(3deg) translateY(7px) } }
+}
+
+.cases { --line: #2b666c; background: var(--rock); color: #eafaf6 }
+.cases > p, .cases thead th { color: #a7cbc8 }
+.cases .pick { display: flex; flex-wrap: wrap; gap: .5rem; margin-block: 1.6rem 1.9rem }
+.cases .pick button { padding: 0 1.1rem; border: 2px solid #4b8a8d; font-size: 1.0625rem; font-weight: 700 }
+.cases .pick button:hover { border-color: #eafaf6 }
+.cases .pick button[aria-pressed=true] { background: #eafaf6; border-color: #eafaf6; color: #0b2c31 }
+.cases .story { display: grid; grid-template-columns: 4fr 8fr; gap: 1.5rem 3.5rem; align-items: start }
+.cases .story > p { font-size: clamp(1.3rem, 2.7svh, 1.75rem); line-height: 1.4; font-weight: 500 }
+.cases table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: clamp(1.125rem, 2.3svh, 1.5rem); line-height: 1.35 }
+.cases :is(th, td) { padding: clamp(.875rem, 1.9svh, 1.25rem) .875rem; border-bottom: 1px solid var(--line); text-align: start; vertical-align: top }
+.cases thead th { padding-top: 0; font-size: .95rem; font-weight: 500 }
+.cases thead th:first-child { width: 42% }
+.cases tbody th { font-weight: 600 }
+.cases tbody tr:last-child { background: var(--fox); color: var(--fox-ink) }
+.cases tbody tr:last-child > * { border: 0; font-weight: 700 }
+
+.how h2 { color: var(--sl-color-white) }
+.how a { color: var(--sl-color-text-accent) }
+.how .check { --line: var(--sl-color-hairline-light); --row: clamp(1.2rem, 3.1svh, 1.44rem); margin-top: clamp(1rem, 3svh, 1.75rem); border: 2px solid var(--sl-color-white) }
+.how .bar { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1.25rem; padding: .75rem 1.25rem; border-bottom: 1px solid var(--line); font-size: .95rem; font-weight: 600 }
+.how .bar > div { display: flex; gap: .25rem; margin-inline-start: auto }
+.how .bar button { min-height: 2.5rem; padding: 0 .875rem }
+.how .bar button:hover { background: var(--line) }
+.how .bar button[aria-pressed=true] { background: var(--sl-color-white); color: var(--sl-color-black) }
+.how figure { margin: 0; padding: clamp(.625rem, 1.9svh, 1rem) 1.25rem }
+.how figcaption { margin-bottom: .6rem; font-size: .95rem; color: var(--sl-color-gray-3) }
+.how figcaption b { margin-inline-end: .35rem; color: var(--sl-color-white) }
+.how [data-result] { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) }
+.how .panes > * + * { border-top: 1px solid var(--line) }
+.how .expressive-code { --ec-codePadBlk: 0; --ec-codeLineHt: var(--row); --ec-tm-markBg: light-dark(#ffe6d8, #5a2a14); --ec-tm-markBrdCol: var(--fox); margin-inline: -.75rem }
+.how .expressive-code :is(figure, pre) { padding: 0; border: 0; background: none }
+.how .expressive-code .copy { display: none }
+.how .ec-line::before { grid-area: gutter; counter-increment: line; content: counter(line); width: 3em; padding-inline-start: .75rem; color: var(--sl-color-gray-3) }
+.how .report { margin: 0; font: var(--sl-text-code)/var(--row) var(--__sl-font-mono); white-space: pre-wrap; overflow-wrap: anywhere }
+.how .out { border: solid var(--fox); border-width: 0 0 0 6px }
+.how .out.pass { border-color: light-dark(#8ecbc4, #2f8a88) }
+.how .out figcaption { font-weight: 700; color: inherit }
+.how .out .case { color: light-dark(#a83c00, #ff9f6b); font-weight: 700 }
+
+.asks { --focus: var(--fox-ink); display: grid; grid-template-columns: 3fr 9fr; background: var(--fox); color: var(--fox-ink) }
+.asks h2, .asks h3 { color: inherit }
+.asks .level-h2 { grid-column: 1 / -1; padding-bottom: 1.6rem }
+.asks > :not(.level-h2) { padding-block: .875rem 1.25rem; border-top: 2px solid var(--fox-ink) }
+.asks h3 { font-size: 1.125rem }
+.asks ul { padding-inline-start: 0; list-style: none }
+.asks li + li { margin-top: .875rem }
+.asks li { font-size: clamp(1.25rem, min(2.1vw, 3.1svh), 1.75rem); line-height: 1.22; font-weight: 600; text-wrap: pretty }
+.asks li a { color: inherit; text-decoration: none }
+.asks li a:hover { color: inherit; text-decoration: underline }
+.asks small { margin-inline-start: .4rem; padding: 0 .5rem; border: 1px solid; font-size: .875rem; line-height: 1.6; vertical-align: .2em; white-space: nowrap }
+
+.own { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: .875rem 4rem }
+.own > div:first-child { grid-row: span 2 }
+.own > table { display: table }
+.own td:first-child { white-space: nowrap }
+.own .expressive-code { padding-top: 1rem; color: #eafaf6 }
+.own .expressive-code :is(pre, code, .header) { border-color: #2b666c; background: var(--rock); color: inherit }
+.own .expressive-code .header { justify-content: start; padding-inline: 1rem; font-weight: 600 }
+.own .expressive-code .header::before { display: none }
+.own .expressive-code .ec-line :is(.code, span) { color: inherit }
+.own .expressive-code .copy button { --ec-frm-inlBtnFg: var(--fox-ink); opacity: 1; background: var(--fox) }
+
+@media (max-width: 75rem) {
+  .leap { --scene: clamp(14rem, var(--screen) - 24rem, 89vw); display: flex; flex-direction: column }
+  .leap .words { flex: 1; min-height: 0; margin-inline: auto; text-align: center }
+  .leap :is(h1, p) { margin-inline: auto }
+  /* The gap is 70% across the drawing, so that point sits in the middle of the window. */
+  .leap > svg { position: static; width: auto; max-width: none; aspect-ratio: 1440 / 680; margin: 0 0 -1px 50%; translate: -70%; align-self: start }
+}
+@media (max-width: 62rem) {
+  .how [data-result], .cases .story { grid-template-columns: minmax(0, 1fr) }
+  .how .out { border-width: 6px 0 0 }
+}
+@media (max-width: 47.5rem) {
+  .cases .pick button { padding: 0 .8rem; font-size: 1rem }
+  .cases table { font-size: 1rem }
+  .cases :is(th, td) { padding: .75rem .6rem }
+  .how .bar > div { margin-inline-start: 0 }
+  .how figure, .how .bar { padding-inline: .875rem }
+  .asks, .own { grid-template-columns: minmax(0, 1fr) }
+  .asks > :is(ul, .level-h2 ~ ul) { border: 0; padding-top: 0 }
+  .own > div:first-child { grid-row: auto }
+}

@@ -44,10 +44,12 @@ async function compile({ action, name, source }: z.infer<typeof submission>) {
   await writeFile(join(temp.path, name), source)
   // GNU timeout supervises the whole process group, including Z3.
   const args = [compiler, action, name]
-  if (existsSync("/usr/bin/prlimit")) args.unshift("/usr/bin/prlimit", "--as=469762048", "--fsize=1048577", "--core=0", "--")
+  if (existsSync("/usr/bin/prlimit")) args.unshift("/usr/bin/prlimit", "--as=671088640", "--fsize=1048577", "--core=0", "--")
   try {
     const { stdout } = await run("timeout", ["--kill-after=1s", "15s", ...args], {
-      cwd: temp.path, env: { HOME: temp.path, PATH: "/usr/bin:/bin", LANG: "C.UTF-8" }, maxBuffer: 1024 * 1024,
+      cwd: temp.path, maxBuffer: 1024 * 1024,
+      // Lean's allocator reserves 1 GiB by default, and --as counts all of it.
+      env: { HOME: temp.path, PATH: "/usr/bin:/bin", LANG: "C.UTF-8", MIMALLOC_ARENA_RESERVE: "64MiB" },
     })
     const parsed = result.safeParse(JSON.parse(stdout))
     if (parsed.success) {

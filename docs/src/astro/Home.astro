@@ -1,0 +1,131 @@
+---
+import Default from "@astrojs/starlight/components/Hero.astro"
+import { Code, LinkButton } from "@astrojs/starlight/components"
+import { cases } from "../cases.ts"
+import { reportLines } from "../compiler.ts"
+import Fox from "../assets/fox-leap.svg"
+import "../styles/home.css"
+
+const { id, entry } = Astro.locals.starlightRoute
+const { title, description, hero } = entry.data
+const spots: Record<string, { x: number, y: number, width: number, tilt: number }> = {
+  handoff: { x: 800, y: 392, width: 214, tilt: -4 },
+  orders: { x: 1034, y: 412, width: 186, tilt: 5 },
+  manufacturing: { x: 796, y: 478, width: 256, tilt: 3 },
+  github: { x: 1030, y: 520, width: 206, tilt: -5 },
+  thumbnails: { x: 812, y: 592, width: 312, tilt: -2 },
+}
+const slips = cases.map(({ name, slip }) => {
+  const { x, y, width, tilt } = spots[name]
+  const teeth = Math.round(width / 26)
+  const tooth = width / teeth / 2
+  return { name, slip, tilt, y, center: x + width / 2, paper: `M${x} ${y}h${width}v52${`l-${tooth}-7l-${tooth} 7`.repeat(teeth)}z` }
+})
+---
+{id ? <Default /> : (
+  <>
+  <div class="leap">
+    <div class="words">
+      <h1 id="_top" data-page-title>{title}</h1>
+      <p>{description}</p>
+      {hero?.actions?.map(({ text, link, variant }) => <LinkButton href={link} variant={variant}>{text}</LinkButton>)}
+    </div>
+    <svg viewBox="0 0 1440 680" preserveAspectRatio="xMidYMax meet" role="group"
+      aria-label="A fox leaps over a gap between two cliffs. Cases that the rule gets wrong fall into the gap.">
+      <circle cx="1165" cy="118" r="88" fill="var(--sun)"/>
+      <use href="#hills" transform="translate(2) scale(-1 1)"/><use href="#hills" transform="translate(2878) scale(-1 1)"/>
+      <g id="hills">
+      <path fill="var(--h1)" d="M0 400 150 330 270 365 440 300 590 350 730 262 900 330 1060 226 1220 316 1340 262 1440 300V680H0z"/>
+      <path fill="var(--h1b)" d="M730 262 900 330 860 680H700zM1060 226 1220 316 1190 680H1040zM1340 262 1440 300V680H1320z"/>
+      <path fill="var(--h2)" d="M0 446 190 410 360 436 540 372 720 410 880 366 1090 412 1260 342 1440 380V680H0z"/>
+      <path fill="var(--h2b)" d="M540 372 720 410 700 680H520zM880 366 1090 412 1060 680H860zM1260 342 1440 380V680H1240z"/>
+      </g>
+      <path fill="var(--haze)" d="M740 420H1260V680H740z"/>
+      <use href="#left" transform="translate(2) scale(-1 1)"/><path fill="var(--rock)" d="M1439 392H2880V680H1439z"/><path fill="var(--top)" d="M1439 368 1640 376 1900 368 2160 378 2880 370V398L2300 408 2000 398 1720 410 1439 398z"/>
+      <g id="left">
+      <path fill="var(--rock)" d="M0 452H520L600 392H772L786 452 760 520 778 600 752 680H0z"/><path fill="var(--rockb)" d="M690 392H772L786 452 760 520 778 600 752 680H700L722 560 700 470zM180 452 300 452 250 560zM400 680 470 540 540 680z"/>
+      <path fill="var(--top)" d="M0 438 210 428 420 436 520 432 600 374 770 370 780 396 700 404 612 402 536 458 400 460 200 470 0 460z"/>
+      </g>
+      <path fill="var(--rock)" d="M1238 392H1440V680H1262L1240 600 1258 510 1226 450z"/><path fill="var(--rockb)" d="M1238 392H1320L1290 480 1312 580 1296 680H1262L1240 600 1258 510 1226 450z"/>
+      <path fill="var(--top)" d="M1240 370 1340 374 1440 368V398L1340 406 1290 400 1232 396z"/>
+      <path fill="#7a4a2b" d="M698 330h12v46h-12zM1302 330h12v46h-12z"/>
+      <path fill="#fff1d6" d="M636 262 770 258 773 334 633 338zM1238 258 1374 262 1378 338 1235 334z"/>
+      <g fill="#0b2c31"><text x="703" y="292">Your<tspan x="703" dy="30">rule</tspan></text><text x="1307" y="292">What you<tspan x="1307" dy="30">expect</tspan></text></g>
+      {slips.map(({ name, slip, tilt, y, center, paper }) => (
+        <g transform={`rotate(${tilt} ${center} ${y + 26})`}>
+          <a href="#cases" data-case={name}><path fill="#fff" d={paper} /><text x={center} y={y + 34}>{slip}</text></a>
+        </g>
+      ))}
+      <Fox class="fox" x="742" y="104" width="540" height="256" />
+    </svg>
+  </div>
+  <section class="cases" id="cases">
+    <h2>One case goes wrong</h2>
+    <p>Each of these rules has one mistake in it. Pick a process and see the case Vowfox finds.</p>
+    <div class="pick" role="group" aria-label="Process">
+      {cases.map(({ name, tab }, i) => <button type="button" data-case={name} aria-pressed={String(!i)}>{tab}</button>)}
+    </div>
+    {cases.map(({ name, story, rows }, i) => (
+      <div class="story" data-panel={name} hidden={i > 0}>
+        <p>{story}</p>
+        <table>
+          <thead><tr><th scope="col">What happens</th><th scope="col">You want</th><th scope="col">The rule does</th></tr></thead>
+          <tbody>
+            {rows.map(({ happens, want, does }) => <tr><th scope="row">{happens}</th><td>{want}</td><td>{does}</td></tr>)}
+          </tbody>
+        </table>
+      </div>
+    ))}
+  </section>
+  <section class="how">
+    <h2>How it finds the case</h2>
+    <p>
+      You write the rule and the contract separately. The contract says what has to happen. The compiler compares the two and reports a case where they disagree.{" "}
+      <a href="/docs/semantics/">How verification works</a>
+    </p>
+    {cases.map(({ name, file, versions }, i) => (
+      <div class="check" data-panel={name} hidden={i > 0}>
+        <div class="bar">
+          <code>{file}</code>
+          <a href={`/playground/?example=${name}`}>Open the correct file in the playground</a>
+          <div role="group" aria-label="Version">
+            {versions.map(({ label }, v) => <button type="button" data-version={v} aria-pressed={String(!v)}>{label}</button>)}
+          </div>
+        </div>
+        {versions.map(({ rule, contract, marked, output }, v) => (
+          <div data-result={v} hidden={v > 0}>
+            <div class="panes">
+              <figure style={`counter-reset: line ${rule.first - 1}`}>
+                <figcaption><b>The rule</b> what the process does</figcaption>
+                <Code code={rule.code} lang="fox" frame="none" wrap hangingIndent={2} mark={marked ? marked - rule.first + 1 : []} />
+              </figure>
+              <figure style={`counter-reset: line ${contract.first - 1}`}>
+                <figcaption><b>The contract</b> what you expect</figcaption>
+                <Code code={contract.code} lang="fox" frame="none" wrap hangingIndent={2} />
+              </figure>
+            </div>
+            <figure class:list={["out", { pass: !marked }]}>
+              <figcaption>What the compiler says</figcaption>
+              <pre class="report">{reportLines(output).map(({ text, style }) => <span class={style}>{text}</span>)}</pre>
+            </figure>
+          </div>
+        ))}
+      </div>
+    ))}
+  </section>
+  <script>
+    document.addEventListener("click", ({ target }) => {
+      const control = target instanceof Element && target.closest<SVGElement | HTMLElement>("[data-case], [data-version]")
+      if (!control) return
+      const { case: name, version = "0" } = control.dataset
+      for (const element of document.querySelectorAll<HTMLElement>("[data-panel], [data-result], button[data-case], button[data-version]")) {
+        const { panel, result, case: option, version: choice } = element.dataset
+        if (result) element.hidden = result !== version
+        if (choice) element.ariaPressed = String(choice === version)
+        if (name && panel) element.hidden = panel !== name
+        if (name && option) element.ariaPressed = String(option === name)
+      }
+    })
+  </script>
+  </>
+)}

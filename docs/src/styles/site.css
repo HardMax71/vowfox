@@ -1,0 +1,119 @@
+/* Starlight's palette in teal. */
+:root {
+  --sl-font: "Familjen Grotesk Variable";
+  --wa-font-family-body: var(--__sl-font);
+  --sl-text-body: 1.0625rem;
+  --sl-color-accent-low: light-dark(#d3efea, #0f3d45);
+  --sl-color-accent: light-dark(#0f666e, #1f8387);
+  --sl-color-accent-high: light-dark(#0b3f46, #9ee0d8);
+  --sl-color-white: light-dark(#0b2c31, #fff);
+  --sl-color-gray-1: light-dark(#14383e, #e3f3f0);
+  --sl-color-gray-2: light-dark(#2b4f55, #bdd6d3);
+  --sl-color-gray-3: light-dark(#48696e, #8fb0af);
+  --sl-color-gray-4: light-dark(#86a3a6, #4f7679);
+  --sl-color-gray-5: light-dark(#bfd5d4, #1d4a53);
+  --sl-color-gray-6: light-dark(#eaf5f3, #0c2f38);
+  --sl-color-gray-7: #f4faf9;
+  --sl-color-black: light-dark(#fff, #08222a);
+  --sl-shadow-sm: none;
+  --sl-shadow-md: none;
+  --sl-shadow-lg: none;
+}
+
+/* Web Awesome's stylesheet makes every built page light unless an editor adds its dark class. */
+:root[data-theme=dark] { color-scheme: dark }
+:root:not([data-has-toc]) { --sl-content-width: 79rem }
+@media (min-width: 50rem) {
+  :root:not([data-has-toc]) { --sl-content-inline-start: 0rem }
+  :root:not([data-has-toc]) .sidebar { display: none }
+  header.header > .header { grid-template-columns: auto 1fr auto }
+}
+math[display=block] { display: block math; overflow-x: auto; padding-block: .5rem }
+/* Starlight's gap between paragraphs also reaches the parts of a formula. */
+math * { margin-top: 0 }
+@media (max-width: 40rem) {
+  :is(th, td):not(:first-child) { padding-inline-start: .5rem }
+  :is(th, td):not(:last-child) { padding-inline-end: .5rem }
+  td code { padding-inline: .125rem; font-size: var(--sl-text-2xs) }
+}
+/* The font has more room above its letters than below, so centre the name by its capitals. */
+.site-title span { text-box: trim-both cap alphabetic; overflow: visible }
+@supports not (text-box: trim-both cap alphabetic) {
+  .site-title span { position: relative; top: -.08em }
+}
+starlight-menu-button button { margin-inline-end: -.375rem; border-radius: 0; padding: .375rem; background: none; color: var(--sl-color-white); font-size: var(--sl-text-xl) }
+mobile-starlight-toc .dropdown { border-bottom: 2px solid var(--sl-color-white) }
+/* 5.75rem is the room the search icon and the menu button take in the header. */
+@media (width < 50rem) {
+  :root { --sl-mobile-toc-height: 0rem; scroll-padding-top: calc(var(--sl-nav-height) + 2.75rem) }
+  header.header { padding-inline-end: 3.25rem }
+  mobile-starlight-toc nav { z-index: var(--sl-z-index-navbar); top: calc((var(--sl-nav-height) - 2rem) / 2 - 1px); inset-inline: auto 5.75rem; border: 0; background: none }
+  mobile-starlight-toc summary { height: 2rem; border: 0; padding: 0; font-size: .9rem; font-weight: 600 }
+  mobile-starlight-toc .toggle { gap: .125rem; border: 0; padding-inline: 0; background: none; color: var(--sl-color-white) }
+  mobile-starlight-toc .display-current, [data-mobile-menu-expanded] mobile-starlight-toc { display: none }
+  mobile-starlight-toc .dropdown { position: fixed; inset: var(--sl-nav-height) 0 auto; margin: 0; border-width: 0 0 2px }
+}
+@media (width < 22rem) {
+  mobile-starlight-toc summary { font-size: var(--sl-text-xs) }
+  mobile-starlight-toc .caret { display: none }
+}
+.content-panel .sl-container { margin-inline: var(--sl-content-margin-inline, auto) }
+:has(> .mobile-preferences) { position: sticky; bottom: 0; margin-top: auto; background: var(--sl-color-black) }
+/* Only the 404 page uses Starlight's own hero. */
+:root:has(.hero) main { min-height: calc(100svh - var(--sl-nav-height)); align-content: center }
+:root:has(.hero) .meta { justify-content: center }
+footer .meta a { color: var(--sl-color-text-accent) }
+.pagination-links { grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr)); gap: .5rem }
+.pagination-links a { gap: .875rem; border: 0; border-radius: 0; padding: .875rem 1.125rem; background: var(--sl-color-gray-6); color: var(--sl-color-gray-3); font-size: .9rem; line-height: 1.4 }
+.pagination-links .link-title { color: var(--sl-color-white); font-size: 1.125rem; font-weight: 700; line-height: 1.3 }
+.pagination-links svg { color: var(--sl-color-text-accent) }
+.pagination-links a:hover { background: var(--sl-color-text-accent) }
+.pagination-links a:hover, .pagination-links a:hover :is(.link-title, svg) { color: var(--sl-color-text-invert) }
+
+/* Embedded examples and the full playground share the same editor and report. */
+wa-button::part(button) { gap: var(--wa-space-xs) }
+fox-example .cm-editor .cm-scroller, fox-example pre { font-family: var(--sl-font-system-mono) }
+fox-example .cm-editor.cm-focused { outline: 2px solid var(--wa-color-focus); outline-offset: -2px }
+fox-example .report { white-space: pre-wrap; overflow-wrap: anywhere }
+.report .error { color: var(--sl-color-red-high) }
+.report .warning { color: var(--sl-color-orange-high) }
+.report .success { color: var(--sl-color-green-high) }
+.report .location { color: var(--sl-color-blue-high) }
+
+.inline-playground, wa-split-panel {
+  border: 1px solid var(--sl-color-hairline-light);
+  border-radius: var(--wa-border-radius-l);
+  background: var(--sl-color-bg);
+}
+.inline-playground { container-type: inline-size; padding: var(--wa-space-s); margin-block: 1rem }
+.inline-playground:has(.source) > a,
+.expressive-code:has(pre[data-language=fox]):has(+ fox-example .source) { display: none }
+.inline-playground .cm-editor { height: clamp(10rem, 34dvh, 15rem) }
+@container (max-width: 22rem) {
+  .original-label { display: none }
+}
+
+/* The playground opens with its editor. Its title stays for screen readers and search engines. */
+.content-panel:has(+ * .workbench) { position: absolute; clip-path: inset(50%) }
+.content-panel:has(.workbench) { border-top: 0 }
+#example { width: min(60vw, 16rem) }
+#file, #filename { flex: 1; min-width: 6rem }
+wa-split-panel {
+  --min: 25%;
+  --max: 75%;
+  height: max(28rem, 100dvh - 13rem);
+  grid-auto-rows: minmax(0, 1fr);
+  overflow: hidden;
+}
+wa-split-panel[orientation=vertical] { height: 41rem }
+@media (max-width: 40rem) {
+  .wa-split:has(> * > #example) :is(.wa-cluster, wa-select, :last-child > wa-button) { flex: 1 }
+}
+wa-split-panel::part(divider):hover { background: var(--wa-color-brand-fill-loud) }
+wa-tab-panel { --padding: var(--wa-space-s) }
+.workbench section[slot=start] { display: grid; grid-template-rows: auto minmax(0, 1fr); min-width: 0 }
+.workbench section[slot=end] { container-type: size; overflow: auto }
+.workbench .bar { padding: var(--wa-space-2xs) var(--wa-space-s); border-bottom: 1px solid var(--sl-color-hairline-light) }
+.workbench .source .cm-editor { height: 100% }
+.workbench .lean .cm-editor { height: max(7rem, 100cqh - 10rem); margin-top: var(--wa-space-xs) }
+.workbench .report { margin-block: var(--wa-space-s) }

@@ -1,0 +1,13 @@
+---
+const { full } = Astro.props
+---
+{full && (
+  <div class="workbench wa-stack wa-gap-s" data-pagefind-ignore>
+    <fox-example class="wa-stack wa-body-s"></fox-example>
+    <small class="wa-caption-s">The compiler runs on this server. Use sample data only. One file up to 32 KiB. Checks stop after 15 seconds.</small>
+    <noscript>Enable JavaScript to edit examples or <a href="/docs/verification/#install-vowfox">check a file on your computer</a>.</noscript>
+  </div>
+)}
+<script>
+  import "../Example.element.svelte"
+</script>

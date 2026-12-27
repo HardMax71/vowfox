@@ -1,5 +1,8 @@
 ---
 title: Shopify cancellation while the warehouse is packing
+sidebar:
+  label: Shopify cancellation
+  order: 2
 ---
 
 A customer asks to cancel a $19.99 order. The warehouse has accepted the job. The carrier may already have the parcel. Can the shop refund the customer now?
@@ -23,6 +26,6 @@ The shop allows two attempts. If the warehouse declines the first one, the shop 
 
 ## What if the confirmation is one millisecond late?
 
-In [sample order D](../../../docs/verification/recorded-cases.md#replay-a-cancellation), the stop confirmation arrives just after the deadline. The desk opens an investigation first. The confirmation then closes the investigation and requests a refund. The shop refuses a later confirmation from the reviewer.
+In [sample order D](../docs/verification/checks/recorded-cases.md#replay-a-cancellation), the stop confirmation arrives just after the deadline. The desk opens an investigation first. The confirmation then closes the investigation and requests a refund. The shop refuses a later confirmation from the reviewer.
 
 Vowfox checks that the process requests at most one shipment, two stops and one refund per order. The host must deliver the timer. The example assumes one parcel per order and trusts the warehouse or reviewer to confirm where it is. The [sample orders](../../../examples/replay/fulfillment.jsonl) cover both outcomes, including a parcel that shipped before the stop took effect.

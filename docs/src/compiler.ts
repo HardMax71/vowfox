@@ -11,6 +11,7 @@ const styles = [
   ["error", /^error\[|^ *\| *\^/],
   ["warning", /^inconclusive\[|^warning:|^partial  /],
   ["success", /^ok  |^ *= help:/],
+  ["case", /^ *= *(input|expected|found):/],
 ] as const
 
 export function reportLines(output: string) {

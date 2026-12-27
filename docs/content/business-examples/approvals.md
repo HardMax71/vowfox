@@ -1,5 +1,8 @@
 ---
 title: Approvals and duplicate requests
+sidebar:
+  label: Approvals and duplicates
+  order: 7
 ---
 
 A proposal needs two votes from a list of three people. The first vote records the voter and leaves the proposal open. If the first reviewer clicks twice, the proposal still has one vote. If they withdraw it, the count goes back to zero. The proposal passes when two different people on the list have voted for it.

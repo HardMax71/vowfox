@@ -13,5 +13,5 @@
     "erasableSyntaxOnly": true,
     "skipLibCheck": true
   },
-  "include": ["server.ts", "svelte.config.ts", ".astro/types.d.ts", "src/**/*.ts", "src/**/*.svelte"]
+  "include": ["server.ts", "astro.config.ts", "svelte.config.ts", ".astro/types.d.ts", "src/**/*.ts", "src/**/*.svelte"]
 }
