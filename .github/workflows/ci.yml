@@ -130,6 +130,10 @@ jobs:
           z3 --version
       - run: lake build vow playground
       - run: test "$(.lake/build/bin/vow --version)" = "$VOW_VERSION"
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
+        with:
+          version: '0.13.15'
+          enable-cache: false
       - name: Check CLI responses and local MCP tools
         run: |
           lake env python3 .github/test-agents.py
