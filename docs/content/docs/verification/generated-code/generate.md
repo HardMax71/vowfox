@@ -74,12 +74,12 @@ Run the commands from the [release directory](../checks/index.md#install-vowfox)
 
 Types, rules and tests go into separate files. Your code imports the core, and the core exports the types.
 
-| | Python | Scala | Rust |
-| --- | --- | --- | --- |
-| Core | `App_Shop_Returns.py` | `App_Shop_Returns.scala` | `App_Shop_Returns.rs` |
-| Types | `types_App_Shop_Returns.py` | `types_App_Shop_Returns.scala` | `types_App_Shop_Returns.rs` |
-| Rules and `post` | `rules_App_Shop_Returns.py` | in the core | in the core |
-| Tests | `test_App_Shop_Returns.py` | `Test_App_Shop_Returns.scala` | `test_App_Shop_Returns.rs` |
+| File | What it holds |
+| --- | --- |
+| `App_Shop_Returns` | The core. In Scala and Rust it also has the rules and `post`. |
+| `types_App_Shop_Returns` | States, events, requests and answers |
+| `rules_App_Shop_Returns` | The rules and `post`, only in Python |
+| `test_App_Shop_Returns` | The tests, with a capital `T` in Scala |
 
 Keep the files of one language in the same directory, next to the Lean library and proof. This layout needs v0.0.8 or later. v0.0.7 writes the types and rules into the core, and newer versions refuse those files. Generate them again in a fresh directory.
 
