@@ -17,11 +17,16 @@ concurrency:
 jobs:
   metadata:
     runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
     outputs:
       version: ${{ steps.metadata.outputs.version }}
       refresh: ${{ steps.metadata.outputs.refresh }}
       label: ${{ steps.metadata.outputs.label }}
       notes: ${{ steps.metadata.outputs.notes }}
+      reuse: ${{ steps.merged.outcome == 'success' && steps.merged.outputs.result == 'true' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -32,9 +37,45 @@ jobs:
           BEFORE: ${{ github.event.before }}
           GH_TOKEN: ${{ github.token }}
         run: python3 release/metadata.py prepare
+      - name: Find a successful run of this workflow for the same tree
+        id: duplicate
+        if: >-
+          github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          github.ref_protected && !github.event.forced && github.run_attempt == 1 &&
+          steps.metadata.outputs.version == '' && steps.metadata.outputs.refresh == ''
+        continue-on-error: true
+        uses: fkirc/skip-duplicate-actions@b974a9395958c231af965b70070979a577efa578 # v5
+        with:
+          skip_summary: true
+      # The Actions API compares PR heads. Checkout tests the merge ref, so
+      # require the same PR, the exact base before this push and a passing gate.
+      - name: Verify the merged pull request and its compiler check
+        id: merged
+        if: steps.duplicate.outcome == 'success' && steps.duplicate.outputs.reason == 'skip_after_successful_duplicate'
+        continue-on-error: true
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        env:
+          PREVIOUS: ${{ steps.duplicate.outputs.skipped_by }}
+        with:
+          script: |
+            const previous = JSON.parse(process.env.PREVIOUS)
+            if (previous.event !== 'pull_request' || previous.repo !== process.env.GITHUB_REPOSITORY) return false
+            const { data: pulls } = await github.rest.repos.listPullRequestsAssociatedWithCommit({
+              ...context.repo, commit_sha: context.sha
+            })
+            const pr = pulls.find(p => p.merged_at && p.merge_commit_sha === context.sha &&
+              p.base.ref === 'main' && p.head.sha === previous.commitHash && p.head.repo?.full_name === previous.repo)
+            if (!pr) return false
+            const { data: { jobs } } = await github.rest.actions.listJobsForWorkflowRun({
+              ...context.repo, run_id: previous.id, per_page: 100
+            })
+            const check = `Check PR #${pr.number} against main@${context.payload.before}`
+            return jobs.some(job => job.name === 'compiler' && job.conclusion === 'success' &&
+              job.steps?.some(step => step.name === check && step.conclusion === 'success'))
 
   native:
     needs: metadata
+    if: needs.metadata.outputs.reuse != 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -63,9 +104,25 @@ jobs:
         run: elan toolchain install "$(cat lean-toolchain)"
       - &uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
-        with:
+        with: &uv-settings
           version: '0.13.15'
-          enable-cache: false
+          enable-cache: true
+          cache-dependency-glob: |
+            .github/workflows/ci.yml
+            integrations/vow_mcp.py
+            tests/codegen/strict.py
+          cache-suffix: ${{ matrix.suite == 'mcp' && 'mcp' || matrix.suite == 'python' && 'python' || 'pytest' }}
+      # Lake rechecks the module traces and links fresh binaries. Releases and
+      # manual runs start clean and can seed the default branch's cache.
+      - &lake-cache
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: |
+            .lake/build/ir
+            .lake/build/lib
+          key: lake-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lakefile.toml', 'lake-manifest.json', 'spec/Fox.g4') }}-${{ hashFiles('Fox/**/*.lean', 'tests/**/*.lean') }}
+          restore-keys: lake-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lakefile.toml', 'lake-manifest.json', 'spec/Fox.g4') }}-
+          lookup-only: ${{ github.event_name == 'workflow_dispatch' || needs.metadata.outputs.version != '' || needs.metadata.outputs.refresh != '' }}
       - run: python3 release/metadata.py stamp
       - run: lake build vow
       - run: cmake -S release -B target/package
@@ -89,6 +146,7 @@ jobs:
       refresh: ${{ needs.metadata.outputs.refresh }}
       notes: ${{ needs.metadata.outputs.notes }}
       suites: ${{ steps.suites.outputs.names }}
+      reuse: ${{ needs.metadata.outputs.reuse }}
       label: ${{ needs.metadata.outputs.label }}
     env:
       VOW_VERSION: ${{ needs.metadata.outputs.label }}
@@ -96,13 +154,16 @@ jobs:
       - *checkout
       - *install-lean
       - *toolchain
+      - *lake-cache
       - run: python3 release/metadata.py stamp
       - run: lake build vow playground tests
       - id: suites
         run: echo "names=$(.lake/build/bin/tests --list)" >> "$GITHUB_OUTPUT"
       - name: Share the Linux binaries and Lean modules
+        if: needs.metadata.outputs.reuse != 'true'
         run: tar --zstd -cf linux.tar.zst .lake/build/bin/vow .lake/build/bin/tests .lake/build/lib/lean
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: needs.metadata.outputs.reuse != 'true'
         with:
           name: linux-build
           path: linux.tar.zst
@@ -119,6 +180,7 @@ jobs:
 
   proofs:
     needs: build
+    if: needs.build.outputs.reuse != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -143,6 +205,7 @@ jobs:
 
   checks:
     needs: build
+    if: needs.build.outputs.reuse != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -187,6 +250,7 @@ jobs:
 
   codegen:
     needs: build
+    if: needs.build.outputs.reuse != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -199,7 +263,14 @@ jobs:
       - *toolchain
       - *download-linux
       - *unpack-linux
-      - *uv
+      - if: matrix.suite == 'python'
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
+        with: *uv-settings
+      - if: matrix.suite == 'scala' || matrix.suite == 'rust'
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ${{ matrix.suite == 'scala' && '~/.m2/repository' || '~/.cargo/registry/cache' }}
+          key: ${{ runner.os }}-${{ runner.arch }}-${{ matrix.suite }}-${{ hashFiles('tests/codegen/check.sh') }}
       - if: matrix.suite == 'roundtrip'
         run: bash tests/codegen/roundtrip.sh
       - if: matrix.suite != 'roundtrip'
@@ -231,10 +302,14 @@ jobs:
       package: ${{ steps.packages.outputs.artifact-id }}
       checksums: ${{ steps.digests.outputs.checksums }}
     steps:
-      - name: Require every build and test
+      - name: >-
+          ${{ github.event_name == 'pull_request' &&
+              format('Check PR #{0} against {1}@{2}', github.event.number, github.base_ref, github.event.pull_request.base.sha)
+              || 'Require every build and test' }}
         uses: re-actors/alls-green@b5b5b37504aa4183270bd3d855c52a67f212be35 # v1
         with:
           jobs: ${{ toJSON(needs) }}
+          allowed-skips: ${{ needs.build.outputs.reuse == 'true' && 'native,proofs,checks,codegen' || '[]' }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         if: needs.build.outputs.version != ''
         with:
