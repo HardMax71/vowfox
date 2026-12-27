@@ -34,6 +34,7 @@ math * { margin-top: 0 }
 @media (max-width: 40rem) {
   :is(th, td):not(:first-child) { padding-inline-start: .5rem }
   :is(th, td):not(:last-child) { padding-inline-end: .5rem }
+  td code { padding-inline: .125rem; font-size: var(--sl-text-2xs) }
 }
 /* The font has more room above its letters than below, so centre the name by its capitals. */
 .site-title span { text-box: trim-both cap alphabetic; overflow: visible }
