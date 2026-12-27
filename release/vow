@@ -1,7 +1,0 @@
-#!/bin/sh
-set -eu
-root=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
-ELAN_TOOLCHAIN=$(cat "$root/lean-toolchain")
-export ELAN_TOOLCHAIN LEAN_PATH="$root/lib/lean"
-unset LEAN_SYSROOT
-exec "$root/bin/vow" "$@"

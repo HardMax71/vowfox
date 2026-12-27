@@ -14,7 +14,7 @@ If you already have `vow`, [check a refund claim](commands.md), [read a diagnost
 
 ## Install Vowfox
 
-The [Linux x86-64 release](https://github.com/HardMax71/vowfox/releases/latest) has two builds. The compact archive includes the examples, the Fox modules and Z3. It downloads about 67 MiB and unpacks about 220 MiB on first use. Checking a process or replaying a log needs no separate Lean installation.
+The [Linux x86-64 archive](https://github.com/HardMax71/vowfox/releases/latest) includes the examples, the Fox modules and Z3. Checking a process or replaying a log needs no separate Lean installation.
 
 On Linux ARM64 or Apple silicon, set `file` below to `vow-linux-arm64.tar.gz` or `vow-macos-arm64.tar.gz`. Install Z3 on your PATH. On macOS, Homebrew provides [Z3](https://formulae.brew.sh/formula/z3) and [Elan](https://formulae.brew.sh/formula/elan-init) with `brew install z3 elan-init`. Keep the extracted directory together and run its top-level `./vow`.
 
@@ -34,9 +34,7 @@ cd "${file%.tar.gz}"
 ./vow check examples/limit.vow examples/handoff.vow
 ```
 
-For `prove`, `verify` and `generate`, install [Elan](https://lean-lang.org/install/) and run `elan toolchain install "$(cat lean-toolchain)"` from the extracted directory. The compact executable selects that toolchain.
-
-For offline proofs, download `vow-linux-x86_64-full` from the same release. Verify that file with `gh release verify-asset` before running `chmod +x vow-linux-x86_64-full`. Use `./vow-linux-x86_64-full` wherever the guide says `./vow`. This executable includes Lean and unpacks about 2.2 GB on first use. Both builds reuse files in your local data directory.
+For `prove`, `verify` and `generate`, install [Elan](https://lean-lang.org/install/) and run `elan toolchain install "$(cat lean-toolchain)"` from the extracted directory. `./vow` selects that toolchain, and proofs then run offline.
 
 ### Verify where a download came from
 
@@ -49,9 +47,7 @@ gh attestation verify "$file" -R "$repo" --deny-self-hosted-runners \
   --source-ref refs/heads/main --source-digest "$sha"
 ```
 
-For releases after `v0.0.6`, use `--signer-workflow "$repo/.github/workflows/release.yml"`. GitHub records the [reusable workflow](https://github.com/HardMax71/vowfox/blob/main/.github/workflows/release.yml) that signs the files.
-
-The [build workflow](https://github.com/HardMax71/vowfox/blob/main/.github/workflows/ci.yml) compares the version in `lakefile.toml` with the latest release. When a new version is pending, the current `main` commit must pass both the compiler and documentation checks. Only the publishing job can write releases. It compares all ten uploaded files with the build digests and verifies the signed release before marking it latest. When the [download instructions](https://github.com/HardMax71/vowfox/blob/main/release/notes.md) change without a version bump, the job updates only the description of the matching latest release. The older `v0.0.1-alpha` predates these checks.
+The [build workflow](https://github.com/HardMax71/vowfox/blob/main/.github/workflows/ci.yml) publishes a release when the version in `lakefile.toml` differs from the latest one. The compiler and documentation checks must pass on that `main` commit first, and only the publishing job can write releases. The older `v0.0.1-alpha` predates these checks.
 
 In v0.0.6, you can [trace a decision to its rule](commands.md#find-the-rule-behind-each-answer), [save a failing replay](replay.md#reproduce-a-disagreement) and [check two carts with independent prices](../flow-checks/flows.md#what-changes-with-two-carts). If you have certificates from an earlier version, use the matching compiler to verify them or run `prove` or `generate` again with the new compiler.
 

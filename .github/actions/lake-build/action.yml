@@ -1,22 +1,19 @@
 name: Build with Lake
-description: Set up Lean, restore the Lake cache, stamp the version and build
+description: Set up Lean, restore the Lake cache and build
 
 inputs:
   targets:
     description: Lake targets, separated by spaces
     required: true
-  label:
-    description: Version text for the CLI
-    required: true
-  clean:
-    description: Set to true to compile every module without the cache
+  version:
+    description: Release tag for the CLI, empty for a development build
     required: true
 
 runs:
   using: composite
   steps:
     - uses: ./.github/actions/lean
-    # A clean build only looks the key up, so it can still seed the cache.
+    # A release compiles every module itself. It only looks the key up, so it can still seed the cache.
     - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
       with:
         path: |
@@ -24,11 +21,12 @@ runs:
           .lake/build/lib
         key: lake-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lakefile.toml', 'lake-manifest.json', 'spec/Fox.g4') }}-${{ hashFiles('Fox/**/*.lean', 'tests/**/*.lean') }}
         restore-keys: lake-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lakefile.toml', 'lake-manifest.json', 'spec/Fox.g4') }}-
-        lookup-only: ${{ inputs.clean }}
-    - shell: bash
+        lookup-only: ${{ inputs.version != '' }}
+    - if: inputs.version != ''
+      shell: bash
       env:
-        VOW_VERSION: ${{ inputs.label }}
-      run: python3 release/metadata.py stamp
+        VERSION: ${{ inputs.version }}
+      run: sed -i.bak "s/Vowfox development/Vowfox $VERSION/" Fox/CLI.lean
     - shell: bash
       env:
         TARGETS: ${{ inputs.targets }}

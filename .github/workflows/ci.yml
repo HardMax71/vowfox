@@ -21,28 +21,27 @@ jobs:
       contents: read
       pull-requests: read
     outputs:
-      version: ${{ steps.metadata.outputs.version }}
-      refresh: ${{ steps.metadata.outputs.refresh }}
-      label: ${{ steps.metadata.outputs.label }}
-      notes: ${{ steps.metadata.outputs.notes }}
-      # A push to main was already tested in its pull request, so it only builds, deploys and fills the caches.
+      version: ${{ steps.release.outputs.version }}
+      # A push to main was already tested in its pull request, so it only builds, packs and deploys.
       areas: >-
-        ${{ (github.event_name == 'workflow_dispatch' || steps.metadata.outputs.version != '' || steps.metadata.outputs.refresh != '')
-              && 'clean build proofs checks codegen packages full docs'
-            || github.event_name == 'push' && 'build docs caches'
-            || steps.filter.outputs.everything == 'true'
-              && format('build proofs checks codegen packages docs {0}', steps.filter.outputs.changes)
+        ${{ (github.event_name == 'workflow_dispatch' || steps.release.outputs.version != '' || steps.filter.outputs.everything == 'true')
+              && 'build proofs checks codegen packages docs'
+            || github.event_name == 'push' && 'build packages docs'
             || steps.filter.outputs.changes }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          fetch-depth: 0
-      - id: metadata
+      # A version in lakefile.toml that differs from the latest release gets published.
+      - id: release
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         env:
-          BEFORE: ${{ github.event.before }}
           GH_TOKEN: ${{ github.token }}
-        run: python3 release/metadata.py prepare
+        run: |
+          tag=v$(yq -e .version lakefile.toml)
+          latest=$(gh release view --json tagName --jq .tagName)
+          if [ "$tag" != "$latest" ]; then echo "version=$tag" >> "$GITHUB_OUTPUT"; fi
       - id: filter
         if: github.event_name == 'pull_request'
         uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
@@ -53,10 +52,10 @@ jobs:
             everything:
               - '**'
               - '!{LICENSE,README.md,fly.toml}'
-              - '!{assets,docs,integrations,release,skills}/**'
-              - '!tests/{cli,codegen,mcp,packages,release}/**'
+              - '!{assets,docs,integrations,skills}/**'
+              - '!tests/{cli,codegen,mcp,packages}/**'
               - '!tests/{*.lean,conftest.py}'
-              - '!.github/workflows/{checks,codegen,docs,packages,proofs,security,title}.yml'
+              - '!.github/workflows/{checks,codegen,docs,proofs,security,title}.yml'
             proofs: &proofs
               - 'tests/*.lean'
               - 'tests/codegen/**'
@@ -71,18 +70,10 @@ jobs:
               - '.github/workflows/codegen.yml'
             packages: &packages
               - 'LICENSE'
-              - '{integrations,release,skills}/**'
-              - 'tests/{packages,release}/**'
-              - 'tests/conftest.py'
-              - '.github/workflows/packages.yml'
-            build: [*proofs, *checks, *codegen, *packages]
-            # The executable that bundles Lean takes two minutes to compress.
-            full:
-              - '{lakefile.toml,lean-toolchain}'
-              - 'release/**'
+              - '{integrations,skills}/**'
               - 'tests/packages/**'
-              - '.github/actions/**'
-              - '.github/workflows/{ci,packages}.yml'
+              - 'tests/conftest.py'
+            build: [*proofs, *checks, *codegen, *packages]
             docs:
               - '{README.md,fly.toml}'
               - '{assets,docs}/**'
@@ -96,15 +87,11 @@ jobs:
     outputs:
       suites: ${{ steps.suites.outputs.names }}
     steps:
-      - &checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
+      - *checkout
       - uses: ./.github/actions/lake-build
         with:
           targets: vow playground tests
-          label: ${{ needs.changes.outputs.label }}
-          clean: ${{ contains(needs.changes.outputs.areas, 'clean') }}
+          version: ${{ needs.changes.outputs.version }}
       - id: suites
         run: echo "names=$(.lake/build/bin/tests --list)" >> "$GITHUB_OUTPUT"
       - run: tar --zstd -cf linux.tar.zst .lake/build/bin/vow .lake/build/bin/tests .lake/build/lib/lean
@@ -123,24 +110,6 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
 
-  # A pull request can restore only its own caches and those of main.
-  caches:
-    needs: changes
-    if: contains(needs.changes.outputs.areas, 'caches')
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [ubuntu-24.04-arm, macos-15]
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
-    steps:
-      - *checkout
-      - uses: ./.github/actions/lake-build
-        with:
-          targets: vow
-          label: ${{ needs.changes.outputs.label }}
-          clean: false
-
   proofs:
     needs: [changes, build]
     if: contains(needs.changes.outputs.areas, 'proofs')
@@ -158,15 +127,62 @@ jobs:
     if: contains(needs.changes.outputs.areas, 'codegen')
     uses: ./.github/workflows/codegen.yml
 
+  # Runs on main too, since a pull request can restore only its own caches and those of main.
   packages:
+    name: ${{ matrix.package }}
+    # The build job must save the Linux cache first, because this job compiles only part of the modules.
     needs: [changes, build]
     if: contains(needs.changes.outputs.areas, 'packages')
-    uses: ./.github/workflows/packages.yml
-    with:
-      label: ${{ needs.changes.outputs.label }}
-      full: ${{ contains(needs.changes.outputs.areas, 'full') }}
-      clean: ${{ contains(needs.changes.outputs.areas, 'clean') }}
-      release: ${{ needs.changes.outputs.version != '' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {runner: ubuntu-24.04, package: vow-linux-x86_64}
+          - {runner: ubuntu-24.04-arm, package: vow-linux-arm64}
+          - {runner: macos-15, package: vow-macos-arm64}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    env:
+      VOW_PACKAGE: ${{ matrix.package }}
+      VOW_VERSION: ${{ needs.changes.outputs.version || 'development' }}
+      UV_PYTHON: '3.12'
+    steps:
+      - *checkout
+      - uses: ./.github/actions/lake-build
+        with:
+          targets: vow
+          version: ${{ needs.changes.outputs.version }}
+      - name: Pack the archive
+        shell: bash
+        run: |
+          app="target/$VOW_PACKAGE"
+          mkdir -p "$app"/{.agents/skills,integrations,licenses,runtime/bin,runtime/lib/lean}
+          cp -R .lake/build/bin/vow LICENSE lean-toolchain examples "$app"
+          cp -R skills/vowfox "$app/.agents/skills"
+          cp integrations/vow_mcp.py "$app/integrations"
+          cp -R "$(lean --print-prefix)"/LICENSE* "$app/licenses"
+          if [ "$VOW_PACKAGE" = vow-linux-x86_64 ]; then
+            cp "$(command -v z3)" "$app/runtime/bin"
+            cp /usr/share/doc/z3/copyright "$app/licenses/Z3"
+          fi
+          # A restored cache can still hold modules that were deleted, so git names the ones to pack.
+          git ls-files 'Fox/*.lean' ':!Fox/CLI/Playground.lean' | sed 's/lean$/olean/' |
+            tar -cf - -C .lake/build/lib/lean -T - | tar -xf - -C "$app/runtime/lib/lean"
+          tar -czf "$app.tar.gz" -C target "$VOW_PACKAGE"
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
+        with:
+          version: '0.13.15'
+          enable-cache: true
+          cache-dependency-glob: .github/workflows/ci.yml
+          cache-suffix: pytest
+      - run: uvx --from pytest==9.2.0 pytest tests/packages
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ${{ matrix.package }}
+          path: target/${{ matrix.package }}.tar.gz
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
 
   docs:
     needs: changes
@@ -178,10 +194,7 @@ jobs:
     needs: [changes, build, proofs, checks, codegen, packages]
     if: always()
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    outputs:
-      package: ${{ steps.packages.outputs.artifact-id }}
-      checksums: ${{ steps.digests.outputs.checksums }}
+    timeout-minutes: 5
     steps:
       - uses: re-actors/alls-green@b5b5b37504aa4183270bd3d855c52a67f212be35 # v1
         with:
@@ -192,31 +205,6 @@ jobs:
             ${{ !contains(needs.changes.outputs.areas, 'checks') && 'checks,' || '' }}
             ${{ !contains(needs.changes.outputs.areas, 'codegen') && 'codegen,' || '' }}
             ${{ !contains(needs.changes.outputs.areas, 'packages') && 'packages,' || '' }}
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        if: needs.changes.outputs.version != ''
-        with:
-          persist-credentials: false
-          sparse-checkout: release
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        if: needs.changes.outputs.version != ''
-        with:
-          pattern: native-vow-*
-          path: assets
-          merge-multiple: true
-          digest-mismatch: error
-      - name: Record the ten tested files
-        if: needs.changes.outputs.version != ''
-        id: digests
-        run: python3 release/manifest.py
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: needs.changes.outputs.version != ''
-        id: packages
-        with:
-          name: vow-packages
-          path: assets/vow-*
-          compression-level: 0
-          retention-days: 1
-          if-no-files-found: error
 
   documentation:
     needs: [changes, docs]
@@ -230,21 +218,29 @@ jobs:
           allowed-skips: ${{ !contains(needs.changes.outputs.areas, 'docs') && 'docs' || '' }}
 
   release:
-    if: >-
-      ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
-          (needs.changes.outputs.version != '' || needs.changes.outputs.refresh != '') }}
     needs: [changes, compiler, documentation]
-    uses: ./.github/workflows/release.yml
+    if: needs.changes.outputs.version != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     permissions:
       contents: write
       attestations: write
       id-token: write
-    with:
-      version: ${{ needs.changes.outputs.version }}
-      refresh: ${{ needs.changes.outputs.refresh }}
-      notes: ${{ needs.changes.outputs.notes }}
-      package: ${{ needs.compiler.outputs.package }}
-      checksums: ${{ needs.compiler.outputs.checksums }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: vow-*
+          merge-multiple: true
+          digest-mismatch: error
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: vow-*.tar.gz
+          create-storage-record: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.changes.outputs.version }}
+        run: gh release create "$VERSION" vow-*.tar.gz --target "$GITHUB_SHA" --generate-notes
 
   publish-docs:
     if: >-
