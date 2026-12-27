@@ -1,4 +1,6 @@
-# Profile a proof
+---
+title: Profile a proof
+---
 
 The [refund file](../../examples/refund.vow) checks who can approve a claim and how many payment requests it can produce. Proving those claims can take longer than running the checks. To find out why, time the compiler first, then inspect the Lean work for that claim. Run these commands from a [source checkout](../verification.md#build-from-source).
 

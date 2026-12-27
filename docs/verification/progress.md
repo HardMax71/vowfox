@@ -1,4 +1,6 @@
-# Deadlines and progress
+---
+title: Deadlines and progress
+---
 
 The [support desk](../../examples/support.vow) asks AI for a draft. If the agent is unsure or its five minutes run out, a person takes over. The desk can schedule a handoff, but it needs someone to answer the ticket before it can request a reply.
 
@@ -27,7 +29,7 @@ Undo can increase a counter. The proof for edited histories therefore uses a sep
 
 A cover needs one witness. If a counter starts at zero and the only way to close a case is to count up to 85, the checker can follow all 85 increments. It evaluates each known sum as it goes. At a given depth the checker can keep one copy of each identical symbolic record and condition.
 
-Suppose the opening amount is zero or one and each step doubles it. After thirteen steps the amount is \(8192x\), where \(x\) is the opening amount. The checker stores the multiplier once. A step that can only leave the record unchanged still counts as a witness to that decision. Repeating it opens no new choices, so the search can stop following the zero branch.
+Suppose the opening amount is zero or one and each step doubles it. After thirteen steps the amount is $$8192x$$, where $$x$$ is the opening amount. The checker stores the multiplier once. A step that can only leave the record unchanged still counts as a witness to that decision. Repeating it opens no new choices, so the search can stop following the zero branch.
 
 For a conditional update such as `n + (if n == 0 then 1 else n)`, copying the previous expression into each occurrence of `n` can triple its size at every step. The witness search gives large saved values a name and adds an equation defining each one. [Lean checks](../../Fox/History/Model.lean) that a satisfying assignment reconstructs the same record.
 

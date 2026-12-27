@@ -1,4 +1,6 @@
-# Run a decision from Lean
+---
+title: Run a decision from Lean
+---
 
 The shop sets a $50 review limit. An inspector passes a $49.99 claim and a $50 claim. Your application needs to request payment for the first and wait for a manager on the second. Generate a library from the [refund rules](../../examples/refund.vow) to try both calls.
 

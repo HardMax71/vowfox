@@ -1,4 +1,6 @@
-# Store a ticket and deliver its requests
+---
+title: Store a ticket and deliver its requests
+---
 
 A customer asks for help. The agent answers after the five-minute deadline. The support desk has to queue human review once, even if the same late answer arrives twice. The generated library decides what to save. Your service must keep the updated ticket and its outgoing requests together.
 

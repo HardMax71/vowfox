@@ -134,8 +134,6 @@ jobs:
         with:
           version: '0.13.15'
           enable-cache: false
-      - name: Check the playground API
-        run: uv run --project docs --locked --no-dev -m unittest docs.test_playground
       - name: Check CLI responses and local MCP tools
         run: |
           lake env python3 .github/test-agents.py
@@ -217,17 +215,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
-          version: '0.13.15'
-          enable-cache: auto
-          cache-dependency-glob: docs/uv.lock
-          cache-suffix: docs
+          node-version: 24
+          cache: npm
+          cache-dependency-path: docs/package-lock.json
       - name: Build searchable documentation
         run: |
           npm ci --prefix docs --ignore-scripts --prefer-offline
           npm --prefix docs run build
-          uv run --project docs --locked -m mkdocs build --strict
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: github.ref == 'refs/heads/main'
         with:
@@ -269,14 +265,6 @@ jobs:
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
         run: flyctl deploy --local-only --ha=false --wait-timeout 4m
-      - name: Check the published playground
-        run: |
-          curl --fail --retry 4 https://vowfox-site.fly.dev/api/health
-          curl --fail --retry 4 --output /dev/null https://vowfox-site.fly.dev/playground/
-          curl --fail --retry 4 --output /dev/null https://vowfox-site.fly.dev/docs/language/
-          jq -n --rawfile source examples/limit.vow '{action:"check", source:$source}' |
-            curl --fail --retry 4 --json @- https://vowfox-site.fly.dev/api/compile |
-            jq -e '.output | contains("3/3 routes fully covered")'
 
   attest:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.compiler.outputs.version != ''

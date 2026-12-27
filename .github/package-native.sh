@@ -14,7 +14,7 @@ cp .lake/build/bin/vow "$app/bin/"
 cp "$(lean --print-prefix)"/LICENSE* "$app/licenses/"
 cp -R LICENSE lean-toolchain examples "$app/"
 .github/bundle-agents.sh "$app"
-find Fox -type f -name '*.lean' | while IFS= read -r source; do
+find Fox -type f -name '*.lean' ! -path 'Fox/CLI/Playground.lean' | while IFS= read -r source; do
   module=${source%.lean}.olean
   mkdir -p "$app/lib/lean/$(dirname "$module")"
   cp ".lake/build/lib/lean/$module" "$app/lib/lean/$module"

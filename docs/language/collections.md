@@ -1,4 +1,6 @@
-# Queues, optional values and sets
+---
+title: Queues, optional values and sets
+---
 
 A review desk needs to keep scores in arrival order. The same score can occur twice. A proposal needs two different people to approve it. Saving the same voter twice would change the decision. Use a sequence for the scores and a set for the voters.
 

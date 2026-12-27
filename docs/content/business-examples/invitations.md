@@ -1,4 +1,6 @@
-# Did the editor invite a second reviewer?
+---
+title: Did the editor invite a second reviewer?
+---
 
 An editor proposes a rule that allows one invitation per paper. After the first invitation, the editor can record activity on the paper. The system refuses a second invitation. This rule passes every check in the file.
 

@@ -1,4 +1,6 @@
-# Stripe Checkout and the last item in stock
+---
+title: Stripe Checkout and the last item in stock
+---
 
 A shopper reserves the last $49 jacket and finishes Checkout. The bank is still processing the payment. Another customer wants the jacket. How long should the shop hold it?
 

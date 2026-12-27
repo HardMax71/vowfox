@@ -1,11 +1,24 @@
 ---
-template: home.html
 title: Check your business rules
 description: Vowfox finds cases where your rules would let a refund skip approval or send a customer two replies. You can try both without connecting a payment system or a help desk.
-hide: [navigation, toc, footer]
+template: splash
+prev: false
+next: false
+hero:
+  title: Check your<br>business rules
+  tagline: Vowfox finds cases where your rules would let a refund skip approval or send a customer two replies. You can try both without connecting a payment system or a help desk.
+  image:
+    file: ../public/assets/leap.svg
+  actions:
+    - text: Get started
+      link: /get-started/
+    - text: Open playground
+      link: /playground/
+      variant: minimal
+      icon: right-arrow
 ---
 
-<section markdown="1">
+<section>
 
 ## Does a refund at the limit need approval?
 

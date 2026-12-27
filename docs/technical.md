@@ -1,4 +1,6 @@
-# Technical guides
+---
+title: Technical guides
+---
 
 A shop requires a manager’s approval for refunds of $50 or more. An inspector passes a $50 return. The manager approves it twice. How can the shop make sure it requests just one payment?
 

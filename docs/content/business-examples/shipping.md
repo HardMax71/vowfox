@@ -1,4 +1,6 @@
-# Can two payment notifications trigger two shipments?
+---
+title: Can two payment notifications trigger two shipments?
+---
 
 A customer pays for one order. The store receives the same payment notification twice. The warehouse should get one request to ship the parcel.
 

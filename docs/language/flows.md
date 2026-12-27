@@ -1,4 +1,6 @@
-# Linked processes and shared resources
+---
+title: Linked processes and shared resources
+---
 
 One purchase starts two jobs. The [store](../../examples/dispatch/sale.vow) confirms the sale and sends the parcel number to [packing](../../examples/dispatch/pack.vow). The parcel occupies the only bench until the warehouse reports that the same parcel is packed. Packing then requests collection and frees the bench. The model ends there, before the carrier arrives.
 

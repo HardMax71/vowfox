@@ -1,4 +1,6 @@
-# Shopify cancellation while the warehouse is packing
+---
+title: Shopify cancellation while the warehouse is packing
+---
 
 A customer asks to cancel a $19.99 order. The warehouse has accepted the job. The carrier may already have the parcel. Can the shop refund the customer now?
 

@@ -1,4 +1,6 @@
-# Who gets the agent next?
+---
+title: Who gets the agent next?
+---
 
 Two customers ask for help. One AI agent can draft only one reply at a time. While the first draft is in progress, the service refuses the second request. Five minutes and one millisecond after the first draft starts, the service requests a human review. The agent can now take the second request if the caller tries again.
 

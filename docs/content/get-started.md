@@ -1,4 +1,6 @@
-# Getting started
+---
+title: Getting started
+---
 
 The shop's policy says a manager must approve refunds of $50 or more. The returns desk automatically approves refunds up to and including $50. At exactly $50 the desk skips a required approval.
 

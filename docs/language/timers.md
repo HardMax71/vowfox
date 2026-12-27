@@ -1,4 +1,6 @@
-# Timeouts, retries and handoffs
+---
+title: Timeouts, retries and handoffs
+---
 
 A customer asks for help. The [support desk](../../examples/support.vow) saves the ticket number and asks an AI agent for a draft. A confident answer goes to the outbox. If the agent is unsure, the desk assigns a person immediately. A silent agent gets five minutes.
 

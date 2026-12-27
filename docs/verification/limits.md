@@ -1,4 +1,6 @@
-# Flow failures and search limits
+---
+title: Flow failures and search limits
+---
 
 A support desk has one agent. A ticket times out and moves to a human queue, but the flow offers no way for a person to reply. That can explain a deadlock. If the checker runs out of space while looking for a deadlock, the question is still open.
 
@@ -80,7 +82,7 @@ A wide population can fit when few states are reachable. For example, a terminal
 | Candidate populations from one row | 6,400,000 slots |
 | Clock table | 100,000 candidate decisions, 100,000 new rows and 6,400,000 slots beyond the initial row |
 | Clock fixed point | 64 rounds, one zone per row and 4,096 extra zones across the table |
-| Independent [products of case sets](../semantics/independent.md#independent-cases) | 4,096 products. For \(k\) cases the predecessor calculation reserves \(k^2\) slots, up to 262,144. |
+| Independent [products of case sets](../semantics/independent.md#independent-cases) | 4,096 products. For $$k$$ cases the predecessor calculation reserves $$k^2$$ slots, up to 262,144. |
 
 Identical records in one clock row share the cost of a decision. A budget message means the search stopped before it could decide the assertion.
 

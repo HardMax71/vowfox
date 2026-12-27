@@ -1,4 +1,6 @@
-# Simple examples
+---
+title: Simple examples
+---
 
 <span id="business-examples"></span>
 
@@ -11,7 +13,10 @@ Each guide starts with a decision someone has to make. The playground already co
 
 ## Orders and payments
 
+<span id="when-can-the-shop-request-a-refund"></span>
+
 - [Can two payment notifications trigger two shipments?](business-examples/shipping.md)
+- [Can the shop refund an order while the warehouse is packing it?](business-examples/shipping.md#can-we-refund-an-order-while-the-warehouse-is-packing-it)
 - [Why does arrival order matter for loan offers but not for invoices and deliveries?](business-examples/event-order.md)
 - [Does a partial payment count? How much work remains after a correction?](business-examples/receipts.md)
 

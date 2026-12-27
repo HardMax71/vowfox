@@ -2,6 +2,4 @@
 /dist/
 /target/
 /docs/node_modules/
-/docs/.venv/
-/docs/theme/assets/generated/
 __pycache__/

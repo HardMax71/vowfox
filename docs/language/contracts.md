@@ -1,4 +1,6 @@
-# Contracts, invariants and examples
+---
+title: Contracts, invariants and examples
+---
 
 A project owner has reserved 6 units of a 10-unit budget. A reservation of 4 should succeed and leave 10 in use. A reservation of 5 should fail. A rule that accepts the 4 but leaves the total at 6 would still respect the spending limit.
 

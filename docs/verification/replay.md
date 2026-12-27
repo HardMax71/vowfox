@@ -1,4 +1,6 @@
-# Replay a log against a process
+---
+title: Replay a log against a process
+---
 
 A store receives two payment notifications for each order. For one order, the payment service delivered the same event twice. For the other, it sent two distinct events. Neither should result in two parcels. The delivery ID tells you which problem to investigate.
 

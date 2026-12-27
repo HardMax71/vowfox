@@ -1,4 +1,6 @@
-# Advanced examples
+---
+title: Advanced examples
+---
 
 A warehouse confirms a cancellation while someone at the help desk is investigating it. A payment clears just after the shop releases the last item. Which request should the shop send next?
 

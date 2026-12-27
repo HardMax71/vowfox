@@ -1,4 +1,6 @@
-# Event handlers and refusals
+---
+title: Event handlers and refusals
+---
 
 An engineer issues drawing A at revision 2. A supervisor opens that version. Before the supervisor approves it, the engineer issues revision 3. Approval for revision 2 must leave revision 3 waiting. Neither version should reach the machine until the supervisor releases revision 3.
 
