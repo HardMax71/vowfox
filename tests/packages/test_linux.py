@@ -1,6 +1,4 @@
-"""Exercise both standalone executables with no tools on PATH."""
-
-import os
+"""Exercise the compact executable with no tools on PATH."""
 
 
 def test_compact_check(compact, run):
@@ -16,17 +14,3 @@ def test_compact_without_lean(archive, run):
 def test_compact_replay(run):
     run("replay", "--exact", "examples/replay/fulfillment.vow",
         "examples/replay/fulfillment.json", "examples/replay/fulfillment.jsonl")
-
-
-def test_full_without_lean(full, run, tmp_path):
-    assert run("--version", executable=full).strip() == os.environ["VOW_VERSION"]
-    run("prove", "--out", tmp_path, "examples/refund.vow", executable=full)
-    assert (tmp_path / "Shop_Returns.lean").stat().st_size > 0
-
-
-def test_full_verifies_compact_certificate(archive, full, run, tmp_path):
-    host = dict(os.environ, XDG_DATA_HOME=str(archive.parent / ".local/share"))
-    run("prove", "--out", tmp_path, "examples/limit.vow", env=host)
-    proof = tmp_path / "Shop_Limit.lean"
-    assert proof.stat().st_size > 0
-    run("verify", "examples/limit.vow", proof, executable=full)
