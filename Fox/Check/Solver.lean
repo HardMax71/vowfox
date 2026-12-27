@@ -31,21 +31,17 @@ def script (qs : Array Query) (models := false) : String := Id.run do
     s := s ++ "(pop 1)\n"
   return s
 
--- Both release bundles carry Z3. The compact one loads our modules
--- with the pinned external Lean only when checking certificates.
 def proofToolchain := (include_str "../../lean-toolchain").trimAscii.toString
 
+-- A release archive carries our modules, and Z3 on Linux x86-64. Everything else comes from PATH.
 def runtimeTool (name : String) : IO IO.Process.SpawnArgs := do
   let runtime := (← IO.appDir) / "runtime"
   unless ← runtime.isDir do return { cmd := name }
-  let exe := runtime / "bin" / name
-  if name == "lean" && !(← exe.pathExists) then
-    return { cmd := name
-             env := #[("ELAN_TOOLCHAIN", some proofToolchain),
-                      ("LEAN_PATH", some (runtime / "lib" / "lean").toString),
-                      ("LEAN_SYSROOT", none)] }
-  return { cmd := exe.toString
-           env := #[("LEAN_PATH", none), ("LEAN_SYSROOT", none)] }
+  let bundled := runtime / "bin" / name
+  return { cmd := if ← bundled.pathExists then bundled.toString else name
+           env := #[("ELAN_TOOLCHAIN", some proofToolchain),
+                    ("LEAN_PATH", some (runtime / "lib" / "lean").toString),
+                    ("LEAN_SYSROOT", none)] }
 
 private def z3 (text : String) : IO (List String) := do
   let child ← IO.Process.spawn { (← runtimeTool "z3") with args := #["-in","-smt2"], stdin := .piped, stdout := .piped, stderr := .inherit }

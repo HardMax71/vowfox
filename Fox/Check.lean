@@ -117,7 +117,7 @@ def analyze (source : String) : IO Report := do
 
 def kernelCheck (path : System.FilePath) : IO Unit := do
   let missing := fun detail => IO.userError
-    s!"inconclusive: could not invoke Lean on {path}\n  Install {proofToolchain} with Elan or use vow-linux-x86_64-full.\n{detail}"
+    s!"inconclusive: could not invoke Lean on {path}\n  Install {proofToolchain} with Elan.\n{detail}"
   -- Elaborating the embedded syntax tree for the nine fulfillment
   -- histories overflows Lean's default worker stack. Size it in KiB.
   let opts := #["-s65536", "-DwarningAsError=true", path.toString]
