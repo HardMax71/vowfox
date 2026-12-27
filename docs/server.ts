@@ -1,7 +1,7 @@
-import { spawn } from "node:child_process"
-import { once } from "node:events"
+import { execFile, type ExecFileException } from "node:child_process"
+import { promisify } from "node:util"
 import { constants, existsSync } from "node:fs"
-import { access, mkdtempDisposable, open, readdir, readFile, stat, writeFile } from "node:fs/promises"
+import { access, mkdtempDisposable, readFile, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { serve } from "@hono/node-server"
@@ -14,15 +14,10 @@ import { z } from "zod"
 
 const root = resolve(import.meta.dirname, "..")
 const compiler = resolve(process.env.VOW_BIN ?? join(root, ".lake/build/bin/playground"))
-const limit = 1024 * 1024
-const path = "/usr/bin:/bin"
-const prlimit = "/usr/bin/prlimit"
-
-function reply(status: number, output: string, files: Record<string, string> = {}) {
-  return Response.json({ output, files }, {
-    status, headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" },
-  })
-}
+const run = promisify(execFile)
+const headers = { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" }
+const reply = (status: number, output: string) =>
+  Response.json({ output, files: {}, diagnostics: [] }, { status, headers })
 
 const submission = z.object({
   action: z.enum(["check", "preview"], { error: "Choose check or preview." }),
@@ -30,40 +25,42 @@ const submission = z.object({
   source: z.string().refine(s => s.trim() && s.isWellFormed(), "Enter a Fox process first."),
 })
 
+const position = z.int().positive().nullable()
+const diagnostic = z.object({
+  severity: z.enum(["error", "inconclusive"]), message: z.string(),
+  line: position, column: position, width: position,
+})
+const report = z.object({ output: z.string().min(1), diagnostics: z.array(diagnostic) })
+const result = z.discriminatedUnion("status", [
+  report.extend({ status: z.enum(["ok", "partial"]), exitCode: z.literal(0),
+    files: z.record(z.string().regex(/^App_[A-Za-z0-9_]+\.lean$/), z.string()).default({}) }),
+  report.extend({ status: z.literal("failed"), exitCode: z.literal(1) }),
+  report.extend({ status: z.literal("inconclusive"), exitCode: z.literal(3) }),
+])
+export type CompilerResult = z.output<typeof result>
+
 async function compile({ action, name, source }: z.infer<typeof submission>) {
   await using temp = await mkdtempDisposable(join(tmpdir(), "vow-"))
-  const { path: dir } = temp
-  await writeFile(join(dir, name), source)
-  await using log = await open(join(dir, "log"), "w+")
+  await writeFile(join(temp.path, name), source)
+  // GNU timeout supervises the whole process group, including Z3.
   const args = [compiler, action, name]
-  if (existsSync(prlimit)) args.unshift(prlimit, "--as=469762048", "--fsize=" + (limit + 1), "--core=0", "--")
-  const child = spawn(args[0], args.slice(1), {
-    cwd: dir, env: { HOME: dir, PATH: path, LANG: "C.UTF-8" },
-    detached: true, stdio: ["ignore", log.fd, log.fd],
-  })
-  let expired = false
-  const timeout = setTimeout(() => {
-    expired = true
-    // The solver belongs to the same process group as the checker.
-    if (child.pid) {
-      try { process.kill(-child.pid, "SIGKILL") } catch { child.kill("SIGKILL") }
+  if (existsSync("/usr/bin/prlimit")) args.unshift("/usr/bin/prlimit", "--as=469762048", "--fsize=1048577", "--core=0", "--")
+  try {
+    const { stdout } = await run("timeout", ["--kill-after=1s", "15s", ...args], {
+      cwd: temp.path, env: { HOME: temp.path, PATH: "/usr/bin:/bin", LANG: "C.UTF-8" }, maxBuffer: 1024 * 1024,
+    })
+    const parsed = result.safeParse(JSON.parse(stdout))
+    if (parsed.success) {
+      const data = parsed.data
+      return Response.json({ files: {}, ...data }, { status: data.exitCode ? 422 : 200, headers })
     }
-  }, 15_000)
-  const [code] = await once(child, "close").finally(() => clearTimeout(timeout))
-  if (expired) return reply(504, "The check exceeded 15 seconds. Try a smaller example or use the CLI.")
-  const out = join(dir, "out")
-  const names = code === 0 && existsSync(out) ? (await readdir(out)).filter(n => n.endsWith(".lean")).sort() : []
-  let size = (await log.stat()).size
-  for (const n of names) size += (await stat(join(out, n))).size
-  if (size > limit) return reply(413, "Output exceeds 1 MiB. Build this file locally.")
-  const output = (await readFile(join(dir, "log"), "utf8")).replaceAll(dir, ".")
-  if (code !== 0 && !(code === 1 && output.startsWith("error[")) &&
-      !(code === 3 && output.startsWith("inconclusive["))) {
-    return reply(500, "The compiler stopped unexpectedly. Try a smaller file or use the CLI.")
+  } catch (error) {
+    const { code, signal } = error as ExecFileException
+    if (code === 124 || signal === "SIGKILL") return reply(504, "The check exceeded 15 seconds. Try a smaller example or use the CLI.")
+    if (code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") return reply(413, "Output exceeds 1 MiB. Build this file locally.")
+    if (code === "ENOENT" || code === 126 || code === 127) throw error
   }
-  const files: Record<string, string> = {}
-  for (const n of names) files[n] = await readFile(join(out, n), "utf8")
-  return reply(code === 0 ? 200 : 422, output, files)
+  return reply(500, "The compiler stopped unexpectedly. Try a smaller file or use the CLI.")
 }
 
 export function playground(slots = 2) {
@@ -102,6 +99,7 @@ export function playground(slots = 2) {
     return compile(request).finally(() => { slots++ })
   })
   const site = join(root, "target/site")
+  app.on("GET", ["/sitemap.xml", "/sitemap.xml.gz"], c => c.redirect("/sitemap-index.xml", 301))
   if (existsSync(site)) app.use("*", serveStatic({
     root: site,
     onFound(file, c) {

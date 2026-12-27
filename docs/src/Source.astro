@@ -1,0 +1,5 @@
+---
+const { id } = Astro.locals.starlightRoute
+---
+{id !== "404" && <a rel="alternate" type="text/markdown" href={`/${id || "index"}.md`}>View as Markdown</a>}
+<a href="/llms.txt">Markdown index</a>

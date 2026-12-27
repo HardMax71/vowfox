@@ -1,4 +1,6 @@
-# Twilio delivery reports for a pickup message
+---
+title: Twilio delivery reports for a pickup message
+---
 
 A shuttle operator texts a passenger the pickup point. Ten minutes later, the desk still has no delivery receipt. Should it email the same directions?
 

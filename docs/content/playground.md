@@ -1,6 +1,10 @@
-# Playground
-
-Check a sample rule, try a change and download the result.
+---
+title: Playground
+description: Check a sample rule, try a change and download the result.
+template: splash
+prev: false
+next: false
+---
 
 The [refund at the limit](playground.md?bug=limit) shows what happens when the desk automatically approves $50. The shop requires a manager for that amount. The report shows `Review` under `expected` and `Auto` under `found`. [The corrected rule](playground.md?example=limit) sends the claim for review.
 

@@ -1,20 +1,12 @@
 :root {
-  --md-text-font: Inter;
-  --md-code-font: "JetBrains Mono";
-  --sans: var(--md-text-font), system-ui, sans-serif;
-  --mono: var(--md-code-font), ui-monospace, monospace;
-
-  --caption: .6rem;
-  --ui: .7rem;
-  --body: .8rem;
-  --lead: 1rem;
-  --section: 1.2rem;
-  --title: 1.6rem;
-  --display: clamp(2.1rem, 4.65vw, 3.2rem);
+  --sl-font: Inter;
+  --sl-font-mono: "JetBrains Mono";
+  --sans: var(--__sl-font);
+  --mono: var(--__sl-font-mono);
+  --caption: .75rem;
+  --ui: .875rem;
   --regular: 400;
   --semibold: 600;
-  --bold: 700;
-  --tight: 1.2;
   --normal: 1.5;
   --reading: 1.625;
   --code: var(--regular) var(--ui)/var(--reading) var(--mono);
@@ -35,7 +27,7 @@
   --transition: 150ms;
 }
 
-body {
+:root[data-theme=light] {
   --canvas: #fffefa;
   --surface: #fff;
   --subtle: #f5f4f1;
@@ -51,7 +43,7 @@ body {
   --warning: #8c5700;
 }
 
-body[data-md-color-scheme=slate] {
+:root[data-theme=dark] {
   --canvas: #191a20;
   --surface: #202127;
   --subtle: #282930;
@@ -68,7 +60,7 @@ body[data-md-color-scheme=slate] {
 }
 
 
-:is(.wa-light, .wa-dark) {
+fox-example {
   --wa-font-family-body: var(--sans);
   --wa-font-family-code: var(--mono);
   --wa-font-size-m: var(--ui);
@@ -109,40 +101,10 @@ wa-tab-group { --track-width: 1px; --indicator-color: var(--brand) }
 wa-tab-panel { --padding: var(--space-4) }
 wa-badge::part(badge) { border-color: currentColor }
 
-body, .md-typeset { font: var(--regular) var(--body)/var(--reading) var(--sans) }
-.md-typeset :is(h1, h2, h3, h4) {
-  color: var(--ink);
-  font-weight: var(--bold);
-  line-height: var(--tight);
-  letter-spacing: -.03em;
-  margin: var(--space-8) 0 var(--space-4);
-  text-wrap: balance;
-}
-.md-typeset p { text-wrap: pretty }
-.md-typeset h1 { font-size: var(--title); margin-top: 0 }
-.md-typeset h2 { font-size: var(--section) }
-.md-typeset h3 { font-size: var(--lead) }
-.md-typeset h4 { font-size: var(--body) }
-.md-typeset strong, .md-typeset table:not([class]) th { font-weight: var(--semibold) }
-.md-typeset :is(code, kbd, pre), .report, .workbench :is(code, .cm-scroller) {
-  font: var(--code);
-  font-variant-ligatures: none;
-}
-.md-typeset :is(code, kbd) { border-radius: var(--radius-small) }
-.md-typeset pre > code { border-radius: var(--radius-panel); padding: var(--space-4) var(--space-8) var(--space-4) var(--space-4) }
-.md-typeset table:not([class]), .md-nav { font-size: var(--ui); line-height: var(--normal) }
-.md-typeset table:not([class]) { border-radius: var(--radius-panel) }
-.md-typeset table:not([class]) :is(th,td) { padding: var(--space-3) var(--space-4) }
-.md-typeset .katex:has(> math[display="block"]) {
-  display: block;
-  overflow-x: auto;
-  padding-block: var(--space-2);
-  margin-block: var(--space-3);
-}
-.md-typeset math[display="block"] { min-width: max-content; margin: 0 }
-.md-typeset small, .md-copyright, fox-example button small { font-size: var(--caption) }
-.md-typeset a:not([class]):hover { text-decoration: underline; text-underline-offset: .15em }
-:is(.md-typeset, .workbench) .md-button {
+fox-example :is(pre, code, .cm-scroller) { font: var(--code); font-variant-ligatures: none }
+fox-example small { font-size: var(--caption) }
+fox-example button { background: transparent; color: inherit; border: 0; font: inherit; cursor: pointer }
+fox-example .md-button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -154,14 +116,40 @@ body, .md-typeset { font: var(--regular) var(--body)/var(--reading) var(--sans) 
   color: var(--ink);
   font: var(--semibold) var(--ui)/var(--normal) var(--sans);
 }
-:is(.md-typeset, .workbench) .md-button--primary { background: var(--ink); border-color: var(--ink); color: var(--canvas) }
-:is(.md-typeset, .workbench) .md-button:is(:focus-visible, :hover) { background: var(--link); border-color: var(--link); color: var(--canvas) }
+fox-example .md-button--primary { background: var(--ink); border-color: var(--ink); color: var(--canvas) }
+fox-example .md-button:is(:focus-visible, :hover) { background: var(--link); border-color: var(--link); color: var(--canvas) }
 :where(a, button, input):focus-visible { outline: 2px solid var(--link); outline-offset: 3px }
-:is(.md-typeset, .workbench) .md-icon { display: inline-flex; vertical-align: middle }
-:is(.md-typeset, .workbench) .md-icon svg, .md-header__button svg { width: var(--icon); height: var(--icon) }
-@media (max-width: 50em) {
-  :root { --display: clamp(1.8rem, 10vw, 3.2rem) }
-}
 @media (prefers-reduced-motion: reduce) {
   :root { --transition: 0s }
 }
+
+:root[data-theme] {
+  --sl-color-bg: var(--canvas);
+  --sl-color-bg-nav: var(--canvas);
+  --sl-color-bg-sidebar: var(--canvas);
+  --sl-color-bg-inline-code: var(--subtle);
+  --sl-color-text: var(--ink);
+  --sl-color-white: var(--ink);
+  --sl-color-text-accent: var(--link);
+  --sl-color-bg-accent: var(--ink);
+  --sl-color-text-invert: var(--canvas);
+  --sl-color-hairline: var(--line);
+  --sl-color-hairline-shade: var(--line);
+  --sl-content-width: 48rem;
+}
+:root:not([data-has-sidebar]) { --sl-content-width: 79rem }
+.site-title { color: var(--ink); letter-spacing: -.05em; font-weight: 700 }
+.hero h1 { font-weight: 700; line-height: 1.02; letter-spacing: -.04em }
+.hero ~ .sl-markdown-content {
+  display: grid;
+  grid-template-columns: minmax(0, 4fr) minmax(0, 5fr);
+  align-items: start;
+  gap: 3rem;
+  padding-block: 2rem;
+  border-top: 1px solid var(--line);
+}
+.hero ~ .sl-markdown-content > * { margin: 0 }
+@media (max-width: 50rem) {
+  .hero ~ .sl-markdown-content { grid-template-columns: 100%; gap: 1.5rem }
+}
+math[display=block] { display: block math; overflow-x: auto; padding-block: .5rem }

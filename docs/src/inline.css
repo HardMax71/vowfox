@@ -10,7 +10,8 @@
   color: var(--ink);
   font-size: var(--ui);
 }
-.inline-playground:has(.source) > a, .highlight:has(.excerpt):has(+ fox-example .source) { display: none }
+.inline-playground:has(.source) > a,
+.expressive-code:has(pre[data-language=fox]):has(+ fox-example .source) { display: none }
 .choices { display: flex; align-items: center; gap: var(--space-1); flex-wrap: wrap }
 .choices button { border-radius: var(--radius-control); border: 1px solid var(--line); padding: var(--space-1) var(--space-2) }
 .choices button[aria-pressed=true] { color: var(--canvas); background: var(--ink) }

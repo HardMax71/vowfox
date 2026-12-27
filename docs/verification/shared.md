@@ -1,4 +1,6 @@
-# Tickets, timers and a shared agent
+---
+title: Tickets, timers and a shared agent
+---
 
 A support team wants to know which tickets can be waiting at the same time. In `Reviews`, three customers can each start a five-minute wait. In `Shared`, one agent can work on only one draft across all tickets. Both flows let customers ask questions and let timers expire. Neither offers a human answer, so a ticket can remain in the queue.
 
@@ -16,7 +18,7 @@ The answer is yes. Start A, wait one second, then start B and C. At 300,001 ms a
 
 The second assertion asks whether A in case 1 can wait for a person while B in case 2 waits for AI. The cases share no capacity, so Vowfox builds one table of 71 control states and reuses it for both cases. Listing every pair would take 5,041 rows. Try changing both the case count and B's index to 1000000. Only two cases appear in the assertion, so the same 71 rows suffice.
 
-A single five-minute timer needs two samples, now and the first millisecond after the deadline. In [Parallel](../../examples/parallel.vow), two AI reviews can start independently. Suppose the first timer will expire in \(d\) milliseconds and a new one would run for \(p\) milliseconds. Starting the second timer at \(d-p\) makes them tie. Starting it one millisecond later changes their order. The [clock proof](../../Fox/Flow/Reduction.lean) checks that the samples preserve these comparisons for every possible delay.
+A single five-minute timer needs two samples, now and the first millisecond after the deadline. In [Parallel](../../examples/parallel.vow), two AI reviews can start independently. Suppose the first timer will expire in $$d$$ milliseconds and a new one would run for $$p$$ milliseconds. Starting the second timer at $$d-p$$ makes them tie. Starting it one millisecond later changes their order. The [clock proof](../../Fox/Flow/Reduction.lean) checks that the samples preserve these comparisons for every possible delay.
 
 This reduction covers two participants whose timers start only on leaving the fresh state. Staying in the same stage keeps its age.
 

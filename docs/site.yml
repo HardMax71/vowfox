@@ -2,134 +2,161 @@ title: Vowfox
 description: Find cases where a business rule would give someone the wrong outcome.
 url: https://vowfox-site.fly.dev/
 repo: https://github.com/HardMax71/vowfox
-nav:
-  General:
-    General:
-      Getting started: get-started.md
-    Simple examples:
-      Overview: business-examples.md
-      AI handoff: business-examples/handoff.md
-      Sharing one agent: business-examples/shared-agent.md
-      Payment notifications: business-examples/shipping.md
-      Invoices and loan offers: business-examples/event-order.md
-      Receipts and corrections: business-examples/receipts.md
-      Approvals and duplicates: business-examples/approvals.md
-      Reviewer invitations: business-examples/invitations.md
-    Advanced examples:
-      Overview: advanced-examples.md
-      Shopify cancellation: advanced-examples/shopify.md
-      Stripe Checkout: advanced-examples/stripe.md
-      Twilio delivery reports: advanced-examples/twilio.md
-      GitHub merge checks: advanced-examples/github.md
-      Amazon S3 thumbnails: advanced-examples/s3.md
-  Technical:
-    Technical:
-      Overview: docs/technical.md
-    Write a process:
-      Cases and events: docs/language.md
-      Fields and pricing policies: docs/language/values.md
-      Queues and sets: docs/language/collections.md
-      Handlers and refusals: docs/language/decisions.md
-      Contracts and examples: docs/language/contracts.md
-      Timeouts and retries: docs/language/timers.md
-      Commitments and corrections: docs/language/receipts.md
-      Links and shared resources: docs/language/flows.md
-    Check and replay:
-      Install or build: docs/verification.md
-      Commands and output files: docs/verification/commands.md
-      Coverage and diagnostics: docs/verification/results.md
-      Replay a log: docs/verification/replay.md
-      Investigate disagreements: docs/verification/recorded-cases.md
-      Deadlines and progress: docs/verification/progress.md
-    Check a flow:
-      Purchases and packing: docs/verification/flows.md
-      Tickets and shared agents: docs/verification/shared.md
-      Failures and search limits: docs/verification/limits.md
-    Use generated code:
-      Generate and recover rules: docs/verification/generate.md
-      Connect a service: docs/verification/service.md
-      Run a flow: docs/verification/flow-code.md
-      Migrate open cases: docs/verification/migrate.md
-    How verification works:
-      Find a counterexample: docs/semantics.md
-      Check one decision: docs/semantics/decisions.md
-      Check a history: docs/semantics/histories.md
-      Recover a delivery: docs/semantics/delivery.md
-      Time and clock zones: docs/semantics/time.md
-      Combine cases: docs/semantics/independent.md
-      Choose representative cases: docs/semantics/cutoffs.md
-      Prove completion: docs/semantics/completion.md
-      Compare code and rules: docs/semantics/code.md
-    Lean certificates:
-      Find a theorem: docs/verification/certificates.md
-      Profile a proof: docs/verification/profile.md
-refundBugs:
-  limit.vow: limit
-  refund.vow: refunds
-examples:
-  Refund limit: limit.vow
-  AI handoff: handoff.vow
-  Refund approval: refund.vow
-  AI and human review: support.vow
-  Ship a paid order: replay/orders.vow
-  Shopify cancellation: replay/fulfillment.vow
-  Stripe Checkout: advanced/stripe.vow
-  Twilio delivery reports: advanced/twilio.vow
-  GitHub merge checks: advanced/github.vow
-  Amazon S3 thumbnails: advanced/thumbnails.vow
-  Pricing policy: rates/before.vow
-  Membership plans: membership.vow
-  Bounded queue: queue.vow
-  Human intervention: intervention.vow
-  Two eligible reviewers: approvals.vow
-  Duplicate invoices: billing.vow
-  Invoice clearance: replay/invoices.vow
-  Competing loan offers: replay/loans.vow
-  Reviewer invitations: replay/invitations.vow
-  One deadline across retries: deadline.vow
-  Retries and cancellation: retry.vow
-  Drawing revisions: manufacturing.vow
-  Bank transfer (partial coverage): credit.vow
-  Budget and undo: budget.vow
-  Receipt corrections: printing.vow
+sidebar:
+  - label: General
+    items:
+      - label: Getting started
+        slug: get-started
+      - label: Simple examples
+        items:
+          - label: Overview
+            slug: business-examples
+          - label: AI handoff
+            slug: business-examples/handoff
+          - label: Sharing one agent
+            slug: business-examples/shared-agent
+          - label: Payment notifications
+            slug: business-examples/shipping
+          - label: Invoices and loan offers
+            slug: business-examples/event-order
+          - label: Receipts and corrections
+            slug: business-examples/receipts
+          - label: Approvals and duplicates
+            slug: business-examples/approvals
+          - label: Reviewer invitations
+            slug: business-examples/invitations
+      - label: Advanced examples
+        items:
+          - label: Overview
+            slug: advanced-examples
+          - label: Shopify cancellation
+            slug: advanced-examples/shopify
+          - label: Stripe Checkout
+            slug: advanced-examples/stripe
+          - label: Twilio delivery reports
+            slug: advanced-examples/twilio
+          - label: GitHub merge checks
+            slug: advanced-examples/github
+          - label: Amazon S3 thumbnails
+            slug: advanced-examples/s3
+  - label: Technical
+    items:
+      - label: Overview
+        slug: docs/technical
+      - label: Write a process
+        items:
+          - label: Cases and events
+            slug: docs/language
+          - label: Fields and pricing policies
+            slug: docs/language/values
+          - label: Queues and sets
+            slug: docs/language/collections
+          - label: Handlers and refusals
+            slug: docs/language/decisions
+          - label: Contracts and examples
+            slug: docs/language/contracts
+          - label: Timeouts and retries
+            slug: docs/language/timers
+          - label: Commitments and corrections
+            slug: docs/language/receipts
+          - label: Links and shared resources
+            slug: docs/language/flows
+      - label: Check and replay
+        items:
+          - label: Install or build
+            slug: docs/verification
+          - label: Commands and output files
+            slug: docs/verification/commands
+          - label: Coverage and diagnostics
+            slug: docs/verification/results
+          - label: Replay a log
+            slug: docs/verification/replay
+          - label: Investigate disagreements
+            slug: docs/verification/recorded-cases
+          - label: Deadlines and progress
+            slug: docs/verification/progress
+      - label: Check a flow
+        items:
+          - label: Purchases and packing
+            slug: docs/verification/flows
+          - label: Tickets and shared agents
+            slug: docs/verification/shared
+          - label: Failures and search limits
+            slug: docs/verification/limits
+      - label: Use generated code
+        items:
+          - label: Generate and recover rules
+            slug: docs/verification/generate
+          - label: Connect a service
+            slug: docs/verification/service
+          - label: Run a flow
+            slug: docs/verification/flow-code
+          - label: Migrate open cases
+            slug: docs/verification/migrate
+      - label: How verification works
+        items:
+          - label: Find a counterexample
+            slug: docs/semantics
+          - label: Check one decision
+            slug: docs/semantics/decisions
+          - label: Check a history
+            slug: docs/semantics/histories
+          - label: Recover a delivery
+            slug: docs/semantics/delivery
+          - label: Time and clock zones
+            slug: docs/semantics/time
+          - label: Combine cases
+            slug: docs/semantics/independent
+          - label: Choose representative cases
+            slug: docs/semantics/cutoffs
+          - label: Prove completion
+            slug: docs/semantics/completion
+          - label: Compare code and rules
+            slug: docs/semantics/code
+      - label: Lean certificates
+        items:
+          - label: Find a theorem
+            slug: docs/verification/certificates
+          - label: Profile a proof
+            slug: docs/verification/profile
 redirects:
-  guides/code-checks.md: docs/verification/generate.md
-  guides/commands.md: docs/verification/commands.md
-  guides/commitments.md: docs/language/receipts.md
-  guides/decision-checks.md: docs/verification/results.md
-  guides/flow-checks.md: docs/verification/flows.md
-  guides/host.md: docs/verification/service.md
-  guides/inputs.md: docs/language/decisions.md
-  guides/migrations.md: docs/verification/migrate.md
-  guides/preservation.md: docs/semantics/code.md
-  guides/scala.md: docs/verification/generate.md
-  guides/workers.md: docs/language/timers.md
-  FLOWS.md: docs/language/flows.md
-  JOURNAL.md: docs/language/receipts.md
-  LANGUAGE.md: docs/language.md
-  VERIFICATION.md: docs/verification.md
-  CONTRIBUTING.md: get-started.md
-  docs/review.md: get-started.md
-  docs/results.md: docs/verification/results.md
-  docs/handoffs.md: docs/language/timers.md
-  docs/changes.md: docs/verification/migrate.md
-  docs/agents.md: get-started.md
-  docs/examples.md: business-examples.md
-  docs/install.md: docs/verification.md
-  docs/commands.md: docs/verification/commands.md
-  docs/commitments.md: docs/language/receipts.md
-  docs/journal.md: docs/language/receipts.md
-  docs/flows.md: docs/language/flows.md
-  docs/startups.md: docs/language.md
-  docs/workers.md: docs/language/timers.md
-  docs/scala.md: docs/verification/generate.md
-  docs/host.md: docs/verification/service.md
-  docs/migrations.md: docs/verification/migrate.md
-  docs/decision-checks.md: docs/verification/results.md
-  docs/code-checks.md: docs/verification/generate.md
-  docs/flow-checks.md: docs/verification/flows.md
-  docs/inputs.md: docs/language/decisions.md
-  docs/preservation.md: docs/semantics/code.md
-  docs/agent-evaluation.md: docs/verification/shared.md
-  docs/CONTRIBUTING.md: get-started.md
-  editor.md: get-started.md
+  /guides/code-checks/: /docs/verification/generate/
+  /guides/commands/: /docs/verification/commands/
+  /guides/commitments/: /docs/language/receipts/
+  /guides/decision-checks/: /docs/verification/results/
+  /guides/flow-checks/: /docs/verification/flows/
+  /guides/host/: /docs/verification/service/
+  /guides/inputs/: /docs/language/decisions/
+  /guides/migrations/: /docs/verification/migrate/
+  /guides/preservation/: /docs/semantics/code/
+  /guides/scala/: /docs/verification/generate/
+  /guides/workers/: /docs/language/timers/
+  /FLOWS/: /docs/language/flows/
+  /JOURNAL/: /docs/language/receipts/
+  /LANGUAGE/: /docs/language/
+  /VERIFICATION/: /docs/verification/
+  /CONTRIBUTING/: /get-started/
+  /docs/review/: /get-started/
+  /docs/results/: /docs/verification/results/
+  /docs/handoffs/: /docs/language/timers/
+  /docs/changes/: /docs/verification/migrate/
+  /docs/agents/: /get-started/
+  /docs/examples/: /business-examples/
+  /docs/install/: /docs/verification/
+  /docs/commands/: /docs/verification/commands/
+  /docs/commitments/: /docs/language/receipts/
+  /docs/journal/: /docs/language/receipts/
+  /docs/flows/: /docs/language/flows/
+  /docs/startups/: /docs/language/
+  /docs/workers/: /docs/language/timers/
+  /docs/scala/: /docs/verification/generate/
+  /docs/host/: /docs/verification/service/
+  /docs/migrations/: /docs/verification/migrate/
+  /docs/decision-checks/: /docs/verification/results/
+  /docs/code-checks/: /docs/verification/generate/
+  /docs/flow-checks/: /docs/verification/flows/
+  /docs/inputs/: /docs/language/decisions/
+  /docs/preservation/: /docs/semantics/code/
+  /docs/agent-evaluation/: /docs/verification/shared/
+  /docs/CONTRIBUTING/: /get-started/
+  /editor/: /get-started/

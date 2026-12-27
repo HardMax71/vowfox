@@ -1,4 +1,6 @@
-# Coverage and diagnostics
+---
+title: Coverage and diagnostics
+---
 
 A shop takes a return, inspects the item and asks a manager to approve larger refunds. A manager can send approval too early or send it twice. How do you know which of those decisions the [refund file](../../examples/refund.vow) specifies?
 

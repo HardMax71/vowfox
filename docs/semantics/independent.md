@@ -1,4 +1,6 @@
-# Combining cases
+---
+title: Combining cases
+---
 
 One [review case](../../examples/reviews.vow) contains three support tickets, A, B and C. Can A in case 1 time out while B in case 2 still waits for AI? Each case can start its own tickets. There is no limit on how many agents can work. A different model, [Shared](../../examples/shared.vow), lets only one ticket hold the agent at a time.
 
@@ -6,9 +8,9 @@ One [review case](../../examples/reviews.vow) contains three support tickets, A,
 
 Without a shared capacity, a batch reads and updates records in just one case. A case with overdue work still blocks all other cases. The [scheduler proof](../../Fox/Flow/Zone/Independence.lean) shows that at most one case can have overdue work in a reachable population. It also shows how to replay each case's steps in isolation.
 
-The checker represents a group of populations as a [product](../../Fox/Flow/Zone/Rectangle.lean) \(X_1 \times \cdots \times X_k\). Each \(X_i\) selects records and clock zones from the same one-case table. Unions of products keep track of alternatives. For example, “exactly one case is waiting” for two cases takes two products, one for each possible waiting case.
+The checker represents a group of populations as a [product](../../Fox/Flow/Zone/Rectangle.lean) $$X_1 \times \cdots \times X_k$$. Each $$X_i$$ selects records and clock zones from the same one-case table. Unions of products keep track of alternatives. For example, “exactly one case is waiting” for two cases takes two products, one for each possible waiting case.
 
-Let \(R\) contain the states with no pending expiry. Write \(\operatorname{Reach}_1(X)\) when one case can reach some state in \(X\) from its start. The [reachability theorem](../../Fox/Flow/Zone/Reach.lean) gives an exact test for \(k > 0\).
+Let $$R$$ contain the states with no pending expiry. Write $$\operatorname{Reach}_1(X)$$ when one case can reach some state in $$X$$ from its start. The [reachability theorem](../../Fox/Flow/Zone/Reach.lean) gives an exact test for $$k > 0$$.
 
 $$
 \operatorname{Reach}_k(X_1 \times \cdots \times X_k)
@@ -18,7 +20,7 @@ $$
 \land \bigwedge_{j \ne \ell}\operatorname{Reach}_1(X_j \cap R).
 $$
 
-Run each case except \(\ell\) to its target with no expiry pending. Its clocks stay put while the other cases run. Run \(\ell\) last, so it may end with work overdue. Conversely, every reachable population has this form because two cases cannot both have overdue work.
+Run each case except $$\ell$$ to its target with no expiry pending. Its clocks stay put while the other cases run. Run $$\ell$$ last, so it may end with work overdue. Conversely, every reachable population has this form because two cases cannot both have overdue work.
 
 ## Search the combinations
 
@@ -32,7 +34,7 @@ For [nested assertions](../../Fox/Flow/Zone/Composition.lean), each backward ste
 
 In [Shared](../../examples/shared.vow), the capacity limit counts how many requests use the agent. Swapping two cases preserves that count. An assertion about case 2 can still change if the swap moves case 2. For each joint table, the checker fixes the indices mentioned in the queries that use it, including inside nested path formulas.
 
-Let \(I\) be those indices. A [permutation](../../Fox/Flow/Zone/Permutation.lean) \(\pi\) maps each position in a representative row back to its original position. For records \(p\) and clock valuations \(v\), the reordered population satisfies
+Let $$I$$ be those indices. A [permutation](../../Fox/Flow/Zone/Permutation.lean) $$\pi$$ maps each position in a representative row back to its original position. For records $$p$$ and clock valuations $$v$$, the reordered population satisfies
 
 $$
 \pi(i)=i \quad (i \in I),\qquad
@@ -41,7 +43,7 @@ $$
 
 The checker sorts the remaining cases by their records, including undo stacks and journal credits. It stores the permutation on the transition. When working backward, it maps the destination's clock constraints to the original positions before applying resets. Two cases with identical records may have different ages. The checker computes their decision once and keeps separate transitions and clock constraints.
 
-The scheduler processes the first case with overdue work. This rule would make the case order observable if two cases could be overdue at once. Only one case advances at a time, and an overdue case blocks the others. The [step proof](../../Fox/Flow/Zone/Symmetry.lean) uses that invariant to match successful batches, refusals and failures in both orders. The [temporal proof](../../Fox/Flow/Zone/Orbit.lean) covers every assertion whose case indices belong to \(I\). Lean checks each permutation and reconstructs the transitions for every position when validating the table.
+The scheduler processes the first case with overdue work. This rule would make the case order observable if two cases could be overdue at once. Only one case advances at a time, and an overdue case blocks the others. The [step proof](../../Fox/Flow/Zone/Symmetry.lean) uses that invariant to match successful batches, refusals and failures in both orders. The [temporal proof](../../Fox/Flow/Zone/Orbit.lean) covers every assertion whose case indices belong to $$I$$. Lean checks each permutation and reconstructs the transitions for every position when validating the table.
 
 An outer `EF` asks whether the initial population can reach the target. The [backward search](../../Fox/Flow/Zone/Search.lean) stops as soon as its growing set contains that initial population. For `AG`, the same test searches for a counterexample. To rule out a path, the set must stop growing. Nested formulas still need their complete sets because a surrounding formula may inspect other populations.
 

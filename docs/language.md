@@ -1,4 +1,6 @@
-# Write a process
+---
+title: Write a process
+---
 
 A manager approves a refund before the inspector has seen the item. Should the shop pay, save the approval for later or refuse it?
 

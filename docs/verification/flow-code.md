@@ -1,4 +1,6 @@
-# Run linked processes from Lean
+---
+title: Run linked processes from Lean
+---
 
 The [dispatch flow](../../examples/dispatch/flow.vow) links a sale to a packing job. While the warehouse packs the first parcel, the next sale cannot take the bench. The host needs to track both orders together to enforce that limit.
 
@@ -12,9 +14,9 @@ The [dispatch flow](../../examples/dispatch/flow.vow) links a sale to a packing 
 
 ## Dispatch a batch
 
-Call `start n` with a population size declared in the file. The previous name `startIndexed n` also works. The result is `some state` for a supported size. The application creates all \(n\) cases even when the proof used two slots.
+Call `start n` with a population size declared in the file. The previous name `startIndexed n` also works. The result is `some state` for a supported size. The application creates all $$n$$ cases even when the proof used two slots.
 
-1. Call `state.availableAt i dt`. Case indices start at zero in the host, so Fox case 2 is index 1. The elapsed time \(dt\) is in milliseconds. If a case already has overdue work, only its expiry at zero delay is available.
+1. Call `state.availableAt i dt`. Case indices start at zero in the host, so Fox case 2 is index 1. The elapsed time $$dt$$ is in milliseconds. If a case already has overdue work, only its expiry at zero delay is available.
 2. Pick an attempt and call `state.dispatch attempt`. The [runtime](../../Fox/Flow/Runtime.lean) validates its index, saved fields, clocks and input.
 3. On `.ok (some commit)`, keep `commit.state` and deliver `commit.work` in order. A refusal or an ordinary request blocked by capacity returns `.ok none`. Keep the old state in that case. An invalid attempt or a blocked expiry returns an error.
 

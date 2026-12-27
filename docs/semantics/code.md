@@ -1,4 +1,6 @@
-# From Fox rules to executable code
+---
+title: From Fox rules to executable code
+---
 
 An inspector passes a $50 return. The [refund rules](../../examples/refund.vow) require review at exactly $50 when that is the limit. Could the generated service instead ask for payment? Recovering the rule and checking the answer address two different parts of that question.
 
@@ -8,7 +10,7 @@ An inspector passes a $50 return. The [refund rules](../../examples/refund.vow) 
 
 ## Recover the original decision rules
 
-For a supported process \(p\), the [code generator](../verification/generate.md#generate-and-recover-a-decision) produces a Lean decision function. The [reader](../../Fox/Application/Extract.lean) recovers the canonical rules and declarations. Layout and local binding names can change.
+For a supported process $$p$$, the [code generator](../verification/generate.md#generate-and-recover-a-decision) produces a Lean decision function. The [reader](../../Fox/Application/Extract.lean) recovers the canonical rules and declarations. Layout and local binding names can change.
 
 $$
 \operatorname{extract}(\operatorname{generate}(p)) = \operatorname{normalize}(p)
@@ -18,13 +20,13 @@ The [roundtrip theorem](../../Fox/Application.lean) proves this equality for eve
 
 ## Compare the executable answer
 
-To establish what the code does, Lean compares the emitted function with the source decision on every typed record \(s\) and event \(e\).
+To establish what the code does, Lean compares the emitted function with the source decision on every typed record $$s$$ and event $$e$$.
 
 $$
 \operatorname{runCase}(s,e) = \operatorname{some}(\operatorname{decide}_p(s,e))
 $$
 
-The generated theorem `runEncoded` compares the executable constructors with the records used for verification. Write \(C\) for the corresponding encoding of a state, event or answer.
+The generated theorem `runEncoded` compares the executable constructors with the records used for verification. Write $$C$$ for the corresponding encoding of a state, event or answer.
 
 $$
 \operatorname{decideStep}(p,C(s),C(e))=\operatorname{ok}(a)

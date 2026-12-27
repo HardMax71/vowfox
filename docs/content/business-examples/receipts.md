@@ -1,4 +1,6 @@
-# Receipts and corrections
+---
+title: Receipts and corrections
+---
 
 A shop owes a customer $24. The bank reports a payment of $12. Can the shop close the claim?
 

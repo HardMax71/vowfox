@@ -1,6 +1,4 @@
-<svelte:options customElement={{ tag: "fox-example", shadow: "none", props: {
-  examples: { type: "Array" }, line: { type: "Number" }, variants: { type: "Boolean" },
-} }} />
+<svelte:options customElement={{ tag: "fox-example", shadow: "none" }} />
 
 <script lang="ts">
   import { onMount, untrack } from "svelte"
@@ -9,7 +7,6 @@
   import { EditorView } from "@codemirror/view"
   import { nextDiagnostic, setDiagnostics } from "@codemirror/lint"
   import "@awesome.me/webawesome/dist/components/badge/badge.js"
-  import "@awesome.me/webawesome/dist/components/details/details.js"
   import "@awesome.me/webawesome/dist/components/split-panel/split-panel.js"
   import "@awesome.me/webawesome/dist/components/tab-group/tab-group.js"
   import "@awesome.me/webawesome/dist/components/icon/icon.js"
@@ -17,23 +14,27 @@
   import download from "@tabler/icons/outline/download.svg"
   import saveAs from "file-saver"
   import grammar from "../../spec/Fox.g4?raw"
-  import type { Example } from "../markdown.ts"
+  import catalog from "./catalog.json"
+  import "@awesome.me/webawesome/dist/components/copy-button/copy-button.js"
   import { compile, diagnostics, reportLines, type Action, type Result } from "./compiler.ts"
   import { colors, foxLanguage, lean } from "./languages.ts"
   import "./editor.css"
   import "./inline.css"
   import "./playground.css"
 
-  let { examples, link = "", label, line = 1, variants = false }: {
-    examples: Example[], link?: string, label?: string, line?: number, variants?: boolean
-  } = $props()
-
+  let { link = "", label, marker = "" }: { link?: string, label?: string, marker?: string } = $props()
   const initial = untrack(() => link)
   const inline = !!initial
   const params = new URL(initial || location.href, location.href).searchParams
   const bug = params.get("bug")
-  const samples = untrack(() => examples)
+  const sources = import.meta.glob<string>("../../examples/**/*.vow", { query: "?raw", import: "default", eager: true })
+  const samples = catalog.map(({ path, title, bug }) => {
+    const source = sources["../../examples/" + path]
+    const automatic = bug && source.replace("when amount <", "when amount <=")
+    return { title, name: path.split("/").at(-1)!, source, bug, automatic }
+  })
   const start = samples.find(e => bug ? e.bug === bug : e.name === params.get("example") + ".vow") ?? samples[0]
+  const variants = $derived(start.automatic && (bug || marker.startsWith("when amount <")))
   const drafts = $state(Object.fromEntries(samples.map(e => [e.name, e.source])))
   if (inline && start.automatic) drafts.auto = start.automatic
   if (!inline && start.automatic && bug === start.bug) drafts[start.name] = start.automatic
@@ -50,7 +51,7 @@
   let request = $state.raw<{ action: Action, response: Promise<Result> }>()
   let result = $state.raw<Result>()
   let pending = $derived(result ? undefined : request?.action)
-  let issues = $derived(editor && result ? diagnostics(editor.state.doc, result.output) : [])
+  let issues = $derived(editor && result ? diagnostics(editor.state.doc, result.diagnostics) : [])
   let file = $state("")
   let generated = $derived(result?.files[file])
   const shortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? "Cmd" : "Ctrl"
@@ -62,6 +63,7 @@
   function ready(view: EditorView) {
     editor = view
     if (!inline) return
+    const line = start.source.split(marker)[0].split("\n").length
     const anchor = view.state.doc.line(Math.min(line, view.state.doc.lines)).from
     view.dispatch({ selection: { anchor }, effects: EditorView.scrollIntoView(anchor, { y: "center" }) })
   }

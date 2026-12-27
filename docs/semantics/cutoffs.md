@@ -1,10 +1,12 @@
-# Choosing representative cases
+---
+title: Choosing representative cases
+---
 
 One agent drafts replies for many customers. While it works for A in case 1,000,000 it cannot work for B in case 2. Can we prove this by looking at just those two cases? What if a timer in a third case needs that agent?
 
 ## How many cases does a check need?
 
-The [cutoff theorem](../../Fox/Flow/Zone/Cutoff.lean) applies to both independent and shared cases. A fresh case must hold no resources. Let \(n\) be the declared population, \(r\) the number of distinct case indices in the assertion, and \(C\) the largest capacity (zero when there are no limits). For indexed reachability, safety and first-step checks, the search uses
+The [cutoff theorem](../../Fox/Flow/Zone/Cutoff.lean) applies to both independent and shared cases. A fresh case must hold no resources. Let $$n$$ be the declared population, $$r$$ the number of distinct case indices in the assertion, and $$C$$ the largest capacity (zero when there are no limits). For indexed reachability, safety and first-step checks, the search uses
 
 $$
 k=\min(n,\max(r+d,b)),\qquad
@@ -14,9 +16,9 @@ C+1 & \text{if the model admits expiry inputs},\\
 \end{cases}
 $$
 
-The extra slot \(d\) is one for a supported outer `AX` or `EX` and zero otherwise. The batch bound \(b\) covers errors anywhere in the population. If a timer would exceed a limit \(c\), keep its case and the other holders of that resource. Each holder accounts for at least one unit, so there are at most \(c\) others before the step. The [batch proof](../../Fox/Flow/Zone/Blockers.lean) preserves that failure even if the assertion mentions none of those cases. An ordinary request that exceeds capacity is simply refused. Without timers, one selected case suffices to expose a batch error.
+The extra slot $$d$$ is one for a supported outer `AX` or `EX` and zero otherwise. The batch bound $$b$$ covers errors anywhere in the population. If a timer would exceed a limit $$c$$, keep its case and the other holders of that resource. Each holder accounts for at least one unit, so there are at most $$c$$ others before the step. The [batch proof](../../Fox/Flow/Zone/Blockers.lean) preserves that failure even if the assertion mentions none of those cases. An ordinary request that exceeds capacity is simply refused. Without timers, one selected case suffices to expose a batch error.
 
-In the [million-case version of Shared](../verification/shared.md#what-if-many-cases-share-an-agent), naming cases 1,000,000 and 2 gives \(r=2\). The single agent gives \(C=1\), so \(k=2\). A third distinct case raises \(k\) to three. The timer test is conservative. A timer anywhere in a flow reserves space for the largest capacity, even if its expiry only releases resources.
+In the [million-case version of Shared](../verification/shared.md#what-if-many-cases-share-an-agent), naming cases 1,000,000 and 2 gives $$r=2$$. The single agent gives $$C=1$$, so $$k=2$$. A third distinct case raises $$k$$ to three. The timer test is conservative. A timer anywhere in a flow reserves space for the largest capacity, even if its expiry only releases resources.
 
 ## Which paths survive a smaller search?
 

@@ -1,4 +1,6 @@
-# Possible and inevitable completion
+---
+title: Possible and inevitable completion
+---
 
 A warehouse has one packing bench. In [Dispatch](../../examples/dispatch/flow.vow) each sale holds the bench until the parcel is packed. Can both orders still finish once the first has taken the bench? Could work continue forever without the second parcel leaving?
 
@@ -6,17 +8,17 @@ A warehouse has one packing bench. In [Dispatch](../../examples/dispatch/flow.vo
 
 For `possible(finished)`, project a successful run onto a single case. To go back, replay that case to completion in each fresh slot. The [completion proof](../../Fox/Flow/Zone/Completion.lean) checks that finished participants release every resource and leave no pending expiry. It also covers `always(not finished)`.
 
-With shared resources, checking what can happen **after** a request needs more information. In [Shared](../../examples/shared.vow), dropping the current holder of the agent could let another request start too soon. Let \(S\) be the sum of all capacities. At most \(S\) cases can hold resources at once. The scheduler can also have one case with overdue work.
+With shared resources, checking what can happen **after** a request needs more information. In [Shared](../../examples/shared.vow), dropping the current holder of the agent could let another request start too soon. Let $$S$$ be the sum of all capacities. At most $$S$$ cases can hold resources at once. The scheduler can also have one case with overdue work.
 
-Let \(n\) be the total number of cases and \(r\) the number the assertion names. A slot holds one case in the reduced search. With one bench and a million orders, `AG(EF(finished))` needs two slots. `AF(finished)` needs three.
+Let $$n$$ be the total number of cases and $$r$$ the number the assertion names. A slot holds one case in the reduced search. With one bench and a million orders, `AG(EF(finished))` needs two slots. `AF(finished)` needs three.
 
-| Check | Slots needed, up to \(n\) |
+| Check | Slots needed, up to $$n$$ |
 | --- | --- |
-| `possible(deadlock)` or `always(not deadlock)` | \(S+1\) |
-| `AG(EF(finished))` | \(S+1\) |
-| `AG(P implies EF(Q))` or `AG(EF(Q))` over indexed states | \(r+S+1\) |
-| `AF(P)`, `EG(P)` or `AU(P,Q)` over indexed states | \(r+S+1\) |
-| `AF(finished)` or `EG(not finished)` | \(S+2\) |
+| `possible(deadlock)` or `always(not deadlock)` | $$S+1$$ |
+| `AG(EF(finished))` | $$S+1$$ |
+| `AG(P implies EF(Q))` or `AG(EF(Q))` over indexed states | $$r+S+1$$ |
+| `AF(P)`, `EG(P)` or `AU(P,Q)` over indexed states | $$r+S+1$$ |
+| `AF(finished)` or `EG(not finished)` | $$S+2$$ |
 
 An indexed state test can combine participant states and indexed `finished` with Boolean operators. The [selection proof](../../Fox/Flow/Zone/Support.lean) reserves the named cases and enough places to add every current holder and one more case. The [response proof](../../Fox/Flow/Zone/Response.lean) can then project a request into the smaller population and replay a possible answer in the larger one. A simpler check takes precedence when it gives a smaller bound.
 

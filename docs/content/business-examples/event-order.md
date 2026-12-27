@@ -1,4 +1,6 @@
-# Which order of events counts?
+---
+title: Which order of events counts?
+---
 
 An invoice and a delivery can arrive in either order. Two loan offers can also arrive in either order, but the lender needs to know which one came last.
 

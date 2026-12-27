@@ -1,0 +1,34 @@
+---
+import MarkdownContent from "@astrojs/starlight/components/MarkdownContent.astro"
+import { getCollection } from "astro:content"
+import { slug } from "github-slugger"
+import Playground from "./Playground.astro"
+const { id, entry, headings } = Astro.locals.starlightRoute
+const full = id === "playground"
+
+// Keep bookmarks from when each guide was a single page.
+const children = await getCollection("docs", doc => id ? doc.id.startsWith(id + "/") : doc.id === "get-started")
+const moved = new Map<string, string>()
+for (const child of children) {
+  const sections = child.rendered?.metadata?.headings ?? []
+  for (const anchor of [slug(child.data.title), ...sections.map(h => h.slug)])
+    moved.set(anchor, `/${child.id}/#${anchor}`)
+}
+for (const heading of headings) moved.delete(heading.slug)
+---
+{id && id !== "404" && <span id={slug(entry.data.title)}></span>}
+{Array.from(moved, ([anchor, href]) => (
+  <a class="moved" id={anchor} href={href} data-pagefind-ignore>Open this section in its new guide →</a>
+))}
+{(full || entry.rendered?.html.includes("<fox-example")) && <Playground full={full} />}
+{full ? (
+  <details>
+    <summary>How to read the result</summary>
+    <MarkdownContent><slot /></MarkdownContent>
+  </details>
+) : (
+  <MarkdownContent><slot /></MarkdownContent>
+)}
+<style>
+  .moved:not(:target) { display: none }
+</style>

@@ -4,10 +4,7 @@
   background: transparent;
 }
 .workbench fox-example { display: grid; gap: var(--space-4); grid-template-columns: minmax(0, 1fr) }
-.workbench h1 { margin: 0 }
-.workbench wa-details { margin-top: var(--space-4) }
-.workbench wa-details .md-typeset { font-size: inherit }
-.workbench .bar { flex-wrap: nowrap }
+.workbench .bar { display: flex; align-items: center; flex-wrap: nowrap; height: var(--bar-height); padding: 0 var(--space-3); border-bottom: 1px solid var(--line) }
 .workbench small { color: var(--muted) }
 .workbench button small { color: inherit }
 #filename { flex: 1 }
@@ -33,23 +30,4 @@ wa-tab-panel[name=messages] { max-height: var(--pane); overflow: auto }
   .workbench section[slot=start] { display: grid; grid-template-rows: var(--bar-height) minmax(0, 1fr); height: 100% }
   .workbench .source .cm-editor { height: 100% }
   .workbench #example { width: min(60vw, 12.5rem) }
-}
-
-wa-details {
-  --spacing: var(--space-3);
-  --wa-panel-border-radius: var(--radius-panel);
-  min-width: 0;
-  border-radius: var(--radius-panel);
-  color: var(--ink);
-  background: var(--surface);
-}
-wa-details::part(header) {
-  font-weight: var(--semibold);
-  color: var(--link);
-  background: var(--subtle);
-}
-wa-details::part(header):hover { color: var(--ink) }
-wa-details::part(content) { min-width: 0 }
-@media (prefers-reduced-motion: reduce) {
-  wa-details { --show-duration: 0ms; --hide-duration: 0ms }
 }

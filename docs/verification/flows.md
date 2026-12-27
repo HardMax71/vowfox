@@ -1,4 +1,6 @@
-# Check a dispatch flow
+---
+title: Check a dispatch flow
+---
 
 A customer places an order for delivery. The [store](../../examples/dispatch/sale.vow) confirms the sale and sends `Packing.Prepare`. The [warehouse](../../examples/dispatch/pack.vow) handles that request in the same step. It holds the only packing bench until `Warehouse.Packed` names the right parcel. It then frees the bench and asks the carrier to collect.
 

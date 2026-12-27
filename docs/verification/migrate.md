@@ -1,4 +1,6 @@
-# Migrate open cases
+---
+title: Migrate open cases
+---
 
 The [order desk](../../examples/upgrade/before.vow) sends a job to a queue. The worker has five minutes to finish before the desk cancels it. The team wants to call the waiting stage `Submitted`. A job that has already waited four minutes should still have one minute left. Sending it again would create a second job.
 

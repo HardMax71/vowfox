@@ -1,4 +1,6 @@
-# Read a Lean certificate
+---
+title: Read a Lean certificate
+---
 
 A manager sends two approvals for one [refund](../../examples/refund.vow). The shop wants to rule out two payment requests on **any** sequence of events. Run `./vow prove --out /tmp/shop examples/refund.vow` and open `/tmp/shop/Shop_Returns.lean`. Look for `examplesVerified` for the recorded approvals and `historyVerified` for the claim across histories.
 

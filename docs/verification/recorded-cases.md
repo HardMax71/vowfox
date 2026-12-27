@@ -1,4 +1,6 @@
-# Investigate disagreements in a log
+---
+title: Investigate disagreements in a log
+---
 
 A customer cancels a paid order. The warehouse may have shipped it already. The shop must wait for confirmation that the parcel stopped before asking the bank for a refund. Which response belongs to this cancellation attempt?
 

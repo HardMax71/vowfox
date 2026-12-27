@@ -1,4 +1,6 @@
-# Who answers when the AI goes quiet?
+---
+title: Who answers when the AI goes quiet?
+---
 
 A support team gives an AI assistant five minutes to draft a reply. If it says it's unsure after ten seconds, there's no reason to wait another four minutes and fifty seconds. The ticket goes straight to a person.
 

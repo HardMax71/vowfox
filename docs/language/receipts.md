@@ -1,4 +1,6 @@
-# Commitments, undo and corrections
+---
+title: Commitments, undo and corrections
+---
 
 A shop owes a customer $24. The bank reports a payment of $12. Should the shop reduce the balance or refuse the receipt? This agreement requires a single payment for the full amount.
 

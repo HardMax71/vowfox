@@ -1,4 +1,6 @@
-# Check a process and save the proof
+---
+title: Check a process and save the proof
+---
 
 In the [refund process](../../examples/refund.vow), the shop requests payment for small claims after inspection. At the approval limit or above, a manager has to decide first. Start with the unmodified file. Then try letting the shop pay at the limit and [read the difference](results.md#when-a-rule-breaks-a-contract).
 

@@ -1,8 +1,13 @@
-# Compiler guide
+---
+title: Compiler guide
+---
 
 Use the local compiler to check private rules. The installation command checks two small files. [Refund limit](../examples/limit.vow) sends a $50 claim for review. [AI handoff](../examples/handoff.vow) assigns a ticket to a person if the agent is unsure or stays silent for five minutes.
 
-If you already have `vow`, [check a refund claim](verification/commands.md), [read a diagnostic](verification/results.md) or [compare a rule with recorded orders](verification/replay.md).
+<span id="what-the-compiler-checks"></span>
+<span id="why-a-passing-check-can-have-warnings"></span>
+
+If you already have `vow`, [check a refund claim](verification/commands.md), [read a diagnostic](verification/results.md), [see why a check can pass with warnings](verification/results.md#what-does-partial-coverage-mean) or [compare a rule with recorded orders](verification/replay.md).
 
 ## Install Vowfox
 
