@@ -1,4 +1,6 @@
 import Fox.Application
+import Fox.Codegen.Original
+import Fox.Check.Artifacts
 import Fox.Application.Audit
 import Fox.Flow
 import Fox.ExtensionProof
@@ -35,6 +37,52 @@ process P by K {
 example Small { Desk.Put(n = 0) -> A emit Log.Sent(n = 0) emit Log.Ack emit Log.Ack }
 "
 
+private def nativeTests : IO Unit := do
+  for source in [tinySource, ← readSource "examples/refund.vow", ← readSource "examples/budget.vow",
+      ← readSource "examples/replay/fulfillment.vow", ← readSource "examples/membership.vow",
+      ← readSource "tests/codegen/names.vow", ← readSource "tests/codegen/collisions.vow"] do
+    let input : Snapshot := ⟨source,[]⟩
+    let m ← IO.ofExcept input.compile
+    let normalized ← IO.ofExcept (Application.normalize source)
+    if m.name == "Project.Allocation" then
+      rejects "missing test witness" (Codegen.scenarios m #[])
+      let bad := Record.mk "Draft" [("limit",.num 10),("used",.num 11)]
+      rejects "violates an invariant" (Codegen.scenario m "invalid draft" bad [(0,.wake)])
+    for t in Codegen.targets do
+      let code ← IO.ofExcept (Codegen.emit t m normalized)
+      requireTest ((← IO.ofExcept (Codegen.extract t code (some input))) == normalized) "native recovery"
+      rejects "trailing code" (Codegen.extract t (code ++ "extra"))
+      if m.name == "Shop.Returns" then
+        rejects "differs" (Codegen.extract t (code.replace "state_amount < " "state_amount <= "))
+        rejects "differs" (Codegen.extract t (code.replace "RefundsPay" "RefundsDuplicate"))
+        rejects "supplied Fox source" (Codegen.extract t code (some ⟨source.replace "SaveTerms" "NewName",[]⟩))
+      if m.name == "Tiny" then
+        let pair : String := match t with
+          | .python => "LogAck(), LogAck()"
+          | .rust => "Request::LogAck, Request::LogAck"
+          | .scala => "Request.LogAck, Request.LogAck"
+        rejects "differs" (Codegen.extract t (code.replace pair "LogAck"))
+  IO.FS.withTempDir fun dir => do
+    let src := dir / "Demo.vow"
+    let lib := dir / "App_Demo.lean"
+    Artifacts.update dir src true fun tmp => IO.FS.writeFile (tmp / "App_Demo.lean") "first"
+    let file := dir / "App_Demo.py"
+    IO.FS.writeFile file "frozen"
+    let changed ← try
+      Codegen.publish dir fun tmp => do
+        IO.FS.writeFile (tmp / "App_Demo.py") "new"
+        IO.FS.writeFile (tmp / "App_Demo.rs") "partial"
+      pure false
+    catch e => pure (e.toString.contains "refusing to overwrite")
+    requireTest (changed && (← readSource file) == "frozen" &&
+      !(← (dir / "App_Demo.rs").pathExists)) "overwrote a frozen core"
+
+    let blocked ← try
+      Artifacts.update dir src true fun tmp => IO.FS.writeFile (tmp / "App_Demo.lean") "second"
+      pure false
+    catch err => pure (err.toString.contains "frozen application")
+    requireTest (blocked && (← readSource lib) == "first") "replaced a frozen companion"
+
 private def profileTests : IO Unit := do
   let check := fun s => (Parser.parse s).bind compile
   rejects "built-in" (check (tinySource.replace "key K" "key Bool key K"))
@@ -59,6 +107,9 @@ private def snapshotTests : IO Unit := IO.FS.withTempDir fun dir => do
   let test := fun strings =>
     "import Fox.Certificate.Embedding\ndef inputLines : List (List String) := " ++
     reprStr (input.map (·.splitOn "\n")) ++ "\n" ++ Embedding.witness strings
+  let original ← IO.ofExcept (Codegen.readOriginal (test input))
+  requireTest (original.source :: original.libraries == input) "lost source bytes"
+  rejects "invalid byte" (Codegen.readOriginal ("\n" ++ (Embedding.witness ["a"]).replace "[97]" "[256]"))
   IO.FS.writeFile path (test input)
   kernelCheck path
   IO.FS.writeFile path (test (input.map (·.replace "\r" "")))
@@ -281,6 +332,7 @@ def applicationTests : IO Unit := do
   profileTests
   snapshotTests
   recoverTests
+  nativeTests
   executeTests
   adapterTests
   IO.println "Profile checks, UTF-8 snapshots, independent extraction and certified applications OK"

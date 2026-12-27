@@ -1,0 +1,15 @@
+module Collisions
+key Job
+type Count = Int[1..3]
+source AB = C(class: Count)
+source A = BC
+sink Service = Idle
+process Save by Job {
+  state ABC(class: Count) | None
+  start AB.C(class) -> ABC(class)
+  in ABC { on A.BC -> None }
+  otherwise reject Closed
+}
+contracts complete otherwise reject Closed
+contract Start { in fresh on AB.C must commit ABC(class = event.class) requests exactly [] }
+contract Finish { in ABC on A.BC must commit None requests exactly [] }

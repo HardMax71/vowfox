@@ -24,7 +24,10 @@ def failureStatus (message : String) : String :=
 def expr : Expr → String
   | .truth b => if b then "true" else "false"
   | .num x => toString x
-  | .var x => x.replace "_" "."
+  | .var x =>
+    match x.splitOn "_" with
+    | side :: field :: rest => side ++ "." ++ String.intercalate "_" (field :: rest)
+    | _ => x
   | .choose p x y => s!"(if {expr p} then {expr x} else {expr y})"
   | .op "not" x _ => s!"not {expr x}"
   | .op symbol x y => s!"({expr x} {symbol} {expr y})"

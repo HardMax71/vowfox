@@ -1,0 +1,105 @@
+import Fox.Application.Interpret
+import Fox.Check.Solver
+import Fox.Codegen.Model
+
+/- Replay inputs with the same interpreter as vow decide. The test printers
+   receive concrete values only and never run the target decision tree. -/
+namespace Fox.Codegen
+
+structure Turn where
+  now : Nat
+  input : Runtime.Input Record
+  answers : List Answer
+  saved : Runtime.Store Record Record
+  wake : Option Nat
+
+structure Scenario where
+  name : String
+  initial : Record
+  turns : List Turn
+  keys : List (Int × String) := []
+
+def scenario (m : Program) (name : String) (initial : Record)
+    (inputs : List (Nat × Runtime.Input Record)) (keys : List (Int × String) := []) :
+    Check Scenario := do
+  unless (m.inv initial.tag).holds (initial.assignment "state") do
+    throw s!"cannot generate test {name}: initial state violates an invariant of {initial.tag}"
+  let mut store : Runtime.Store Record Record := {frame := ⟨initial,[]⟩}
+  let mut turns := []
+  for (now,input) in inputs do
+    let rev := store.revision
+    let (answers,saved) ← Runtime.post m.runtime store (toString rev) rev now input
+    turns := ⟨now,input,answers,saved,Runtime.nextWake m.runtime saved⟩ :: turns
+    store := saved
+  return ⟨name,initial,turns.reverse,keys⟩
+
+private def fromExample (m : Program) (n : Node) : Check Scenario := do
+  replay m n
+  let (env,initial) ← exampleStart m n
+  let mut now := 0
+  let mut inputs := []
+  for step in n.all "step" do
+    now := ((step.find? "duration").map duration).getD now
+    let input ← if step.has "wake" then pure Runtime.Input.wake
+      else if step.has "undo" then pure .undo
+      else do pure (.event (← sample m env m.events (step.one "request")))
+    inputs := (now,input) :: inputs
+  -- Quoted keys are already restricted to the Fox key alphabet. Keep given
+  -- names distinct even when a literal happens to spell the same name.
+  let mut keys := Node.fold (fun token _ parts =>
+    if token.startsWith "\"" then [(keyValue token,token)] else parts.flatten) n
+  for (name,value,_) in env do
+    let mut label := name
+    for _ in [:keys.length+1] do
+      if !keys.any (·.2 == "\"" ++ label ++ "\"") then break
+      label := label ++ "_"
+    keys := (value.val [],"\"" ++ label ++ "\"") :: keys
+  scenario m (n.word 1) initial inputs.reverse keys
+
+def testQueries (m : Program) : List Query :=
+  m.states.map (VC.inhabited m) ++
+    (m.routes.filter (fun r => r.explicit && r.event != "after")).flatMap fun r =>
+      r.rules.map (VC.feasible r)
+
+private def witness (fs : Array Finding) (q : Query) : Check Assignment := do
+  let some f := fs.find? (·.query == q) | throw s!"missing test witness for {q.label}"
+  unless f.sat && q.formula.holds f.values do throw s!"invalid test witness for {q.label}"
+  return f.values
+
+-- Feasibility is checked on the whole input domain, including states the
+-- host would reject. Try the checked inhabitant with the same event, then
+-- the domain endpoints. Recheck the entire branch before using a candidate.
+private def branchInput (m : Program) (fs : Array Finding) (r : Route) (b : Rule) :
+    Check (Option Assignment) := do
+  let q := VC.feasible r b
+  let env ← witness fs q
+  if (m.inv r.state).holds env then return some env
+  let fields := (m.states.lookup r.state).get!
+  let valid ← witness fs (VC.inhabited m (r.state, fields))
+  let event := (m.events.lookup r.event).get!
+  let endpoint := fun (upper : Bool) => event.filterMap fun (f,ty) =>
+    if isKey m ty then none else
+      let (lo,hi) := bounds m ty
+      some ("event_" ++ f, Int.ofNat (if upper then hi else lo))
+  let base := valid ++ env.filter (fun (v,_) => v.startsWith "event_")
+  return [base, endpoint false ++ base, endpoint true ++ base].find? (q.formula.holds ·)
+
+def scenarios (m : Program) (fs : Array Finding) : Check (List Scenario) := do
+  let examples ← (m.annotations.filter (·.kind == "example")).mapM (fromExample m)
+  let mut cases := []
+  for (tag,fields) in m.states do
+    let some ms := m.timers.lookup tag | continue
+    let env ← witness fs (VC.inhabited m (tag,fields))
+    let state := (Record.mk tag (variables "state" fields)).evaluate env
+    cases := (← scenario m ("deadline " ++ tag) state [(ms,.wake),(ms+1,.wake)]) :: cases
+  for r in m.routes do
+    if !r.explicit || r.event == "after" then continue
+    for (b,i) in r.rules.zipIdx do
+      let some env ← branchInput m fs r b | continue
+      let state := (Record.mk r.state (variables "state" (m.states.lookup r.state).get!)).evaluate env
+      let event := (Record.mk r.event (variables "event" (m.events.lookup r.event).get!)).evaluate env
+      let name := s!"{r.state} on {r.event} branch {i+1}"
+      cases := (← scenario m name state [(0,.event event)]) :: cases
+  return examples ++ cases.reverse
+
+end Fox.Codegen

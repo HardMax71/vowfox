@@ -126,7 +126,7 @@ def undoAnswer (f : Frame Record) : Answer :=
   | [] => .reject "NothingToUndo"
   | prior :: _ => .commit prior []
 
-def replay (m : Program) (n : Node) : Check Unit := do
+def exampleStart (m : Program) (n : Node) : Check (Env × Record) := do
   let mut env : Env := []
   for i in [:n.parts.size] do
     if n.word i == "names" then
@@ -136,6 +136,10 @@ def replay (m : Program) (n : Node) : Check Unit := do
         env ← insert n env name (.num (-(env.length+1 : Int)), ty)
   let init ← if let some initial := n.find? "record" then sample m env m.states initial
              else pure (Record.mk "fresh" [])
+  return (env,init)
+
+def replay (m : Program) (n : Node) : Check Unit := do
+  let (env,init) ← exampleStart m n
   let mut f : Frame Record := ⟨init,[]⟩
   let mut entered := 0
   let mut now := 0
