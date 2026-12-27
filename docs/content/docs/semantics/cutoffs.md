@@ -33,6 +33,6 @@ The [path proof](../../../../Fox/Flow/Zone/Simulation.lean) keeps a finite witne
 
 In an independent flow without timers, an omitted case can never block another case. The [reverse simulation](../../../../Fox/Flow/Zone/Alternation.lean) works at any intermediate state. This lets `EF`, `AG` and `EU` alternate freely over indexed predicates. For example, `AG(Pack.Waiting[2] implies EF(Pack.Ready[2]))` asks whether a waiting parcel can always be packed.
 
-Removing a step can change the very next state. In [Dispatch](../../../../examples/dispatch/flow.vow), `AX(Pack.Waiting[1] or Pack.Waiting[2])` holds for two cases. It fails for three because case 3 can take the bench first. The [first-step proof](../../../../Fox/Flow/Zone/Next.lean) keeps a spare slot for whichever unnamed case acted. An outer `EX` can then ask for an existential witness, and an outer `AX` can check a safety property.
+Removing a step can change the very next state. In [Dispatch](../../../examples/dispatch/flow.vow), `AX(Pack.Waiting[1] or Pack.Waiting[2])` holds for two cases. It fails for three because case 3 can take the bench first. The [first-step proof](../../../../Fox/Flow/Zone/Next.lean) keeps a spare slot for whichever unnamed case acted. An outer `EX` can then ask for an existential witness, and an outer `AX` can check a safety property.
 
 [Compare the bounds for completion and deadlock](completion.md) or [try a million cases](../verification/flow-checks/shared.md#try-a-million-cases).

@@ -5,7 +5,7 @@ sidebar:
   order: 6
 ---
 
-A customer asks for help. The [support desk](../../../../examples/support.vow) saves the ticket number and asks an AI agent for a draft. A confident answer goes to the outbox. If the agent is unsure, the desk assigns a person immediately. A silent agent gets five minutes.
+A customer asks for help. The [support desk](../../../examples/support.vow) saves the ticket number and asks an AI agent for a draft. A confident answer goes to the outbox. If the agent is unsure, the desk assigns a person immediately. A silent agent gets five minutes.
 
 ## Who answers after five minutes?
 
@@ -49,13 +49,13 @@ example DelayedTimer {
 
 Times in an example are offsets from its start. They can stay the same or increase. An omitted time keeps the previous offset. A wake-up checks the current timer. An early or obsolete wake-up does nothing. The application must persist the entry time and arrange delivery. No rule will wake a silent ticket by itself.
 
-In [Intervention](../../../../examples/intervention.vow), a person can answer during the five minutes as well. The first accepted answer closes the ticket. Later answers are refused.
+In [Intervention](../../../examples/intervention.vow), a person can answer during the five minutes as well. The first accepted answer closes the ticket. Later answers are refused.
 
-In [Deadline](../../../../examples/deadline.vow), the second attempt starts four minutes into a five-minute wait. It gets one minute because both attempts use the same stage. For an absolute deadline across several stages, carry an `instant` and compare it with a supplied clock reading. Let the host supply business hours and holidays.
+In [Deadline](../../../examples/deadline.vow), the second attempt starts four minutes into a five-minute wait. It gets one minute because both attempts use the same stage. For an absolute deadline across several stages, carry an `instant` and compare it with a supplied clock reading. Let the host supply business hours and holidays.
 
 ## Which attempt does the reply belong to?
 
-An uncertain reply and a timeout both end the wait. Neither cancels the external job. In [Retry](../../../../examples/retry.vow), the process explicitly asks the agent to stop and checks the attempt number on each reply.
+An uncertain reply and a timeout both end the wait. Neither cancels the external job. In [Retry](../../../examples/retry.vow), the process explicitly asks the agent to stop and checks the attempt number on each reply.
 
 For example, after a failed first draft the desk waits ten seconds and requests a second. A late answer for attempt 1 must leave attempt 2 open. The exchange identifies a draft by both ticket and attempt.
 
@@ -74,7 +74,7 @@ An attempt starts with one send and a fresh combination of key values. A matchin
 
 A customer asks the shop to stop a paid order. The warehouse can refuse the first attempt and the shop can try again. A delayed answer to the first request must leave the second open. If the warehouse stays silent for five minutes, the shop asks a person to investigate.
 
-In [Fulfillment](../../../../examples/replay/fulfillment.vow), the warehouse request stays open through `Cancelling` and `Review`. Entering `Review` starts a second exchange with the help desk. Both exchanges use the same order and attempt number. If the warehouse answers during review, the process must send `Desk.Close` for that review. A person who confirms the stop completes the review directly. [Replay the sample orders](../verification/checks/recorded-cases.md#replay-a-cancellation) to see which replies lead to refunds.
+In [Fulfillment](../../../examples/replay/fulfillment.vow), the warehouse request stays open through `Cancelling` and `Review`. Entering `Review` starts a second exchange with the help desk. Both exchanges use the same order and attempt number. If the warehouse answers during review, the process must send `Desk.Close` for that review. A person who confirms the stop completes the review directly. [Replay the sample orders](../verification/checks/recorded-cases.md#replay-a-cancellation) to see which replies lead to refunds.
 
 ## Will the work finish?
 
@@ -88,6 +88,6 @@ progress StopWaitingForAI {
 
 This promise relies on delivery of an armed timer if the ticket stays there. Finishing the ticket also needs a human response. Name a fair input with `assuming Human.Answered`. It must eventually commit if a suitable input stays continuously available. A stream of refused inputs cannot satisfy that promise.
 
-[Countdown](../../../../examples/countdown.vow) illustrates why the distinction matters. Pauses can continue indefinitely. Every accepted tick either reduces the remaining budget or finishes the case. [Polling](../../../../examples/polling.vow) lets ticks move the case between two stages where the same finishing event stays available.
+[Countdown](../../../examples/countdown.vow) illustrates why the distinction matters. Pauses can continue indefinitely. Every accepted tick either reduces the remaining budget or finishes the case. [Polling](../../../examples/polling.vow) lets ticks move the case between two stages where the same finishing event stays available.
 
 [Check the two progress claims](../verification/checks/progress.md) or [follow the handoff in the application](../verification/generated-code/service.md).

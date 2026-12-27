@@ -9,7 +9,7 @@ A customer asks for help. If the AI agent stays silent, the support desk assigns
 
 ## Time and progress
 
-The [support process](../../../../examples/support.vow) waits five minutes for an AI answer. Let $$a$$ be the time since stage entry and $$d$$ the delay, both in milliseconds. The [timer](../../../../Fox/Timed.lean) expires when $$a > d$$.
+The [support process](../../../examples/support.vow) waits five minutes for an AI answer. Let $$a$$ be the time since stage entry and $$d$$ the delay, both in milliseconds. The [timer](../../../../Fox/Timed.lean) expires when $$a > d$$.
 
 At 300,000 ms a confident reply still wins. At 300,001 ms the host processes expiry first. It assigns the ticket to a person and then refuses the late reply. Both decisions belong to the same turn.
 
@@ -17,7 +17,7 @@ Leaving the waiting stage depends on timer delivery. Requesting a reply after es
 
 ## Can a case stay open forever?
 
-In [Reservations](../../../../examples/reservations.vow) the owner opens a budget of four, reserves two units and undoes the reservation. The owner can publish at any time after opening. They can also keep reserving and undoing forever.
+In [Reservations](../../../examples/reservations.vow) the owner opens a budget of four, reserves two units and undoes the reservation. The owner can publish at any time after opening. They can also keep reserving and undoing forever.
 
 A [flow](../verification/flow-checks/flows.md#what-does-a-flow-check-cover) can use a finite graph for the requested population or a [smaller one](cutoffs.md#how-many-cases-does-a-check-need) that preserves the answer. Each edge represents a successful batch. A node with no outgoing edge repeats itself for the purpose of temporal formulas. Flow checks assume no fairness.
 
@@ -32,7 +32,7 @@ Stop when the set stops growing. The initial node must belong to it. An unfinish
 
 ## Clock zones
 
-In [three reviews](../../../../examples/reviews.vow), each timer runs for five minutes. Storing the age of every ticket separately would give a different configuration for every millisecond. A **zone** describes a set of possible ages. To see how two different deadlines would work, let $$x$$ and $$y$$ be the ages of two reviews with five- and ten-minute deadlines. Both are still on time and the first has been running at most two minutes longer than the second when
+In [three reviews](../../../examples/reviews.vow), each timer runs for five minutes. Storing the age of every ticket separately would give a different configuration for every millisecond. A **zone** describes a set of possible ages. To see how two different deadlines would work, let $$x$$ and $$y$$ be the ages of two reviews with five- and ten-minute deadlines. Both are still on time and the first has been running at most two minutes longer than the second when
 
 $$
 \begin{gathered}

@@ -5,7 +5,7 @@ sidebar:
   order: 1
 ---
 
-The shop sets a $50 review limit. An inspector passes a $49.99 claim and a $50 claim. Your application needs to request payment for the first and wait for a manager on the second. Generate a library from the [refund rules](../../../../../examples/refund.vow) to try both calls. You can also [call a frozen core from Python, Scala or Rust](#freeze-a-python-scala-or-rust-core).
+The shop sets a $50 review limit. An inspector passes a $49.99 claim and a $50 claim. Your application needs to request payment for the first and wait for a manager on the second. Generate a library from the [refund rules](../../../../examples/refund.vow) to try both calls. You can also [call a frozen core from Python, Scala or Rust](#freeze-a-python-scala-or-rust-core).
 
 ## Generate and recover a decision
 
@@ -41,7 +41,7 @@ The support desk waits five minutes for an AI draft. A reply one millisecond lat
 ./vow generate --out /tmp/support examples/support.vow
 ```
 
-For a timed process, generate [Support](../../../../../examples/support.vow) and call `runTimed state ageMs input`. Supply elapsed milliseconds since stage entry. Use `none` for a wake and `some event` for an external message. The host can schedule the first overdue millisecond using `delayMs`.
+For a timed process, generate [Support](../../../../examples/support.vow) and call `runTimed state ageMs input`. Supply elapsed milliseconds since stage entry. Use `none` for a wake and `some event` for an external message. The host can schedule the first overdue millisecond using `delayMs`.
 
 ```lean
 open App_Support_Triage
@@ -149,7 +149,7 @@ Handle input errors separately from a business refusal. Python raises `ValueErro
 
 ### What the tests cover
 
-The refund suite replays `RepeatedApproval`. A manager approves the return twice. The second approval must leave a single payment in the outbox. The [handoff](../../../../../examples/handoff.vow) suite wakes the process at 300000 ms and again at 300001 ms. Only the second wake should queue a human.
+The refund suite replays `RepeatedApproval`. A manager approves the return twice. The second approval must leave a single payment in the outbox. The [handoff](../../../../examples/handoff.vow) suite wakes the process at 300000 ms and again at 300001 ms. Only the second wake should queue a human.
 
 The [Lean interpreter](../../../../../Fox/Application/Interpret.lean) supplies the expected answers, states, requests, undo stack and next wake time. Each suite checks duplicate delivery, stale revisions and backwards time. Branch tests can start from an invariant-preserving snapshot selected using the saved proof. Such a test says nothing about whether a customer can reach that snapshot. A branch without a suitable sample gets no test.
 
@@ -165,7 +165,7 @@ CI treats warnings in generated code as errors. It runs strict mypy and Pyright,
 
 ### Save a turn
 
-Supply a unique delivery ID, expected revision and current time in milliseconds. Use `None` to wake the process. A stage change resets the timer. An update within the same stage keeps its original deadline. With [Handoff](../../../../../examples/handoff.vow), a reply at 300000 ms still wins. At 300001 ms the answers are a commitment to `Queued` with `Human.Assign`, followed by a refusal of the late reply.
+Supply a unique delivery ID, expected revision and current time in milliseconds. Use `None` to wake the process. A stage change resets the timer. An update within the same stage keeps its original deadline. With [Handoff](../../../../examples/handoff.vow), a reply at 300000 ms still wins. At 300001 ms the answers are a commitment to `Queued` with `Human.Assign`, followed by a refusal of the late reply.
 
 Save the returned store, new requests and next wake time in one transaction conditional on the old revision. Rust updates the in-memory store in place. Discard it on a failed transaction. Deliver only newly committed outbox entries, using the case key and outbox position to identify each request. Preserve order and duplicates. In the [Shopify example](../checks/recorded-cases.md#replay-a-cancellation), a late stop requires `Investigate`, `Close` and `Refund` in that order. The sample store retains message IDs and requests for the lifetime of the case.
 

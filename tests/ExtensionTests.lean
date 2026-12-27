@@ -16,7 +16,7 @@ private def exposed (src label : String) (bad : Assignment)
       throw <| IO.userError s!"spurious extension counterexample for {label} at {ok}"
 
 def extensionProofTests : IO Unit := do
-  let retry ← IO.FS.readFile "examples/retry.vow"
+  let retry ← IO.FS.readFile "docs/examples/retry.vow"
   let send := "emit AI.Draft(ticket, attempt = 1)"
   exposed (retry.replace send (send ++ " " ++ send)) "exchange DraftAttempt" [("event_ticket",1)]
   let cancel := "after 5min -> Queued emit AI.Cancel(ticket, attempt)"
@@ -25,7 +25,7 @@ def extensionProofTests : IO Unit := do
   let answer := [("state_ticket",1),("state_attempt",2),("event_ticket",1)]
   exposed (retry.replace "matching ticket, attempt" "matching ticket") "exchange DraftAttempt"
     (("event_attempt",1) :: answer) (some (("event_attempt",2) :: answer))
-  let delivery ← IO.FS.readFile "examples/delivery.vow"
+  let delivery ← IO.FS.readFile "docs/examples/delivery.vow"
   let state := [("state_order",1),("state_due",10)]
   exposed (delivery.replace "event.now > due" "event.now >= due") "commitment Deliver"
     (("event_now",10) :: state) (some (("event_now",11) :: state))
@@ -34,7 +34,7 @@ def extensionProofTests : IO Unit := do
   exposed exclusive "commitment Deliver"
     (("event_occurred",10) :: ("event_order",1) :: state)
     (some (("event_occurred",9) :: ("event_order",1) :: state))
-  let printing ← IO.FS.readFile "examples/printing.vow"
+  let printing ← IO.FS.readFile "docs/examples/printing.vow"
   let narrow := printing.replace "always state.left <= state.total"
     "always state.left <= state.total and state.left <= 99998"
   let balance := [("state_left",99998),("otherCredits",0)]

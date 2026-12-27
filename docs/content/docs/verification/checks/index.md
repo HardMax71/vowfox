@@ -5,7 +5,7 @@ sidebar:
   order: 1
 ---
 
-Use the local compiler to check private rules. The installation command checks two small files. [Refund limit](../../../../../examples/limit.vow) sends a $50 claim for review. [AI handoff](../../../../../examples/handoff.vow) assigns a ticket to a person if the agent is unsure or stays silent for five minutes.
+Use the local compiler to check private rules. The installation command checks two small files. [Refund limit](../../../../examples/limit.vow) sends a $50 claim for review. [AI handoff](../../../../examples/handoff.vow) assigns a ticket to a person if the agent is unsure or stays silent for five minutes.
 
 <span id="what-the-compiler-checks"></span>
 <span id="why-a-passing-check-can-have-warnings"></span>
@@ -79,7 +79,7 @@ Install [Lean with Elan](https://lean-lang.org/install/) and [Z3](https://github
 
 ```sh
 lake build
-lake exe vow check --out /tmp/refund examples/refund.vow
+lake exe vow check --out /tmp/refund docs/examples/refund.vow
 ```
 
 Open `/tmp/refund/Shop_Returns.review.md` to see each decision alongside its requests and the contract that applies. In a copy of the refund process, change `amount < limit` to `amount <= limit` and run the check again.
@@ -87,8 +87,8 @@ Open `/tmp/refund/Shop_Returns.review.md` to see each decision alongside its req
 Z3 looks for inputs that exercise or break a rule. To get a proof that Lean can check independently, use `prove`. The second command rechecks the saved proof against your current files without running Z3.
 
 ```sh
-lake exe vow prove --out /tmp/refund examples/refund.vow
-lake exe vow verify examples/refund.vow /tmp/refund/Shop_Returns.lean
+lake exe vow prove --out /tmp/refund docs/examples/refund.vow
+lake exe vow verify docs/examples/refund.vow /tmp/refund/Shop_Returns.lean
 ```
 
 `lake test` checks the examples, reproduces rule mistakes and asks Lean to reject altered proofs. It also checks replay and delivery retries with in-memory inputs.

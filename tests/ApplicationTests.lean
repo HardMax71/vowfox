@@ -38,8 +38,8 @@ example Small { Desk.Put(n = 0) -> A emit Log.Sent(n = 0) emit Log.Ack emit Log.
 "
 
 private def nativeTests : IO Unit := do
-  for source in [tinySource, ← readSource "examples/refund.vow", ← readSource "examples/budget.vow",
-      ← readSource "examples/replay/fulfillment.vow", ← readSource "examples/membership.vow",
+  for source in [tinySource, ← readSource "docs/examples/refund.vow", ← readSource "docs/examples/budget.vow",
+      ← readSource "docs/examples/replay/fulfillment.vow", ← readSource "docs/examples/membership.vow",
       ← readSource "tests/codegen/names.vow", ← readSource "tests/codegen/collisions.vow"] do
     let input : Snapshot := ⟨source,[]⟩
     let m ← IO.ofExcept input.compile
@@ -92,7 +92,7 @@ private def profileTests : IO Unit := do
   let check := fun s => (Parser.parse s).bind compile
   rejects "built-in" (check (tinySource.replace "key K" "key Bool key K"))
   rejects "unknown Missing" (check (tinySource ++ "cover Lost { in A | Missing on Desk.Put }"))
-  rejects "duplicate Reimburse" (check ((← readSource "examples/delivery.vow") ++ " example Reimburse { undo -> reject Bad }"))
+  rejects "duplicate Reimburse" (check ((← readSource "docs/examples/delivery.vow") ++ " example Reimburse { undo -> reject Bad }"))
   let shared := "module Groups key K type X = Int[0..4] type Y = Int[0..4]
     source Desk = Put(n: X) | Apply
     process P by K {
@@ -104,7 +104,7 @@ private def profileTests : IO Unit := do
   rejects "inconsistent bindings" (check (shared.replace "in A | B" "in A(n) | B(n)" |>.replace "state.n" "n"))
   discard <| IO.ofExcept (check (shared.replace "B(n: Y)" "B(n: X)"))
   for name in ["budget","printing"] do
-    discard <| IO.ofExcept (Application.emit (← readSource s!"examples/{name}.vow"))
+    discard <| IO.ofExcept (Application.emit (← readSource s!"docs/examples/{name}.vow"))
 
 private def snapshotTests : IO Unit := IO.FS.withTempDir fun dir => do
   let input := ["// Проверка 🦊\r\n\n", "x\r", ""]
@@ -126,12 +126,12 @@ private def snapshotTests : IO Unit := IO.FS.withTempDir fun dir => do
 
 private def recoverTests : IO Unit := do
   for name in ["credit","delivery","heartbeat","polling","manufacturing","refund","support","retry","intervention"] do
-    let s ← readSource s!"examples/{name}.vow"
+    let s ← readSource s!"docs/examples/{name}.vow"
     let (_,app) ← IO.ofExcept (Application.emit s)
     let recovered ← IO.ofExcept (Extract.recover app)
     let norm ← IO.ofExcept (Application.normalize s)
     requireTest (recovered == norm && (← IO.ofExcept (Application.normalize norm)) == norm) name
-  let s ← readSource "examples/refund.vow"
+  let s ← readSource "docs/examples/refund.vow"
   let (_,app) ← IO.ofExcept (Application.emit s)
   let changed := app.replace "state_amount < state_limit" "state_amount ≤ state_limit"
   let newText ← IO.ofExcept (Application.extract changed)
@@ -191,7 +191,7 @@ example : runCase .S_A (.E_Desk_Put 2) = some (.reject \"Already\") := by rfl
 
 private def adapterTests : IO Unit := IO.FS.withTempDir fun dir => do
   let check := fun name (extra : String) => do
-    let src ← readSource s!"examples/{name}.vow"
+    let src ← readSource s!"docs/examples/{name}.vow"
     let (moduleName,app) ← IO.ofExcept (Application.emit src)
     let use := dir / (moduleName ++ ".lean")
     IO.FS.writeFile use (app ++ "\nopen " ++ moduleName ++ "\n" ++ extra)
@@ -268,15 +268,15 @@ example : postJournal {} \"bad\" 0 (.ordinary ⟨\"Desk.Start\",[]⟩) =
 example : (postJournal {} \"open\" 0 (.ordinary ⟨\"Desk.Start\",[(\"job\",.num 7),(\"total\",.num 12)]⟩)).toOption.map
     (fun p => p.2.state.tag) = some \"Printing\" := by rfl
 "
-  let src ← readSource "examples/dispatch/sale.vow"
-  let snap ← loadSnapshot "examples/dispatch" src
+  let src ← readSource "docs/examples/dispatch/sale.vow"
+  let snap ← loadSnapshot "docs/examples/dispatch" src
   let (_,app) ← IO.ofExcept (Application.emitSnapshot snap)
   let recovered ← IO.ofExcept (Application.extractSnapshot app (some snap))
   requireTest (recovered.contains "key Parcel" && !recovered.contains "import ") "missing imported type"
   rejects "inconsistent" (Application.extract (app.replace "Runtime.post machine" "Runtime.post evil"))
 
 private def replayTests : IO Unit := IO.FS.withTempDir fun dir => do
-  let m ← IO.ofExcept (Snapshot.compile ⟨← readSource "examples/printing.vow",[]⟩)
+  let m ← IO.ofExcept (Snapshot.compile ⟨← readSource "docs/examples/printing.vow",[]⟩)
   let some j := (← IO.ofExcept (plan m)).journal | throw <| IO.userError "no journal"
   let entry : String × Nat × Journal.Command :=
     ("open",0,.ordinary ⟨"Desk.Start",[("job",.num 7),("total",.num 12)]⟩)

@@ -5,7 +5,7 @@ sidebar:
   order: 2
 ---
 
-In the [refund process](../../../../../examples/refund.vow), the shop requests payment for small claims after inspection. At the approval limit or above, a manager has to decide first. Start with the unmodified file. Then try letting the shop pay at the limit and [read the difference](results.md#when-a-rule-breaks-a-contract).
+In the [refund process](../../../../examples/refund.vow), the shop requests payment for small claims after inspection. At the approval limit or above, a manager has to decide first. Start with the unmodified file. Then try letting the shop pay at the limit and [read the difference](results.md#when-a-rule-breaks-a-contract).
 
 ## Run a check
 
@@ -42,7 +42,7 @@ A directory check visits processes and flows in filename order, including nested
 
 ## Try one decision
 
-The [handoff](../../../../../examples/handoff.vow) accepts an answer at exactly five minutes. Try one millisecond later.
+The [handoff](../../../../examples/handoff.vow) accepts an answer at exactly five minutes. Try one millisecond later.
 
 ```sh
 echo '{"state":"Waiting","ageMs":300001,"event":"AI.Answer"}' |
@@ -51,7 +51,7 @@ echo '{"state":"Waiting","ageMs":300001,"event":"AI.Answer"}' |
 
 The timeout commits `Queued` and requests `Human.Assign`. Then the late answer receives `reject Closed`. The top-level `decision` describes the last answer. Read `answers` in order and `requests` for all work in the turn. No requests are sent.
 
-Start with `{"state":"fresh","event":{"port":"Desk.Request","fields":{"amount":5000}}}` for the [refund limit](../../../../../examples/limit.vow). For later calls, carry over the returned `state`, `fields` and undo `stack`. Add elapsed milliseconds to `ageMs` for a timed state. `wakeInMs` gives the delay until expiry, or `null` for an untimed state. Use `"wake"` for a timer poll and `"undo"` for a reversible process. Decimal fields accept strings such as `"42.00"` and return strings to preserve scale.
+Start with `{"state":"fresh","event":{"port":"Desk.Request","fields":{"amount":5000}}}` for the [refund limit](../../../../examples/limit.vow). For later calls, carry over the returned `state`, `fields` and undo `stack`. Add elapsed milliseconds to `ageMs` for a timed state. `wakeInMs` gives the delay until expiry, or `null` for an untimed state. Use `"wake"` for a timer poll and `"undo"` for a reversible process. Decimal fields accept strings such as `"42.00"` and return strings to preserve scale.
 
 `decide` requires complete process coverage and checks the supplied state against its invariants. The caller owns persistence and delivery IDs. Use [replay](replay.md) to check a sequence, journal receipts or a linked flow.
 

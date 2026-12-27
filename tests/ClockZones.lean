@@ -10,14 +10,14 @@ def bind (srcs : List String) : IO (Flow.Model × Claims) := do
   return (m,claims)
 
 def triage (time := "5min") : IO (Flow.Model × Claims) := do
-  let flow ← IO.FS.readFile "examples/reviews.vow"
+  let flow ← IO.FS.readFile "docs/examples/reviews.vow"
   let triple := flow.replace "}" "
     check possible(A.WaitingForHuman and B.WaitingForAI)
     check possible(B.WaitingForHuman and A.WaitingForAI)
     check EF(deadlock)
     check AG(not deadlock or AX(deadlock))
     check AF(finished) }"
-  let support ← IO.FS.readFile "examples/support.vow"
+  let support ← IO.FS.readFile "docs/examples/support.vow"
   let (m,claims) ← bind [triple,support.replace "5min" time]
   return (m,claims.filter (·.1 == 1))
 
@@ -199,8 +199,8 @@ def handoff (a b : Nat) (closeEarly := false) : IO (Flow.Model × Claims) := bin
       otherwise reject Bad }"]
 
 def histories (file role assertion : String) : IO (Flow.Model × Claims) := do
-  let src ← IO.FS.readFile s!"examples/{file}.vow"
-  let lib ← IO.FS.readFile s!"examples/{role}.vow"
+  let src ← IO.FS.readFile s!"docs/examples/{file}.vow"
+  let lib ← IO.FS.readFile s!"docs/examples/{role}.vow"
   let src := (src.splitOn "check").head!
   let src := src.replace "{" "{
     use Worker as A finish Done
@@ -332,9 +332,9 @@ def symmetry : IO Unit := do
   IO.println s!"Symmetry, {count} concrete populations matched {rows.size} representative rows"
 
 def progress : IO Unit := do
-  let flow ← IO.FS.readFile "examples/dispatch/flow.vow"
+  let flow ← IO.FS.readFile "docs/examples/dispatch/flow.vow"
   let body := (flow.splitOn "  check").head!
-  let complete ← Flow.analyze "examples/dispatch" (body ++ "
+  let complete ← Flow.analyze "docs/examples/dispatch" (body ++ "
     check 1000000 cases AG(not deadlock)
     check 1000000 cases AG(EF(finished))
     check 1000000 cases AG(Pack.Waiting[1000000] implies EF(Pack.Ready[1000000]))
@@ -378,13 +378,13 @@ def progress : IO Unit := do
   IO.println "Shared completion, blocked jobs, starvation and wide graphs OK"
 
 def scale : IO Unit := do
-  let src ← IO.FS.readFile "examples/reviews.vow"
+  let src ← IO.FS.readFile "docs/examples/reviews.vow"
   -- Multiple conjunctions exercise repeated lookups in the same column.
   let larger := ((src.replace "2 cases" "1000000 cases").replace "B.WaitingForAI[2]"
     "B.WaitingForAI[1000000] and C.WaitingForHuman[1000000] and A.WaitingForAI[1000000]").replace "}" "
     check 1000000 cases possible(deadlock)
     check 1000000 cases always(not finished) }"
-  let v ← Flow.analyze "examples" larger
+  let v ← Flow.analyze "docs/examples" larger
   let some [(1,cs)] := v.zones | throw <| IO.userError "expected one shared control table"
   unless Independent.blocked v.model do
     throw <| IO.userError "missing the three timeouts that leave all reviews waiting"
@@ -403,18 +403,18 @@ def scale : IO Unit := do
   unless cs.size == 71 && sizes (queries v.model v.checks) == [1,2] && Zone.answer (system v.model cs) 2
       (.eventually false (.atom (.finished none))) == some false do
     throw <| IO.userError "lost the unreachable completion result"
-  let flow ← IO.FS.readFile "examples/dispatch/flow.vow"
+  let flow ← IO.FS.readFile "docs/examples/dispatch/flow.vow"
   let bench := (flow.splitOn "  check").head! ++ "
     check 1000000 cases possible(Pack.Waiting[1000000])
     check 1000000 cases possible(finished) }"
   for c in [6,64] do
-    let d ← Flow.analyze "examples/dispatch" (bench.replace "Bench 1" s!"Bench {c}")
+    let d ← Flow.analyze "docs/examples/dispatch" (bench.replace "Bench 1" s!"Bench {c}")
     unless d.graphs.map (fun g => (g.size,g.nodes.size)) == [(1,3)] do
       throw <| IO.userError "an untimed resource inflated the population"
   let noBench := bench.replace "capacity Bench 1 when Pack.Waiting" ""
   let mixed := noBench.replace "}" "
     check 1000000 cases AG(Pack.Waiting[1000000] implies EF(Pack.Ready[1000000])) }"
-  let independent ← Flow.analyze "examples/dispatch" mixed
+  let independent ← Flow.analyze "docs/examples/dispatch" mixed
   unless sizes (queries independent.model independent.checks) == [1] do
     throw <| IO.userError "independent case blocked an unrelated path"
   let opposite := mixed.replace "EF(Pack.Ready[1000000])"
@@ -489,12 +489,12 @@ def handoffAtScale (m : Flow.Model) : IO Unit := do
 -- Compare the same checks before and after projection. Every assertion
 -- has its own support, even when they share the same control table.
 def cutoffs : IO Unit := do
-  let src ← IO.FS.readFile "examples/shared.vow"
-  let retry ← IO.FS.readFile "examples/retry.vow"
+  let src ← IO.FS.readFile "docs/examples/shared.vow"
+  let retry ← IO.FS.readFile "docs/examples/retry.vow"
   let large := ((src.replace "2 cases" "1000000 cases").replace "[1]" "[1000000]").replace "}" "
     check 1000000 cases possible(A.Queued[3] and B.Trying[99])
     check 1000000 cases always(A.Trying[47] implies not finished[47]) }"
-  let u ← Flow.analyze "examples" large
+  let u ← Flow.analyze "docs/examples" large
   let m := u.model
   handoffAtScale m
   unless Independent.blocked m 2 do throw <| IO.userError "missed the shared-agent deadlock"

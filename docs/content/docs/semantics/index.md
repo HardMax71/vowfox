@@ -9,7 +9,7 @@ A shop sets a $50 limit on a refund claim. At or above that amount, a manager mu
 
 ## From a rule to a counterexample
 
-The [refund process](../../../../examples/refund.vow) saves the limit when the shop opens the claim. After inspection it compares the amount with that saved limit.
+The [refund process](../../../examples/refund.vow) saves the limit when the shop opens the claim. After inspection it compares the amount with that saved limit.
 
 ```fox
 on Inspector.Passed {
@@ -56,7 +56,7 @@ To see the original query, [save the output](../verification/checks/commands.md#
 
 For a regular order, the shop offers standard shipping at 99.99 and priority shipping at 100.00. An express order always takes the priority lane. How does the checker distinguish those two prices?
 
-The [pricing rule](../../../../examples/rates/before.vow) compares a price with `100.00`. Lean's `JsonNumber` stores a mantissa and a decimal exponent. At scale $$s$$, the integer $$u$$ denotes the rational number $$u / 10^s$$. The threshold therefore becomes $$10000$$ in the solver query.
+The [pricing rule](../../../examples/rates/before.vow) compares a price with `100.00`. Lean's `JsonNumber` stores a mantissa and a decimal exponent. At scale $$s$$, the integer $$u$$ denotes the rational number $$u / 10^s$$. The threshold therefore becomes $$10000$$ in the solver query.
 
 $$
 \frac{u}{10^s} < \frac{v}{10^s} \iff u < v

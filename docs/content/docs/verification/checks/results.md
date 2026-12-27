@@ -4,7 +4,7 @@ sidebar:
   order: 3
 ---
 
-A shop takes a return, inspects the item and asks a manager to approve larger refunds. A manager can send approval too early or send it twice. How do you know which of those decisions the [refund file](../../../../../examples/refund.vow) specifies?
+A shop takes a return, inspects the item and asks a manager to approve larger refunds. A manager can send approval too early or send it twice. How do you know which of those decisions the [refund file](../../../../examples/refund.vow) specifies?
 
 ## Read the result
 
@@ -22,15 +22,15 @@ The refund file checks several claims about the same payment.
 
 | Question | Where to look |
 | --- | --- |
-| Who reviews a refund at the limit? | [RequireReview](../../../../../examples/refund.vow) covers every amount at or above the saved limit. |
+| Who reviews a refund at the limit? | [RequireReview](../../../../examples/refund.vow) covers every amount at or above the saved limit. |
 | Can a claim ever reach that situation? | The `AtLimit` cover asks for a sequence starting with a fresh claim. |
 | What if a manager approves twice? | The `RepeatedApproval` example replays those particular events. |
 | Could any sequence request payment twice? | The `OnePayment` contract counts payment requests across the whole case. |
-| Has the bank paid? | The refund file stops at the payment request. [Credit](../../../../../examples/credit.vow) also records a matching bank receipt. |
+| Has the bank paid? | The refund file stops at the payment request. [Credit](../../../../examples/credit.vow) also records a matching bank receipt. |
 
 ## When a rule breaks a contract
 
-The [refund file](../../../../../examples/refund.vow) normally sends a claim at the limit to a manager. The **Auto** version below requests payment instead. The contract still requires review.
+The [refund file](../../../../examples/refund.vow) normally sends a claim at the limit to a manager. The **Auto** version below requests payment instead. The contract still requires review.
 
 [Refund at the limit](../../../playground.md?bug=refunds "when amount < limit")
 
@@ -58,7 +58,7 @@ A process check considers every record that fits the types. A shop may still hav
 
 <span id="why-a-passing-check-can-have-warnings"></span>
 
-The [bank transfer](../../../../../examples/credit.vow) starts when the desk approves a payment to a particular account. The debt stays open until the bank confirms the full amount for that account. The file leaves some decisions unspecified, including what to do if the receipt arrives before approval.
+The [bank transfer](../../../../examples/credit.vow) starts when the desk approves a payment to a particular account. The debt stays open until the bank confirms the full amount for that account. The file leaves some decisions unspecified, including what to do if the receipt arrives before approval.
 
 All written claims pass. Five routes still leave some inputs or decisions open. The local command `./vow check --out /tmp/shop examples/credit.vow` also saves a review file.
 
@@ -95,7 +95,7 @@ Use `./vow check --strict FILE.vow` in CI. It rejects missing or partial step co
 
 A broken requirement still fails. Use `contracts complete` to make coverage a written requirement. Lean checks the individual coverage and reachability questions used for diagnostics too. The compiler decides which diagnostic questions to ask. To require a particular reachable outcome in the proof, write a `cover`.
 
-In [Billing](../../../../../examples/billing.vow), a fixed payment of 100 would pass the examples. The two example invoices both cost 100. The first and subsequent invoice contracts require the actual amount for every accepted bill, so a bill for 1 exposes the mistake.
+In [Billing](../../../../examples/billing.vow), a fixed payment of 100 would pass the examples. The two example invoices both cost 100. The first and subsequent invoice contracts require the actual amount for every accepted bill, so a bill for 1 exposes the mistake.
 
 ## Can the process reach this rule?
 

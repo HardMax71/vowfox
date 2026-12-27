@@ -5,7 +5,7 @@ sidebar:
   order: 6
 ---
 
-One [review case](../../../../examples/reviews.vow) contains three support tickets, A, B and C. Can A in case 1 time out while B in case 2 still waits for AI? Each case can start its own tickets. There is no limit on how many agents can work. A different model, [Shared](../../../../examples/shared.vow), lets only one ticket hold the agent at a time.
+One [review case](../../../examples/reviews.vow) contains three support tickets, A, B and C. Can A in case 1 time out while B in case 2 still waits for AI? Each case can start its own tickets. There is no limit on how many agents can work. A different model, [Shared](../../../examples/shared.vow), lets only one ticket hold the agent at a time.
 
 ## Independent cases
 
@@ -30,13 +30,13 @@ Run each case except $$\ell$$ to its target with no expiry pending. Its clocks s
 
 The [search](../../../../Fox/Flow/Zone/Search.lean) applies this test to each product for an outer `EF` and looks for a reachable counterexample for an outer `AG`. To establish local reachability, it first tries an incoming event and, if needed, the earliest expiry. Lean checks these steps against the host rules. If the short search misses, the checker computes the backward fixed point.
 
-For `possible(deadlock)`, the checker tries a short sequence of requests and expiries, moving to the next slot when the current one has no successful trial. In [Reviews](../../../../examples/reviews.vow), all three requests can time out. The flow accepts no human answers, so the reviews stay in the queue. Lean checks that at least one case is unfinished and that no slot has a successful next batch. If the sequence misses a deadlock, the usual zone search still runs.
+For `possible(deadlock)`, the checker tries a short sequence of requests and expiries, moving to the next slot when the current one has no successful trial. In [Reviews](../../../examples/reviews.vow), all three requests can time out. The flow accepts no human answers, so the reviews stay in the queue. Lean checks that at least one case is unfinished and that no slot has a successful next batch. If the sequence misses a deadlock, the usual zone search still runs.
 
 For [nested assertions](../../../../Fox/Flow/Zone/Composition.lean), each backward step selects one case to act and requires every other case to have no pending expiry. A shared capacity requires a joint table because one case's records can prevent another case from starting.
 
 ## Shared capacity and symmetry
 
-In [Shared](../../../../examples/shared.vow), the capacity limit counts how many requests use the agent. Swapping two cases preserves that count. An assertion about case 2 can still change if the swap moves case 2. For each joint table, the checker fixes the indices mentioned in the queries that use it, including inside nested path formulas.
+In [Shared](../../../examples/shared.vow), the capacity limit counts how many requests use the agent. Swapping two cases preserves that count. An assertion about case 2 can still change if the swap moves case 2. For each joint table, the checker fixes the indices mentioned in the queries that use it, including inside nested path formulas.
 
 Let $$I$$ be those indices. A [permutation](../../../../Fox/Flow/Zone/Permutation.lean) $$\pi$$ maps each position in a representative row back to its original position. For records $$p$$ and clock valuations $$v$$, the reordered population satisfies
 

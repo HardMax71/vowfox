@@ -5,7 +5,7 @@ sidebar:
   order: 3
 ---
 
-The [dispatch flow](../../../../../examples/dispatch/flow.vow) links a sale to a packing job. While the warehouse packs the first parcel, the next sale cannot take the bench. The host needs to track both orders together to enforce that limit.
+The [dispatch flow](../../../../examples/dispatch/flow.vow) links a sale to a packing job. While the warehouse packs the first parcel, the next sale cannot take the bench. The host needs to track both orders together to enforce that limit.
 
 ## Generate a flow
 
@@ -35,7 +35,7 @@ Keep the participant certificates alongside the flow proof. Extraction prints th
 
 A generated flow library constructs `boundModel` from [typed declarations](../../../../../Fox/Flow/Builder.lean). The [independent reader](../../../../../Fox/Application/FlowExtract.lean) reads participants, links, restrictions, inputs and `claims` from those declarations. It can recover the flow tokens without any comments. Comments preserve spaces, the author's comments and the exact participant and library files. The [driver](../../../../../Fox/Application/Flow.lean) regenerates the module to check the worker definitions and host adapter. The theorem `flow_roundtrip` covers both the reader and the driver.
 
-For a second example, [Shared](../../../../../examples/shared.vow) allows only one AI draft at a time across all tickets. Generate the library before trying the edit below.
+For a second example, [Shared](../../../../examples/shared.vow) allows only one AI draft at a time across all tickets. Generate the library before trying the edit below.
 
 ```sh
 ./vow generate --out /tmp/shared examples/shared.vow

@@ -9,9 +9,9 @@ A customer cancels a paid order. The warehouse may have shipped it already. The 
 
 ## Replay a cancellation
 
-The [fulfillment process](../../../../../examples/replay/fulfillment.vow) models one parcel and one payment per order. It assumes the warehouse accepts the shipment request immediately. [Shopify distinguishes two cases](https://help.shopify.com/en/manual/fulfillment/fulfilling-orders/app-fulfillment#canceling-fulfillments). A merchant can cancel directly before acceptance. This example starts with the second case, where the warehouse must respond to a cancellation request.
+The [fulfillment process](../../../../examples/replay/fulfillment.vow) models one parcel and one payment per order. It assumes the warehouse accepts the shipment request immediately. [Shopify distinguishes two cases](https://help.shopify.com/en/manual/fulfillment/fulfilling-orders/app-fulfillment#canceling-fulfillments). A merchant can cancel directly before acceptance. This example starts with the second case, where the warehouse must respond to a cancellation request.
 
-The [event map](../../../../../examples/replay/fulfillment.json) reads the shop's decisions from [nine synthetic orders](../../../../../examples/replay/fulfillment.jsonl). Each order records the exact warehouse, review and payment requests. The shop allows two cancellation attempts and gives each five minutes. These limits and the full refund rule belong to this example.
+The [event map](../../../../examples/replay/fulfillment.json) reads the shop's decisions from [nine synthetic orders](../../../../examples/replay/fulfillment.jsonl). Each order records the exact warehouse, review and payment requests. The shop allows two cancellation attempts and gives each five minutes. These limits and the full refund rule belong to this example.
 
 ```sh
 ./vow replay --strict --out /tmp/fulfillment examples/replay/fulfillment.vow \
@@ -38,7 +38,7 @@ Add [`--coverage --exact`](replay.md#which-branches-did-the-log-exercise) to the
 Test the handler directly with a parcel for another order. The decision should be `reject WrongOrder`, with no new work.
 
 ```sh
-lake exe vow decide --explain examples/replay/fulfillment.vow --input - <<'JSON'
+./vow decide --explain examples/replay/fulfillment.vow --input - <<'JSON'
 {
   "state":"Review",
   "fields":{"order":"I","amount":"42.00","attempt":2},
@@ -68,14 +68,14 @@ Both of these commands return status 1. Each log records some decisions that the
 
 | Example | Matched | Disagreed | First disagreement |
 | --- | ---: | ---: | --- |
-| [Invoice clearance](../../../../../examples/replay/invoices.vow) | 168,163 | 17 | 14 cases cleared before the goods receipt and 3 before the invoice entry. |
-| [Loan offers](../../../../../examples/replay/loans.vow) | 2,932 | 843 | The customer accepted the older of two open offers. |
+| [Invoice clearance](../../../../examples/replay/invoices.vow) | 168,163 | 17 | 14 cases cleared before the goods receipt and 3 before the invoice entry. |
+| [Loan offers](../../../../examples/replay/loans.vow) | 2,932 | 843 | The customer accepted the older of two open offers. |
 
 The loan log has no request lists. Replay can compare which offer the process accepts. It cannot tell whether the process issued the same ledger request as the original system. These counts describe the sample logs only.
 
 ## What do tied timestamps hide?
 
-The [review rule](../../../../../examples/replay/invitations.vow) allows one invitation per paper. In the [PM4Py reviewing sample](https://github.com/process-intelligence-solutions/pm4py/blob/4129361f7b1a4ddd60128a55e999cff0566e463e/tests/input_data/reviewing.csv), all 100 cases record `invite reviewers` twice. In 98 cases at least two events share a timestamp. The [weighted example](../../../../../examples/replay/invitations.jsonl) uses two short synthetic sequences to reproduce those counts. The tie comes *after* the second invitation in the example.
+The [review rule](../../../../examples/replay/invitations.vow) allows one invitation per paper. In the [PM4Py reviewing sample](https://github.com/process-intelligence-solutions/pm4py/blob/4129361f7b1a4ddd60128a55e999cff0566e463e/tests/input_data/reviewing.csv), all 100 cases record `invite reviewers` twice. In 98 cases at least two events share a timestamp. The [weighted example](../../../../examples/replay/invitations.jsonl) uses two short synthetic sequences to reproduce those counts. The tie comes *after* the second invitation in the example.
 
 Run each comparison separately. Both return status 1.
 

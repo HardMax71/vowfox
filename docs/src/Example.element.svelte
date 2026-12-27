@@ -49,9 +49,9 @@
   const inline = !!initial
   const params = new URL(initial || location.href, location.href).searchParams
   const bug = params.get("bug")
-  const sources = import.meta.glob<string>("../../examples/**/*.vow", { query: "?raw", import: "default", eager: true })
+  const sources = import.meta.glob<string>("../examples/**/*.vow", { query: "?raw", import: "default", eager: true })
   const samples = catalog.map(({ path, title, bug }) => {
-    const source = sources["../../examples/" + path]
+    const source = sources["../examples/" + path]
     const automatic = bug && source.replace("when amount <", "when amount <=")
     return { title, name: path.split("/").at(-1)!, source, bug, automatic }
   })

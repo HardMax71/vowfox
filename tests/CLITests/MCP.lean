@@ -52,8 +52,8 @@ private def limitProject : IO Json := do
   return json% {files: {"limit.vow": $(← IO.FS.readFile limit)}, entry: "limit.vow"}
 
 private def recorded (name : String) : IO Json := do
-  let mapping ← parse (← IO.FS.readFile s!"examples/replay/{name}.json")
-  let log ← IO.FS.readFile s!"examples/replay/{name}.jsonl"
+  let mapping ← parse (← IO.FS.readFile s!"docs/examples/replay/{name}.json")
+  let log ← IO.FS.readFile s!"docs/examples/replay/{name}.jsonl"
   return json% {mapping: $mapping, log: $log}
 
 private def listTools : IO Unit := withServer fun session => do
@@ -85,7 +85,7 @@ private def replayProcess : IO Unit := withServer fun session => do
 
 private def replayFlow : IO Unit := withServer fun session => do
   let mut files := []
-  for file in ← System.FilePath.readDir "examples/dispatch" do
+  for file in ← System.FilePath.readDir "docs/examples/dispatch" do
     if file.path.extension == some "vow" then
       files := (file.fileName, toJson (← IO.FS.readFile file.path)) :: files
   let request := (← recorded "dispatch").mergeObj <| json% {

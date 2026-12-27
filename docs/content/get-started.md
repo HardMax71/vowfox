@@ -48,7 +48,7 @@ Both versions are ready to run here. Choose **Check** to see how the desk handle
 
 With **Auto**, the desk skips the manager at exactly $50. With **Review**, the desk asks for approval. All three routes then pass, including the two that refuse repeated requests.
 
-The [short file](../../examples/limit.vow) stops at the decision. In [Refund approval](playground.md?example=refund), each claim has its own limit. An inspector checks the item, a manager can refuse the refund, and the shop can request payment only once. To follow the money further, see [how a bank receipt changes the answer](business-examples/receipts.md).
+The [short file](../examples/limit.vow) stops at the decision. In [Refund approval](playground.md?example=refund), each claim has its own limit. An inspector checks the item, a manager can refuse the refund, and the shop can request payment only once. To follow the money further, see [how a bank receipt changes the answer](business-examples/receipts.md).
 
 ## What else can I check?
 

@@ -5,7 +5,7 @@ sidebar:
   order: 4
 ---
 
-A [paid order](../../../../examples/replay/orders.vow) produces a `Warehouse.Ship` request. The warehouse saves it. The shop crashes before it can record the acknowledgement. On restart, the shop needs to know whether a retry would create another packing job.
+A [paid order](../../../examples/replay/orders.vow) produces a `Warehouse.Ship` request. The warehouse saves it. The shop crashes before it can record the acknowledgement. On restart, the shop needs to know whether a retry would create another packing job.
 
 ## Delivery after a crash
 

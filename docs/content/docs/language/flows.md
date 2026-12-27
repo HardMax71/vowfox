@@ -5,11 +5,11 @@ sidebar:
   order: 8
 ---
 
-One purchase starts two jobs. The [store](../../../../examples/dispatch/sale.vow) confirms the sale and sends the parcel number to [packing](../../../../examples/dispatch/pack.vow). The parcel occupies the only bench until the warehouse reports that the same parcel is packed. Packing then requests collection and frees the bench. The model ends there, before the carrier arrives.
+One purchase starts two jobs. The [store](../../../examples/dispatch/sale.vow) confirms the sale and sends the parcel number to [packing](../../../examples/dispatch/pack.vow). The parcel occupies the only bench until the warehouse reports that the same parcel is packed. Packing then requests collection and frees the bench. The model ends there, before the carrier arrives.
 
 ## Can two orders use one bench?
 
-The [dispatch flow](../../../../examples/dispatch/flow.vow) connects a sale to a packing job. Its participants share a parcel type.
+The [dispatch flow](../../../examples/dispatch/flow.vow) connects a sale to a packing job. Its participants share a parcel type.
 
 One case represents one parcel. `Sale` and `Pack` are the two participants in that case. The link starts packing as part of the purchase, so the store cannot confirm a second purchase while the bench is full.
 
@@ -43,7 +43,7 @@ An assertion starts with one fresh case unless you specify a population. `possib
 
 A help desk can have the same constraint. Two tickets can arrive together, but one AI agent can draft only one reply at a time.
 
-In [Shared](../../../../examples/shared.vow), each case has two participants, A and B. Both use the same retry rules. A single limit covers both participants in every case.
+In [Shared](../../../examples/shared.vow), each case has two participants, A and B. Both use the same retry rules. A single limit covers both participants in every case.
 
 ```fox
   capacity Agent 1 when A.Trying | B.Trying
@@ -61,7 +61,7 @@ The flow offers no answers or failure reports from the agent. Only a timeout can
 
 ## Can someone change a decision?
 
-Declare the edits that a person can make during the flow. In [Reservations](../../../../examples/reservations.vow) a planner can undo a reservation until publication. The budget can always be published. Someone who keeps reserving and undoing can leave the plan in draft forever.
+Declare the edits that a person can make during the flow. In [Reservations](../../../examples/reservations.vow) a planner can undo a reservation until publication. The budget can always be published. Someone who keeps reserving and undoing can leave the plan in draft forever.
 
 ```fox
   accept Plan.Owner.Publish
@@ -71,7 +71,7 @@ Declare the edits that a person can make during the flow. In [Reservations](../.
   check EG(not finished)
 ```
 
-In [Recount](../../../../examples/recount.vow) a print job starts with four copies. The press reports two left, then tries to finish with three left. Only a correction can make those numbers agree.
+In [Recount](../../../examples/recount.vow) a print job starts with four copies. The press reports two left, then tries to finish with three left. Only a correction can make those numbers agree.
 
 ```fox
   offer Run.correct(1)

@@ -1,8 +1,8 @@
-import handoff from "../../examples/handoff.vow?raw"
-import github from "../../examples/advanced/github.vow?raw"
-import thumbnails from "../../examples/advanced/thumbnails.vow?raw"
-import manufacturing from "../../examples/manufacturing.vow?raw"
-import orders from "../../examples/replay/orders.vow?raw"
+import handoff from "../examples/handoff.vow?raw"
+import github from "../examples/advanced/github.vow?raw"
+import thumbnails from "../examples/advanced/thumbnails.vow?raw"
+import manufacturing from "../examples/manufacturing.vow?raw"
+import orders from "../examples/replay/orders.vow?raw"
 
 type Lines = { start: string, count: number }
 type Process = {

@@ -5,7 +5,7 @@ sidebar:
   order: 2
 ---
 
-A shop quotes a shipping lane when the cart submits an order. An express order always takes the priority lane. A regular order qualifies at 100.00 or more. The [pricing process](../../../../examples/rates/before.vow) saves the price and the lane together so a second submission cannot change the quote.
+A shop quotes a shipping lane when the cart submits an order. An express order always takes the priority lane. A regular order qualifies at 100.00 or more. The [pricing process](../../../examples/rates/before.vow) saves the price and the lane together so a second submission cannot change the quote.
 
 ## How does a shop choose a shipping lane?
 
@@ -20,7 +20,7 @@ policy route(tier: Tier, price: Price) -> Lane {
 
 [Shipping policy](../../playground.md?example=before "when tier == Express or price")
 
-Call it with `route(tier, price)`. A policy reads its parameters and can call an earlier policy. The first true condition wins. Supply an `else` result or use `match` with exactly one arm for every label. The [membership example](../../../../examples/membership.vow) uses `match` to give free members basic access and paid members Plus access. Only the paid plan starts billing. In a contract covering several routes, narrow the premise with `state is Account and event is Desk.Leave`.
+Call it with `route(tier, price)`. A policy reads its parameters and can call an earlier policy. The first true condition wins. Supply an `else` result or use `match` with exactly one arm for every label. The [membership example](../../../examples/membership.vow) uses `match` to give free members basic access and paid members Plus access. Only the paid plan starts billing. In a contract covering several routes, narrow the premise with `state is Account and event is Desk.Leave`.
 
 Use `100.00` for a two-place price. Fox rejects `100` and `100.0` in that position. Use separate types for different currencies. Two amounts with the same scale can still have different types. Currency conversion and rounding need an explicit business rule outside this arithmetic.
 
@@ -40,7 +40,7 @@ Use `100.00` for a two-place price. Fox rejects `100` and `100.0` in that positi
 | `type Voters = set[Person,2]` | Save up to two distinct keys of type `Person` in a state. |
 | `instant Time` | Milliseconds since the Unix epoch, from 0 through $$2^{63}-1$$. Copy and compare values such as `9000ms`. |
 
-A price and a count can have the same bounds and still be different types. Give them different names. Two processes that need the same type can import it from a [library](../../../../examples/dispatch/types.vow). An alias keeps the original type's identity. Keep the library and the importing modules in the same directory and import the types used in selected message fields.
+A price and a count can have the same bounds and still be different types. Give them different names. Two processes that need the same type can import it from a [library](../../../examples/dispatch/types.vow). An alias keeps the original type's identity. Keep the library and the importing modules in the same directory and import the types used in selected message fields.
 
 A Boolean field accepts a predicate such as `allowed = not event.blocked`. Keep Boolean field and binding names distinct from names used for other types in the same process. In a process with flags the compiler reserves `FoxBoolean`. The generated library and recovered rules use that type with 0 for false and 1 for true.
 

@@ -2,20 +2,20 @@ import CLITests.Harness
 
 namespace CLITests
 
-private def exceptions := ["examples/credit.vow", "examples/dispatch/types.vow",
-  "examples/upgrade/map.vow", "examples/rates/upgrade.vow"]
+private def exceptions := ["docs/examples/credit.vow", "docs/examples/dispatch/types.vow",
+  "docs/examples/upgrade/map.vow", "docs/examples/rates/upgrade.vow"]
 
 private def partialExample : IO Unit := IO.FS.withTempDir fun dir => do
-  let source := "examples/credit.vow"
+  let source := "docs/examples/credit.vow"
   contains (← vow #["check", source]) "partial  "
   contains (← vow #["check", "--strict", source] 1) "error[coverage]"
   contains (← vow #["prove", "--out", dir.toString, source] 1) "error[coverage]"
   require (!(← (dir / "Billing_Credits.lean").pathExists)) "a refused proof was written"
 
 private def flowAssertions : IO Unit := IO.FS.withTempDir fun dir => do
-  IO.FS.writeFile (dir / "retry.vow") (← IO.FS.readFile "examples/retry.vow")
+  IO.FS.writeFile (dir / "retry.vow") (← IO.FS.readFile "docs/examples/retry.vow")
   let source := s!"{dir}/shared.vow"
-  let body ← before (← IO.FS.readFile "examples/shared.vow") "  check "
+  let body ← before (← IO.FS.readFile "docs/examples/shared.vow") "  check "
   IO.FS.writeFile source (body ++ "}\n")
   contains (← vow #["prove", source] 1) "no flow assertions"
   IO.FS.writeFile source (body ++ "  check 2 cases always(not deadlock)\n}\n")
@@ -29,7 +29,7 @@ private def partialLimit (dir : System.FilePath) : IO String := do
 
 private def copyDispatch (dir : System.FilePath) : IO System.FilePath := do
   let flow := dir / "dispatch"
-  discard <| run {cmd := "cp", args := #["-R", "examples/dispatch", flow.toString]}
+  discard <| run {cmd := "cp", args := #["-R", "docs/examples/dispatch", flow.toString]}
   return flow
 
 private def append (file : System.FilePath) (text : String) : IO Unit :=
@@ -99,7 +99,7 @@ private def invalidWitness : IO Unit := IO.FS.withTempDir fun dir => do
     contains (← vow args 1 env) "incomplete evidence"
 
 private def handoffRoundTrip : IO Unit := IO.FS.withTempDir fun dir => do
-  let source := "examples/handoff.vow"
+  let source := "docs/examples/handoff.vow"
   discard <| vow #["generate", "--out", dir.toString, source]
   let recovered := s!"{dir}/recovered.vow"
   IO.FS.writeFile recovered
@@ -109,11 +109,11 @@ private def handoffRoundTrip : IO Unit := IO.FS.withTempDir fun dir => do
                   cwd := dir}
   let some modules ← IO.getEnv "LEAN_PATH"
     | throw <| IO.userError "LEAN_PATH is not set, run this suite through lake env"
-  discard <| run {cmd := "lean", args := #["--run", "examples/HandoffHost.lean"],
+  discard <| run {cmd := "lean", args := #["--run", "docs/examples/HandoffHost.lean"],
                   env := #[("LEAN_PATH", some s!"{dir}:{modules}")]}
 
 def check : IO (List Case) := do
-  let files := (← System.FilePath.walkDir "examples").map (·.toString)
+  let files := (← System.FilePath.walkDir "docs/examples").map (·.toString)
   let sources := files.filter fun file => file.endsWith ".vow" && !exceptions.contains file
   let examples := sources.toList.mergeSort.map fun source =>
     (source, discard <| vow #["check", "--strict", source])

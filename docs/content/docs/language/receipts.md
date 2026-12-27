@@ -9,7 +9,7 @@ A shop owes a customer $24. The bank reports a payment of $12. Should the shop r
 
 ## Has the bank paid?
 
-A payment request records what the application should send. An acknowledgement tells you that the request reached its destination. In [Credit](../../../../examples/credit.vow), only a matching receipt from the bank clears the debt.
+A payment request records what the application should send. An acknowledgement tells you that the request reached its destination. In [Credit](../../../examples/credit.vow), only a matching receipt from the bank clears the debt.
 
 When the desk approves the transfer, it requests payment and saves the account and amount in `Due`. A partial receipt gives `WrongPayment` and leaves the full debt open.
 
@@ -24,11 +24,11 @@ commitment Reimburse {
 
 The approved account and amount must survive while payment is due. A receipt for 1,200 cents cannot settle a debt of 2,400. The application must authenticate the bank.
 
-[Delivery](../../../../examples/delivery.vow) uses the time on the receipt to decide whether an order arrived on time. A timely delivery can be reported after escalation. An inclusive deadline allows equality. If the courier stops the delivery, the process owes a refund until the ledger confirms it. That new obligation is compensation.
+[Delivery](../../../examples/delivery.vow) uses the time on the receipt to decide whether an order arrived on time. A timely delivery can be reported after escalation. An inclusive deadline allows equality. If the courier stops the delivery, the process owes a refund until the ledger confirms it. That new obligation is compensation.
 
 ## Undo a decision or correct a receipt?
 
-In [Budget](../../../../examples/budget.vow) a reservation changes a draft. The owner can undo it until publication.
+In [Budget](../../../examples/budget.vow) a reservation changes a draft. The owner can undo it until publication.
 
 ```fox
 undo {
@@ -40,7 +40,7 @@ A reversible commit saves the previous record and must emit no work. It must pre
 
 ## Correct one entry in a journal
 
-In [Printing](../../../../examples/printing.vow) the press has a job for twelve copies. A mistake in the first count should leave the second count intact.
+In [Printing](../../../examples/printing.vow) the press has a job for twelve copies. A mistake in the first count should leave the second count intact.
 
 The press reports the number **left**. Each accepted count creates a receipt for the difference. Here the press first reported eight left, then five. The correction changes the credit on receipt `a` from four to two.
 

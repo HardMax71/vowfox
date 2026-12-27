@@ -9,7 +9,7 @@ A support team wants to know which tickets can be waiting at the same time. In `
 
 ## How do several timers interact?
 
-Three customers ask for help. Can the first ticket go to a person while the other two still wait for AI? Run the [three reviews](../../../../../examples/reviews.vow) with [Support.Triage](../../../../../examples/support.vow) in the same directory.
+Three customers ask for help. Can the first ticket go to a person while the other two still wait for AI? Run the [three reviews](../../../../examples/reviews.vow) with [Support.Triage](../../../../examples/support.vow) in the same directory.
 
 ```sh
 ./vow check --verbose examples/reviews.vow
@@ -21,7 +21,7 @@ The answer is yes. Start A, wait one second, then start B and C. At 300,001 ms a
 
 The second assertion asks whether A in case 1 can wait for a person while B in case 2 waits for AI. The cases share no capacity, so Vowfox builds one table of 71 control states and reuses it for both cases. Listing every pair would take 5,041 rows. Try changing both the case count and B's index to 1000000. Only two cases appear in the assertion, so the same 71 rows suffice.
 
-A single five-minute timer needs two samples, now and the first millisecond after the deadline. In [Parallel](../../../../../examples/parallel.vow), two AI reviews can start independently. Suppose the first timer will expire in $$d$$ milliseconds and a new one would run for $$p$$ milliseconds. Starting the second timer at $$d-p$$ makes them tie. Starting it one millisecond later changes their order. The [clock proof](../../../../../Fox/Flow/Reduction.lean) checks that the samples preserve these comparisons for every possible delay.
+A single five-minute timer needs two samples, now and the first millisecond after the deadline. In [Parallel](../../../../examples/parallel.vow), two AI reviews can start independently. Suppose the first timer will expire in $$d$$ milliseconds and a new one would run for $$p$$ milliseconds. Starting the second timer at $$d-p$$ makes them tie. Starting it one millisecond later changes their order. The [clock proof](../../../../../Fox/Flow/Reduction.lean) checks that the samples preserve these comparisons for every possible delay.
 
 This reduction covers two participants whose timers start only on leaving the fresh state. Staying in the same stage keeps its age.
 
@@ -29,7 +29,7 @@ The graph search can need every millisecond when three or more participants have
 
 ## What if many cases share an agent?
 
-[Shared](../../../../../examples/shared.vow) offers two customer questions to the [retry process](../../../../../examples/retry.vow). Only one participant can use the agent at a time. Start A in case 1. After 300,001 ms, A enters the human queue and frees the agent. B in case 2 can now start.
+[Shared](../../../../examples/shared.vow) offers two customer questions to the [retry process](../../../../examples/retry.vow). Only one participant can use the agent at a time. Start A in case 1. After 300,001 ms, A enters the human queue and frees the agent. B in case 2 can now start.
 
 ```sh
 ./vow check --verbose examples/shared.vow
@@ -43,8 +43,8 @@ Try the same checks for cases 1,000,000 and 2. Run these commands from a [source
 
 ```sh
 work=$(mktemp -d)
-cp examples/retry.vow "$work/"
-sed 's/2 cases/1000000 cases/g; s/\[1\]/[1000000]/g' examples/shared.vow > "$work/shared.vow"
+cp docs/examples/retry.vow "$work/"
+sed 's/2 cases/1000000 cases/g; s/\[1\]/[1000000]/g' docs/examples/shared.vow > "$work/shared.vow"
 lake exe vow check --verbose "$work/shared.vow"
 ```
 
@@ -72,7 +72,7 @@ Now insert `offer A.Agent.Failed(ticket = "a", attempt = 1)` after the two offer
 
 ## Read a timed failure
 
-Start again from the [original Shared file](../../../../../examples/shared.vow), without the failure event. Replace the checks with `check 2 cases always(not deadlock)`. A trace starts by taking one request and letting it time out.
+Start again from the [original Shared file](../../../../examples/shared.vow), without the failure event. Replace the checks with `check 2 cases always(not deadlock)`. A trace starts by taking one request and letting it time out.
 
 ```text
    = step 1: [1] +0 ms B.Customer.Ask(ticket = "b")

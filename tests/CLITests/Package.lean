@@ -2,6 +2,9 @@ import CLITests.Harness
 
 namespace CLITests
 
+/-- The archive keeps the examples at its top level. -/
+private def bundled := "examples/limit.vow"
+
 private def setting (name : String) : IO String := do
   let some value ← IO.getEnv name | throw <| IO.userError s!"{name} is not set"
   return value
@@ -32,7 +35,7 @@ private def layout : IO Unit := withArchive fun archive => do
     require ((← (archive / path).metadata).byteSize > 0) s!"{path} is empty"
 
 private def standardInput : IO Unit := withArchive fun archive => do
-  let source ← IO.FS.readFile (archive / limit)
+  let source ← IO.FS.readFile (archive / bundled)
   let report ← packed archive #["check", "--strict", "--json", "-"] (stdin := source)
   expect (← parse report) <| json% {status: "ok"}
 
@@ -41,15 +44,15 @@ private def replayExample : IO Unit := withArchive fun archive => do
     "examples/replay/dispatch.json", "examples/replay/dispatch.jsonl"]
 
 private def proof : IO Unit := withArchive fun archive => IO.FS.withTempDir fun dir => do
-  discard <| packed archive #["prove", "--out", dir.toString, limit]
-  discard <| packed archive #["verify", limit, s!"{dir}/Shop_Limit.lean"]
+  discard <| packed archive #["prove", "--out", dir.toString, bundled]
+  discard <| packed archive #["verify", bundled, s!"{dir}/Shop_Limit.lean"]
 
 private def emptyPath : IO Unit := withArchive fun archive => do
   let empty := some "/nonexistent"
-  discard <| packed archive (path := empty) #["check", limit, "examples/handoff.vow",
+  discard <| packed archive (path := empty) #["check", bundled, "examples/handoff.vow",
     "examples/refund.vow", "examples/shared.vow"]
   let toolchain := (← IO.FS.readFile (archive / "lean-toolchain")).trimAscii
-  contains (← packed archive #["prove", limit] 3 (path := empty)) s!"Install {toolchain} with Elan"
+  contains (← packed archive #["prove", bundled] 3 (path := empty)) s!"Install {toolchain} with Elan"
 
 def package : IO (List Case) := do
   let cases := [

@@ -2,7 +2,7 @@ import CLITests.Harness
 
 namespace CLITests
 
-private def logs (name : String) := s!"examples/replay/{name}"
+private def logs (name : String) := s!"docs/examples/replay/{name}"
 
 private def edit (dir : System.FilePath) (name old new : String) : IO String := do
   let target := (dir / name).toString
@@ -68,7 +68,7 @@ private def missingOutcomeExclusion : IO Unit := IO.FS.withTempDir fun dir => do
   contains error "replay excluded 1 case under --strict"
 
 private def undoAndPublication : IO Unit := IO.FS.withTempDir fun dir => do
-  let files := #["examples/budget.vow", logs "budget.json"]
+  let files := #["docs/examples/budget.vow", logs "budget.json"]
   let report ← vow (#["replay", "--strict", "--out", dir.toString] ++ files ++ #[logs "budget.jsonl"])
   contains report "1 matched, 0 disagreed, 0 excluded, 1 duplicate"
   let draft := s!"{dir}/Project_Allocation.replay.vow"
@@ -82,7 +82,7 @@ private def undoAndPublication : IO Unit := IO.FS.withTempDir fun dir => do
 
 private def journalRepeatedId : IO Unit := IO.FS.withTempDir fun dir => do
   let files := #[logs "printing.json", logs "printing.jsonl"]
-  let report ← vow (#["replay", "--strict", "--out", dir.toString, "examples/printing.vow"] ++ files)
+  let report ← vow (#["replay", "--strict", "--out", dir.toString, "docs/examples/printing.vow"] ++ files)
   contains report "1 matched, 0 disagreed, 0 excluded, 1 duplicate"
   let book := s!"{dir}/Print_Orders.replay.vow"
   let exported ← IO.FS.readFile book
@@ -97,7 +97,7 @@ private def journalRepeatedId : IO Unit := IO.FS.withTempDir fun dir => do
 
 private def badJournal (old new diagnostic : String) : IO Unit := IO.FS.withTempDir fun dir => do
   let bad ← edit dir "printing.jsonl" old new
-  contains (← vow #["replay", "examples/printing.vow", logs "printing.json", bad] 1) diagnostic
+  contains (← vow #["replay", "docs/examples/printing.vow", logs "printing.json", bad] 1) diagnostic
 
 def replay : List Case := [
   ("removed shipment", removedShipment),

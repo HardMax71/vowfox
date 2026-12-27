@@ -5,7 +5,7 @@ sidebar:
   order: 2
 ---
 
-The inspector passes a returned item. For a $50 claim at a $50 limit, [the shop](../../../../examples/refund.vow) must save the full amount for a manager and request no payment. Sending a $50 payment and saving the claim for review would still violate the contract.
+The inspector passes a returned item. For a $50 claim at a $50 limit, [the shop](../../../examples/refund.vow) must save the full amount for a manager and request no payment. Sending a $50 payment and saving the claim for review would still violate the contract.
 
 ## What one decision must satisfy
 

@@ -5,7 +5,7 @@ sidebar:
   order: 9
 ---
 
-An inspector passes a $50 return. The [refund rules](../../../../examples/refund.vow) require review at exactly $50 when that is the limit. Could the generated service instead ask for payment? Recovering the rule and checking the answer address two different parts of that question.
+An inspector passes a $50 return. The [refund rules](../../../examples/refund.vow) require review at exactly $50 when that is the limit. Could the generated service instead ask for payment? Recovering the rule and checking the answer address two different parts of that question.
 
 ## What Lean checks
 

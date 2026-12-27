@@ -9,8 +9,8 @@ case "$target" in
 esac
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
-mapfile -t sources < <(find examples tests/codegen -name '*.vow' | sort |
-  xargs grep -El '^module[[:space:]]' | grep -vE '^examples/(approvals|billing|printing|queue)\.vow$')
+mapfile -t sources < <(find docs/examples tests/codegen -name '*.vow' | sort |
+  xargs grep -El '^module[[:space:]]' | grep -vE '^docs/examples/(approvals|billing|printing|queue)\.vow$')
 echo "checking ${#sources[@]} processes for $target"
 lake env lean --run tests/codegen/Render.lean "$out" "$target" "${sources[@]}"
 folders=("$out/current" "$out/previous")

@@ -60,7 +60,7 @@ def attemptTests : IO Unit := do
   requireHistory (r.paths > 0 && r.covers.length == 1) "lost witness after failed induction"
   IO.FS.withTempDir fun dir => r.write dir true
 
-  let fulfillment ← IO.FS.readFile "examples/replay/fulfillment.vow"
+  let fulfillment ← IO.FS.readFile "docs/examples/replay/fulfillment.vow"
   let scaled := fulfillment.replace "Int[1..2]" "Int[1..16]" |>.replace "attempt < 2" "attempt < 16"
     |>.replace "state.attempt == 1" "state.attempt < 16"
     |>.replace "and state.attempt == 2" "and state.attempt == 16"
@@ -165,7 +165,7 @@ def historyCycleTests : IO Unit := do
     |>.replace "in Waiting {" "in Waiting(limit) {"
     |>.replace "n > 3" "n > limit") "no certified continuation"
 
-  let countdown ← IO.FS.readFile "examples/countdown.vow"
+  let countdown ← IO.FS.readFile "docs/examples/countdown.vow"
   let ranked ← checkInduction countdown false
   requireHistory (ranked.paths == 2) "the proof should not enumerate 100000 loop iterations"
   IO.FS.withTempDir fun dir => ranked.write dir true
@@ -204,11 +204,11 @@ def historyEditTests : IO Unit := do
   let edited ← checkInduction reversible true
   IO.FS.withTempDir fun dir => edited.write dir true
   historyFails (reversible.replace "at most 1" "at most 0") "inconclusive"
-  let budget ← IO.FS.readFile "examples/budget.vow"
+  let budget ← IO.FS.readFile "docs/examples/budget.vow"
   discard <| checkInduction (budget ++ "
     contract Once { per case at most 1 Planning.Apply }
     progress Publish { from Draft eventually Published assuming Owner.Publish }") true
-  let printing ← IO.FS.readFile "examples/printing.vow"
+  let printing ← IO.FS.readFile "docs/examples/printing.vow"
   discard <| checkInduction (printing ++ "
     progress Print { from Printing eventually Done assuming Press.Complete }") true
   IO.println "Conditional payloads, ranked cycles, reversible work limits and journal progress OK"
