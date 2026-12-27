@@ -233,6 +233,7 @@ private theorem fixed {f : Nodes → Nodes} (n : Nat) (bounded : ∀ z, (f z).le
     exact (start.eq_of_length_le (Nat.le_trans (bounded z) (by simpa using room))).symm
   | succ k ih =>
     rw [iterate]
+    dsimp only
     split
     · rename_i h; exact beq_iff_eq.mp h
     · rename_i h
@@ -252,7 +253,7 @@ private theorem iterate_invariant {f : Nodes → Nodes} (inv : Nodes → Prop)
     inv (iterate f fuel z) := by
   induction fuel generalizing z with
   | zero => exact start
-  | succ k ih => rw [iterate]; split <;> first | exact start | exact ih _ (keep z start)
+  | succ k ih => rw [iterate]; dsimp only; split <;> first | exact start | exact ih _ (keep z start)
 
 theorem until_correct {g : Graph} (closed : Closed g) (b : Bool)
     {p q : Nat → Prop} {left right : Nodes}

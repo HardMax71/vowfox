@@ -215,6 +215,7 @@ def reduce (n : Nat) (z : Matrix) : List Matrix :=
 theorem reduce_iff (n : Nat) (z : Matrix) (v : Valuation) :
     Covers (reduce n z) v ↔ Sat z v := by
   rw [← close_iff n z v, reduce]
+  dsimp only
   split
   · rename_i h
     simp [Covers, inconsistent_empty h v]

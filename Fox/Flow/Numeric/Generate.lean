@@ -75,7 +75,7 @@ private def decision (m : Model) (part : Component) (e : Input) (c : Cell)
     s := s ++ s!"      have h{j} : ({term b.enabled} : Fox.Expr).holds {env} = {flag} := by
         {arithmetic}\n"
   let hs := (List.range r.rules.length).map fun j => s!"h{j}"
-  s := s ++ "      simp only [" ++ String.intercalate "," hs ++ ",Bool.false_eq_true,if_false,if_true]\n"
+  s := s ++ "      simp only [" ++ String.intercalate "," hs ++ ",Bool.false_eq_true,ite_false,ite_true]\n"
   return s
 
 -- The saved amounts are independent universally quantified naturals.

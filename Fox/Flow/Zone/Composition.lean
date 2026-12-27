@@ -300,6 +300,7 @@ theorem general_sound (sep : Local m) (h : valid m cs 1) (a : Assertion)
   | some x =>
     apply ((sound sep h).eval_correct a eq _ .initial).mp
     apply (contains_iff x).mp
-    simpa [eq] using ok
+    simp [eq] at ok
+    exact ok
 
 end Fox.Flow.Zone.Independent

@@ -164,7 +164,7 @@ theorem can_iff (h : valid m cs 1) (x : Sets) (ok : can (system m cs) x = some b
   · cases eq : s.solver.iterate false s.full x 64 with
     | none => simp [s,eq] at ok
     | some out =>
-      have eqb : s.contains out (initial m 1) = b := by simpa [s,eq] using ok
+      have eqb : s.contains out (initial m 1) = b := by simp [s,eq] at ok; exact ok
       rw [← eqb,System.contains_iff]
       have one := (adequate h).sound
       have all : Solver.Represents m 1 s.Mem s.full (fun _ => True) :=
