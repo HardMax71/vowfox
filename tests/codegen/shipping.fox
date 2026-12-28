@@ -1,0 +1,29 @@
+module Shop.Shipping
+key Order
+type Cents = Int[1..100000]
+type Fee = Int[0..495]
+
+source Cart = Checkout(total: Cents)
+sink Bank = Charge(total: Cents, fee: Fee)
+
+process Shipping by Order {
+  state Charged(fee: Fee)
+
+  start Cart.Checkout(total) -> Charged(fee = (if total >= 5000 then 0 else 495))
+    emit Bank.Charge(total, fee = (if total >= 5000 then 0 else 495))
+  otherwise reject Closed
+}
+
+contracts complete otherwise reject Closed
+
+contract FreeFromFifty {
+  in fresh on Cart.Checkout
+  when event.total >= 5000
+  must commit Charged(fee = 0) requests exactly [Bank.Charge(total = event.total, fee = 0)]
+}
+
+contract PaidBelowFifty {
+  in fresh on Cart.Checkout
+  when event.total < 5000
+  must commit Charged(fee = 495) requests exactly [Bank.Charge(total = event.total, fee = 495)]
+}

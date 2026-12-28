@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "build": "astro check && astro build && svelte-check --fail-on-warnings --tsconfig ./tsconfig.json",
-    "test": "playwright test",
+    "test": "node --test examples/typescript/refund.test.ts && playwright test",
     "start": "node server.ts",
     "dev": "astro dev"
   },
