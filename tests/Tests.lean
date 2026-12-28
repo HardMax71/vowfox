@@ -62,6 +62,9 @@ private def syntaxTests : IO Unit := do
   let cr := "// note\r" ++ src
   expect (Parser.accepts [cr] (← IO.ofExcept (Parser.parse cr))) "carriage return swallowed declaration"
   let timed := fun (rule : String) => src.replace "otherwise" ("in A { " ++ rule ++ " } otherwise")
+  for unit in ["ms","s","min","h","d"] do
+    let s := timed s!"after 1{unit} -> A"
+    expect (Parser.accepts [s] (← IO.ofExcept (Parser.parse s))) s!"timer in {unit}"
   let errors := ["format 9 " ++ src, src.replace "module M" "module M 9", src ++ "expect T { S.E -> A }",
     src ++ "contract C { in fresh on S.E must commit A }", src.replace "-> A" "-> reject R emit T.X",
     src.replace "otherwise reject R" "", src ++ "$", src ++ "module M",
@@ -213,6 +216,13 @@ private def extensions : IO Unit := do
     undo { reversible in Waiting on Desk.Leave }"
   fails "reversible timer change" (discard <| analyze timed)
   IO.println "Commitment, deadline, compensation and journal mutations OK"
+
+private def dayTimer : IO Unit := do
+  let handoff := (← read "handoff").replace "after 5min ->" "after 1d ->"
+  fails "timer mismatch" (discard <| analyze (handoff.replace "after 5min" "after 23h"))
+  let r ← analyze (handoff.replace "after 5min" "after 24h")
+  IO.FS.withTempDir fun dir => r.write dir true
+  IO.println "Lean accepted a day as 24 hours"
 
 -- Changing an unconstrained destination preserves every written contract.
 -- The two separate programs each check, but their pairing must fail.
@@ -791,6 +801,7 @@ private def suites : List (String × IO Unit) := [
     mutations
     certificateTests
     extensions
+    dayTimer
     mistranslation
     exampleTest "refund"
     exampleTest "credit"),

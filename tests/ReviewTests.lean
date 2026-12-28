@@ -101,6 +101,10 @@ private def diagnosticTests (r : Report) : IO Unit := do
   expectDiagnostic (check (support.replace "after 5min -> WaitingForHuman emit ReviewQueue.Assign(ticket)"
       "after 5min -> WaitingForHuman"))
     ["error[contract]", "EscalateOnTimeout", "demo.fox:22:5", "after 5min", "emit `ReviewQueue.Assign`"]
+  let handoff ← IO.FS.readFile "docs/examples/handoff.fox"
+  expectDiagnostic (check (handoff.replace "after 5min -> Queued emit Human.Assign" "after 3d -> Queued"
+      |>.replace "after 5min" "after 3d"))
+    ["error[contract]", "Timeout", "demo.fox:13:5", "input: Waiting + after 3d"]
   expectDiagnostic (check (support.replace "assuming timers, Human.Answered" "assuming timers"))
     ["error[progress]", "wait forever", "progress Resolve", "step 1: fresh", "step 2:", "Agent.Unsure"]
   let delivery ← IO.FS.readFile "docs/examples/delivery.fox"

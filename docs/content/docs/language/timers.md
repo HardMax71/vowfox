@@ -27,7 +27,7 @@ in WaitingForHuman {
 }
 ```
 
-Give a state at most one timeout. Use a positive whole number followed by `ms`, `s`, `min` or `h`. Expiry must move to a different stage. A refusal or another commit to the same stage keeps the original entry time. Leaving and returning starts a new wait.
+Give a state at most one timeout. Use a positive whole number followed by `ms`, `s`, `min`, `h` or `d`. A day is always 24 hours, so `after 3d` set on Friday at 18:00 ends on Monday at 18:00. If the clocks change that weekend, it ends at 17:00 or 19:00. Expiry must move to a different stage. A refusal or another commit to the same stage keeps the original entry time. Leaving and returning starts a new wait.
 
 ## What if the timer arrives late?
 

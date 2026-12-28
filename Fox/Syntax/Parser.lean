@@ -64,7 +64,7 @@ def lexLine (literals : List String) (line : Nat) (s : String) : Except String (
         value := value ++ "." ++ String.ofList (rest.tail!.takeWhile (·.isDigit))
         kind := "DECIMAL"
       else
-        for u in ["ms", "min", "s", "h"] do
+        for u in ["ms", "min", "s", "h", "d"] do
           if rest.take u.length == u.toList then
             value := value ++ u
             kind := if u == "ms" then "TIME" else "DURATION"

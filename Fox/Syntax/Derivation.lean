@@ -29,6 +29,7 @@ private def lexeme (c : Nat) (cs : List Nat) : List Nat :=
       | 109 :: 105 :: 110 :: _ => [109,105,110]
       | 115 :: _ => [115]
       | 104 :: _ => [104]
+      | 100 :: _ => [100]
       | _ => []
     ns ++ suffix
   else if c == 34 then

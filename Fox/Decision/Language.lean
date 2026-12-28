@@ -148,7 +148,7 @@ def duration (n : Node) : Nat :=
   let digits := cs.takeWhile Char.isDigit
   let unit := String.ofList (cs.drop digits.length)
   (numeral (String.ofList digits)).get! * (match unit with
-    | "ms" => 1 | "s" => 1000 | "min" => 60000 | _ => 3600000)
+    | "ms" => 1 | "s" => 1000 | "min" => 60000 | "h" => 3600000 | _ => 86400000)
 
 private def fields (types : Table Domain) (n : Node) : Check Fields := do
   let mut fs := []
