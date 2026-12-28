@@ -1,0 +1,9 @@
+flow Release {
+  use Publication as Text
+  use Publication as Images
+
+  link Text.Legal.Approval.Signed -> Images.Editorial.Desk.Submit
+
+  check possible(finished)
+  check always(Images.Legal.Signed implies Text.Editorial.Signed)
+}

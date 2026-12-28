@@ -727,9 +727,20 @@ private def flowTests : IO Unit := do
   let d ← shipping dispatch
   expect (r.participants.length == 1 && r.graphs.head!.nodes.size == 4) "shared alias state"
   expect (d.graphs.map (·.nodes.size) == [3,8]) "wrong capacity graph"
+  let nested ← publication (← read "review/release")
+  expect (nested.graphs.map (·.nodes.size) == [6]) "wrong nested graph"
+  expect (nested.checks.length == 4) "an inner check is missing"
+  let two ← shipping "flow Two {
+    use Dispatch as First
+    use Dispatch as Second
+    capacity Table 1 when First.Pack.Waiting | Second.Pack.Waiting
+    check always(not (First.Pack.Waiting and Second.Pack.Waiting))
+  }"
+  expect (two.graphs.map (·.nodes.size) == [11,85]) "wrong capacity across inner flows"
   IO.FS.withTempDir fun dir => do
     r.write dir true
     d.write dir true
+    nested.write dir true
     let path := dir / "Dispatch-Flow.lean"
     let file ← IO.FS.readFile path
     for theoremName in ["sourceDerived","schedulerExact","hostExact","hostVerified"] do
@@ -742,6 +753,13 @@ private def flowTests : IO Unit := do
     let deps := (d.participants.flatMap fun (_,r) => r.snapshot.source :: r.snapshot.libraries).eraseDups
     let changed := dispatch.replace "capacity Bench 1" "capacity Bench 2"
     IO.FS.writeFile path (edited.replace (Embedding.witness (dispatch :: deps)) (Embedding.witness (changed :: deps)))
+    fails "fromText = evidence" (kernelCheck path)
+    -- The certificate holds the inner flow too, so an input missing there changes the model.
+    let path := dir / "Release-Flow.lean"
+    let sources := nested.source :: nested.files
+    let closed := sources.map (·.replace "  accept Legal.Reviewer.Sign" "")
+    let edited := (← IO.FS.readFile path).replace "  accept Legal.Reviewer.Sign" ""
+    IO.FS.writeFile path (edited.replace (Embedding.witness sources) (Embedding.witness closed))
     fails "fromText = evidence" (kernelCheck path)
   fails "finish hides" (discard <| publication (review.replace "finish Signed" "finish Pending"))
   fails "linked input" (discard <| publication (review.replace "accept Editorial.Desk" "accept Legal.Desk"))

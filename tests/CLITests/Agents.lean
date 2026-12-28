@@ -632,6 +632,20 @@ private def flowRepro (old new cause : String) (kept : List Nat) : IO Unit :=
     expect failure <| json% {cases: 2}
     differs failure "events.0.fields.parcel" ["A", "B"]
 
+/-- A participant inside an inner flow keeps its full name in the log and in the bundle. -/
+private def nestedRepro : IO Unit := IO.FS.withTempDir fun dir => do
+  let log := s!"{dir}/log.jsonl"
+  let out := dir / "bundle"
+  IO.FS.writeFile log (← swap (← IO.FS.readFile "docs/examples/replay/release.jsonl")
+    "\"Text.Legal\":\"Signed\",\"Images.Editorial\":\"Pending\""
+    "\"Text.Legal\":\"Signed\",\"Images.Editorial\":\"fresh\"")
+  let result ← one #["replay", "--exact", "--repro", out.toString, "--redact",
+    "docs/examples/review/release.fox", "docs/examples/replay/release.json", log] 1
+  contains (← string result "reasons.0.message") "Images.Editorial"
+  expect result <| json% {repro: {cases: [{keptEvents: [1, 3, 4]}]}}
+  let failure ← onlyCase out result " --exact"
+  differs failure "events.0.fields.document" ["R7"]
+
 private def pending (session outcome : String) (delay : Nat) : String :=
   (json% {case: 1, afterMs: $delay, name: "pending", fields: {session: $session},
     outcome: $outcome, states: {Cart: "Held"}, requests: []}).compress
@@ -755,6 +769,7 @@ def agents : List Case := [
   ("flow repro on a refusal", flowRepro
     "\"outcome\":\"blocked\",\"states\":{\"Sale\":\"Confirmed\""
     "\"outcome\":\"commit\",\"states\":{\"Sale\":\"Confirmed\"" "refusal WrongParcel" [1, 3]),
+  ("nested flow repro", nestedRepro),
   ("checkout repro", checkoutRepro),
   ("exact replay of limit", exactReplay limit "limit" 3),
   ("exact replay of budget", exactReplay "docs/examples/budget.fox" "budget" 1),
@@ -763,6 +778,7 @@ def agents : List Case := [
   ("exact replay of fulfillment",
     exactReplay "docs/examples/replay/fulfillment.fox" "fulfillment" 9),
   ("exact replay of dispatch", exactReplay "docs/examples/dispatch/flow.fox" "dispatch" 1),
+  ("exact replay of release", exactReplay "docs/examples/review/release.fox" "release" 1),
   ("exact replay of checkout", exactReplay "docs/examples/advanced/checkout.fox" "checkout" 2),
   ("incomplete process log", incompleteProcess),
   ("incomplete flow log", incompleteFlow),

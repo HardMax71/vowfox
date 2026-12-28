@@ -29,6 +29,8 @@ One batch changes one case. The runtime subtracts that case's previous resource 
 
 When updating an existing caller, read the array from `state.population`. The generated functions `available state i dt` and `dispatch state attempt` use the index. To work with an array directly, use `Fox.Flow.Host.availableAt boundModel population i dt` and `Fox.Flow.Host.dispatch boundModel population attempt`. These calls scan for overdue cases and [count resource holders](../../../../../Fox/Flow/Batch.lean) on demand.
 
+A flow that [uses other flows](../../language/flows.md#can-a-flow-use-another-flow) generates one flow library with all their participants in it. The inner flows get no library of their own. You can still tell the parts by their names, such as `Text.Legal`.
+
 Keep the participant certificates alongside the flow proof. Extraction prints the flow file and `--against` compares the participants and their imports as well.
 
 ## Recover capacities and links

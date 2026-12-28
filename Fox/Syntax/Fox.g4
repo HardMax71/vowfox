@@ -168,20 +168,22 @@ posting
     ;
 
 flow
-    : 'flow' NAME '{' participant+ connection* constraint* inlet+ assertion* '}'
+    : 'flow' NAME '{' participant+ connection* constraint* inlet* assertion* '}'
     ;
-participant : 'use' path 'as' NAME 'finish' tags ;
-endpoint : NAME '.' port ;
+participant : 'use' path 'as' NAME ('finish' tags)? ;
+endpoint : NAME '.' (port | endpoint) ;
+place : NAME '.' (port | place) ;
 connection : 'link' endpoint '->' endpoint ;
 constraint
-    : 'avoid' port ('and' port)*
-    | 'capacity' NAME NAT 'when' port ('|' port)*
+    : 'avoid' (port | place) ('and' (port | place))*
+    | 'capacity' NAME NAT 'when' (port | place) ('|' (port | place))*
     ;
 inlet
-    : 'accept' endpoint | 'offer' NAME '.' request
+    : 'accept' endpoint | 'offer' NAME '.' (request | inner)
     | 'accept' NAME '.' ('undo' | 'amend' | 'correct' | 'reverse')
     | 'offer' NAME '.' ('amend' | 'correct') '(' NAT ')'
     ;
+inner : NAME '.' (request | inner) ;
 assertion : 'check' (NAT 'cases')? proposition ;
 proposition : alternative ('implies' proposition)? ;
 alternative : combination ('or' combination)* ;
@@ -192,7 +194,7 @@ primary
     | ('always' | 'possible' | 'eventually' | 'AG' | 'EF' | 'AF' | 'EG' | 'AX' | 'EX')
         '(' proposition ')'
     | ('AU' | 'EU') '(' proposition ',' proposition ')'
-    | (port | 'finished') ('[' NAT ']')?
+    | (port | place | 'finished') ('[' NAT ']')?
     | 'deadlock'
     ;
 

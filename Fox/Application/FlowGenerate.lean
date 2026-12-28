@@ -111,9 +111,10 @@ theorem dispatchStep {s a b} (ok : dispatch s a = .ok (some b)) :
 "
 
 def render (source : String) (deps : List String) : Check String := do
-  let doc ← Parser.parse source
-  let (m,_) ← Flow.bindTrees (doc :: (← deps.mapM Parser.parse))
-  let ns := name (doc.word 1)
+  let trees := (← Parser.parse source) :: (← deps.mapM Parser.parse)
+  let (m,_) ← Flow.bindTrees trees
+  let doc ← Flow.unfoldTrees trees
+  let ns := name (doc.outer.word 1)
   let mut included := []
   let mut workers := #[]
   for (_,r) in m.roles do
@@ -122,16 +123,25 @@ def render (source : String) (deps : List String) : Check String := do
       workers := workers.push ("private def " ++ worker r.program.name ++ " : Fox.Flow.Role := " ++
         (repr role).pretty 10000000)
       included := r.program.name :: included
-  let items := doc.parts.toList.filter fun n =>
-    ["participant","connection","constraint","inlet"].contains n.kind
-  let decls ← items.mapM declaration
-  let checks ← (doc.all "assertion").mapM claim
+  let mut decls := #[]
+  let mut checks := #[]
+  for (alias,use,brought) in doc.uses do
+    if use.has "tags" then
+      decls := decls.push (← declaration use)
+      continue
+    decls := decls.push (".flow " ++ quoteText (use.one "path").text ++ " " ++ quoteText alias)
+    for n in brought do
+      if n.kind == "assertion" then checks := checks.push ("carried (" ++ (← claim n) ++ ")")
+      else decls := decls.push (".inner (" ++ (← declaration n) ++ ")")
+  for n in doc.outer.parts do
+    if n.kind == "assertion" then checks := checks.push (← claim n)
+    else if ["connection","constraint","inlet"].contains n.kind then decls := decls.push (← declaration n)
   let layout := (Lean.toJson (← spacing source)).compress
   let inputs := (Lean.toJson deps).compress
   return "import Fox.Flow\n" ++ Flow.options ++ "\nnamespace " ++ ns ++ "\nopen Fox.Flow.Build\n" ++
     String.intercalate "\n" workers.toList ++ "\n\ndef boundModel : Fox.Flow.Model := model [\n  " ++
-    String.intercalate ",\n  " decls ++ "\n]\n\ndef claims : Fox.Flow.Claims := [\n  " ++
-    String.intercalate ",\n  " checks ++ "\n]\n" ++ adapter ++ "end " ++ ns ++
+    String.intercalate ",\n  " decls.toList ++ "\n]\n\ndef claims : Fox.Flow.Claims := [\n  " ++
+    String.intercalate ",\n  " checks.toList ++ "\n]\n" ++ adapter ++ "end " ++ ns ++
     "\n-- spacing " ++ layout ++ "\n-- dependencies " ++ inputs ++ "\n"
 
 end FlowGenerate

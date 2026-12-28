@@ -56,9 +56,14 @@ def flowInfo (v : Flow.Verification) (issues : List String) : Json :=
     Json.mkObj [("cases",toJson k),("assertions",toJson (v.checks.countP (·.1 == k)))]
   let graphs := v.graphs.map fun g =>
     Json.mkObj [("cases",toJson g.size),("configurations",toJson g.nodes.size)]
+  let inner := v.openInputs.map fun (name,path,inlets) =>
+    Json.mkObj [("alias",toJson name),("module",toJson path),("inlets",toJson inlets)]
+  let left := v.leftOut.map fun (path,checks) =>
+    Json.mkObj [("module",toJson path),("checks",toJson checks)]
   Json.mkObj [("kind",toJson "flow"),("module",toJson v.name),("populations",toJson populations),
     ("graphs",toJson graphs),("warnings",toJson issues),("fairness",toJson false),
     ("successfulBatchesOnly",toJson true),("inlets",toJson v.inlets),
+    ("innerFlows",toJson inner),("notCarriedOver",toJson left),
     ("participants",toJson (v.participants.map fun (_,r) => processInfo r))]
 
 def replayResult (r : Recorded.Comparison) : Result :=

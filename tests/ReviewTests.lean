@@ -306,9 +306,10 @@ def startIndexed (n : Nat) : Option (Fox.Flow.Host.Runtime boundModel) :=
     "check possible(Pack.Waiting)" "check 1 cases EU(not finished[1], (Pack.Waiting[1] or EX(Pack.Ready)))"
   let typed ← IO.ofExcept (Application.FlowGenerate.render rich flow.files)
   assertReview ((← IO.ofExcept (Extract.Flow.recover typed)).1 == rich) "lost source layout or CTL operator"
-  for name in ["shared","recount","reservations"] do
-    let src ← IO.FS.readFile ("docs/examples/" ++ name ++ ".fox")
-    let v ← Flow.analyze "docs/examples" src
+  for (home,name) in [("docs/examples","shared"),("docs/examples","recount"),
+      ("docs/examples","reservations"),("docs/examples/review","release")] do
+    let src ← IO.FS.readFile s!"{home}/{name}.fox"
+    let v ← Flow.analyze home src
     let code ← IO.ofExcept (Application.emitFlow v)
     assertReview ((← IO.ofExcept (Extract.Flow.recover code)) == (src,v.files)) "changed worker or offer"
   flow.writeReviewed dir false
@@ -316,4 +317,8 @@ def startIndexed (n : Nat) : Option (Fox.Flow.Host.Runtime boundModel) :=
   containsAll view ["Population 2", "no fairness", "accept Sale.Store.Purchase", "Shipping_Pack.review.md",
     "6/6 routes fully exact", "2/2 routes fully exact", "Pack.Waiting", "fresh ->", "passed for population 2"]
   containsAll (← IO.FS.readFile (dir / "Shipping_Sale.review.md")) ["## Dependency Shipping.Types"]
+  let release ← Flow.analyze "docs/examples/review" (← IO.FS.readFile "docs/examples/review/release.fox")
+  release.writeReviewed dir false
+  containsAll (← IO.FS.readFile (dir / "Release-Flow.review.md")) ["## Inner flows", "Images", "flow Publication {",
+    "accept Images.Legal.Reviewer.Sign", "Not carried over from Publication: `possible (Legal.Pending)`"]
   IO.println "Review tables, replayed covers, counterexamples and scope OK"

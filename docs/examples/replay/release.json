@@ -1,0 +1,9 @@
+{
+  "events": [
+    {"label":"draft","port":"Text.Editorial.Desk.Submit"},
+    {"label":"text edited","port":"Text.Editorial.Reviewer.Sign"},
+    {"label":"text cleared","port":"Text.Legal.Reviewer.Sign"},
+    {"label":"images edited","port":"Images.Editorial.Reviewer.Sign"},
+    {"label":"images cleared","port":"Images.Legal.Reviewer.Sign"}
+  ]
+}

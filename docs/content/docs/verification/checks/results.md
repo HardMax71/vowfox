@@ -131,7 +131,7 @@ The search stops after 2,000 probes or when a [symbolic expression grows too lar
 
 ## Read JSON output
 
-Add `--json` to get one object per input on standard output, including failed checks. Each object has `command`, `file`, `status`, `exitCode` and `diagnostics`. A process check adds coverage counts, gaps, warnings, assumptions and timer durations. A failed strict coverage check puts that information under the diagnostic's `report`. Flow checks include the populations, explored graphs and participants.
+Add `--json` to get one object per input on standard output, including failed checks. Each object has `command`, `file`, `status`, `exitCode` and `diagnostics`. A process check adds coverage counts, gaps, warnings, assumptions and timer durations. A failed strict coverage check puts that information under the diagnostic's `report`. Flow checks include the populations, explored graphs and participants. When a flow [uses another flow](../../language/flows.md#can-a-flow-use-another-flow), `innerFlows` lists each alias with its open inputs, and `notCarriedOver` lists the inner checks that weren't repeated.
 
 For the broken limit rule, a contract diagnostic identifies the rule and contract lines, the input, the expected answer and the actual answer. Positions start at 1. Numeric counterexamples use the model's storage units, including scaled integers for decimals and numeric identifiers for keys. For a flow assertion, inspect `cases` and `trace`.
 

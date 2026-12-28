@@ -1,4 +1,5 @@
 import Fox.Flow.Builder
+import Fox.Flow.Nested
 import Fox.Flow.Numeric.Generate
 import Fox.Flow.Runtime
 import Fox.Flow.Zone.Trace
@@ -35,6 +36,7 @@ private def portFields (m : Model) (n : Node) (outgoing : Bool) : Check Fields :
 
 private def resolve (doc : Node) (sources : Table (Node × List Node)) : Check Model := do
   let mut m : Model := {}
+  ensure doc (doc.has "inlet") "the flow has no open input"
   for n in doc.all "participant" do
     m := {m with roles := ← insert n m.roles (n.word 3) (← participant sources n)}
   for n in doc.all "connection" do
@@ -501,6 +503,8 @@ structure Verification extends Analysis where
   source : String
   participants : Table Report
   inlets : List String
+  nested : Nested.Unfolded
+  flows : Table (Node × String)
 
 def populationView (pop : Population) (showRecord : Zone.Trace.Labels := fun _ => concreteRecord) :=
   String.intercalate " / " (pop.toList.zipIdx.map fun (c,i) =>
@@ -518,6 +522,22 @@ def assertionText (n : Node) : String := Id.run do
     |>.replace " [ " "[" |>.replace " ]" "]"
   return assertion
 
+def inletText (n : Node) : String :=
+  n.word 0 ++ " " ++ String.join (n.parts.toList.tail!.map Node.text)
+
+/-- The inputs every inner flow leaves open, with its alias and its name. -/
+def Verification.openInputs (v : Verification) : List (String × String × List String) :=
+  v.nested.uses.filterMap fun (name,use,brought) =>
+    if use.has "tags" then none
+    else some (name,(use.one "path").text,(brought.filter (·.kind == "inlet")).map inletText)
+
+/-- The checks that stay behind in each inner flow. -/
+def Verification.leftOut (v : Verification) : Table (List String) :=
+  v.flows.filterMap fun (name,tree,_) =>
+    let checks := (Nested.skipped tree).map fun n =>
+      (if n.has "cases" then n.word 1 ++ " cases " else "") ++ assertionText n
+    if checks.isEmpty then none else some (name,checks)
+
 def cutoffSummary (a : Assertion) (n k : Nat) : String :=
   let slots := (Zone.Cutoff.indices a).zipIdx.map fun (i,j) => s!"[{j+1}] = case {i+1}"
   let count := if k == 1 then "1 slot" else s!"{k} slots"
@@ -527,10 +547,23 @@ def cutoffSummary (a : Assertion) (n k : Nat) : String :=
 def analyzeFile (dir : System.FilePath) (source file : String)
     (evidenceDir : Option System.FilePath := none) (sink : Diagnostic.Sink := none) : IO Verification := do
   let doc ← IO.ofExcept (Parser.parse source)
-  let names := (doc.all "participant").map fun n => (n.one "path").text
-  let sources ← dependencies dir names
+  let mut pending := doc.all "participant"
+  let mut sources := []
+  let mut flows := []
+  while !pending.isEmpty do
+    let (processes,inner) := pending.partition (·.has "tags")
+    pending := []
+    let names := (processes.map fun n => (n.one "path").text).filter fun name => (sources.lookup name).isNone
+    sources := sources ++ (← dependencies dir names)
+    let names := (inner.map fun n => (n.one "path").text).filter fun name => (flows.lookup name).isNone
+    for (name,_,src) in ← dependencies dir names ["flow"] do
+      let tree ← IO.ofExcept (Parser.parse src)
+      flows := flows ++ [(name,tree,src)]
+      pending := pending ++ tree.all "participant"
+  let nested ← IO.ofExcept (Nested.unfold (flows.map fun (name,tree,_) => (name,tree)) doc)
+  let doc := nested.flat
   let mut reports := []
-  for (name,path,src) in sources do
+  for (name,path,src) in sources.mergeSort (fun a b => a.1 ≤ b.1) do
     let participant := if file.isEmpty then "" else path.toString
     let r ← Diagnostic.withSource participant src (sink := sink) do
       let saved := evidenceDir.map fun d => d / (name.replace "." "_" ++ ".lean")
@@ -592,8 +625,7 @@ def analyzeFile (dir : System.FilePath) (source file : String)
     Diagnostic.fail sink (Diagnostic.render (Diagnostic.source file source) title n.line "" "" notes
       [("cases",Lean.toJson size),("assertion",Lean.toJson (assertionText n)),
        ("trace",Lean.toJson (notes.filter (·.startsWith "step ")))])
-  let scope := (doc.all "inlet").map fun n => n.word 0 ++ " " ++ String.join (n.parts.toList.tail!.map Node.text)
-  return ⟨graphs,doc.word 1,source,reports,scope⟩
+  return ⟨graphs,doc.word 1,source,reports,(doc.all "inlet").map inletText,nested,flows⟩
 
 def analyze (dir : System.FilePath) (source : String) : IO Verification :=
   analyzeFile dir source ""
@@ -603,16 +635,22 @@ def Analysis.indexed (v : Analysis) : Indexed :=
 
 def Analysis.data (v : Analysis) := suite v.model v.indexed (queries v.model v.checks)
 
-def bindTrees (trees : List Node) : Check (Model × Claims) := do
+def unfoldTrees (trees : List Node) : Check Nested.Unfolded := do
   let doc :: deps := trees | throw "missing flow"
+  let mut flows := []
+  for n in deps.filter (·.kind == "flow") do flows ← insert n flows (n.word 1) n
+  Nested.unfold flows doc
+
+def bindTrees (trees : List Node) : Check (Model × Claims) := do
+  let doc ← unfoldTrees trees
   let mut units := []
   let mut libs := []
-  for n in deps do
+  for n in trees.filter (·.kind != "flow") do
     if n.kind == "library" then libs := n :: libs
     else
       ensure n (n.kind == "unit") "expected participant source"
       units ← insert n units (n.arg 1).text n
-  bindFlow doc (units.map fun (k,unit) => (k,⟨unit,libs⟩))
+  bindFlow doc.flat (units.map fun (k,unit) => (k,⟨unit,libs⟩))
 
 def modelData (m : Model) :=
   (m.roles.map (fun (k,r) => (k,Source.core r.program,r.origins,r.finish,r.journal)),
@@ -624,7 +662,7 @@ def reconstruct (source : String) (files : List String) : Check Analysis := do
   (discover m as doc).mapError (·.message)
 
 def Verification.files (v : Verification) :=
-  (v.participants.flatMap fun (_,r) => r.snapshot.source :: r.snapshot.libraries).eraseDups
+  (v.flows.map (·.2.2) ++ v.participants.flatMap fun (_,r) => r.snapshot.source :: r.snapshot.libraries).eraseDups
 
 def options := "set_option maxHeartbeats 4000000\nset_option maxRecDepth 32768\nset_option synthInstance.maxSize 65536"
 

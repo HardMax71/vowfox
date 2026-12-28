@@ -9,10 +9,11 @@ namespace Fox.CLI.FlowReplay
 open Lean (Json toJson)
 open Recorded Flow
 
-private def endpoint (name : String) : Check Endpoint := do
-  let a :: port := name.splitOn "." | throw s!"invalid endpoint {name}"
-  if port.isEmpty then throw s!"expected a participant alias in {name}"
-  return (a,String.intercalate "." port)
+-- A participant of an inner flow has dots in its own name.
+private def endpoint (v : Verification) (name : String) : Check Endpoint := do
+  let some (a,_) := v.model.roles.find? fun (a,_) => name.startsWith (a ++ ".")
+    | throw s!"expected a participant alias in {name}"
+  return (a,(name.drop (a.length+1)).toString)
 
 private def participant (v : Verification) (aliasName : String) : Check (Program × Table Node) := do
   let some role := v.model.roles.lookup aliasName | throw s!"unknown participant {aliasName}"
@@ -26,7 +27,7 @@ private def config (v : Verification) (raw : Json) : Check (Table Endpoint) := d
     fieldsOnly row ["label","port"]
     let label : String ← readAs row "label"
     if label.isEmpty || (labels.lookup label).isSome then throw s!"empty or duplicate label {label}"
-    let ep ← endpoint (← readAs row "port")
+    let ep ← endpoint v (← readAs row "port")
     let (m,_) ← participant v ep.1
     unless (ep.2 == "wake" && !m.timers.isEmpty) || v.model.accepts.contains ep ||
         v.model.offers.any (fun (a,e) => (a,e.tag) == ep) ||
@@ -104,7 +105,7 @@ private def scenario (v : Verification) (cfg : Table Endpoint) (raw : Json) (exa
       observations := {observations with
                        incomplete := observations.incomplete + 1
                        missingRequests := observations.missingRequests + (if expected.isNone then 1 else 0)}
-    let wanted ← (expected.getD []).mapM fun w => do delivery v (← endpoint w.port) w.fields true
+    let wanted ← (expected.getD []).mapM fun w => do delivery v (← endpoint v w.port) w.fields true
     let result ← submit v.model pop (k-1) dt e
     let actual := if result.isSome then "commit" else "blocked"
     let work := (result.map Batch.work).getD []
@@ -136,7 +137,7 @@ private def reproduce (v : Verification) (cfg : Table Endpoint) (mapping : Strin
     let (msg,steps,obs) ← scenario v cfg raw exact false
     return msg.map (·,steps.length,obs.context)
   let fields : Repro.Fields := fun work name => do
-    let ep ← if work then endpoint name else do
+    let ep ← if work then endpoint v name else do
       let some ep := cfg.lookup name | throw s!"unmapped event {name}"
       pure ep
     let (m,_) ← participant v ep.1
