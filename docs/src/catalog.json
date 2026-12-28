@@ -10,6 +10,7 @@
   {"title":"GitHub merge checks","path":"advanced/github.fox"},
   {"title":"Amazon S3 thumbnails","path":"advanced/thumbnails.fox"},
   {"title":"Pricing policy","path":"rates/before.fox"},
+  {"title":"A 3% fee","path":"fees.fox"},
   {"title":"Membership plans","path":"membership.fox"},
   {"title":"Bounded queue","path":"queue.fox"},
   {"title":"Human intervention","path":"intervention.fox"},
