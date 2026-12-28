@@ -102,6 +102,8 @@ Only a process takes `finish`. A flow is used without it, because its own proces
 
 `Text.Legal` is the legal review of the text, and `Images.Legal` is a separate review with its own record. Links, limits and forbidden combinations inside an inner flow apply to each use on its own. For one limit across both, declare a `capacity` in the outer flow and name the stages in full, such as `Text.Legal.Pending | Images.Legal.Pending`. One case of Release has exactly one text and one set of images.
 
+The link also keeps the check small. Release has 6 configurations, and without the link it would have 25. Four publications that don't depend on each other have 1,876, and a fifth goes over [the limit of 2,000](../verification/flow-checks/limits.md#count-states-inputs-and-steps).
+
 Whatever Publication accepts stays open in Release until you link something to it. Here the link takes over `Images.Editorial.Desk.Submit`, so nobody else can submit the images. Run `./vowfox check examples/review/release.fox` to see what's still open:
 
 ```text
