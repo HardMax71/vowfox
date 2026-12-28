@@ -64,6 +64,22 @@ private def cases (m : Program) : Check (List Codegen.Scenario) := do
   | _ => pure ()
   return result.toList
 
+private def sample (m : Program) (tag : String) (fields : Fields) : StateM StdGen Record := do
+  let mut values := []
+  for (f,ty) in fields do
+    let (lo,hi) := Codegen.bounds m ty
+    let edge ← modifyGet (randNat · 0 5)
+    let inside ← modifyGet (randNat · lo hi)
+    values := (f,Int.ofNat ([lo,hi].getD edge inside)) :: values
+  return row tag values.reverse
+
+private def randomCases (m : Program) : Check (List Codegen.Scenario) := do
+  let some state := m.states.find? (·.1 == "Waiting") | throw "missing state Waiting"
+  let some event := m.events.find? (·.1 == "Desk.Ask") | throw "missing event Desk.Ask"
+  let draw := do return Codegen.probe m (← sample m state.1 state.2) (← sample m event.1 event.2)
+  let probes := ((List.replicate 60 draw).mapM id |>.run (mkStdGen 1)).1
+  return [{← Codegen.scenario m "random" (row "fresh") [(0,.wake)] with probes}]
+
 -- Exercise the printers over the full scalar corpus without running a second
 -- proof build. The CLI tests cover publication of a certified companion.
 def main (args : List String) : IO Unit := do
@@ -84,7 +100,7 @@ def main (args : List String) : IO Unit := do
       if ← (dir / (name ++ ".lean")).pathExists then throw <| IO.userError s!"duplicate module {name}"
       IO.FS.createDirAll dir
       IO.FS.writeFile (dir / (name ++ ".lean")) library
-      let extra ← IO.ofExcept (cases model)
+      let extra ← IO.ofExcept (if model.name.startsWith "Random." then randomCases model else cases model)
       count := count + extra.length
       let cases ← IO.ofExcept (Codegen.scenarios model (← solve (Codegen.testQueries model).toArray))
       for target in targets do
