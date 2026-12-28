@@ -41,9 +41,18 @@ private def gap (atom : Expr) (env : Assignment) : Int :=
   | .op _ a b => a.val env - b.val env
   | _ => 0
 
-/-- A rounded value grows evenly only over a whole number of divisors. -/
-private def period (atom : Expr) : Int :=
-  atom.rounded.foldl (fun n x => match x with | .op _ _ d => n.lcm (d.val []) | _ => n) 1
+/-- How far a field has to move for every rounding to move by a whole number. -/
+private def period (name : String) (env : Assignment) : Expr → Int
+  | .choose p a b =>
+    let values : Int := (period name env a).lcm (period name env b)
+    values.lcm (period name env p)
+  | .op o a b =>
+    let inner : Int := (period name env a).lcm (period name env b)
+    if roundings.contains o then
+      let slope := a.val ((name,inner) :: env) - a.val ((name,0) :: env)
+      inner * (b.val env / slope.gcd (b.val env))
+    else inner
+  | _ => 1
 
 private def firstTrue (test : Int → Bool) (lo hi : Int) : Int := Id.run do
   let mut lo := lo
@@ -56,8 +65,8 @@ private def firstTrue (test : Int → Bool) (lo hi : Int) : Int := Id.run do
 /-- Values of one field one below the limit, on it and one above. With a factor in the rule
     these may fall between two whole numbers, so another field moves up or down to reach them. -/
 private def around (atom : Expr) (env : Assignment) : List Assignment :=
-  let period := period atom
   atom.names.flatMap fun name =>
+    let period := period name env atom
     let start := fun env => gap atom ((name,0) :: env)
     let slope := gap atom ((name,period) :: env) - start env
     if slope == 0 then [] else
@@ -84,14 +93,17 @@ private structure Side where
   after : Bool
   deriving BEq
 
-private def slope (x : Expr) (env : Assignment) (name : String) : Int :=
-  x.val ((name,1) :: env) - x.val ((name,0) :: env)
-
-/-- With a rate of 5 / 100 the value before rounding moves in steps of 5. -/
+/-- With a rate of 5 / 100 the value before rounding moves in steps of 5.
+    A rounding inside moves by whole numbers, so it counts like a field of its own. -/
 private def grain (x : Expr) (d : Int) (env : Assignment) : Int :=
-  x.names.foldl (fun n name => n.gcd (slope x env name)) d
+  let flat := fun (x : Expr) => x.rounded.foldl (fun x atom => swap atom (.num 0) x) x
+  let fields := (flat x).names.map fun name =>
+    (flat x).val ((name,1) :: env) - (flat x).val ((name,0) :: env)
+  let inner := x.rounded.map fun atom => (flat (swap atom (.num 1) x)).val env - (flat x).val env
+  (fields ++ inner).foldl (fun n step => n.gcd step) d
 
-private def sideOf (mode : String) (x : Expr) (d : Int) (env : Assignment) : Option Side :=
+private def sideOf (atom : Expr) (env : Assignment) : Option Side := do
+  let .op mode x (.num d) := atom | none
   let value := x.val env
   let past := value.natAbs - tip mode d
   if past ≥ 0 && past % d < grain x d env then some ⟨value < 0,true⟩
@@ -104,10 +116,13 @@ termination_by a
 decreasing_by exact Nat.mod_lt m (by omega)
 
 /-- Values of one field right before and right after a rounding moves on. -/
-private def aroundRounding (mode : String) (x : Expr) (d : Int) (env : Assignment) : List Assignment :=
+private def aroundRounding (atom : Expr) (env : Assignment) : List Assignment := Id.run do
+  let .op mode x (.num d) := atom | return []
   x.names.flatMap fun name =>
-    let start := x.val ((name,0) :: env)
-    let slope := slope x env name
+    let step := period name env x
+    let base := (env.lookup name).getD 0 % step
+    let start := x.val ((name,base) :: env)
+    let slope := x.val ((name,base+step) :: env) - start
     if slope == 0 then [] else
       let common := slope.gcd d
       let period := slope.natAbs / common
@@ -122,7 +137,7 @@ private def aroundRounding (mode : String) (x : Expr) (d : Int) (env : Assignmen
           -- Half to even differs from round_half_up after an even step, from round_down after an odd one.
           let (even,odd) := steps.partition (· % 2 == 0)
           (if mode == "round_down" then odd ++ even else even ++ odd).map fun k =>
-            (name,sign * (k*d - offset*common) / slope) :: env
+            (name,base + step * (sign * (k*d - offset*common) / slope)) :: env
 
 /-- The first input for each side that decides the answer. -/
 private def search {σ} [BEq σ] (tries : Array Assignment) (sides : List σ) (side : Assignment → Option σ)
@@ -161,17 +176,20 @@ def inputs (r : Route) (keys : List String) (valid : Assignment → Bool)
     let side := fun env => sides.find? (·.contains (gap atom env).sign)
     let missing := if onLimit then sides.erase [0] else sides
     found := (search tries missing side (around atom) decides).reverse ++ found
-  for atom in ((values r).flatMap (·.rounded)).eraseDups do
-    let .op mode x (.num d) := atom | continue
+  let rounded := ((values r).flatMap (·.rounded)).eraseDups
+  for atom in rounded do
     let users := atoms.filter (·.rounded.contains atom)
-    let side := sideOf mode x d
-    let next := fun env => (aroundRounding mode x d env).flatMap fun env =>
-      env :: users.flatMap (around · env)
-    let decides := fun env => valid env && (side env).any fun s =>
+    let inner := atom.rounded.erase atom
+    let outer := rounded.filter fun other => other != atom && other.rounded.contains atom
+    let move := fun others env => env :: ((others.flatMap (aroundRounding · env)).filter valid).eraseDups
+    let next := fun env =>
+      let near := (move inner env).flatMap fun env => (aroundRounding atom env).flatMap (move outer)
+      near.eraseDups.flatMap fun env => env :: users.flatMap (around · env)
+    let decides := fun env => valid env && (sideOf atom env).any fun s =>
       let other := atom.val env + (if s.negative == s.after then 1 else -1)
       answers rules env != answers (rewrite r (swap atom (.num other))) env
     let sides := [Side.mk false false,⟨false,true⟩,⟨true,false⟩,⟨true,true⟩]
-    found := (search tries sides side next decides).reverse ++ found
+    found := (search tries sides (sideOf atom) next decides).reverse ++ found
   return found.reverse
 
 end Fox.Codegen.Limits

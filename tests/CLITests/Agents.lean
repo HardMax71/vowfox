@@ -756,6 +756,8 @@ def agents : List Case := [
       "4.00", "4.33", "9.31", "10.00", "0.69", "0.00"])),
   ("cases around two roundings", limits "tests/codegen/rounding.fox" "fresh on Checkout.Split limits"
     "event.fields.amount" (json% ["999.99", "999.99", "999.99", "0.05", "0.06", "0.04"])),
+  ("cases around a rounding inside another", limits "tests/codegen/rounding.fox" "fresh on Checkout.Tax limits"
+    "event.fields.amount" (json% ["123.99", "116.99", "57.33", "50.00"])),
   ("committed cases", committedCases),
   ("branch origins", branchOrigins),
   ("wrong order", wrongOrder),

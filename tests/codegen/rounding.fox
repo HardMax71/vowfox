@@ -4,6 +4,7 @@ type Money = decimal[0.00..999.99]
 type Card = Domestic | Business | Abroad
 
 source Checkout = Charge(amount: Money, card: Card) | Split(amount: Money, share: Money)
+  | Tax(amount: Money)
 sink Ledger = Post(amount: Money, fee: Money)
 
 policy fee(amount: Money, card: Card) -> Money {
@@ -24,6 +25,9 @@ process Fees by Payment {
       -> Posted emit Ledger.Post(amount, fee = share)
     else -> reject WrongShare
   }
+  start Checkout.Tax(amount) {
+    -> Posted emit Ledger.Post(amount, fee = round_half_up(round_down(amount * 3 / 100) * 19 / 100))
+  }
   otherwise reject AlreadyPosted
 }
 
@@ -32,6 +36,13 @@ contracts complete otherwise reject AlreadyPosted
 contract Charged {
   in fresh on Checkout.Charge
   must commit Posted requests exactly [Ledger.Post(amount = event.amount, fee = fee(event.amount, event.card))]
+}
+
+contract Taxed {
+  in fresh on Checkout.Tax
+  must commit Posted requests exactly [
+    Ledger.Post(amount = event.amount, fee = round_half_up(round_down(event.amount * 3 / 100) * 19 / 100))
+  ]
 }
 
 contract RightShare {

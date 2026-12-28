@@ -88,6 +88,6 @@ A late message can do two things in one step. At 300001 ms the timer moves the t
 
 You get the examples from the file and a case for each branch Vowfox finds an input for. Every range gets both ends and the value just outside each end. A comparison gets values on both sides of its limit, as long as the ranges allow them. A [rounding](../../language/values.md#can-a-rule-work-out-a-3-fee) gets the last amount before the result changes and the first one after. In a state with a deadline, every message arrives once on time and once a millisecond late.
 
-Passing them doesn't prove the service correct. A mistake that only shows up for one amount in the middle of a range can get through. Some cases start from a state that fits the rules but that no customer may ever reach.
+Passing them doesn't prove the service correct. A mistake that only shows up for one amount in the middle of a range can get through. With one rounding inside another, the outer one often hides a wrong inner one, and the cases may not have the amount that shows it. Some cases start from a state that fits the rules but that no customer may ever reach.
 
 `cases` works on one process and needs [complete contracts](results.md#what-does-partial-coverage-mean). It refuses linked flows and processes with a journal, so use [replay](replay.md) for those.
