@@ -1,0 +1,29 @@
+module Billing.Reminder
+key Invoice
+source Shop = Billed | Paid
+sink Mail = Remind
+
+process Reminders by Invoice {
+  state Open | Overdue | Settled
+  start Shop.Billed -> Open
+  in Open {
+    on Shop.Paid -> Settled
+    after 30d -> Overdue emit Mail.Remind
+  }
+  in Overdue {
+    on Shop.Paid -> Settled
+  }
+  otherwise reject OutOfOrder
+}
+
+contracts complete otherwise reject OutOfOrder
+contract Bill { in fresh on Shop.Billed must commit Open requests exactly [] }
+contract Pay { in Open | Overdue on Shop.Paid must commit Settled requests exactly [] }
+contract RemindAfterMonth { in Open after 720h must commit Overdue requests exactly [Mail.Remind] }
+
+example PaidLate {
+  Shop.Billed -> Open
+  at 30d wake -> idle
+  at 31d wake -> Overdue emit Mail.Remind
+  at 45d Shop.Paid -> Settled
+}
