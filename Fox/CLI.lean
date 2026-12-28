@@ -3,6 +3,7 @@ import Fox.Application.Flow
 import Fox.Codegen.Original
 import Fox.Flow.Review
 import Fox.Migration
+import Fox.CLI.Cases
 import Fox.CLI.Diff
 import Fox.CLI.FlowReplay
 
@@ -22,6 +23,7 @@ private def usage := "./vowfox parse FILE.fox ...
 ./vowfox extract --original [--out DIR] APP.proof.lean
 ./vowfox decide [--explain] [--batch] FILE.fox --input REQUEST|-
 ./vowfox diff BEFORE.fox AFTER.fox
+./vowfox cases FILE.fox
 
 Add --json for one JSON object per input file. Read a process or flow
 from stdin with parse - or check -. Resolve imports in the current directory.
@@ -152,6 +154,7 @@ private def help (mode : String) : String :=
     | "replay" => "Use --strict to reject exclusions. --exact also requires a concrete outcome and requests on every event. --coverage lists untested branches per process or flow participant.\n--repro writes failing cases, mapping and source to a new directory. --redact replaces log identifiers only.\nExample: ./vowfox replay --exact examples/limit.fox examples/replay/limit.json examples/replay/limit.jsonl"
     | "decide" => "Supply state, fields, event and ageMs for timed states. Use wake to poll a timer. --explain identifies the rules and contracts for each answer. --batch reads independent JSON lines and returns one result per line.\nExample: echo '{\"state\":\"Waiting\",\"ageMs\":300001,\"event\":\"AI.Answer\"}' | ./vowfox decide examples/handoff.fox --input -"
     | "diff" => "Compare one-step decisions, contracts and deadlines. Exit 1 for a change, 3 if inconclusive. No certificate is generated."
+    | "cases" => "Print test cases for a service you wrote yourself.\nExample: ./vowfox cases examples/refund.fox > refund.cases.json"
     | "parse" => "Check syntax only. Use - for stdin."
     | "verify" => "Have Lean recheck saved evidence without Z3. Pass a native core to compare its bytes, the files next to it and the Lean pair."
     | "prove" => "Have Lean check all obligations. Use --out to keep the certificate."
@@ -218,7 +221,7 @@ private def badArgs (json : Bool) (mode := "") : IO UInt32 := do
   else IO.eprintln msg
   return 2
 
-private def commands := ["parse","check","prove","generate","verify","extract","migrate","replay","diff","decide"]
+private def commands := ["parse","check","prove","generate","verify","extract","migrate","replay","diff","decide","cases"]
 
 private def execute (args : List String) (json : Bool) : IO UInt32 := do
   let mode :: rest := args | return ← badArgs json
@@ -271,6 +274,14 @@ private def execute (args : List String) (json : Bool) : IO UInt32 := do
               status := if changed then "changed" else "unchanged"
               details := Json.mkObj [("beforeFile",toJson oldFile),("changes",.arr (changes.map (·.details))),
                 ("scope",toJson "typed steps"),("certified",toJson false)]}
+  if mode == "cases" then
+    let [file] := rest | return ← usageError
+    if file.startsWith "--" then return ← usageError
+    return ← output file json fun sink => do
+      let r ← checkedProcess file sink
+      requireCoverage sink (processInfo r) file r.coverageIssues false
+      let details ← IO.ofExcept (Cases.export r)
+      return {text := details.pretty, details}
   if mode == "decide" then
     let [file,"--input",request] := (rest.erase "--explain").erase "--batch" | return ← usageError
     if (file == "-" && request == "-") || file.startsWith "--" || request.startsWith "--" then

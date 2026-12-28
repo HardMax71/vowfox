@@ -89,6 +89,22 @@ private def explainTurn (policy : DecisionPolicy) (s e : Record) (age : Nat)
     if let .commit next _ := a then prior := next
   return .arr details
 
+def replyJson (policy : DecisionPolicy) (keys : Keys) (answers : List Answer)
+    (frame : Frame Record) (elapsed : Nat) : Check Json := do
+  let ⟨m,_,types,machine⟩ := policy
+  let stored := recordOf m types keys m.states "state"
+  let request := recordOf m types keys m.sinks "port"
+  let rows ← answers.mapM fun a => match a with
+    | .reject code => pure <| Json.mkObj [("decision",toJson "reject"),("reason",toJson code)]
+    | .commit next ws => do
+      pure <| (← stored next).mergeObj (Json.mkObj [("decision",toJson "commit"),
+        ("requests",toJson (← ws.mapM request))])
+  let last := rows.getLast?.getD (Json.mkObj [("decision",toJson "idle")])
+  return (last.mergeObj (← stored frame.current)).mergeObj (Json.mkObj [
+    ("ageMs",toJson elapsed),("wakeInMs",toJson ((machine.delay frame.current).map (fun d => d + 1 - elapsed))),
+    ("stack",toJson (← frame.stack.mapM stored)),("answers",toJson rows),
+    ("requests",toJson (← (answers.flatMap Result.work).mapM request))])
+
 def decide (policy : DecisionPolicy) (explain : Bool) (raw : Json) : Check Json := do
   let ⟨m,_,types,machine⟩ := policy
   fieldsOnly raw ["state","fields","ageMs","event","stack"]
@@ -115,23 +131,7 @@ def decide (policy : DecisionPolicy) (explain : Bool) (raw : Json) : Check Json 
     | "undo" => Runtime.Input.undo
     | _ => Runtime.Input.event e
   let some t := Runtime.turn machine {frame := ⟨s,stack.toList⟩} age input | throw "invalid decision input"
-  let stored := recordOf m types allKeys m.states "state"
-  let request := recordOf m types allKeys m.sinks "port"
-  let mut answers := #[]
-  for a in t.answers do
-    let row ← match a with
-      | .reject code => pure <| Json.mkObj [("decision",toJson "reject"),("reason",toJson code)]
-      | .commit next ws => do
-        pure <| (← stored next).mergeObj (Json.mkObj [("decision",toJson "commit"),
-          ("requests",toJson (← ws.mapM request))])
-    answers := answers.push row
-  let last := answers.back?.getD (Json.mkObj [("decision",toJson "idle")])
-  let final := t.frame.current
-  let elapsed := age - t.entered
-  let result := (last.mergeObj (← stored final)).mergeObj (Json.mkObj [
-    ("ageMs",toJson elapsed),("wakeInMs",toJson ((machine.delay final).map (fun d => d + 1 - elapsed))),
-    ("stack",toJson (← t.frame.stack.mapM stored)),("answers",.arr answers),
-    ("requests",toJson (← (t.answers.flatMap Result.work).mapM request))])
+  let result ← replyJson policy allKeys t.answers t.frame (age - t.entered)
   if explain then return result.setObjVal! "explanations" (← explainTurn policy s e age t.answers)
   return result
 

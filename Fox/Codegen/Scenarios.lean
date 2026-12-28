@@ -40,9 +40,20 @@ def probe (m : Program) (state event : Record) : Probe :=
     else .error "InvalidInput"
   ⟨state,event,result⟩
 
+private def keysOf (m : Program) (schema : Schema) (r : Record) : List Int :=
+  let fields := (schema.lookup r.tag).getD []
+  r.fields.filterMap fun (name,e) =>
+    if (fields.lookup name).any (isKey m) then some (e.val []) else none
+
+/-- Rules only copy keys, so naming the ones that go in names the ones that come out. -/
+private def nameKeys (m : Program) (states events : List Record) (keys : List (Int × String)) :
+    List (Int × String) :=
+  let used := states.flatMap (keysOf m m.states) ++ events.flatMap (keysOf m m.events)
+  keys ++ (used.eraseDups.filter fun x => (keys.lookup x).isNone).map fun x => (x, s!"\"key{x}\"")
+
 def scenario (m : Program) (name : String) (initial : Record)
-    (inputs : List (Nat × Runtime.Input Record)) (keys : List (Int × String) := []) :
-    Check Scenario := do
+    (inputs : List (Nat × Runtime.Input Record)) (keys : List (Int × String) := [])
+    (probes : List Probe := []) : Check Scenario := do
   unless valid m initial do
     throw s!"cannot generate test {name}: initial state violates an invariant of {initial.tag}"
   let mut store : Runtime.Store Record Record := {frame := ⟨initial,[]⟩}
@@ -51,7 +62,9 @@ def scenario (m : Program) (name : String) (initial : Record)
     let next ← turn m store now input
     turns := next :: turns
     store := next.saved
-  return {name, initial, turns := turns.reverse, keys}
+  let events := inputs.filterMap fun (_,input) => match input with | .event e => some e | _ => none
+  let keys := nameKeys m (initial :: probes.map (·.state)) (events ++ probes.map (·.event)) keys
+  return {name, initial, turns := turns.reverse, keys, probes}
 
 private def fromExample (m : Program) (n : Node) : Check Scenario := do
   replay m n
@@ -120,14 +133,14 @@ private def ranges (m : Program) (fs : Array Finding) : Check (List Scenario) :=
   for (tag,fields) in m.events do
     let probes := (edges m "event" tag fields (endpoint m fields false)).map (probe m fresh)
     if probes.isEmpty then continue
-    cases := {← scenario m (tag ++ " range") fresh [(0,.event (lowest (tag,fields)))] with probes} :: cases
+    cases := (← scenario m (tag ++ " range") fresh [(0,.event (lowest (tag,fields)))] [] probes) :: cases
   let some event := m.events.head?.map lowest | return cases.reverse
   for (tag,fields) in m.states do
     let env ← witness fs (VC.inhabited m (tag,fields))
     let probes := (edges m "state" tag fields env).map (probe m · event)
     if probes.isEmpty then continue
     let state := (Record.mk tag (variables "state" fields)).evaluate env
-    cases := {← scenario m (tag ++ " range") state [(0,.event event)] with probes} :: cases
+    cases := (← scenario m (tag ++ " range") state [(0,.event event)] [] probes) :: cases
   return cases.reverse
 
 def scenarios (m : Program) (fs : Array Finding) : Check (List Scenario) := do

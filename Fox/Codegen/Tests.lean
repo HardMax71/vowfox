@@ -34,7 +34,7 @@ def Target.testName (t : Target) (m : Program) := t.start ++ Generate.moduleName
 namespace Tests
 
 private def value (t : Suite) (keys : List (Int × String)) (key : Bool) (x : Int) : String :=
-  if key then t.key ((keys.lookup x).getD s!"\"key{x}\"") else t.number x
+  if key then t.key (keys.lookup x).get! else t.number x
 
 private def construct (t : Suite) (m : Program) (s : Scenario) (k : Kind) (r : Record) : String :=
   let fields := ((k.schema m).lookup r.tag).getD []
