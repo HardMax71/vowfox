@@ -151,7 +151,7 @@ Handle input errors separately from a business refusal. Python raises `ValueErro
 
 The refund suite replays `RepeatedApproval`. A manager approves the return twice. The second approval must leave a single payment in the outbox. The [handoff](../../../../examples/handoff.fox) suite wakes the process at 300000 ms and again at 300001 ms. Only the second wake should queue a human.
 
-The [Lean interpreter](../../../../../Fox/Application/Interpret.lean) supplies the expected answers, states, requests, undo stack and next wake time. Each suite checks duplicate delivery, stale revisions and backwards time. Branch tests can start from an invariant-preserving snapshot selected using the saved proof. Such a test says nothing about whether a customer can reach that snapshot. A branch without a suitable sample gets no test.
+The [Lean interpreter](../../../../../Fox/Application/Interpret.lean) supplies the expected answers, states, requests, undo stack and next wake time. Each suite checks duplicate delivery, stale revisions and backwards time. Every number, choice and Boolean field also gets both ends of its range and the value just outside each end, one field at a time. Branch tests can start from an invariant-preserving snapshot selected using the saved proof. Such a test says nothing about whether a customer can reach that snapshot. A branch without a suitable sample gets no test.
 
 Run `verify` on the core to compare all files of that language with regenerated output. Run the tests separately in the target language. Neither command needs the other two language toolchains.
 
@@ -161,7 +161,7 @@ The field names `orderId` and `order_id` stay distinct. Python and Scala expose 
 
 Python exposes frozen dataclasses and unions of the allowed states, events and requests. Passing a state to `post` as an event or `49.5` as an amount fails strict mypy and Pyright. At run time `post` checks ranges and keys but not Python types, so convert JSON and form input to the declared types first. Python itself counts `True` as 1.
 
-CI treats warnings in generated code as errors. It runs strict mypy and Pyright, Ruff and Python with `-Werror`, Clippy with `-D warnings` and Scala 3 with `-Werror` and unused code checks. To check the generator from a checkout with Lean and Z3, run `lake build vowfox` and then `bash tests/codegen/check.sh rust`, `scala` or `python`. Rust uses Cargo and Clippy. Scala uses a JDK and Maven, or an existing compiler classpath in `SCALA3_CP`. Python uses uv. Omit the target to run all three suites.
+CI treats warnings in generated code as errors. It runs strict mypy and Pyright, Ruff and Python with `-Werror`, Clippy with `-D warnings` and Scala 3 with `-Werror` and unused code checks. To check the generator from a checkout with Lean and Z3, run `lake build vowfox` and then `bash tests/codegen/check.sh rust`, `scala` or `python`. The script also generates 30 random processes from fixed seeds and compares 60 random messages for each of them with the interpreter. Rust uses Cargo and Clippy. Scala uses a JDK and Maven, or an existing compiler classpath in `SCALA3_CP`. Python uses uv. Omit the target to run all three suites.
 
 ### Save a turn
 

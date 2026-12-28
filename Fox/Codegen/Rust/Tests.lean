@@ -17,8 +17,11 @@ fn delivery() {
     assert_eq!(store, saved);
 }"#
 
+private def store (state : Option String) : String :=
+  (state.map fun s => "Store { state: " ++ s ++ ", ..Store::default() }").getD "Store::default()"
+
 def suite : Suite := { language with
-  number := fun x => if x.natAbs < 2^31 then s!"{x}.into()" else language.literal x
+  number := fun x => if 0 ≤ x && x < 2^31 then s!"{x}.into()" else language.literal x
   key := fun label => label ++ ".into()"
   scope := fun k => k.name ++ "::"
   list := fun xs => "vec![" ++ comma xs ++ "]"
@@ -29,9 +32,13 @@ def suite : Suite := { language with
   step := fun _ params answers checks =>
     [s!"let answers = store.post({params}).unwrap();", s!"assert_eq!(answers, {answers});"] ++
     checks.map fun (attr,v) => s!"assert_eq!(store.{attr}, {v});"
+  probe := fun state params result =>
+    let expected := match result with
+      | .ok answers => s!"Ok({answers})"
+      | .error code => s!"Err(\"{code}\")"
+    [s!"assert_eq!({store state}.post({params}), {expected});"]
   test := fun i name initial body =>
-    let first := (initial.map fun s => "Store { state: " ++ s ++ ", ..Store::default() }").getD "Store::default()"
-    lines ["#[test]", s!"fn test_{i}_{Tests.snake name}() " ++ "{", "    let mut store = " ++ first ++ ";", indent 4 body, "}"]
+    lines ["#[test]", s!"fn test_{i}_{Tests.snake name}() " ++ "{", s!"    let mut store = {store initial};", indent 4 body, "}"]
   file := fun _ tests => [delivery, "", String.intercalate "\n\n" tests, ""] }
 
 end Fox.Codegen.Rust

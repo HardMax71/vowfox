@@ -187,7 +187,7 @@ example : runCase .S_A (.E_Desk_Put 2) = some (.reject \"Already\") := by rfl
   -- together, its decision must still satisfy the independently read source.
   let r ← analyze tinySource
   IO.FS.writeFile cert (Proof.generate r.snapshot r.program r.findings (some ("App_Tiny",bad)))
-  negativeProof cert "omega"
+  negativeProof cert "grind"
 
 private def adapterTests : IO Unit := IO.FS.withTempDir fun dir => do
   let check := fun name (extra : String) => do

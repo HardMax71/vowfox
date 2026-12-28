@@ -1,0 +1,32 @@
+module Demo.Nesting
+key Case
+type Euro = Int[0..100000]
+source Desk = Apply(amount: Euro, income: Euro, debt: Euro, rent: Euro, employed: Bool, owner: Bool)
+
+process Loan by Case {
+  state Approved | Review
+  start Desk.Apply(amount, income, debt, rent, employed, owner) {
+    when amount <= 5000 and (employed or owner) and income - (debt + rent) >= 1000 -> Approved
+    else -> Review
+  }
+  otherwise reject Closed
+}
+
+contracts complete otherwise reject Closed
+contract Approve {
+  in fresh on Desk.Apply when event.amount <= 5000 and (event.employed or event.owner) and event.income - (event.debt + event.rent) >= 1000
+  must commit Approved requests exactly []
+}
+contract Refer {
+  in fresh on Desk.Apply when not (event.amount <= 5000 and (event.employed or event.owner) and event.income - (event.debt + event.rent) >= 1000)
+  must commit Review requests exactly []
+}
+example SmallLoan {
+  Desk.Apply(amount = 4000, income = 3000, debt = 500, rent = 900, employed = true, owner = false) -> Approved
+}
+example OwnerOverTheLimit {
+  Desk.Apply(amount = 90000, income = 3000, debt = 500, rent = 900, employed = false, owner = true) -> Review
+}
+example RentCountsAsDebt {
+  Desk.Apply(amount = 4000, income = 2000, debt = 900, rent = 900, employed = true, owner = false) -> Review
+}

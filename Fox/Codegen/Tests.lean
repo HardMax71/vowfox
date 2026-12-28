@@ -15,6 +15,7 @@ structure Suite extends Syntax where
   commit : (state requests : String) → (save : Bool) → String
   wakeAt : String
   step : (index : Nat) → (params answers : String) → (checks : List (String × String)) → List String
+  probe : (state : Option String) → (params : String) → (result : Check String) → List String
   test : (index : Nat) → (name : String) → (initial : Option String) → (body : String) → String
   file : (library : String) → (tests : List String) → List String
 
@@ -46,6 +47,21 @@ private def answer (t : Suite) (m : Program) (s : Scenario) (save : Bool) : Answ
   | .commit state work =>
     t.commit (construct t m s .state state) (t.list (work.map (construct t m s .request))) save
 
+private def answers (t : Suite) (m : Program) (s : Scenario) (turn : Turn) : String :=
+  t.list (turn.answers.zipIdx.map fun (a,j) =>
+    -- Expiry can precede the external decision. Only the latter can push a frame.
+    let save := match turn.input with
+      | .event _ => j+1 == turn.answers.length && !turn.saved.frame.stack.isEmpty
+      | _ => false
+    answer t m s save a)
+
+private def saved (t : Suite) (m : Program) (s : Scenario) (state : Record) : Option String :=
+  if state.tag == "fresh" then none else some (construct t m s .state state)
+
+private def probed (t : Suite) (m : Program) (s : Scenario) (p : Probe) : List String :=
+  let event := t.some (construct t m s .event p.event)
+  t.probe (saved t m s p.state) s!"\"0\", 0, {t.number 0}, {event}" (p.result.map (answers t m s))
+
 private def checks (t : Suite) (m : Program) (s : Scenario) (turn : Turn) (i : Nat) : List String :=
   let ctor := construct t m s
   let optional := fun (x : Option String) => (x.map t.some).getD "None"
@@ -54,22 +70,16 @@ private def checks (t : Suite) (m : Program) (s : Scenario) (turn : Turn) (i : N
     | .undo => some (ctor .event ⟨"Undo",[]⟩)
     | .wake => none)
   let now := t.number turn.now
-  let answers := t.list (turn.answers.zipIdx.map fun (a,j) =>
-    -- Expiry can precede the external decision. Only the latter can push a frame.
-    let save := match turn.input with
-      | .event _ => j+1 == turn.answers.length && !turn.saved.frame.stack.isEmpty
-      | _ => false
-    answer t m s save a)
   let checks := [("state",ctor .state turn.saved.frame.current),
       ("outbox",t.outbox (turn.saved.outbox.map (ctor .request)))] ++
     (if turn.now == 0 then [] else [("clock",now), ("entered",t.number turn.saved.entered)]) ++
     (if reversible m then [("stack",t.list (t.stack (turn.saved.frame.stack.map (ctor .state))))] else []) ++
     (if m.timers.isEmpty then [] else [(t.wakeAt,optional (turn.wake.map fun n => t.number n))])
-  t.step i s!"\"{i}\", {i}, {now}, {input}" answers checks
+  t.step i s!"\"{i}\", {i}, {now}, {input}" (answers t m s turn) checks
 
 private def test (t : Suite) (m : Program) (s : Scenario) (i : Nat) : String :=
-  let initial := if s.initial.tag == "fresh" then none else some (construct t m s .state s.initial)
-  t.test i s.name initial (lines (s.turns.zipIdx.flatMap fun (turn,j) => checks t m s turn j))
+  let turns := s.turns.zipIdx.flatMap fun (turn,j) => checks t m s turn j
+  t.test i s.name (saved t m s s.initial) (lines (turns ++ s.probes.flatMap (probed t m s)))
 
 def snake (name : String) := String.ofList (name.toList.map fun c => if c.isAlphanum then c.toLower else '_')
 
