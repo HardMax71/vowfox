@@ -24,6 +24,8 @@ Use `vowfox diff --json OLD.fox NEW.fox` before accepting a process change. Revi
 
 For a proposed decision, pipe `{"state":"Waiting","ageMs":300001,"event":"AI.Answer"}` into `vowfox decide --json examples/handoff.fox --input -`. Inspect the whole turn. A rejection can follow a timeout that queued work. The CLI sends nothing. Never dispatch work on the strength of a simulated decision alone.
 
+To test a service that someone wrote by hand, run `vowfox cases FILE.fox` and feed the JSON to a test in the service's own language. The command came after v0.1.0, so check that `vowfox --help` lists it.
+
 Use `decide --explain` to locate the rule and contracts for each answer. Use `decide --batch` for independent JSON Lines requests, never to carry state forward. Use `replay --exact --coverage` for process and flow logs. For flows, inspect `branchCoverage.participants` by alias. A rolled-back proposal earns no coverage. Follow `reasons[].logLine` and `event` back to the original input. A missed branch tells you which decision the matching cases did not exercise. Check whether the mapping permits it.
 
 For a local reproduction, add `--repro DIR` with a new directory. Use the command in `manifest.json` there and expect exit 1. Add `--redact` to replace log identifiers. Review the bundle before sharing. The model, event map, numeric data, times and command output can still identify a case.
