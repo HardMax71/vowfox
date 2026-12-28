@@ -96,7 +96,7 @@ jobs:
           version: ${{ needs.changes.outputs.version }}
       - id: suites
         run: echo "names=$(.lake/build/bin/tests --list)" >> "$GITHUB_OUTPUT"
-      - run: tar --zstd -cf linux.tar.zst .lake/build/bin/{vowfox,tests,cli-tests} .lake/build/lib/lean
+      - run: tar --zstd -cf linux.tar.zst .lake/build/bin/{vowfox,tests,cli-tests} .lake/build/lib/lean -C /usr/local/bin z3
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: linux-build

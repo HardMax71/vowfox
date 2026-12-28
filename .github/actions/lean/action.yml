@@ -1,5 +1,5 @@
 name: Set up Lean
-description: Install elan, Z3 and the toolchain from lean-toolchain
+description: Install elan and the toolchain from lean-toolchain
 
 runs:
   using: composite
@@ -12,19 +12,3 @@ runs:
       run: brew install elan-init
     - shell: bash
       run: elan toolchain install "$(cat lean-toolchain)"
-    # The release archives include this Z3, so the tests run the same one.
-    - name: Get Z3
-      shell: bash
-      run: |
-        case "$RUNNER_OS-$RUNNER_ARCH" in
-          Linux-X64) wheel=manylinux_2_27_x86_64 sum=fd14a8733748c4e5a6f8aa458ab592753436c97ee0900a17bcfd6f618bc7d060 ;;
-          Linux-ARM64) wheel=manylinux_2_38_aarch64 sum=c5b8e9128dc835a341ab603541e8439af2c8643ee90900f77dc37e8edd6442f4 ;;
-          macOS-ARM64) wheel=macosx_13_0_arm64 sum=e891d3a0e31f5899d3beed8345b4565787cb59d9e2bb205ec86a776674096e89 ;;
-        esac
-        cd "$RUNNER_TEMP"
-        curl -sSfL --retry 5 \
-          -o z3.whl "https://github.com/Z3Prover/z3/releases/download/z3-5.5.0/z3_solver-5.5.0.0-py3-none-$wheel.whl" \
-          -o z3-license https://raw.githubusercontent.com/Z3Prover/z3/a73b5d76aeb833b3e5a7cc4be0d5d4a300994b6c/LICENSE.txt
-        printf '%s  %s\n' "$sum" z3.whl \
-          e617cad2ab9347e3129c2b171e87909332174e17961c5c3412d0799469111337 z3-license | shasum -a 256 -c
-        sudo unzip -qj z3.whl '*/bin/z3' -d /usr/local/bin

@@ -1,5 +1,5 @@
 name: Get the Linux build
-description: Set up Lean and unpack the binaries and modules from this run's build job
+description: Set up Lean and unpack the binaries, modules and Z3 from this run's build job
 
 runs:
   using: composite
@@ -10,4 +10,6 @@ runs:
         name: linux-build
         digest-mismatch: error
     - shell: bash
-      run: tar --zstd -xf linux.tar.zst
+      run: |
+        tar --zstd -xf linux.tar.zst
+        sudo mv z3 /usr/local/bin
