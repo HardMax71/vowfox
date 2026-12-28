@@ -11,8 +11,6 @@ Your returns service already exists, and nobody wants to replace it with generat
 ./vowfox cases examples/refund.fox > refund.cases.json
 ```
 
-The command came after v0.1.0. Until the next release, [build from source](index.md#build-from-source) to get it.
-
 ## Write the test
 
 [refund.ts](../../../../examples/typescript/refund.ts) is a small service written by hand. It has its own names, such as `paid` where the rules say `Requested`. The [test](../../../../examples/typescript/refund.test.ts) translates the names, calls the service and compares the results.

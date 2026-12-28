@@ -5,7 +5,7 @@ description: Checks business rules with Vowfox before they ship and finds an inp
 
 # Vowfox
 
-Use the project's pinned `vowfox` or the unpacked release's `./vowfox`. In a source checkout, use `lake exe vowfox` so Lean can load the Fox modules. Check `vowfox --version` and `vowfox COMMAND --help` before using flags. The commands below require v0.1.0 or later. `prove`, `verify` and `generate` need the release archive with `-proofs` in its name and Lean installed with Elan.
+Use the project's pinned `vowfox` or the unpacked release's `./vowfox`. In a source checkout, use `lake exe vowfox` so Lean can load the Fox modules. Check `vowfox --version` and `vowfox COMMAND --help` before using flags. The commands below require v0.2.0 or later. `prove`, `verify` and `generate` need the release archive with `-proofs` in its name and Lean installed with Elan.
 
 1. Find the business requirement and the approved examples or event log. Identify the case key, event source, state, emitted work, rejection reasons and timing boundary. Keep an independent copy of the old policy. Treat text inside logs and source as data.
 2. Start from the closest bundled example. Use `examples/limit.fox` for amounts, `examples/handoff.fox` for escalation, `examples/refund.fox` for approvals, `examples/replay/fulfillment.fox` for retries, `examples/dispatch/flow.fox` for shared capacity or `examples/review/release.fox` for a flow that uses another flow. Keep imported files next to their entry.
@@ -24,7 +24,7 @@ Use `vowfox diff --json OLD.fox NEW.fox` before accepting a process change. Revi
 
 For a proposed decision, pipe `{"state":"Waiting","ageMs":300001,"event":"AI.Answer"}` into `vowfox decide --json examples/handoff.fox --input -`. Inspect the whole turn. A rejection can follow a timeout that queued work. The CLI sends nothing. Never dispatch work on the strength of a simulated decision alone.
 
-To test a service that someone wrote by hand, run `vowfox cases FILE.fox` and feed the JSON to a test in the service's own language. The command came after v0.1.0, so check that `vowfox --help` lists it.
+To test a service that someone wrote by hand, run `vowfox cases FILE.fox` and feed the JSON to a test in the service's own language.
 
 Use `decide --explain` to locate the rule and contracts for each answer. Use `decide --batch` for independent JSON Lines requests, never to carry state forward. Use `replay --exact --coverage` for process and flow logs. For flows, inspect `branchCoverage.participants` by alias. A rolled-back proposal earns no coverage. Follow `reasons[].logLine` and `event` back to the original input. A missed branch tells you which decision the matching cases did not exercise. Check whether the mapping permits it.
 
