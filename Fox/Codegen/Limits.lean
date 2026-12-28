@@ -1,4 +1,5 @@
 import Fox.Decision.Compile
+import Std.Data.HashSet
 
 /- Inputs around every comparison of a route: just below the limit, on it and
    just above it, where this comparison alone decides the answer. -/
@@ -21,12 +22,15 @@ private def flip (atom x : Expr) : Expr :=
 private def update (change : Expr → Expr) (r : Record) : Record :=
   {r with fields := r.fields.map fun (name,x) => (name,change x)}
 
-private def answers (r : Route) (change : Expr → Expr) (env : Assignment) : List Answer :=
-  (r.rules.filter fun b => (change b.enabled).holds env).map fun b =>
-    match b.result with
+private abbrev Rules := List (Expr × Answer)
+
+private def rewrite (r : Route) (change : Expr → Expr) : Rules :=
+  r.rules.map fun b => (change b.enabled, match b.result with
     | .reject code => .reject code
-    | .commit state requests =>
-      evaluateAnswer env (.commit (update change state) (requests.map (update change)))
+    | .commit state requests => .commit (update change state) (requests.map (update change)))
+
+private def answers (rules : Rules) (env : Assignment) : List Answer :=
+  (rules.filter (·.1.holds env)).map fun (_,a) => evaluateAnswer env a
 
 private def atoms (r : Route) : List Expr :=
   let values := r.rules.flatMap fun b =>
@@ -60,18 +64,32 @@ private def around (atom : Expr) (env : Assignment) : List Assignment :=
 def inputs (r : Route) (keys : List String) (valid : Assignment → Bool)
     (starts : List Assignment) : List Assignment := Id.run do
   let atoms := atoms r
-  let moved := (starts.flatMap fun env => atoms.flatMap (around · env)).filter valid
+  let rules := rewrite r id
+  let names := (starts.flatMap (·.map (·.1))).eraseDups
+  let mut seen : Std.HashSet Assignment := {}
+  let mut tries := #[]
+  for env in starts ++ (starts.flatMap fun env => atoms.flatMap (around · env)).filter valid do
+    -- One value per field, so that equal inputs compare as equal.
+    let env := names.filterMap fun name => (env.lookup name).map (name,·)
+    if seen.contains env then continue
+    seen := seen.insert env
+    tries := tries.push env
   let mut found := []
   for atom in atoms do
-    let decides := fun env => valid env && answers r id env != answers r (flip atom) env
-    let near := (starts.flatMap (around atom)).filter decides
+    let flipped := rewrite r (flip atom)
+    let decides := fun env => valid env && answers rules env != answers flipped env
+    let onLimit := found.any fun env => gap atom env == 0 && decides env
     let sides := if atom.names.any keys.contains then [[0],[1,-1]] else [[-1],[0],[1]]
-    for side in sides do
-      let hit := fun env => side.contains (gap atom env).sign
-      if side == [0] && found.any fun env => hit env && decides env then continue
-      let some env := (near.find? hit).orElse fun _ =>
-        (moved.flatMap (around atom)).find? fun env => hit env && decides env | continue
-      found := env :: found
+    let mut missing := if onLimit then sides.erase [0] else sides
+    let mut hits := []
+    for env in tries do
+      if missing.isEmpty then break
+      for next in around atom env do
+        let some side := missing.find? (·.contains (gap atom next).sign) | continue
+        if decides next then
+          missing := missing.erase side
+          hits := (side,next) :: hits
+    found := (sides.filterMap fun side => hits.lookup side).reverse ++ found
   return found.reverse
 
 end Fox.Codegen.Limits
