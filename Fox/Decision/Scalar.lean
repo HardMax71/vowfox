@@ -12,6 +12,9 @@ def binary (x : Node) (op : String) (y : Node) := Node.mk "expr" x.line #[x,toke
 def choose (g a b : Node) :=
   let t := token g.line
   Node.mk "atom" g.line #[t "(",t "if",g,t "then",a,t "else",b,t ")"]
+def rounded (mode : String) (x : Node) (d : Nat) :=
+  let t := token x.line
+  Node.mk "atom" x.line #[t mode,t "(",binary x "/" (t (toString d)),t ")"]
 def integer (l lo hi : Nat) :=
   let t := token l
   Node.mk "domain" l #[t "Int",t "[",t (toString lo),t "..",t (toString hi),t "]"]
@@ -115,6 +118,11 @@ private def read : Nat → Context → Fields → Node → Check Value
         let (y,b) ← eval (n.arg 6)
         ensure n (pt == "Bool" && (fits c a b || fits c b a)) "incompatible conditional"
         return (conditional a p x y,if a.toList.head? == some '#' then b else a)
+      if roundings.contains (n.word 0) then
+        let (numerator,d) ← division n
+        let (x,t) ← eval numerator
+        ensure n (arithmetic c t) "expected numeric expression"
+        return (rounded (n.word 0) x d,t)
       if n.parts.size > 1 && n.word 1 == "(" then
         let f ← lookup n c.policies (n.word 0)
         let args := n.all "expr"
@@ -143,6 +151,7 @@ private def read : Nat → Context → Fields → Node → Check Value
     let mut ty := t
     for i in [1:n.parts.size:2] do
       let op := n.word i
+      ensure n (op != "/") divisionRule
       if op == "*" then
         ensure n (arithmetic c ty) "expected numeric expression"
         x := binary x op (n.arg (i+1))

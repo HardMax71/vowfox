@@ -30,7 +30,8 @@ def expr : Expr → String
     | _ => x
   | .choose p x y => s!"(if {expr p} then {expr x} else {expr y})"
   | .op "not" x _ => s!"not {expr x}"
-  | .op symbol x y => s!"({expr x} {symbol} {expr y})"
+  | .op symbol x y =>
+    if roundings.contains symbol then s!"{symbol}({expr x} / {expr y})" else s!"({expr x} {symbol} {expr y})"
 
 private def fields (vs : Values) : String :=
   if vs.isEmpty then "" else

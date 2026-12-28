@@ -48,6 +48,13 @@ private def expiry (m : Program) : List String := Id.run do
     rows := rows ++ [s!"        case {call h.state}:", s!"            return {language.literal d}, {answer m false h.body.fallback}"]
   return [lines (rows ++ ["        case _:", "            return None"])]
 
+private def rounding (mode : String) : String :=
+  let value := match mode with
+    | "round_down" => "x // d"
+    | "round_up" => "(x + d - 1) // d"
+    | _ => "(x + d // 2) // d"
+  lines [s!"def {mode}(x: int, d: int) -> int:", s!"    return -{mode}(-x, d) if x < 0 else {value}"]
+
 private def store := r#"@dataclass(frozen=True, slots=True)
 class Store:
     state: t.State = field(default_factory=t.Fresh)
@@ -136,7 +143,8 @@ def rules (m : Program) : String :=
   let imports := (if keyed then "import re\n" else "") ++
     "from dataclasses import dataclass, field, replace\n\nimport types_" ++ Generate.moduleName m ++ " as t" ++
     (if keyed then "\n\nKEY = re.compile(r\"[A-Za-z0-9_@.-]+\")" else "")
-  String.intercalate "\n\n\n" <| [imports] ++ states ++ events ++ [decision m] ++ timers ++
+  let helpers := (usedRoundings m).map rounding
+  String.intercalate "\n\n\n" <| [imports] ++ helpers ++ states ++ events ++ [decision m] ++ timers ++
     [store ++ (if timers.isEmpty then "        return None" else wake), apply,
       gate ++ (if states.isEmpty then "" else gateState) ++ (if events.isEmpty then "" else gateEvent) ++ accept ++
         (if timers.isEmpty then "" else expire) ++ (if reversible m then dispatchUndo else dispatch) ++

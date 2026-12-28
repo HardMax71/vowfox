@@ -45,6 +45,13 @@ private def expiry (m : Program) : String := Id.run do
     rows := rows ++ [s!"  case {h.state} => Some(({language.literal d}, {answer m false h.body.fallback}))"]
   return lines (rows ++ ["  case _ => None", "}"])
 
+private def rounding (mode : String) : String :=
+  let value := match mode with
+    | "round_down" => "x / d"
+    | "round_up" => "(x + d - 1) / d"
+    | _ => "(x + d / 2) / d"
+  s!"private def {mode}(x: BigInt, d: BigInt): BigInt = if (x < 0) -{mode}(-x, d) else {value}"
+
 private def store := r#"final case class Store(
     state: State = Fresh,
     entered: BigInt = 0,
@@ -103,7 +110,7 @@ private def finish := r#"    case e => applyAnswer(decide(next.state, e))
 def rules (m : Program) : String :=
   let name := Generate.moduleName m
   let imports := lines [s!"export types_{name}.*", "import State.*", "import Event.*"]
-  object name [imports, valid m .state, valid m .event, decision m, expiry m,
+  object name <| [imports] ++ (usedRoundings m).map rounding ++ [valid m .state, valid m .event, decision m, expiry m,
     store ++ "\n" ++ (if reversible m then undo else "") ++ finish]
 
 end Fox.Codegen.Scala

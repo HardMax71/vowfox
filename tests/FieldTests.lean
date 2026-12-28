@@ -370,6 +370,15 @@ private def collectionTests : IO Unit := do
     "migration missed expanded storage"
   IO.FS.withTempDir fun dir => discard <| Application.write dir queue
 
+/-- Z3 gets the three roundings as text, so they are compared with the Lean ones here. -/
+private def roundingTests : IO Unit := do
+  let numbers := (List.range 61).map fun n => Expr.num (Int.ofNat n - 30)
+  let divisors := (List.range 9).map fun n => Expr.num (Int.ofNat n + 1)
+  let same := fun mode => numbers.flatMap fun x => divisors.map fun d =>
+    Expr.op "==" (.op mode x d) (.num ((Expr.op mode x d).val []))
+  let findings ← solve (roundings.toArray.map fun mode => Query.mk mode ((same mode).foldl Expr.conj .yes) true)
+  expectField (findings.size == 3 && findings.all Finding.matches) "Z3 and Lean round differently"
+
 def fieldTests : IO Unit := do
   scalarTests
   collectionTests
@@ -378,5 +387,6 @@ def fieldTests : IO Unit := do
   approvalTests
   migrationTests
   searchTests
+  roundingTests
   timerTests
   IO.println "Recorded cases, bounded sets, migrations, solver groups and generated timers OK"

@@ -27,7 +27,7 @@ The [advanced examples](../advanced-examples/index.md) cover Shopify cancellatio
 
 [Install Vowfox](verification/checks/index.md) to keep your rules and logs on your machine. [Check a process](verification/checks/commands.md), [compare it with a log](verification/checks/replay.md) or [investigate a flow that hit a search limit](verification/flow-checks/limits.md).
 
-Judgment calls, fees and holidays need [something outside the Fox file](scope.md). To use the decision in an application, [generate a Lean library](verification/generated-code/generate.md) and [connect it to your service](verification/generated-code/service.md). See [how Lean compares the code with the rules](semantics/code.md).
+Judgment calls, currency conversions and holidays need [something outside the Fox file](scope.md). To use the decision in an application, [generate a Lean library](verification/generated-code/generate.md) and [connect it to your service](verification/generated-code/service.md). See [how Lean compares the code with the rules](semantics/code.md).
 
 ## Follow the proof
 

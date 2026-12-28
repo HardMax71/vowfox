@@ -2,15 +2,13 @@ module Billing.Fees
 key Payment
 type Money = decimal[0.00..999.99]
 
-source Checkout = Charge(amount: Money, fee: Money)
+source Checkout = Charge(amount: Money)
 sink Ledger = Post(amount: Money, fee: Money)
 
 process Fees by Payment {
   state Posted
-  start Checkout.Charge(amount, fee) {
-    when fee * 100 <= amount * 3 and amount * 3 < fee * 100 + 1.00
-      -> Posted emit Ledger.Post(amount, fee)
-    else -> reject WrongFee
+  start Checkout.Charge(amount) {
+    -> Posted emit Ledger.Post(amount, fee = round_down(amount * 3 / 100))
   }
   otherwise reject AlreadyPosted
 }
@@ -19,24 +17,18 @@ contracts complete otherwise reject AlreadyPosted
 
 contract ThreePercent {
   in fresh on Checkout.Charge
-  when event.fee * 100 <= event.amount * 3 and event.amount * 3 < event.fee * 100 + 1.00
-  must commit Posted requests exactly [Ledger.Post(amount = event.amount, fee = event.fee)]
-}
-
-contract AnyOtherFee {
-  in fresh on Checkout.Charge
-  when event.fee * 100 > event.amount * 3 or event.amount * 3 >= event.fee * 100 + 1.00
-  must reject WrongFee
+  must commit Posted requests exactly
+    [Ledger.Post(amount = event.amount, fee = round_down(event.amount * 3 / 100))]
 }
 
 example RoundedDown {
-  Checkout.Charge(amount = 10.50, fee = 0.31) -> Posted emit Ledger.Post(amount = 10.50, fee = 0.31)
+  Checkout.Charge(amount = 10.50) -> Posted emit Ledger.Post(amount = 10.50, fee = 0.31)
 }
 
-example RoundedUp {
-  Checkout.Charge(amount = 10.50, fee = 0.32) -> reject WrongFee
+example WholeCent {
+  Checkout.Charge(amount = 11.00) -> Posted emit Ledger.Post(amount = 11.00, fee = 0.33)
 }
 
 example TooSmallForAFee {
-  Checkout.Charge(amount = 0.33, fee = 0.00) -> Posted emit Ledger.Post(amount = 0.33, fee = 0.00)
+  Checkout.Charge(amount = 0.33) -> Posted emit Ledger.Post(amount = 0.33, fee = 0.00)
 }

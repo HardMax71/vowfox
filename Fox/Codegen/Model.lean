@@ -176,9 +176,15 @@ theorem lower_correct (d : Core.Decision) (ρ : Assignment) (a : Answer)
   have spec := fun b => (Core.compilation_preserves_semantics d ρ b).symm.trans (unique.only b)
   exact ((spec _).mp (lower_answers d ρ ⟨a, (spec a).mpr rfl⟩)).symm
 
-private def refs : Answer → List String
-  | .reject _ => []
-  | .commit s ws => (s :: ws).flatMap fun r => r.fields.flatMap (·.2.names)
+private def refs (a : Answer) : List String := (Answer.values a).flatMap (·.names)
+
+/-- The roundings that the printed tests, answers and invariants call. -/
+def usedRoundings (m : Program) : List String :=
+  let rules := m.routes.map fun r => lower r.handler
+  let values : List Expr := rules.flatMap fun c =>
+    c.tests.map (·.1) ++ (c.fallback :: c.tests.map (·.2)).flatMap Answer.values
+  let used := (values ++ m.states.map (m.inv ·.1)).flatMap (·.rounded)
+  roundings.filter fun mode => used.any fun | .op o _ _ => o == mode | _ => false
 
 structure Handler where
   state : String
@@ -244,7 +250,9 @@ def expr (l : Syntax) : Expr → Text
     | some relation => binary l relation x y (expr l x) (expr l y)
     | none => {text := l.not ++ (expr l (.op op x y)).grouped}
   | .op "not" x _ => {text := l.not ++ "(" ++ (expr l x).grouped ++ ")"}
-  | .op op x y => binary l op x y (expr l x) (expr l y)
+  | .op op x y =>
+    if roundings.contains op then {text := s!"{op}({(expr l x).text}, {(expr l y).text})"}
+    else binary l op x y (expr l x) (expr l y)
   | .choose p x y => ⟨l.choose (expr l p).text (expr l x) (expr l y),true⟩
 
 def record (m : Program) (l : Syntax) (k : Kind) (r : Record) : String :=

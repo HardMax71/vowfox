@@ -80,10 +80,11 @@ comparison
     | 'event' 'is' port
     ;
 sum : product (('+' | '-') product)* ;
-product : atom ('*' NAT)* ;
+product : atom (('*' | '/') NAT)* ;
 atom
     : '(' expr ')'
     | ('event' | 'state' | 'next') '.' ID
+    | ('round_down' | 'round_up' | 'round_half_up') '(' expr ')'
     | ID ('(' expr (',' expr)* ')')?
     | NAME | NAT | DECIMAL | TIME | KEY | 'true' | 'false'
     | '[' (NAME (',' NAME)*)? ']'

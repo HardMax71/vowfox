@@ -67,6 +67,16 @@ def Rule.denote (ρ : Assignment) (r : Rule) : Arm Answer :=
 namespace Core
 /- The input to normalization has resolved field names and checked nominal
    types. Quantities, guards and actions inhabit separate syntactic sorts. -/
+inductive Rounding where
+  | down | up | halfUp
+  deriving Inhabited, Repr, DecidableEq
+
+def Rounding.denote (x d : Int) : Rounding → Int
+  | .down => round_down x d | .up => round_up x d | .halfUp => round_half_up x d
+
+def Rounding.symbol : Rounding → String
+  | .down => "round_down" | .up => "round_up" | .halfUp => "round_half_up"
+
 inductive Term where
   | literal (i : Int)
   | field (name : String)
@@ -74,6 +84,7 @@ inductive Term where
   | sub (a b : Term)
   | select (test : Expr) (x y : Term)
   | scale (a : Term) (factor : Nat)
+  | round (mode : Rounding) (a : Term) (divisor : Nat)
   deriving Inhabited, Repr, DecidableEq
 
 inductive Comparison where
@@ -95,6 +106,7 @@ def Term.denote (ρ : Assignment) : Term → Int
   | .sub a b => a.denote ρ - b.denote ρ
   | .select p x y => if p.val ρ == 1 then x.denote ρ else y.denote ρ
   | .scale a n => a.denote ρ * n
+  | .round mode a d => mode.denote (a.denote ρ) d
 
 def Term.compile : Term → Expr
   | .literal i => .num i
@@ -103,10 +115,13 @@ def Term.compile : Term → Expr
   | .sub a b => .op "-" a.compile b.compile
   | .select p x y => .choose p x.compile y.compile
   | .scale a n => .op "*" a.compile (.num n)
+  | .round mode a d => .op mode.symbol a.compile (.num d)
 
 theorem Term.correct (t : Term) (ρ : Assignment) :
     t.compile.val ρ = t.denote ρ := by
-  induction t <;> simp_all [compile, Expr.val, denote]
+  induction t with
+  | round mode => cases mode <;> simp_all [compile, Expr.val, denote, Rounding.symbol, Rounding.denote]
+  | _ => simp_all [compile, Expr.val, denote]
 
 def Comparison.denote (x y : Int) : Comparison → Prop
   | .eq => x = y | .ne => x ≠ y | .lt => x < y
@@ -224,6 +239,9 @@ def Term.read : Expr → Check Term
   | .op "+" x y => return .add (← read x) (← read y)
   | .op "-" x y => return .sub (← read x) (← read y)
   | .op "*" x (.num (.ofNat n)) => return .scale (← read x) n
+  | .op "round_down" x (.num (.ofNat (n+1))) => return .round .down (← read x) (n+1)
+  | .op "round_up" x (.num (.ofNat (n+1))) => return .round .up (← read x) (n+1)
+  | .op "round_half_up" x (.num (.ofNat (n+1))) => return .round .halfUp (← read x) (n+1)
   | _ => throw "expected a linear expression"
 
 def Guard.read : Expr → Check Guard
