@@ -18,7 +18,7 @@ Each [release](https://github.com/HardMax71/vowfox/releases/latest) has two arch
 
 | Archive | Size | What it runs |
 | --- | --- | --- |
-| `vowfox-linux-x86_64.tar.gz` | 20 MB | `check`, `replay`, `diff`, `decide` and `migrate`, with nothing else to install |
+| `vowfox-linux-x86_64.tar.gz` | 20 MB | `check`, `replay`, `diff`, `decide` and `migrate` (and `cases` after v0.1.0), with nothing else to install |
 | `vowfox-linux-x86_64-proofs.tar.gz` | 54 MB | The same, and `prove`, `verify` and `generate` after you install Lean |
 
 On Linux ARM64 or Apple silicon, replace `linux-x86_64` with `linux-arm64` or `macos-arm64`. Every archive includes Z3 and the examples. Keep the extracted directory together and run its top-level `./vowfox`.

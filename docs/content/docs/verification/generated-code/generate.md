@@ -5,7 +5,7 @@ sidebar:
   order: 1
 ---
 
-The shop sets a $50 review limit. An inspector passes a $49.99 claim and a $50 claim. Your application needs to request payment for the first and wait for a manager on the second. Generate a library from the [refund rules](../../../../examples/refund.fox) to try both calls. You can also [call a frozen core from Python, Scala or Rust](#freeze-a-python-scala-or-rust-core).
+The shop sets a $50 review limit. An inspector passes a $49.99 claim and a $50 claim. Your application needs to request payment for the first and wait for a manager on the second. Generate a library from the [refund rules](../../../../examples/refund.fox) to try both calls. You can also [call a frozen core from Python, Scala or Rust](#freeze-a-python-scala-or-rust-core). If the application already has this code, [test it against the rules](../checks/cases.md) instead.
 
 ## Generate and recover a decision
 
@@ -151,7 +151,7 @@ Handle input errors separately from a business refusal. Python raises `ValueErro
 
 The refund suite replays `RepeatedApproval`. A manager approves the return twice. The second approval must leave a single payment in the outbox. The [handoff](../../../../examples/handoff.fox) suite wakes the process at 300000 ms and again at 300001 ms. Only the second wake should queue a human.
 
-The [Lean interpreter](../../../../../Fox/Application/Interpret.lean) supplies the expected answers, states, requests, undo stack and next wake time. Each suite checks duplicate delivery, stale revisions and backwards time. Every number, choice and Boolean field also gets both ends of its range and the value just outside each end, one field at a time. Branch tests can start from an invariant-preserving snapshot selected using the saved proof. Such a test says nothing about whether a customer can reach that snapshot. A branch without a suitable sample gets no test.
+The [Lean interpreter](../../../../../Fox/Application/Interpret.lean) supplies the expected answers, states, requests, undo stack and next wake time. Each suite checks duplicate delivery, stale revisions and backwards time. Every number, choice and Boolean field also gets both ends of its range and the value just outside each end, one field at a time. A comparison in a rule gets values on both sides of its limit, and in a state with a deadline every message arrives once on time and once a millisecond late. Branch tests can start from an invariant-preserving snapshot selected using the saved proof. Such a test says nothing about whether a customer can reach that snapshot. A branch without a suitable sample gets no test.
 
 Run `verify` on the core to compare all files of that language with regenerated output. Run the tests separately in the target language. Neither command needs the other two language toolchains.
 

@@ -1,5 +1,6 @@
 import Fox.Application.Interpret
 import Fox.Check.Solver
+import Fox.Codegen.Limits
 import Fox.Codegen.Model
 
 /- Replay inputs with the same interpreter as vowfox decide. The test printers
@@ -40,9 +41,20 @@ def probe (m : Program) (state event : Record) : Probe :=
     else .error "InvalidInput"
   ⟨state,event,result⟩
 
+private def keysOf (m : Program) (schema : Schema) (r : Record) : List Int :=
+  let fields := (schema.lookup r.tag).getD []
+  r.fields.filterMap fun (name,e) =>
+    if (fields.lookup name).any (isKey m) then some (e.val []) else none
+
+/-- Rules only copy keys, so naming the ones that go in names the ones that come out. -/
+private def nameKeys (m : Program) (states events : List Record) (keys : List (Int × String)) :
+    List (Int × String) :=
+  let used := states.flatMap (keysOf m m.states) ++ events.flatMap (keysOf m m.events)
+  keys ++ (used.eraseDups.filter fun x => (keys.lookup x).isNone).map fun x => (x, s!"\"key{x}\"")
+
 def scenario (m : Program) (name : String) (initial : Record)
-    (inputs : List (Nat × Runtime.Input Record)) (keys : List (Int × String) := []) :
-    Check Scenario := do
+    (inputs : List (Nat × Runtime.Input Record)) (keys : List (Int × String) := [])
+    (probes : List Probe := []) : Check Scenario := do
   unless valid m initial do
     throw s!"cannot generate test {name}: initial state violates an invariant of {initial.tag}"
   let mut store : Runtime.Store Record Record := {frame := ⟨initial,[]⟩}
@@ -51,7 +63,9 @@ def scenario (m : Program) (name : String) (initial : Record)
     let next ← turn m store now input
     turns := next :: turns
     store := next.saved
-  return {name, initial, turns := turns.reverse, keys}
+  let events := inputs.filterMap fun (_,input) => match input with | .event e => some e | _ => none
+  let keys := nameKeys m (initial :: probes.map (·.state)) (events ++ probes.map (·.event)) keys
+  return {name, initial, turns := turns.reverse, keys, probes}
 
 private def fromExample (m : Program) (n : Node) : Check Scenario := do
   replay m n
@@ -86,11 +100,11 @@ private def witness (fs : Array Finding) (q : Query) : Check Assignment := do
   unless f.sat && q.formula.holds f.values do throw s!"invalid test witness for {q.label}"
   return f.values
 
-private def endpoint (m : Program) (fields : Fields) (upper : Bool) : Assignment :=
+private def endpoint (m : Program) (side : String) (fields : Fields) (upper : Bool) : Assignment :=
   fields.filterMap fun (f,ty) =>
     if isKey m ty then none else
       let (lo,hi) := bounds m ty
-      some ("event_" ++ f, Int.ofNat (if upper then hi else lo))
+      some (side ++ "_" ++ f, Int.ofNat (if upper then hi else lo))
 
 -- Feasibility is checked on the whole input domain, including states the
 -- host would reject. Try the checked inhabitant with the same event, then
@@ -104,7 +118,7 @@ private def branchInput (m : Program) (fs : Array Finding) (r : Route) (b : Rule
   let valid ← witness fs (VC.inhabited m (r.state, fields))
   let event := (m.events.lookup r.event).get!
   let base := valid ++ env.filter (fun (v,_) => v.startsWith "event_")
-  return [base, endpoint m event false ++ base, endpoint m event true ++ base].find? (q.formula.holds ·)
+  return [base, endpoint m "event" event false ++ base, endpoint m "event" event true ++ base].find? (q.formula.holds ·)
 
 private def edges (m : Program) (side tag : String) (fields : Fields) (base : Assignment) : List Record :=
   (fields.filter fun (_,ty) => !isKey m ty).flatMap fun (f,ty) =>
@@ -114,21 +128,49 @@ private def edges (m : Program) (side tag : String) (fields : Fields) (base : As
 
 private def ranges (m : Program) (fs : Array Finding) : Check (List Scenario) := do
   let lowest := fun (tag,fields) =>
-    (Record.mk tag (variables "event" fields)).evaluate (endpoint m fields false)
+    (Record.mk tag (variables "event" fields)).evaluate (endpoint m "event" fields false)
   let fresh := Record.mk "fresh" []
   let mut cases := []
   for (tag,fields) in m.events do
-    let probes := (edges m "event" tag fields (endpoint m fields false)).map (probe m fresh)
+    let probes := (edges m "event" tag fields (endpoint m "event" fields false)).map (probe m fresh)
     if probes.isEmpty then continue
-    cases := {← scenario m (tag ++ " range") fresh [(0,.event (lowest (tag,fields)))] with probes} :: cases
+    cases := (← scenario m (tag ++ " range") fresh [(0,.event (lowest (tag,fields)))] [] probes) :: cases
   let some event := m.events.head?.map lowest | return cases.reverse
   for (tag,fields) in m.states do
     let env ← witness fs (VC.inhabited m (tag,fields))
     let probes := (edges m "state" tag fields env).map (probe m · event)
     if probes.isEmpty then continue
     let state := (Record.mk tag (variables "state" fields)).evaluate env
-    cases := {← scenario m (tag ++ " range") state [(0,.event event)] with probes} :: cases
+    cases := (← scenario m (tag ++ " range") state [(0,.event event)] [] probes) :: cases
   return cases.reverse
+
+private def request (m : Program) (r : Route) (env : Assignment) : Record × Record :=
+  ((Record.mk r.state (variables "state" (m.states.lookup r.state).get!)).evaluate env,
+    (Record.mk r.event (variables "event" (m.events.lookup r.event).get!)).evaluate env)
+
+private def limits (m : Program) (fs : Array Finding) (r : Route) : Check (Option Scenario) := do
+  let state := (m.states.lookup r.state).get!
+  let event := (m.events.lookup r.event).get!
+  let fields := scope "state" state ++ scope "event" event
+  let keys := (fields.filter fun (_,_,ty) => isKey m ty).flatMap fun (_,x,_) => x.names
+  let valid := fun env => r.domain.holds env && (m.inv r.state).holds env
+  let starts ← r.rules.filterMapM (branchInput m fs r)
+  let covered := starts.map (request m r)
+  -- A wrong factor in a rule shows only with large numbers, so the search starts there.
+  let largest := endpoint m "state" state true ++ endpoint m "event" event true
+  let found := ((Limits.inputs r keys valid (starts.map (largest ++ ·) ++ starts)).map (request m r)).eraseDups
+  let (state,event) :: rest := found.filter fun x => !covered.contains x | return none
+  let name := s!"{r.state} on {r.event} limits"
+  return some (← scenario m name state [(0,.event event)] [] (rest.map fun (s,e) => probe m s e))
+
+-- The timer goes first only once its time has passed, so the same event can get two answers.
+private def deadlines (m : Program) (fs : Array Finding) (r : Route) : Check (List Scenario) := do
+  let some ms := m.timers.lookup r.state | return []
+  let commits := r.rules.filter fun b => b.result matches .commit ..
+  let some env := (← (commits ++ r.rules).filterMapM (branchInput m fs r)).head? | return []
+  let (state,event) := request m r env
+  [(ms,"at"),(ms+1,"after")].mapM fun (now,side) =>
+    scenario m s!"{r.state} on {r.event} {side} deadline" state [(now,.event event)]
 
 def scenarios (m : Program) (fs : Array Finding) : Check (List Scenario) := do
   let examples ← (m.annotations.filter (·.kind == "example")).mapM (fromExample m)
@@ -142,10 +184,12 @@ def scenarios (m : Program) (fs : Array Finding) : Check (List Scenario) := do
     if !r.explicit || r.event == "after" then continue
     for (b,i) in r.rules.zipIdx do
       let some env ← branchInput m fs r b | continue
-      let state := (Record.mk r.state (variables "state" (m.states.lookup r.state).get!)).evaluate env
-      let event := (Record.mk r.event (variables "event" (m.events.lookup r.event).get!)).evaluate env
+      let (state,event) := request m r env
       let name := s!"{r.state} on {r.event} branch {i+1}"
       cases := (← scenario m name state [(0,.event event)]) :: cases
-  return examples ++ cases.reverse ++ (← ranges m fs)
+  let routes := m.routes.filter fun r => r.explicit && r.event != "after"
+  let limits ← routes.filterMapM (limits m fs)
+  let deadlines ← routes.mapM (deadlines m fs)
+  return examples ++ cases.reverse ++ (← ranges m fs) ++ limits ++ deadlines.flatten
 
 end Fox.Codegen

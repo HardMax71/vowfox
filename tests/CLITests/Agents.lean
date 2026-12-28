@@ -317,6 +317,32 @@ private def batches : IO Unit := do
     require ((field? problem "inputLine").isNone) "a policy error names an input line"
     same (← get problem "diagnostics.0.code") "coverage"
 
+/-- Every step that `cases` prints gets the same answer from `decide`. -/
+private def exported (file : String) : IO Unit := do
+  let mut steps := #[]
+  for case in ← items (← parse (← vowfox #["cases", file])) "cases" do
+    steps := steps ++ (← items case "steps")
+  let requests ← steps.toList.mapM (get · "request")
+  let replies ← rows #["decide", "--batch", file, "--input", "-"] 1 (requestText requests)
+  require (replies.size == steps.size) s!"{steps.size} steps got {replies.size} answers"
+  for step in steps, reply in replies do
+    let wanted ← get step "expect"
+    if wanted == json% {decision: "invalid"} then expect reply <| json% {status: "failed"}
+    else expect reply (wanted.mergeObj <| json% {status: "ok"})
+
+private def limits (file name field : String) (wanted : Json) : IO Unit := do
+  let cases ← items (← parse (← vowfox #["cases", file])) "cases"
+  let mut found := #[]
+  for case in cases do
+    if (← string case "name").startsWith name then
+      found := found.push (← get case s!"steps.0.request.{field}")
+  same (Json.arr found) wanted
+
+private def committedCases : IO Unit := do
+  let saved := "docs/examples/typescript/refund.cases.json"
+  let printed ← vowfox #["cases", "docs/examples/refund.fox"]
+  require (printed == (← IO.FS.readFile saved)) s!"{saved} is out of date, print it again"
+
 private def branchOrigins : IO Unit := do
   let draft := json% {state: "Draft", fields: {limit: 50, used: 3}}
   let reserve (units : Nat) := draft.mergeObj <| json% {
@@ -702,6 +728,16 @@ def agents : List Case := [
   ("diff", diff),
   ("turns", turns),
   ("batches and explanations", batches),
+  ("exported refund cases", exported "docs/examples/refund.fox"),
+  ("exported deadline cases", exported "docs/examples/deadline.fox"),
+  ("exported undo cases", exported "docs/examples/budget.fox"),
+  ("exported decimal cases", exported "docs/examples/replay/fulfillment.fox"),
+  ("exported conditional values", exported "tests/codegen/shipping.fox"),
+  ("cases around a limit", limits "tests/codegen/shipping.fox" "fresh on Cart.Checkout limits"
+    "event.fields.total" (json% [4999, 5000, 5001])),
+  ("cases around a limit between two people", limits "tests/codegen/signing.fox"
+    "Waiting on Desk.Sign limits" "fields.total" (json% [100, 100, 49, 50, 51])),
+  ("committed cases", committedCases),
   ("branch origins", branchOrigins),
   ("wrong order", wrongOrder),
   ("branch coverage", branchCoverage),

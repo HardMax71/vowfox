@@ -26,6 +26,7 @@ Run these commands from the [release directory](index.md#install-vowfox). In a [
 | `verify` | Lean rechecked the saved evidence against the current files, including dependencies and companion libraries. For a native core it also compared the core, its types, rules and tests byte for byte. This command runs without Z3. |
 | `replay` | The mapped outcomes and any recorded request lists agree on every included case. Check the warnings for missing data. |
 | `decide` | One event was evaluated against a supplied state. The answer can include a refusal. |
+| `cases` | The process passed its checks with complete contracts. The output is a list of test cases for [a service you wrote yourself](cases.md). |
 | `diff` | The two checked processes agree within the comparison below. |
 | `migrate` | Two checked processes differ only by the specified state renames. |
 | `generate` | Lean checked the generated Lean library. Vowfox checked recovery of each [native core](../generated-code/generate.md#freeze-a-python-scala-or-rust-core) and wrote its tests. |

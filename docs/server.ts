@@ -106,7 +106,7 @@ export function playground(slots = 2) {
     root: site,
     onFound(file, c) {
       if (file.endsWith(".md")) c.header("Content-Type", "text/markdown; charset=utf-8")
-      if (/\.(fox|lean|g4|jsonl)$/.test(file)) c.header("Content-Type", "text/plain; charset=utf-8")
+      if (/\.(fox|lean|g4|jsonl|ts)$/.test(file)) c.header("Content-Type", "text/plain; charset=utf-8")
       c.header("X-Content-Type-Options", "nosniff")
     },
   }))

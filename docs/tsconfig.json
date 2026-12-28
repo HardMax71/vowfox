@@ -13,5 +13,5 @@
     "erasableSyntaxOnly": true,
     "skipLibCheck": true
   },
-  "include": ["server.ts", "astro.config.ts", "svelte.config.ts", "playwright.config.ts", "tests/**/*.ts", ".astro/types.d.ts", "src/**/*.ts", "src/**/*.svelte"]
+  "include": ["server.ts", "astro.config.ts", "svelte.config.ts", "playwright.config.ts", "tests/**/*.ts", "examples/**/*.ts", ".astro/types.d.ts", "src/**/*.ts", "src/**/*.svelte"]
 }
