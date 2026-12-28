@@ -272,7 +272,7 @@ theorem emittedSelected (s : S) (e : E) (adm : originalDomain s e) :
     Selected (model.rules s e) (decideCase s e) := by
   cases s <;> cases e <;>
     simp [Selected, model, rules, decideCase, originalDomain] at * <;>
-    (repeat' split) <;> (try simp_all) <;> omega
+    (repeat' split) <;> first | ((try simp_all) <;> omega) | grind
 
 theorem applicationAgrees (s : S) (e : E) (adm : originalDomain s e) (d : Result S W) :
     (original s e).Answers d ↔ decideCase s e = d := by

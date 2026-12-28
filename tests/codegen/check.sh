@@ -11,6 +11,9 @@ out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 mapfile -t sources < <(find docs/examples tests/codegen -name '*.fox' | sort |
   xargs grep -El '^module[[:space:]]' | grep -vE '^docs/examples/(approvals|billing|printing|queue)\.fox$')
+mkdir "$out/random"
+lake env lean --run tests/codegen/Random.lean "$out/random" 30
+sources+=("$out"/random/*.fox)
 echo "checking ${#sources[@]} processes for $target"
 lake env lean --run tests/codegen/Render.lean "$out" "$target" "${sources[@]}"
 folders=("$out/current" "$out/previous")
