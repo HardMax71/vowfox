@@ -330,13 +330,13 @@ private def exported (file : String) : IO Unit := do
     if wanted == json% {decision: "invalid"} then expect reply <| json% {status: "failed"}
     else expect reply (wanted.mergeObj <| json% {status: "ok"})
 
-private def limits : IO Unit := do
-  let cases ← items (← parse (← vowfox #["cases", "tests/codegen/shipping.fox"])) "cases"
-  let mut totals := #[]
+private def limits (file name field : String) (wanted : Json) : IO Unit := do
+  let cases ← items (← parse (← vowfox #["cases", file])) "cases"
+  let mut found := #[]
   for case in cases do
-    if (← string case "name").startsWith "fresh on Cart.Checkout limits" then
-      totals := totals.push (← get case "steps.0.request.event.fields.total")
-  same (Json.arr totals) (json% [4999, 5000, 5001])
+    if (← string case "name").startsWith name then
+      found := found.push (← get case s!"steps.0.request.{field}")
+  same (Json.arr found) wanted
 
 private def committedCases : IO Unit := do
   let saved := "docs/examples/typescript/refund.cases.json"
@@ -733,7 +733,10 @@ def agents : List Case := [
   ("exported undo cases", exported "docs/examples/budget.fox"),
   ("exported decimal cases", exported "docs/examples/replay/fulfillment.fox"),
   ("exported conditional values", exported "tests/codegen/shipping.fox"),
-  ("cases around a limit", limits),
+  ("cases around a limit", limits "tests/codegen/shipping.fox" "fresh on Cart.Checkout limits"
+    "event.fields.total" (json% [4999, 5000, 5001])),
+  ("cases around a limit between two people", limits "tests/codegen/signing.fox"
+    "Waiting on Desk.Sign limits" "fields.total" (json% [100, 100, 49, 50, 51])),
   ("committed cases", committedCases),
   ("branch origins", branchOrigins),
   ("wrong order", wrongOrder),

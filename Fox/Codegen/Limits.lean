@@ -65,12 +65,12 @@ def inputs (r : Route) (keys : List String) (valid : Assignment → Bool)
     (starts : List Assignment) : List Assignment := Id.run do
   let atoms := atoms r
   let rules := rewrite r id
-  let names := (starts.flatMap (·.map (·.1))).eraseDups
+  let names := (starts.flatMap (·.map (·.1)) ++ atoms.flatMap (·.names)).eraseDups
   let mut seen : Std.HashSet Assignment := {}
   let mut tries := #[]
   for env in starts ++ (starts.flatMap fun env => atoms.flatMap (around · env)).filter valid do
     -- One value per field, so that equal inputs compare as equal.
-    let env := names.filterMap fun name => (env.lookup name).map (name,·)
+    let env := names.map fun name => (name,(env.lookup name).getD 0)
     if seen.contains env then continue
     seen := seen.insert env
     tries := tries.push env

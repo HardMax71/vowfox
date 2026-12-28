@@ -1,0 +1,35 @@
+module Office.Signing
+key Case
+key Person
+type Count = Int[0..100]
+
+source Desk = Open(person: Person, total: Count) | Sign(person: Person, extra: Count)
+
+process Signing by Case {
+  state Waiting(person: Person, total: Count) | Signed(large: Bool)
+
+  start Desk.Open(person, total) -> Waiting(person, total)
+  in Waiting {
+    on Desk.Sign -> Signed(large = event.person != state.person and state.total + event.extra >= 150)
+  }
+  otherwise reject Closed
+}
+
+contracts complete otherwise reject Closed
+
+contract Opened {
+  in fresh on Desk.Open
+  must commit Waiting(person = event.person, total = event.total) requests exactly []
+}
+
+contract SecondPersonCounts {
+  in Waiting on Desk.Sign
+  when event.person != state.person
+  must commit Signed(large = state.total + event.extra >= 150) requests exactly []
+}
+
+contract SamePersonNeverCounts {
+  in Waiting on Desk.Sign
+  when event.person == state.person
+  must commit Signed(large = false) requests exactly []
+}
