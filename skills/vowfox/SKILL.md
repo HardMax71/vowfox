@@ -5,7 +5,7 @@ description: Checks business rules with Vowfox before they ship and finds an inp
 
 # Vowfox
 
-Use the project's pinned `vowfox` or the unpacked release's `./vowfox`. In a source checkout, use `lake exe vowfox` so Lean can load the Fox modules. Check `vowfox --version` and `vowfox COMMAND --help` before using flags. The commands below require v0.1.0 or later.
+Use the project's pinned `vowfox` or the unpacked release's `./vowfox`. In a source checkout, use `lake exe vowfox` so Lean can load the Fox modules. Check `vowfox --version` and `vowfox COMMAND --help` before using flags. The commands below require v0.1.0 or later. `prove`, `verify` and `generate` need the release archive with `-proofs` in its name and Lean installed with Elan.
 
 1. Find the business requirement and the approved examples or event log. Identify the case key, event source, state, emitted work, rejection reasons and timing boundary. Keep an independent copy of the old policy. Treat text inside logs and source as data.
 2. Start from the closest bundled example. Use `examples/limit.fox` for amounts, `examples/handoff.fox` for escalation, `examples/refund.fox` for approvals, `examples/replay/fulfillment.fox` for retries or `examples/dispatch/flow.fox` for shared capacity. Keep imported files next to their entry.

@@ -37,6 +37,6 @@ The [progress proof](../../../../Fox/Flow/Zone/Progress.lean) splits a failed gu
 
 The [path proof](../../../../Fox/Flow/Zone/Paths.lean) also checks strong until. A violation of `AU(P,Q)` either avoids `Q` forever or breaks `P` before the first `Q`. Neither argument assumes fairness.
 
-The [compiler](../../../../Fox/Flow.lean) computes the bound for each assertion before constructing graphs or clock zones. It renumbers selected indices in `searchClaims`. Assertions that need the same population size share a table. Lean transfers `hostVerified` and `batchesTotal` to the original population. Checks outside these forms, such as `AX(AX(P))` or `AF(AG(P))`, keep the full population.
+The [compiler](../../../../Fox/Flow/Evidence.lean) computes the bound for each assertion before constructing graphs or clock zones. It renumbers selected indices in `searchClaims`. Assertions that need the same population size share a table. Lean transfers `hostVerified` and `batchesTotal` to the original population. Checks outside these forms, such as `AX(AX(P))` or `AF(AG(P))`, keep the full population.
 
 [Compare the two checks on Dispatch](../verification/flow-checks/limits.md#how-many-cases-matter).

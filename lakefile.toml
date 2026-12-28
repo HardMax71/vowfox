@@ -1,5 +1,5 @@
 name = "vowfox"
-version = "0.0.8"
+version = "0.1.0"
 defaultTargets = ["vowfox"]
 testDriver = "tests"
 
@@ -7,9 +7,17 @@ testDriver = "tests"
 name = "Fox"
 globs = ["Fox.+"]
 
+# Generated files import these modules, and the command itself doesn't.
+[[lean_lib]]
+name = "Proofs"
+roots = ["Fox.Application.Audit", "Fox.ExtensionProof", "Fox.Flow"]
+
 [[lean_exe]]
 name = "vowfox"
 root = "Fox.CLI"
+needs = ["Proofs"]
+# The command never elaborates Lean, so it can leave Lean's compiler out.
+moreLinkArgs = ["-linitialize_minimal"]
 
 [[lean_lib]]
 name = "FoxTests"

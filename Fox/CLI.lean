@@ -5,10 +5,6 @@ import Fox.Flow.Review
 import Fox.Migration
 import Fox.CLI.Diff
 import Fox.CLI.FlowReplay
--- The certificates and generated libraries import these modules directly.
-import Fox.Application.Audit
-import Fox.ExtensionProof
-import Fox.Timed
 
 open Fox Fox.CLI
 open Lean (toJson Json)

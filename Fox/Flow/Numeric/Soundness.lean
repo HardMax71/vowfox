@@ -286,13 +286,4 @@ theorem selected {p : Program} {s e : Record} {r : Route} {b : Rule}
     (rule : r.rules.filter (·.enabled.holds (s.assignment "state" ++ e.assignment "event")) = [b]) :
     decideStep p s e = .ok (evaluateAnswer (s.assignment "state" ++ e.assignment "event") b.result) := by
   simp only [decideStep,route,Bind.bind,Except.bind,Pure.pure,Except.pure,domain,rule,if_true]
-
--- Elaborator reduction stops at library implementation details such as
--- array iteration. Submit reflexivity directly for kernel checking.
-open Lean Elab Tactic in
-elab "numeric_rfl" : tactic => do
-  let g ← getMainGoal
-  let some (_,_,rhs) := (← g.getType).consumeMData.eq? | throwError "expected equality"
-  g.assign (← Meta.mkEqRefl rhs)
-  replaceMainGoal []
 end Fox.Flow.Numeric

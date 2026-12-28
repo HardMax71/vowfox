@@ -121,7 +121,8 @@ def kernelCheck (path : System.FilePath) : IO Unit := do
   -- Elaborating the embedded syntax tree for the nine fulfillment
   -- histories overflows Lean's default worker stack. Size it in KiB.
   let opts := #["-s65536", "-DwarningAsError=true", path.toString]
-  let res ← try IO.Process.output { (← runtimeTool "lean") with args := opts}
+  let lean ← runtimeTool "lean"
+  let res ← try IO.Process.output { lean with args := opts}
     catch e => throw (missing e.toString)
   if res.exitCode != 0 then
     let detail := ((res.stdout ++ res.stderr).take 1500).toString

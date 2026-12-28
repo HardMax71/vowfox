@@ -1,4 +1,4 @@
-import Fox.Flow
+import Fox.Flow.Evidence
 import Fox.Recorded
 
 namespace Fox.CLI

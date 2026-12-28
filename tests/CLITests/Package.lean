@@ -20,50 +20,58 @@ private def packed (archive : System.FilePath) (args : Array String) (code : UIn
   let out ← run process code stdin
   return out.stdout ++ out.stderr
 
-private def withArchive (test : System.FilePath → IO Unit) : IO Unit :=
+private def withArchive (suffix : String) (test : System.FilePath → IO Unit) : IO Unit :=
   IO.FS.withTempDir fun dir => do
-    let name ← setting "VOWFOX_PACKAGE"
+    let name := (← setting "VOWFOX_PACKAGE") ++ suffix
     discard <| run {cmd := "tar", args := #["-xzf", s!"target/{name}.tar.gz", "-C", dir.toString]}
     test ((← IO.FS.realPath dir) / name)
 
-private def layout : IO Unit := withArchive fun archive => do
+/-- Without PATH, the archive can only use the Z3 it carries. -/
+private def empty := some "/nonexistent"
+
+private def layout (archive : System.FilePath) : IO Unit := do
   let version ← packed archive #["--version"]
   let expected := s!"Vowfox {← setting "VOWFOX_VERSION"}"
   require (version.trimAscii.toString == expected) s!"version is {version}, expected {expected}"
-  for path in [".agents/skills/vowfox/SKILL.md", "integrations/vowfox_mcp.py", "lean-toolchain",
-      "LICENSE"] do
+  for path in [".agents/skills/vowfox/SKILL.md", "integrations/vowfox_mcp.py", "LICENSE",
+      "licenses/LICENSE", "licenses/Z3"] do
     require ((← (archive / path).metadata).byteSize > 0) s!"{path} is empty"
 
-private def standardInput : IO Unit := withArchive fun archive => do
+private def checks (archive : System.FilePath) : IO Unit := do
+  discard <| packed archive (path := empty) #["check", bundled, "examples/handoff.fox",
+    "examples/refund.fox", "examples/shared.fox"]
+
+private def standardInput (archive : System.FilePath) : IO Unit := do
   let source ← IO.FS.readFile (archive / bundled)
   let report ← packed archive #["check", "--strict", "--json", "-"] (stdin := source)
   expect (← parse report) <| json% {status: "ok"}
 
-private def replayExample : IO Unit := withArchive fun archive => do
+private def replayExample (archive : System.FilePath) : IO Unit := do
   discard <| packed archive #["replay", "--exact", "examples/dispatch/flow.fox",
     "examples/replay/dispatch.json", "examples/replay/dispatch.jsonl"]
 
-private def proof : IO Unit := withArchive fun archive => IO.FS.withTempDir fun dir => do
+/-- Lean is on PATH here, so only the missing modules can stop a proof. -/
+private def noProof (archive : System.FilePath) : IO Unit := do
+  contains (← packed archive #["prove", bundled] 3) "Get the archive with \"-proofs\" in its name"
+
+private def proof (archive : System.FilePath) : IO Unit := IO.FS.withTempDir fun dir => do
   discard <| packed archive #["prove", "--out", dir.toString, bundled]
   discard <| packed archive #["verify", bundled, s!"{dir}/Shop_Limit.lean"]
 
-private def emptyPath : IO Unit := withArchive fun archive => do
-  let empty := some "/nonexistent"
-  discard <| packed archive (path := empty) #["check", bundled, "examples/handoff.fox",
-    "examples/refund.fox", "examples/shared.fox"]
+private def noLean (archive : System.FilePath) : IO Unit := do
   let toolchain := (← IO.FS.readFile (archive / "lean-toolchain")).trimAscii
   contains (← packed archive #["prove", bundled] 3 (path := empty)) s!"Install {toolchain} with Elan"
 
-def package : IO (List Case) := do
-  let cases := [
-    ("layout", layout),
-    ("standard input", standardInput),
-    ("replay", replayExample),
-    ("proof", proof)
-  ]
-  -- Only this archive includes Z3.
-  if (← setting "VOWFOX_PACKAGE") == "vowfox-linux-x86_64" then
-    return cases ++ [("empty PATH", emptyPath)]
-  return cases
+def package : List Case := [
+  ("layout", withArchive "" layout),
+  ("checks with an empty PATH", withArchive "" checks),
+  ("standard input", withArchive "" standardInput),
+  ("replay", withArchive "" replayExample),
+  ("no proof without the modules", withArchive "" noProof),
+  ("proofs: layout", withArchive "-proofs" layout),
+  ("proofs: checks with an empty PATH", withArchive "-proofs" checks),
+  ("proofs: prove and verify", withArchive "-proofs" proof),
+  ("proofs: no Lean", withArchive "-proofs" noLean)
+]
 
 end CLITests

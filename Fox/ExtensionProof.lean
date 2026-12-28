@@ -1,6 +1,7 @@
 import Fox.Application.Delivery
 import Fox.Certificate.Source
 import Fox.Extension.JournalProof
+import Lean.Elab.Command
 
 namespace Fox.Plan
 
@@ -91,3 +92,19 @@ theorem encoded_execution {m : Program} {s e : Record} {admitted : Prop}
     exact ⟨adm,encodeArm f b,⟨b,mem,rfl⟩,en,eq⟩
 
 end Fox
+
+-- A certificate is self-contained with respect to the input files. Rechecking
+-- it elaborates the quoted source again, independently of the emitted rules.
+open Lean Elab Command in
+elab "fox_source " raw:str libs:str* " using " bits:str : command => do
+  let snapshot : Fox.Snapshot := ⟨raw.getString, libs.toList.map (·.getString)⟩
+  let result := do
+    let cmds ← Fox.Source.declarations snapshot
+    return (← Fox.Source.inputDeclarations (snapshot.source :: snapshot.libraries)) ++ cmds ++ (← Fox.Source.evidenceInputs snapshot bits.getString)
+  let cmds ← match result with
+    | .error msg => throwError "{msg}"
+    | .ok cmds => pure cmds
+  for cmd in cmds do
+    match Lean.Parser.runParserCategory (← getEnv) `command cmd with
+    | .error msg => throwError "{msg}"
+    | .ok cmd => elabCommand cmd
