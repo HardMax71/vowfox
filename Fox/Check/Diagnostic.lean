@@ -218,7 +218,8 @@ private def input (format : Display) (m : Program) (r : Route) (env : Assignment
     format.record ((Record.mk tag (variables scope ((schema.lookup tag).getD []))).evaluate env)
   let event := if r.event == "after" then
       let ms := (m.timers.lookup r.state).getD 0
-      if ms % 60000 == 0 then s!"after {ms / 60000}min" else s!"after {ms}ms"
+      if ms % 86400000 == 0 then s!"after {ms / 86400000}d"
+      else if ms % 60000 == 0 then s!"after {ms / 60000}min" else s!"after {ms}ms"
     else record "event" r.event m.events
   record "state" r.state m.states ++ " + " ++ event
 

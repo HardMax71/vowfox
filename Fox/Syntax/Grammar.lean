@@ -155,7 +155,7 @@ def source := include_str "Fox.g4"
 -- Changes to token classes must be reflected in the two lexers.
 def lexer := "DECIMAL : DIGITS '.' [0-9]+ ;
 TIME : DIGITS 'ms' ;
-DURATION : DIGITS ('s' | 'min' | 'h') ;
+DURATION : DIGITS ('s' | 'min' | 'h' | 'd') ;
 NAT : DIGITS ;
 fragment DIGITS : '0' | [1-9] [0-9]* ;
 NAME : [A-Z] [a-zA-Z0-9]* ;

@@ -4,11 +4,12 @@ import { tags } from "@lezer/highlight"
 
 // Shiki uses the TextMate scope, CodeMirror uses the token.
 export function foxRules(grammar: string) {
-  const keywords = Array.from(grammar.matchAll(/'([a-z]+)'/g), match => match[1])
+  const [rules] = grammar.split("\nDECIMAL :")
+  const keywords = Array.from(rules.matchAll(/'([a-z]+)'/g), match => match[1])
   return [
     { token: "comment", name: "comment", regex: /\/\/.*/ },
     { token: "string", name: "string", regex: /"[^"]*"|@\w+/ },
-    { token: "number", name: "constant.numeric", regex: /\d+(\.\d+)?(ms|min|h|s)?/ },
+    { token: "number", name: "constant.numeric", regex: /\d+(\.\d+)?(ms|min|h|s|d)?/ },
     { token: "typeName", name: "entity.name.type", regex: /[A-Z]\w*/ },
     { token: "keyword", name: "keyword.control", regex: new RegExp("\\b(" + keywords.join("|") + ")\\b") },
     { token: "operator", name: "keyword.operator", regex: /->|[<>=|!]+/ },
