@@ -36,14 +36,22 @@ private def path (s : String) := (s.splitOn ".").intersperse "."
 
 private def items (parse : Reader Words) (sep : String := "") : Reader Words := do
   expect "["
-  let mut out := #[]
+  let mut found := #[]
   while (← get).head? != some "]" do
-    if !out.isEmpty then
-      expect ","
-      if !sep.isEmpty then out := out.push sep
-    out := out ++ (← parse).toArray
+    if !found.isEmpty then expect ","
+    found := found.push (← parse)
   expect "]"
-  return out.toList
+  return (if sep.isEmpty then found.toList else found.toList.intersperse [sep]).flatten
+
+-- An inner flow brings these parts, so the outer source never wrote them.
+-- Regeneration compares them.
+private def unlessBrought (mark : String) (parse : Reader Words) : Reader Words := do
+  if (← get).head? != some mark then return ← parse
+  expect mark
+  expect "("
+  discard parse
+  expect ")"
+  return []
 
 private def endpoint : Reader Words := do
   expect "("
@@ -51,7 +59,7 @@ private def endpoint : Reader Words := do
   expect ","
   let tag ← quoted
   expect ")"
-  return name :: "." :: path tag
+  return path name ++ "." :: path tag
 
 private def argument : Reader Words := do
   expect "("
@@ -90,6 +98,7 @@ private def declaration : Reader Words := do
       expect ")"
       return ["offer"] ++ target ++ ["(",amount,")"]
     | _ => throw "invalid journal amount"
+  | ".flow" => return ["use"] ++ path (← quoted) ++ ["as",← quoted]
   | op => throw s!"unknown flow declaration {op}"
 
 private def observation : Reader Words := do
@@ -100,7 +109,7 @@ private def observation : Reader Words := do
     match ← pop with
     | ".state" =>
       let ix ← number
-      out := [← quoted,".",← quoted,"[",ix,"]"]
+      out := path (← quoted) ++ [".",← quoted,"[",ix,"]"]
     | ".finished" =>
       out := ["finished"]
       match ← pop with
@@ -129,7 +138,7 @@ private def formula : Nat → Reader Words
     let op ← pop
     let out ← match op with
       | ".atom" => observation
-      | "here" => pure [← quoted,".",← quoted]
+      | "here" => pure (path (← quoted) ++ [".",← quoted])
       | "grouped" => pure (["("] ++ (← sub) ++ [")"])
       | ".neg" => pure ("not" :: (← sub))
       | ".meet" | ".join" | ".implies" => do
@@ -156,9 +165,9 @@ private def claim : Reader Words := do
   | _ => throw "invalid flow claim"
 
 private def parse (name : String) : Reader Words := do
-  let decls ← items declaration
+  let decls ← items (unlessBrought ".inner" declaration)
   for s in ["def","claims",":","Fox.Flow.Claims",":="] do expect s
-  let checks ← items claim
+  let checks ← items (unlessBrought "carried" claim)
   unless (← get).isEmpty do throw "trailing flow declarations"
   return ["flow",name,"{"] ++ decls ++ checks ++ ["}"]
 

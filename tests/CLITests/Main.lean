@@ -1,6 +1,7 @@
 import CLITests.Agents
 import CLITests.Check
 import CLITests.MCP
+import CLITests.Nested
 import CLITests.Package
 import CLITests.Replay
 
@@ -8,7 +9,7 @@ open CLITests
 
 private def suites : List (String × IO (List Case)) := [
   ("agents", pure agents),
-  ("check", check),
+  ("check", return (← check) ++ nested),
   ("mcp", pure mcp),
   ("package", pure package),
   ("replay", pure replay)

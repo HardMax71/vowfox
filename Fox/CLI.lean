@@ -92,6 +92,11 @@ private def runFile (mode file source : String) (out : Option System.FilePath)
     let mut lines := #[s!"{status}  {file}  ({scope})"]
     for issue in issues do lines := lines.push ("warning: " ++ issue)
     lines := lines.push "  Only successful batches count. No fairness assumed."
+    for (name,path,inlets) in v.openInputs do
+      let inputs := if inlets.isEmpty then "none" else String.intercalate ", " inlets
+      lines := lines.push s!"  {name} is the flow {path}. Open inputs: {inputs}"
+    for (path,checks) in v.leftOut do
+      lines := lines.push s!"  Not carried over from {path}: {String.intercalate ", " checks}"
     if verbose then
       lines := lines.push s!"  {String.intercalate ", " v.inlets}"
       let queries := Flow.queries v.model v.checks

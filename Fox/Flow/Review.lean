@@ -29,7 +29,6 @@ def Verification.writeReviewed (v : Verification) (dir : System.FilePath) (prove
   let report := dir / (v.name ++ "-Flow.review.md")
   if ← report.pathExists then IO.FS.removeFile report
   v.write dir prove
-  let doc ← IO.ofExcept (Parser.parse v.source)
   let status := if prove then "Lean checked the participant and flow certificates."
     else if v.zones.isSome then "The checker evaluated the assertions using clock zones."
     else "The checker explored the reachable configurations and evaluated the assertions."
@@ -43,10 +42,16 @@ def Verification.writeReviewed (v : Verification) (dir : System.FilePath) (prove
     let file := (r.program.name.replace "." "_") ++ ".review.md"
     let aliases := (v.model.roles.filter (·.2.program.name == name)).map Prod.fst
     sections := sections.push s!"[{name}]({file}) as {String.intercalate ", " aliases} — {r.reviewSummary}."
+  if !v.openInputs.isEmpty then sections := sections.push "## Inner flows"
+  for (name,path,inlets) in v.openInputs do
+    let inputs := if inlets.isEmpty then "none" else String.intercalate ", " inlets
+    sections := sections.push s!"{name} is the flow {path}. Open inputs: {inputs}."
+  for (path,checks) in v.leftOut do
+    sections := sections.push s!"Not carried over from {path}: {String.intercalate ", " (checks.map fun c => s!"`{c}`")}."
   sections := sections.push "## Assertions from fresh"
   if v.checks.isEmpty then sections := sections.push "No temporal assertions declared."
   let queries := Flow.queries v.model v.checks
-  for n in doc.all "assertion", (k,a) in v.checks, (width,_) in queries do
+  for n in v.nested.flat.all "assertion", (k,a) in v.checks, (width,_) in queries do
     let assertion := assertionText n
     sections := sections.push s!"L{n.line} passed for population {k} — `{assertion}`."
     if k != width then sections := sections.push (cutoffSummary a k width ++ ".")
@@ -72,6 +77,7 @@ def Verification.writeReviewed (v : Verification) (dir : System.FilePath) (prove
     sections := sections.push s!"### Population {g.size} with {g.nodes.size} reachable configurations"
       |>.push (reachView v.model g v.numeric)
   sections := sections.push "## Flow snapshot" |>.push (Review.sourceBlock v.source)
+  for (_,_,src) in v.flows do sections := sections.push (Review.sourceBlock src)
   IO.FS.createDirAll dir
   IO.FS.writeFile report (String.intercalate "\n\n" sections.toList ++ "\n")
 

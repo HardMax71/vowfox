@@ -16,9 +16,9 @@ A customer wants a refund because the lamp arrived scratched. Is the scratch bad
 | Business days, holidays or the end of the month | Your service | Compares the deadline you send with the clock reading you send. See [timers](language/timers.md#what-if-the-timer-arrives-late). |
 | Storage, payments and wake-ups | Your service | Gives the next state and the requests to send. The [service guide](verification/generated-code/service.md) shows the rest. |
 
-## Can a flow contain another flow?
+## Can one order have many parcels?
 
-Not yet. A flow links processes, and it can't use another flow as one of them. `check` stops with "missing dependency". Put all the processes side by side in one flow and [link their messages](language/flows.md).
+Not when the number of parcels changes from order to order. A flow has a fixed list of participants in each case. It can [use another flow](language/flows.md#can-a-flow-use-another-flow) twice under two names, but it can't start one per parcel. Check the parcel as its own case and let your service count the finished ones.
 
 ## What about cases that are already open?
 

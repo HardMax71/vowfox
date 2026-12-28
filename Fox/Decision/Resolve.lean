@@ -82,18 +82,26 @@ def readSource (file : System.FilePath) : IO String := do
   return text
 
 -- The build scope for a CLI entry file is its directory, without recursion.
-def dependencies (dir : System.FilePath) (documents : List String) : IO (Table (System.FilePath × String)) := do
+def dependencies (dir : System.FilePath) (documents : List String)
+    (kinds : List String := ["unit","library"]) : IO (Table (System.FilePath × String)) := do
   if documents.isEmpty then return []
   let mut found := []
+  let mut others := []
   for entry in ← dir.readDir do
     if entry.path.extension != some "fox" then continue
     let src ← readSource entry.path
     let .ok doc := Parser.parse src | continue
-    if !["unit","library"].contains doc.kind then continue
     let name := (doc.arg 1).text
-    if documents.contains name then found ← IO.ofExcept (insert doc found name (entry.path,src))
+    if !documents.contains name then continue
+    if kinds.contains doc.kind then found ← IO.ofExcept (insert doc found name (entry.path,src))
+    else others := (name,doc.kind) :: others
   for name in documents do
-    unless (found.lookup name).isSome do throw <| IO.userError s!"missing dependency {name} in {dir}"
+    if (found.lookup name).isSome then continue
+    let hint := match others.lookup name with
+      | some "flow" => s!". {name} is a flow there, `use` takes it without `finish`"
+      | some "unit" => s!". {name} is a process there, `use` takes it with `finish`"
+      | _ => ""
+    throw <| IO.userError s!"missing dependency {name} in {dir}{hint}"
   return found.mergeSort (fun a b => a.1 ≤ b.1)
 
 def loadSnapshot (dir : System.FilePath) (src : String) : IO Snapshot := do

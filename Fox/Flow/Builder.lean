@@ -14,6 +14,8 @@ inductive Declaration where
   | accept (ep : Endpoint)
   | offer (ep : Endpoint) (args : Table Expr)
   | edit (name kind : String) (amount : Option Nat)
+  | flow (path name : String)
+  | inner (part : Declaration)
 
 private def add (m : Model) : Declaration → Model
   | .participant r name tags => {m with roles := m.roles ++ [(name,{r with finish := tags})]}
@@ -26,6 +28,8 @@ private def add (m : Model) : Declaration → Model
     let ordered := fields.map fun (name,_) => (name,(args.lookup name).get!)
     {m with offers := (a,⟨tag,ordered⟩) :: m.offers}
   | .edit a kind amount => {m with edits := ⟨a,kind,amount⟩ :: m.edits}
+  | .flow .. => m
+  | .inner part => add m part
 
 def model (decls : List Declaration) : Model :=
   let m := decls.foldl add {}
@@ -35,6 +39,7 @@ def model (decls : List Declaration) : Model :=
 def keyArg (key : String) : Expr := .num (keyValue ("\"" ++ key ++ "\""))
 def timeArg (ms : Nat) : Expr := .num ms
 def singleCase (a : Assertion) := (1,a)
+def carried (claim : Nat × Assertion) := claim
 def here (a tag : String) : Assertion := .atom (.state 1 a tag)
 def grouped (a : Assertion) := a
 def possible (a : Assertion) : Assertion := .eventually false a

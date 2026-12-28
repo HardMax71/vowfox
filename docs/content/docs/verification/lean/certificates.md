@@ -29,7 +29,7 @@ Open the saved certificate and look for the theorem you want to check. Process t
 
 ## Flows and timers
 
-For [dispatch](../../../../examples/dispatch/flow.fox), the proof covers all permitted uses of the packing bench in the declared populations. For [shared support](../../../../examples/shared.fox), it also has to account for elapsed time.
+For [dispatch](../../../../examples/dispatch/flow.fox), the proof covers all permitted uses of the packing bench in the declared populations. For [shared support](../../../../examples/shared.fox), it also has to account for elapsed time. For [Release](../../../../examples/review/release.fox), a flow that uses another flow, the certificate holds the text of both files. Lean puts the inner flow in place itself and compares the result with the model it checked.
 
 | Result | What it establishes |
 | --- | --- |

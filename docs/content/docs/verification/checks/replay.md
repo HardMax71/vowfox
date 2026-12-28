@@ -121,6 +121,8 @@ A [flow map](../../../../examples/replay/dispatch.json) uses the participant ali
 
 Number cases from 1. Measure `afterMs` from the last committed batch for that case. A blocked attempt leaves the case unchanged. Use `commit` or `blocked` for the outcome. Exact replay compares all participant stage names for that case and every external request in order. Internal links run within the batch. The [checkout log](../../../../examples/replay/checkout.jsonl) shows a payment at 30 minutes and a separate late payment. When a timer is due, record the `Cart.wake` batch before the late payment. Flow replay counts populations and does not export histories with `--out`.
 
+For a flow inside a flow, write the whole name. The [release map](../../../../examples/replay/release.json) points `text edited` at `Text.Editorial.Reviewer.Sign`, and the [release log](../../../../examples/replay/release.jsonl) records the stage under `Text.Editorial`.
+
 ### Which attempts used the bench?
 
 ```sh

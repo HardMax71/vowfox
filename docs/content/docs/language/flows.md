@@ -82,4 +82,38 @@ The correction replaces the amount on one live receipt with one copy. Try removi
 
 Use `accept Run.amend` for any new total in the declared range, or `offer Run.amend(5)` for a particular total. Similarly, `accept Run.correct` tries every replacement amount for each live receipt. A journal names the actor allowed to make each edit. The flow considers only the edits you expose.
 
+## Can a flow use another flow?
+
+A publisher releases a text and its images. Each of them needs an editor's signature and then a legal one. [Publication](../../../examples/review/flow.fox) already describes those two reviews. [Release](../../../examples/review/release.fox) uses it twice and sends the images to the editor once legal has signed the text.
+
+```fox
+flow Release {
+  use Publication as Text
+  use Publication as Images
+
+  link Text.Legal.Approval.Signed -> Images.Editorial.Desk.Submit
+
+  check possible(finished)
+  check always(Images.Legal.Signed implies Text.Editorial.Signed)
+}
+```
+
+Only a process takes `finish`. A flow is used without it, because its own processes already say where they end. Keep the inner flow in the same folder.
+
+`Text.Legal` is the legal review of the text, and `Images.Legal` is a separate review with its own record. Links, limits and forbidden combinations inside an inner flow apply to each use on its own. For one limit across both, declare a `capacity` in the outer flow and name the stages in full, such as `Text.Legal.Pending | Images.Legal.Pending`. One case of Release has exactly one text and one set of images.
+
+The link also keeps the check small. Release has 6 configurations, and without the link it would have 25. Four publications that don't depend on each other have 1,876, and a fifth goes over [the limit of 2,000](../verification/flow-checks/limits.md#count-states-inputs-and-steps).
+
+Whatever Publication accepts stays open in Release until you link something to it. Here the link takes over `Images.Editorial.Desk.Submit`, so nobody else can submit the images. Run `./vowfox check examples/review/release.fox` to see what's still open:
+
+```text
+  Text is the flow Publication. Open inputs: accept Text.Editorial.Desk.Submit, accept Text.Editorial.Reviewer.Sign, accept Text.Legal.Reviewer.Sign
+  Images is the flow Publication. Open inputs: accept Images.Editorial.Reviewer.Sign, accept Images.Legal.Reviewer.Sign
+  Not carried over from Publication: possible (Legal.Pending), possible (finished)
+```
+
+You can only link to an input that the inner flow accepts. The outer flow can't write an `offer` for it yet, so put a fixed payload into the inner file.
+
+The last line lists the inner checks that Release doesn't repeat. A plain `always` about stages, such as `always(Legal.Signed implies Editorial.Signed)`, is checked again for every use. A `possible` or an `eventually` isn't, because a link outside can change which paths exist. A check that mentions `finished` or `deadlock` isn't either, since those words would now mean the whole release. Write the ones you need in the outer flow.
+
 [Run the dispatch checks](../verification/flow-checks/flows.md) or [read a trace of a shared agent timing out](../verification/flow-checks/shared.md#read-a-timed-failure).
