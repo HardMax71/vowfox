@@ -34,6 +34,8 @@ lake env "$bin" verify --json docs/examples/handoff.fox "$app.py" |
       "rules_App_Help_Handoff.py", "test_App_Help_Handoff.py"]
     and .leanCertified == true and .certified == false and .nativeCheck == "regeneration"'
 lake env "$bin" extract --original "$app.proof.lean" | cmp - docs/examples/handoff.fox
+# The second rule repeats a condition that the ranges already guarantee.
+lake env "$bin" generate --out "$tmp/spare" tests/codegen/spare.fox
 LEAN_PATH=$(lake env printenv LEAN_PATH)
 export LEAN_PATH
 reject 'missing Fox descriptor' extract "$tmp/handoff/types_App_Help_Handoff.py"
