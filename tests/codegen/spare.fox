@@ -1,0 +1,21 @@
+module Demo.Spare
+key Client
+type Euros = Int[1..100000]
+source Requests = Apply(amount: Euros, income: Euros) | Check(score: Euros)
+process Loan by Client {
+  state Open(amount: Euros, income: Euros) | Approved | Review
+  start Requests.Apply(amount, income) -> Open(amount, income)
+  in Open(amount, income) {
+    on Requests.Check(score) {
+      when amount > income -> reject TooMuch
+      when not (amount > income) and score >= 600 and amount >= 1 -> Approved
+      else -> Review
+    }
+  }
+  otherwise reject Closed
+}
+contracts complete otherwise reject Closed
+contract Save { in fresh on Requests.Apply must commit Open(amount = event.amount, income = event.income) requests exactly [] }
+contract Big { in Open on Requests.Check when state.amount > state.income must reject TooMuch }
+contract Yes { in Open on Requests.Check when not (state.amount > state.income) and event.score >= 600 and state.amount >= 1 must commit Approved requests exactly [] }
+contract No { in Open on Requests.Check when not (state.amount > state.income) and not (not (state.amount > state.income) and event.score >= 600 and state.amount >= 1) must commit Review requests exactly [] }

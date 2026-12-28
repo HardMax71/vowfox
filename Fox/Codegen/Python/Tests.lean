@@ -25,6 +25,11 @@ def suite : Suite := { language with
   step := fun _ params answers checks =>
     [s!"store, answers = app.post(store, {params})", s!"self.assertEqual(answers, {answers})"] ++
     checks.map fun (attr,v) => s!"self.assertEqual(store.{attr}, {v})"
+  probe := fun state params result =>
+    let call := s!"app.post(app.Store({state.getD ""}), {params})"
+    match result with
+    | .ok answers => [s!"self.assertEqual({call}[1], {answers})"]
+    | .error code => [s!"with self.assertRaisesRegex(ValueError, \"{code}\"):", "    " ++ call]
   test := fun i name initial body =>
     lines [s!"def test_{i}_{Tests.snake name}(self) -> None:", s!"    store = app.Store({initial.getD ""})", indent 4 body]
   file := fun library tests =>
