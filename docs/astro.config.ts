@@ -90,6 +90,7 @@ export default defineConfig({
       ] },
       { label: "Docs", collapsed: true, items: [
         "docs/technical",
+        "docs/scope",
         section("Write a process", "docs/language"),
         section("Check and replay", "docs/verification/checks"),
         section("Check a flow", "docs/verification/flow-checks"),

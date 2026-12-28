@@ -11,7 +11,7 @@ export const GET: APIRoute = async ({ site }) => {
   const request = JSON.stringify({ action: "check", name: "limit.fox", source })
   return new Response(`# Vowfox
 
-> Vowfox checks business rules before you ship them. You write the rule and the outcome you expect, and it finds an input where they disagree.
+> Vowfox checks business rules before you ship them. You write the rule and the outcome you expect, and it finds an input where they disagree. It also finds inputs where two rules overlap.
 
 Use it for approval limits, refunds, deadlines, retries, handoffs and duplicate events. It can also generate the rule as Python, Scala or Rust.
 

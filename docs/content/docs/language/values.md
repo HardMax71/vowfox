@@ -22,9 +22,25 @@ policy route(tier: Tier, price: Price) -> Lane {
 
 Call it with `route(tier, price)`. A policy reads its parameters and can call an earlier policy. The first true condition wins. Supply an `else` result or use `match` with exactly one arm for every label. The [membership example](../../../examples/membership.fox) uses `match` to give free members basic access and paid members Plus access. Only the paid plan starts billing. In a contract covering several routes, narrow the premise with `state is Account and event is Desk.Leave`.
 
-Use `100.00` for a two-place price. Fox rejects `100` and `100.0` in that position. Use separate types for different currencies. Two amounts with the same scale can still have different types. Currency conversion and rounding need an explicit business rule outside this arithmetic.
+Use `100.00` for a two-place price. Fox rejects `100` and `100.0` in that position. Use separate types for different currencies. Two amounts with the same scale can still have different types. There's no division and no rounding. Let your service work out a percentage and [check the result in the rule](#can-a-rule-check-a-3-fee). A converted amount has to arrive ready, because a rule can only multiply by a number written in the file.
 
 [See how the compiler compares decimals](../semantics/index.md#why-a-decimal-threshold-is-exact).
+
+## Can a rule check a 3% fee?
+
+A shop keeps 3% of every payment, rounded down to the cent. The checkout works out the fee and sends it with the amount. The [fee process](../../../examples/fees.fox) posts the payment only if the fee is right.
+
+```fox
+start Checkout.Charge(amount, fee) {
+  when fee * 100 <= amount * 3 and amount * 3 < fee * 100 + 1.00
+    -> Posted emit Ledger.Post(amount, fee)
+  else -> reject WrongFee
+}
+```
+
+[A 3% fee](../../playground.md?example=fees "when fee * 100")
+
+Both sides are multiplied by 100, so nothing has to be divided. The first comparison says the fee is at most 3%. The second says that one more cent would be too much. On a payment of 10.50 the exact fee is 0.315, so 0.31 passes and 0.32 gets `WrongFee`. To round to the nearest cent instead, write `amount * 3 + 0.50` wherever the rule and the two contracts say `amount * 3`, then update the examples.
 
 ## Choose the facts a rule can use
 

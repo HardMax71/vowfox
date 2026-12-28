@@ -54,6 +54,32 @@ Start at line 16, column 7. The underlined condition includes the exact limit, s
 
 A process check considers every record that fits the types. A shop may still have claims open under earlier rules. A reported record might be impossible to create from a fresh claim today. Use a cover to look for a way to reach it.
 
+## When two rules match the same input
+
+Someone adds a line to the refund rules, so claims from $50 go to a manager. The old line still pays every claim below the saved limit.
+
+```fox
+when amount < limit -> Requested emit Refunds.Pay(amount)
+when amount >= 5000 -> Review(amount)
+```
+
+A $50 claim with a limit of $50.01 matches both.
+
+```text
+error[guard]: more than one rule matches this input
+  --> examples/refund.fox:16:7
+   |
+16 |       when amount < limit -> Requested emit Refunds.Pay(amount)
+   |       ^^^^^^^^^^^^^^^^^^^
+   = input: Pending(amount = 5000, limit = 5001) + Inspector.Passed
+   = line 16: Requested, request Refunds.Pay(amount = 5000)
+   = line 17: Review(amount = 5000), no requests
+   = help: make the conditions mutually exclusive
+   = note: this check starts from any record with valid field values
+```
+
+Decide which line should win and narrow the other one. You get this error even when both lines give the same answer.
+
 ## What does partial coverage mean?
 
 <span id="why-a-passing-check-can-have-warnings"></span>
