@@ -1,0 +1,47 @@
+module Billing.Rounding
+key Payment
+type Money = decimal[0.00..999.99]
+type Card = Domestic | Business | Abroad
+
+source Checkout = Charge(amount: Money, card: Card) | Split(amount: Money, share: Money)
+sink Ledger = Post(amount: Money, fee: Money)
+
+policy fee(amount: Money, card: Card) -> Money {
+  match card {
+    Domestic -> 1.00 + round_down((amount - 5.00) * 3 / 100)
+    Business -> 1.00 + round_up((amount - 5.00) * 3 / 100)
+    Abroad -> 1.00 + round_half_up((amount - 5.00) * 29 / 1000)
+  }
+}
+
+process Fees by Payment {
+  state Posted
+  start Checkout.Charge(amount, card) {
+    -> Posted emit Ledger.Post(amount, fee = fee(amount, card))
+  }
+  start Checkout.Split(amount, share) {
+    when share == round_down(amount / 3) + round_up(amount * 2 / 7)
+      -> Posted emit Ledger.Post(amount, fee = share)
+    else -> reject WrongShare
+  }
+  otherwise reject AlreadyPosted
+}
+
+contracts complete otherwise reject AlreadyPosted
+
+contract Charged {
+  in fresh on Checkout.Charge
+  must commit Posted requests exactly [Ledger.Post(amount = event.amount, fee = fee(event.amount, event.card))]
+}
+
+contract RightShare {
+  in fresh on Checkout.Split
+  when event.share == round_down(event.amount / 3) + round_up(event.amount * 2 / 7)
+  must commit Posted requests exactly [Ledger.Post(amount = event.amount, fee = event.share)]
+}
+
+contract WrongShare {
+  in fresh on Checkout.Split
+  when event.share != round_down(event.amount / 3) + round_up(event.amount * 2 / 7)
+  must reject WrongShare
+}

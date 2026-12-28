@@ -1,4 +1,5 @@
 import Std
+import Fox.Decision.Rounding
 
 /- The reader knows only the published target syntax. It never imports Fox's
    compiler, invokes Lean on its input, or consults the original specification. -/
@@ -89,6 +90,10 @@ private partial def expression : Reader String := do
       expect ":"
       expect "Int"
       return v
+    if roundings.contains (← peek) then
+      let mode ← pop
+      let x ← expression
+      return s!"{mode}({x} / {← decimal})"
     let lhs ← expression
     let op ← pop
     let some symbol := [("=", "=="), ("≠", "!="), ("≤", "<="), ("≥", ">="), ("∧", "and"),

@@ -66,6 +66,14 @@ private def helpers (m : Program) : List String := Id.run do
         "    Commit { state, requests, reversible: " ++ toString save ++ " }", "}"]]
   return result
 
+private def rounding (mode : String) : String :=
+  let value := match mode with
+    | "round_down" => "x / d"
+    | "round_up" => "(x + &d - 1) / d"
+    | _ => "(x + &d / 2) / d"
+  lines ["fn " ++ mode ++ "(x: BigInt, d: BigInt) -> BigInt {",
+    "    if x < BigInt::ZERO { -" ++ mode ++ "(-x, d) } else { " ++ value ++ " }", "}"]
+
 private def store := r#"#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Store {
     pub state: State,
@@ -172,7 +180,7 @@ def rules (m : Program) : String :=
     s!"#[path = \"types_{name}.rs\"]", "mod types;", "pub use types::*;",
     "use self::State::*;", "use self::Event::*;", "use self::Answer::*;"]
   let tests := lines ["#[cfg(test)]", s!"#[path = \"test_{name}.rs\"]", "mod tests;"]
-  String.intercalate "\n\n" <| [imports] ++ helpers m ++
+  String.intercalate "\n\n" <| [imports] ++ helpers m ++ (usedRoundings m).map rounding ++
     [valid m .state, valid m .event, decision m, expiry m,
       store ++ (if reversible m then undo else dispatch) ++ finish, tests]
 

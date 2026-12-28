@@ -1,4 +1,5 @@
 import Fox.Syntax.Parser
+import Fox.Decision.Rounding
 import Fox.Semantics
 
 namespace Fox
@@ -47,6 +48,10 @@ def names : Expr → List String
   | .choose p x y => (p.names ++ x.names ++ y.names).eraseDups
   | .op _ x y => (x.names ++ y.names).eraseDups
   | _ => []
+def rounded : Expr → List Expr
+  | .choose p x y => p.rounded ++ x.rounded ++ y.rounded
+  | .op o x y => (if roundings.contains o then [.op o x y] else []) ++ x.rounded ++ y.rounded
+  | _ => []
 def subst (env : Table Expr) : Expr → Expr
   | .var x => (env.lookup x).getD (.var x)
   | .choose p x y => .choose (subst env p) (subst env x) (subst env y)
@@ -62,6 +67,8 @@ def val (env : Table Int) : Expr → Int
     let b := val env y
     match o with
     | "+" => a+b | "-" => a-b | "*" => a*b
+    | "round_down" => round_down a b | "round_up" => round_up a b
+    | "round_half_up" => round_half_up a b
     | "==" => if a == b then 1 else 0
     | "!=" => if a != b then 1 else 0
     | "<" => if a < b then 1 else 0
@@ -93,7 +100,7 @@ def lean : Expr → String
     let op := match o with
       | "==" => "=" | "!=" => "≠" | "<=" => "≤" | ">=" => "≥"
       | "and" => "∧" | "or" => "∨" | other => other
-    s!"({x.lean} {op} {y.lean})"
+    if roundings.contains o then s!"({o} {x.lean} {y.lean})" else s!"({x.lean} {op} {y.lean})"
 end Expr
 
 open Expr
@@ -106,6 +113,10 @@ structure Record where
   deriving BEq, DecidableEq, Inhabited, Repr
 abbrev Answer := Result Record Record
 deriving instance Inhabited, BEq, Repr, DecidableEq for Result
+
+def Answer.values : Answer → List Expr
+  | .reject _ => []
+  | .commit s ws => (s :: ws).flatMap (·.fields.map (·.2))
 
 structure SchemaSet where
   types : Table Domain := []
@@ -201,6 +212,25 @@ def compatible (m : SchemaSet) (actual expected : String) :=
   actual == expected || (actual == "" && numeric m expected) ||
     (actual == "ms" && m.types.lookup expected == some .instant)
 
+private def unwrap : Nat → Node → Node
+  | 0, n => n
+  | fuel+1, n =>
+    if n.parts.size == 1 && !(n.arg 0).parts.isEmpty then unwrap fuel (n.arg 0)
+    else if n.kind == "atom" && n.parts.size == 3 && n.word 0 == "(" then unwrap fuel (n.arg 1)
+    else n
+
+def divisionRule := "a division needs a rounding, and it goes last: " ++
+  "round_down(x / 100), round_up(x / 100) or round_half_up(x / 100)"
+
+-- Split a rounding atom into the value being divided and the divisor.
+def division (n : Node) : Check (Node × Nat) := do
+  let x := unwrap n.depth (n.arg 2)
+  let size := x.parts.size
+  ensure n (size > 2 && x.word (size-2) == "/") divisionRule
+  let some d := numeral (x.word (size-1)) | throw s!"line {n.line}: {divisionRule}"
+  ensure n (d > 0) "division by zero"
+  return (.mk x.kind x.line (x.parts.extract 0 (size-2)), d)
+
 private def expressionAt : Nat → SchemaSet → Env → Node → Check (Expr × String)
   | 0, _, _, _ => throw "invalid expression tree"
   | fuel+1, m, env, n => do
@@ -208,6 +238,11 @@ private def expressionAt : Nat → SchemaSet → Env → Node → Check (Expr ×
   if n.kind == "atom" then
     let s := n.text
     if n.word 0 == "(" && n.parts.size == 3 then return ← expression m env (n.arg 1)
+    if roundings.contains (n.word 0) then
+      let (numerator,d) ← division n
+      let (x,t) ← expression m env numerator
+      ensure n (numeric m t) "expected numeric expression"
+      return (.op (n.word 0) x (.num d),t)
     if n.word 0 == "(" && n.parts.size == 8 && n.word 1 == "if" then
       let (p,pt) ← expression m env (n.arg 2)
       let (x,a) ← expression m env (n.arg 4)
@@ -237,6 +272,7 @@ private def expressionAt : Nat → SchemaSet → Env → Node → Check (Expr ×
   let mut ty := t
   for i in [1:n.parts.size:2] do
     let op := n.word i
+    ensure n (op != "/") divisionRule
     if op == "*" then
       ensure n (numeric m ty) "expected numeric expression"
       x := .op "*" x (.num (numeral (n.word (i+1))).get!)

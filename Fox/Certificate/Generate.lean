@@ -91,7 +91,7 @@ private def definitions (m : Program) (externalTypes : Bool) : String := Id.run 
 -- Let grind share equalities across branches and retain omega for linear goals.
 private def conditional : Expr → Bool
   | .choose .. => true
-  | .op _ x y => conditional x || conditional y
+  | .op o x y => roundings.contains o || conditional x || conditional y
   | _ => false
 
 private def proof (tactic : String) := "
@@ -130,7 +130,8 @@ theorem checked : Local model := by
     cases s <;> cases e <;>
       simp only [model, admitted, rules, ↓checks_singleton] <;>
       simp [Checks, Missing, Conflict, Bad, Post, Result.after,
-        Result.work, required, promises, reversible, valid, safe, typed, port] <;> " ++ tactic ++ "
+        Result.work, required, promises, reversible, valid, safe, typed, port,
+        round_down, round_up, round_half_up] <;> " ++ tactic ++ "
 
 theorem allHistories {f : Frame S} (h : Reachable model f) : Valid model f :=
   history checked h
@@ -163,7 +164,7 @@ private def obligation (tactic : String) (i : Nat) (f : Finding) : String :=
   if q.witness then
     head ++ s!"  exact Exists.intro ({(repr f.values).pretty 10000000} : Assignment) (by rfl)\n"
   else
-    head ++ "  intro ρ\n  simp [Expr.Holds, Expr.val] <;> " ++ tactic ++ "\n"
+    head ++ "  intro ρ\n  simp [Expr.Holds, Expr.val, round_down, round_up, round_half_up] <;> " ++ tactic ++ "\n"
 
 def sourceDerivation := "
 theorem sourceAccepted : Fox.Parser.acceptsFiles inputLines parsed = true := by

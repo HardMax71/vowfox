@@ -11,7 +11,6 @@ A customer wants a refund because the lamp arrived scratched. Is the scratch bad
 | The process needs | Who supplies it | What the Fox file does |
 | --- | --- | --- |
 | An answer to "is this complaint justified?" | A person or an AI | Takes the answer as an event. In [AI handoff](../../examples/handoff.fox) a person gets the ticket when no answer comes for five minutes. |
-| A fee or a tax at a fixed rate | Your service | Checks the result it's given, as in the [3% fee](language/values.md#can-a-rule-check-a-3-fee). |
 | A currency conversion | Your service | Takes the converted amount as it is. A rule can't multiply by a rate that arrives with the event. |
 | Business days, holidays or the end of the month | Your service | Compares the deadline you send with the clock reading you send. See [timers](language/timers.md#what-if-the-timer-arrives-late). |
 | Storage, payments and wake-ups | Your service | Gives the next state and the requests to send. The [service guide](verification/generated-code/service.md) shows the rest. |

@@ -18,6 +18,9 @@ private partial def expr (env : Table String) (n : Node) : Check String := do
       return "(if " ++ (← expr env (n.arg 2)) ++ " then " ++ (← expr env (n.arg 4)) ++
         " else " ++ (← expr env (n.arg 6)) ++ ")"
     if n.word 0 == "(" && n.parts.size == 3 then return ← expr env (n.arg 1)
+    if roundings.contains (n.word 0) then
+      let (numerator,d) ← division n
+      return s!"({n.word 0} {← expr env numerator} {d})"
     let s := n.text
     if s == "true" || s == "false" then return if s == "true" then "True" else "False"
     let num := if s.endsWith "ms" then (s.dropEnd 2).toString else s

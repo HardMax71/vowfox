@@ -22,25 +22,37 @@ policy route(tier: Tier, price: Price) -> Lane {
 
 Call it with `route(tier, price)`. A policy reads its parameters and can call an earlier policy. The first true condition wins. Supply an `else` result or use `match` with exactly one arm for every label. The [membership example](../../../examples/membership.fox) uses `match` to give free members basic access and paid members Plus access. Only the paid plan starts billing. In a contract covering several routes, narrow the premise with `state is Account and event is Desk.Leave`.
 
-Use `100.00` for a two-place price. Fox rejects `100` and `100.0` in that position. Use separate types for different currencies. Two amounts with the same scale can still have different types. There's no division and no rounding. Let your service work out a percentage and [check the result in the rule](#can-a-rule-check-a-3-fee). A converted amount has to arrive ready, because a rule can only multiply by a number written in the file.
+Use `100.00` for a two-place price. Fox rejects `100` and `100.0` in that position. Use separate types for different currencies. Two amounts with the same scale can still have different types. For a percentage, [divide and round in the rule](#can-a-rule-work-out-a-3-fee). A converted amount has to arrive ready. A rule can only multiply or divide by a number written in the file, and the result keeps the type of the amount.
 
 [See how the compiler compares decimals](../semantics/index.md#why-a-decimal-threshold-is-exact).
 
-## Can a rule check a 3% fee?
+## Can a rule work out a 3% fee?
 
-A shop keeps 3% of every payment, rounded down to the cent. The checkout works out the fee and sends it with the amount. The [fee process](../../../examples/fees.fox) posts the payment only if the fee is right.
+A shop keeps 3% of every payment, rounded down to the cent. The [fee process](../../../examples/fees.fox) works out the fee and posts it with the payment.
 
 ```fox
-start Checkout.Charge(amount, fee) {
-  when fee * 100 <= amount * 3 and amount * 3 < fee * 100 + 1.00
-    -> Posted emit Ledger.Post(amount, fee)
-  else -> reject WrongFee
+start Checkout.Charge(amount) {
+  -> Posted emit Ledger.Post(amount, fee = round_down(amount * 3 / 100))
 }
 ```
 
-[A 3% fee](../../playground.md?example=fees "when fee * 100")
+[A 3% fee](../../playground.md?example=fees "fee = round_down")
 
-Both sides are multiplied by 100, so nothing has to be divided. The first comparison says the fee is at most 3%. The second says that one more cent would be too much. On a payment of 10.50 the exact fee is 0.315, so 0.31 passes and 0.32 gets `WrongFee`. To round to the nearest cent instead, write `amount * 3 + 0.50` wherever the rule and the two contracts say `amount * 3`, then update the examples.
+On a payment of 10.50 the exact fee is 0.315, so the rule posts 0.31. If another system sends the fee, compare it in the rule with `when fee == round_down(amount * 3 / 100)`.
+
+A division needs one of three roundings. They round to the last digit of the type, and for a price that's the cent.
+
+| Rounding | 3.2 cents | 3.5 cents | -3.5 cents |
+| --- | --- | --- | --- |
+| `round_down` | 3 | 3 | -3 |
+| `round_up` | 4 | 4 | -4 |
+| `round_half_up` | 3 | 4 | -4 |
+
+An amount can't be negative, but a step in between can. With `1.00 + round_down((amount - 5.00) * 3 / 100)` a payment of 3.00 costs 0.94. Below zero all three round by the distance from zero, so -3.5 rounds like 3.5.
+
+The division goes last inside the brackets, and the number after `/` is a whole number above zero written in the file. The result has the same type as the amount. A rate can't arrive with the event. If the rate depends on the customer, use a choice type and a policy with `match`, with one rate per choice.
+
+Rounding the parts isn't the same as rounding the sum. With `round_down`, 3% of 1.00 is 0.03, but 0.33 and 0.67 give 0.00 and 0.02.
 
 ## Choose the facts a rule can use
 
@@ -62,7 +74,7 @@ A Boolean field accepts a predicate such as `allowed = not event.blocked`. Keep 
 
 ## Arithmetic and precedence
 
-Vowfox uses exact integer arithmetic. Use `+`, `-` and multiplication by a nonnegative integer literal. The result must fit the declared range when you save or emit it. An intermediate result can lie outside that range. Write `0` or digits with no leading zero.
+Vowfox uses exact integer arithmetic. Use `+`, `-`, multiplication by a nonnegative integer literal and [division with a rounding](#can-a-rule-work-out-a-3-fee). The result must fit the declared range when you save or emit it. An intermediate result can lie outside that range. Write `0` or digits with no leading zero.
 
 Read expressions in this order, starting with the strongest binding. Parentheses and field access come first, then multiplication, addition and subtraction, one comparison, `not`, `and`, `or` and `implies`. Subtraction groups to the left and implication to the right. Comparisons are `==`, `!=`, `<`, `<=`, `>` and `>=`. Only numbers and instants have an order. Compare an instant literal with a typed field.
 

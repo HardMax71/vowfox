@@ -32,6 +32,10 @@ private partial def expr (code : Bool) (env : Table String) (n : Node) : Check S
       return "(if " ++ (← expr code env (n.arg 2)) ++ " then " ++ (← expr code env (n.arg 4)) ++
         " else " ++ (← expr code env (n.arg 6)) ++ ")"
     if n.word 0 == "(" then return ← expr code env (n.arg 1)
+    if roundings.contains (n.word 0) then
+      let (numerator,d) ← division n
+      let x ← expr code env numerator
+      return if code then s!"({n.word 0} {x} {d})" else s!"{n.word 0}({x} / {d})"
     let s := n.text
     if s == "true" || s == "false" then
       return if code then (if s == "true" then "True" else "False") else s

@@ -97,6 +97,16 @@ private def diagnosticTests (r : Report) : IO Unit := do
     ["error[guard]: no rule matches", "more than one rule", "line 16:", "line 17:"]
   expectDiagnostic (check (shop.replace "when amount < limit" "when lost < limit"))
     ["error[input]: unknown `lost`", "--> demo.fox:16:12", "^^^^"]
+  let fees ← IO.FS.readFile "docs/examples/fees.fox"
+  let posting := fun (fee : String) => check (fees.replace "fee = round_down(amount * 3 / 100)" s!"fee = {fee}")
+  posting "round_down(((amount * 3) / 100))"
+  for fee in ["amount * 3 / 100", "round_down(amount * 3)", "round_down(amount / 3 / 2)",
+      "round_down(amount / 3 + 1.00)", "round_down(amount) / 3"] do
+    expectDiagnostic (posting fee) ["error[input]: a division needs a rounding, and it goes last", "demo.fox:11"]
+  expectDiagnostic (posting "round_down(amount * 3 / 0)") ["error[input]: division by zero", "demo.fox:11"]
+  expectDiagnostic (posting "round_down(amount / amount)") ["error[syntax]: unexpected `amount`", "demo.fox:11"]
+  expectDiagnostic (posting "round_up(amount * 3 / 100)")
+    ["error[contract]", "ThreePercent", "Charge(amount = 0.33)", "fee = 0.00", "fee = 0.01"]
   let support ← IO.FS.readFile "docs/examples/support.fox"
   expectDiagnostic (check (support.replace "after 5min -> WaitingForHuman emit ReviewQueue.Assign(ticket)"
       "after 5min -> WaitingForHuman"))

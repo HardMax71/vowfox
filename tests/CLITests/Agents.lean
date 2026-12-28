@@ -751,6 +751,11 @@ def agents : List Case := [
     "event.fields.total" (json% [4999, 5000, 5001])),
   ("cases around a limit between two people", limits "tests/codegen/signing.fox"
     "Waiting on Desk.Sign limits" "fields.total" (json% [100, 100, 49, 50, 51])),
+  ("cases around a rounding", limits "tests/codegen/rounding.fox" "fresh on Checkout.Charge limits"
+    "event.fields.amount" (json% ["999.99", "999.99", "999.99", "6.33", "7.00", "3.67", "3.00", "5.00", "5.67",
+      "4.00", "4.33", "9.31", "10.00", "0.69", "0.00"])),
+  ("cases around two roundings", limits "tests/codegen/rounding.fox" "fresh on Checkout.Split limits"
+    "event.fields.amount" (json% ["999.99", "999.99", "999.99", "0.05", "0.06", "0.04"])),
   ("committed cases", committedCases),
   ("branch origins", branchOrigins),
   ("wrong order", wrongOrder),

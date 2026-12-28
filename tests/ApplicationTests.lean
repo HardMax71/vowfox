@@ -40,7 +40,8 @@ example Small { Desk.Put(n = 0) -> A emit Log.Sent(n = 0) emit Log.Ack emit Log.
 private def nativeTests : IO Unit := do
   for source in [tinySource, ← readSource "docs/examples/refund.fox", ← readSource "docs/examples/budget.fox",
       ← readSource "docs/examples/replay/fulfillment.fox", ← readSource "docs/examples/membership.fox",
-      ← readSource "tests/codegen/names.fox", ← readSource "tests/codegen/collisions.fox"] do
+      ← readSource "tests/codegen/names.fox", ← readSource "tests/codegen/collisions.fox",
+      ← readSource "tests/codegen/rounding.fox"] do
     let input : Snapshot := ⟨source,[]⟩
     let m ← IO.ofExcept input.compile
     let normalized ← IO.ofExcept (Application.normalize source)
@@ -61,6 +62,8 @@ private def nativeTests : IO Unit := do
         rejects "differs" (Codegen.extract t (edited "state_amount < " "state_amount <= "))
         rejects "differs" (Codegen.extract t (edited "RefundsPay" "RefundsDuplicate"))
         rejects "supplied Fox source" (Codegen.extract t files (some ⟨source.replace "SaveTerms" "NewName",[]⟩))
+      if m.name == "Billing.Rounding" then
+        rejects "differs" (Codegen.extract t (edited "d - 1" "d - 2"))
       if m.name == "Tiny" then
         let pair : String := match t.name with
           | "python" => "t.LogAck(), t.LogAck()"
@@ -125,7 +128,7 @@ private def snapshotTests : IO Unit := IO.FS.withTempDir fun dir => do
   requireTest bad "accepted invalid UTF-8"
 
 private def recoverTests : IO Unit := do
-  for name in ["credit","delivery","heartbeat","polling","manufacturing","refund","support","retry","intervention"] do
+  for name in ["credit","delivery","heartbeat","polling","manufacturing","refund","support","retry","intervention","fees"] do
     let s ← readSource s!"docs/examples/{name}.fox"
     let (_,app) ← IO.ofExcept (Application.emit s)
     let recovered ← IO.ofExcept (Extract.recover app)
