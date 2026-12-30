@@ -98,6 +98,20 @@ def diff(before: dict[str, str], after: dict[str, str], entry: str) -> Object:
 
 
 @server.tool()
+def ask(candidates: list[dict[str, str]], entry: str, panel: list[Object]) -> Object:
+    """Choose a distinguishing question for 2 to 8 alternative file sets with the same entry name.
+    Each panel row has a request and optionally the observed raw reply. Paths use candidate1,
+    candidate2, etc. A match only concerns the supplied requests and alternatives.
+    """
+    if not 2 <= len(candidates) <= 8 or not 1 <= len(panel) <= 128:
+        raise ToolError("Supply 2 to 8 candidates and 1 to 128 requests.")
+    projects = {f"candidate{i}": files for i, files in enumerate(candidates, 1)}
+    paths = [project(files, entry, folder) for folder, files in projects.items()]
+    return run("ask", "--input", "panel.jsonl", *paths, projects=projects,
+               data={"panel.jsonl": "\n".join(map(json.dumps, panel))})
+
+
+@server.tool()
 def replay(files: dict[str, str], entry: str, mapping: Object, log: str,
            coverage: bool = False) -> Object:
     """Replays a log of past events, retries and duplicates included, through a business rule and

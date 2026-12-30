@@ -116,4 +116,6 @@ You can only link to an input that the inner flow accepts. The outer flow can't 
 
 The last line lists the inner checks that Release doesn't repeat. A plain `always` about stages, such as `always(Legal.Signed implies Editorial.Signed)`, is checked again for every use. A `possible` or an `eventually` isn't, because a link outside can change which paths exist. A check that mentions `finished` or `deadlock` isn't either, since those words would now mean the whole release. Write the ones you need in the outer flow.
 
+Use `check --verbose` to inspect each alias. In the source build after v0.3.1, `innerFlows[].carriedChecks` in the JSON report lists the assertions checked in the parent. `notCarriedOver` lists those left behind. Wrapping a single local safety assertion in parentheses preserves it. A disjunction involving that assertion is a different claim. Recheck and reprove existing parent flows that use parenthesised child checks.
+
 [Run the dispatch checks](../verification/flow-checks/flows.md) or [read a trace of a shared agent timing out](../verification/flow-checks/shared.md#read-a-timed-failure).

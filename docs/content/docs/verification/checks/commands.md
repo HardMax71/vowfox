@@ -28,6 +28,7 @@ Run these commands from the [release directory](index.md#install-vowfox). In a [
 | `replay` | The mapped outcomes and any recorded request lists agree on every included case. Check the warnings for missing data. |
 | `decide` | One event was evaluated against a supplied state. The answer can include a refusal. |
 | `cases` | The process passed its checks with complete contracts. The output is a list of test cases for [a service you wrote yourself](cases.md). |
+| `ask` (source build) | A next question is available, or just one candidate remains. See [the panel limits](#choose-the-next-question). |
 | `diff` | The two checked processes agree within the comparison below. |
 | `migrate` | Two checked processes differ only by the specified state renames. |
 | `pack` | Vowfox checked full coverage and bundled the source and dependencies. Add `--proof` to check a certificate. |
@@ -135,13 +136,50 @@ A desk sends every receipt of 5,000 cents or more for review. A second rule forb
 | --- | --- |
 | `sharedRouteDecisions` | `same` or `different` compares answers on common typed routes. Different schemas give `not_compared`. Check deadlines and undo changes separately. |
 | `scope_lost`, `scope_gained`, `scope_equivalent` | Which inputs does this named step contract cover in each version? A printed interval includes both ends. The solver checks the whole proposed range. Without an interval the example is just one witness. |
-| `permission_lost`, `permission_gained` | On a common input, one version of a clause permits the hypothetical reply and the other forbids it. Inspect `alsoBlockedBy`. The current handler may never give that reply. The search tries selected reply shapes and cannot establish equality by failing to find a difference. |
+| `permission_lost`, `permission_gained` | A `permittedAnswer` is the permitting version’s actual answer. A `hypotheticalAnswer` illustrates what one clause alone would allow. Inspect `alsoBlockedBy`. The current handler may never give that reply. The search tries selected reply shapes and cannot establish equality by failing to find a difference. |
 | `request_limit`, `new_request` | The strongest declared per-case cap for one request changed, or a new request appeared alongside an existing limit. Ask which transfers count together. A permitted count may be unreachable. |
-| `fallback`, `work_trace` | An explicit route now uses the default. When available, follow the events from `fresh` to the first different work after that change. |
+| `fallback` | An explicit route now uses the default. |
+| `work_trace`, `work_search` | A trace follows events from `fresh` to different work. A search status of `unsupported` or `inconclusive` leaves reachability open. |
+| `deadline` | `firstExpiryDifferenceMs` is the first age where the two expiry tests differ. Wake hints can already differ on entry. |
 
-The trace search uses up to 64 example or fieldless events per version, 512 pairs of states and eight steps. It skips timers, journals, undo and key fields. A missing trace settles nothing about reachability. Other inputs in the report are typed records. In JSON, diagnostic fields use the checker's integer representation, including scaled amounts and symbolic identities. The events in `work_trace.steps` use the turn format.
+The source build after v0.3.1 first tries to explain changed defaults. It also searches other changed decisions. It takes up to 64 example or fieldless events per version, adds solver witnesses and keeps the first 128 distinct inputs. Each search visits at most 512 nodes to depth eight. It skips timers, journals, undo and key fields. A missing trace settles nothing about reachability. Other inputs in the report are typed records. In JSON, diagnostic fields use the checker's integer representation, including scaled amounts and symbolic identities. The events in `work_trace.steps` use the turn format.
 
 The comparison matches step contracts by name and route. Renaming a contract can appear as a loss and a gain. Changes to other history requirements and examples appear as declaration edits. The comparison does not establish equivalence of whole histories. See the [expense and merge examples](https://github.com/HardMax71/vowfox/tree/main/runtime/examples) for reproducible edits.
+
+When both ordinary evaluators accept an example, the source build includes a `probe` with a ready-to-send `request`, plus `beforeReply`, `afterReply` and `replyChanged`. These use the wire format, including example names for abstract keys. A probe assumes the stated frame, an empty stack and age zero for an external event. For expiry it uses `wake` at the indicated age. It can describe an unreachable frame. A missing probe may require a journal or a different valid state. For a partially covered process, fill the gaps before using `ask`.
+
+## Choose the next question
+
+This command requires a source build after v0.3.1. Suppose a client says “review refunds over fifty dollars”. One interpretation includes exactly $50. Another excludes it. Both versions below pass their own contracts. Run from the repository root with `lake build vowfox` complete.
+
+```sh
+tmp=$(mktemp -d)
+old=docs/examples/limit.fox
+sed 's/< 5000/<= 5000/g;s/>= 5000/> 5000/g' "$old" > "$tmp/over.fox"
+.lake/build/bin/vowfox ask --json --input - "$old" "$tmp/over.fox" <<'JSON'
+{"request":{"state":"fresh","event":{"port":"Desk.Request","fields":{"amount":4999}}}}
+{"request":{"state":"fresh","event":{"port":"Desk.Request","fields":{"amount":5000}}}}
+JSON
+```
+
+The result selects `inputLine` 2. Ask the client whether exactly $50 should go to review. If they confirm review and no work, put their confirmed answer on that line. This is the entire observation.
+
+```json
+{"request":{"state":"fresh","event":{"port":"Desk.Request","fields":{"amount":5000}}},"observed":{"ageMs":0,"answers":[{"decision":"commit","fields":{},"requests":[],"state":"Review"}],"decision":"commit","fields":{},"requests":[],"stack":[],"state":"Review","wakeInMs":null}}
+```
+
+Rerun with that line and the first request. Only `limit.fox` survives. Use a complete raw reply from `run` or `possibleReplies[].reply` after confirmation. A CLI envelope, a partial log, or a proposed answer copied without approval can mislead the comparison. If a client confirms only one fact, record it separately until the rest is known. A `diff` result’s `probe` is itself one unobserved panel line.
+
+Use 2 to 8 distinct file paths, each with full coverage, and 1 to 128 nonblank JSON lines. Each row describes a separate experiment in the ordinary, journal or flow format. Include the required history on each row. Every candidate must accept every request as input. A business refusal is an answer. A malformed request or an ambiguous clock stops the comparison. Keep the candidate sources and log edition fixed across rounds.
+
+| Status | Meaning |
+| --- | --- |
+| `ask` (0) | Ask the returned question. `worstCaseQuestions` counts it and minimises the worst remaining depth needed to distinguish the different answer vectors on this panel. Ties use the first input line. |
+| `one_remaining` (0) | One supplied policy matches the observations. It may still be wrong elsewhere. |
+| `indistinguishable` (3) | No supplied question can separate the survivors. Even an `ask` result can list inseparable groups in `indistinguishable`. Add a new case or ask about the obligation itself. |
+| `contradiction` (1) | No supplied policy matches all observations. Removing any one of the returned `conflictLines` from that subset makes it consistent. Other conflicts may remain in the full file. |
+
+The comparison assumes truthful full replies and a correct alternative in the list. It never certifies a rule. Two versions can make identical decisions while giving different guarantees. Review `diff` and the independent requirements before choosing one. Use [replay](replay.md) for a chronological log.
 
 ## Choose what to save
 

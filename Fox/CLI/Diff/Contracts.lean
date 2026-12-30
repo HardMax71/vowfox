@@ -1,4 +1,4 @@
-import Fox.CLI.Decision
+import Fox.CLI.Diff.Probe
 
 /- Compare a named obligation independently of the handler. A change to a
    premise can remove protection today without changing any decision. -/
@@ -87,9 +87,10 @@ private structure Question where
   label : String
   guard : Expr
   proposed : Option Answer := none
+  actual : Bool := false
   deriving Inhabited
 
-private def compareClaim (m : Program) (r : Route) (old new : Option Claim) :
+private def compareClaim (m : Program) (r t : Route) (old new : Option Claim) :
     List Question := Id.run do
   let mut qs := []
   for (left,right,added) in [(old,new,false),(new,old,true)] do
@@ -100,13 +101,21 @@ private def compareClaim (m : Program) (r : Route) (old new : Option Claim) :
       qs := {route := r, kind, label := a.label, guard := conj a.condition (not' other)} :: qs
     let some b := right | continue
     if {a with condition := yes} == {b with condition := yes} then continue
+    -- Prefer evidence from the permitting handler. Every other active
+    -- clause then has to accept the very same reply. A separate proposal
+    -- can still expose a change to an independently redundant promise.
+    let kind := if added then "permission_gained" else "permission_lost"
+    let permitting := if added then t else r
+    let bad := someOf (permitting.rules.map fun rule =>
+      every [rule.enabled,a.met rule.result,not' (b.met rule.result)])
+    qs := {route := r, kind, label := a.label, guard := every [a.condition,b.condition,bad],
+           actual := true} :: qs
     let some reply := proposal m r a b | continue
     let guard := every [a.condition,b.condition,m.safeOutput reply,a.met reply,not' (b.met reply)]
-    let kind := if added then "permission_gained" else "permission_lost"
     qs := {route := r, kind, label := a.label, guard, proposed := some reply} :: qs
   return qs.reverse
 
-private def describe (m n : Program) (fmt : Display) (q : Question) (env : Assignment)
+private def describe (m n : Program) (root : Node) (fmt : Display) (q : Question) (env : Assignment)
     (bounds : Option Extent) : Check Change := do
   let r := q.route
   let other ← n.route r.state r.event
@@ -121,14 +130,22 @@ private def describe (m n : Program) (fmt : Display) (q : Question) (env : Assig
     | throw "inconclusive: contract scope witness did not replay"
   let b := right.find? (·.label == q.label)
   let atInput := s!"{fmt.record s} + {fmt.record e}"
-  let mut data := [("contract",toJson q.label),("state",toJson s.tag),("event",toJson e.tag),
+  let mut data := stepProbe m n root s e ++ [("contract",toJson q.label),("state",toJson s.tag),("event",toJson e.tag),
     ("beforeLine",toJson (Review.contractLine m q.label)),("afterLine",toJson (Review.contractLine n q.label)),
     ("input",Diagnostic.inputJson m r env),("before",Diagnostic.answerJson old),
     ("after",Diagnostic.answerJson new),("decisionChanged",toJson (old != new)),
     ("beforeApplies",toJson ((active r).map (·.label))),("afterApplies",toJson ((active other).map (·.label)))]
   let mut message := ""
   let mut detail := ""
-  if let some template := q.proposed then
+  if q.actual then
+    let reply := if gain then new else old
+    unless left.all (fun c => (c.met reply).holds input) &&
+        b.any (fun c => !(c.met reply).holds input) do
+      throw "inconclusive: actual permission witness did not replay"
+    let verb := if gain then "now permits the new handler's answer" else "no longer permits the previous handler's answer"
+    data := [("permittedAnswer",Diagnostic.answerJson reply),("alsoBlockedBy",.arr #[])] ++ data
+    message := s!"{q.label} {verb} at {atInput}."
+  else if let some template := q.proposed then
     let reply := evaluateAnswer env template
     unless (m.safeOutput reply).holds [] && (a.met reply).holds input &&
         b.any (fun c => !(c.met reply).holds input) do
@@ -160,7 +177,7 @@ private def describe (m n : Program) (fmt : Display) (q : Question) (env : Assig
     else s!"At {atInput}, {fmt.answer old} -> {fmt.answer new}."
   return change q.kind (message ++ " " ++ outcome ++ detail) data
 
-def contractChanges (m n : Program) (fmt : Display) : IO (Array Change) := do
+def contractChanges (m n : Program) (root : Node) (fmt : Display) : IO (Array Change) := do
   let mut questions := #[]
   for r in m.routes do
     let .ok t := n.route r.state r.event | continue
@@ -169,21 +186,23 @@ def contractChanges (m n : Program) (fmt : Display) : IO (Array Change) := do
     for name in ((r.claims ++ t.claims).map (·.label)).eraseDups do
       if name == "fallback" then continue
       let atName := fun (x : Route) => x.claims.find? (·.label == name)
-      questions := questions ++ (compareClaim m r (atName r) (atName t)).toArray
+      questions := questions ++ (compareClaim m r t (atName r) (atName t)).toArray
   let answers ← solve (questions.map fun q => VC.exclude q.route (q.label ++ " " ++ q.kind) q.guard)
-  let found := (questions.zip answers).filter (·.2.sat)
-  let ranges := found.map fun (q,_) => if q.proposed.isNone then extent m q.route q.guard else none
+  let positive := (questions.zip answers).filter (·.2.sat)
+  let found := positive.filter fun (q,_) => q.proposed.isNone || !positive.any (fun (x,_) =>
+    x.actual && x.route.title == q.route.title && x.label == q.label && x.kind == q.kind)
+  let ranges := found.map fun (q,_) => if !q.actual && q.proposed.isNone then extent m q.route q.guard else none
   let checks ← solve (ranges.filterMap (·.map (·.check)))
   let mut i := 0
   let mut result := #[]
   for (q,f) in found, band in ranges do
     let valid := band.isSome && !checks[i]!.sat
     if band.isSome then i := i+1
-    result := result.push (← IO.ofExcept (describe m n fmt q f.values (if valid then band else none)))
+    result := result.push (← IO.ofExcept (describe m n root fmt q f.values (if valid then band else none)))
   for q in questions do
     if q.kind != "scope_lost" then continue
     let sameName := fun (x : Question) =>
-      x.route.title == q.route.title && x.label == q.label && x.proposed.isNone
+      x.route.title == q.route.title && x.label == q.label && x.kind.startsWith "scope_"
     if questions.any (fun x => sameName x && x.kind == "scope_gained") &&
         !found.any (fun (x,_) => sameName x) then
       result := result.push (change "scope_equivalent"

@@ -5,6 +5,7 @@ import Fox.Application.Original
 import Fox.Flow.Review
 import Fox.Migration
 import Fox.CLI.Cases
+import Fox.CLI.Ask
 import Fox.CLI.Pack
 import Fox.CLI.Diff
 import Fox.CLI.FlowReplay
@@ -27,6 +28,7 @@ private def usage := "./vowfox parse FILE.fox ...
 ./vowfox decide [--explain] [--batch] FILE.fox --input REQUEST|-
 ./vowfox pack FILE.fox [--proof CERTIFICATE.lean] [--against FILE.turn]
 ./vowfox run [--ready] FILE.turn
+./vowfox ask --input PANEL.jsonl|- FIRST.fox SECOND.fox ...
 ./vowfox diff BEFORE.fox AFTER.fox
 ./vowfox cases FILE.fox
 
@@ -101,6 +103,8 @@ private def runFile (mode file source : String) (out : Option System.FilePath)
       lines := lines.push s!"  Not carried over from {path}: {String.intercalate ", " checks}"
     if verbose then
       lines := lines.push s!"  {String.intercalate ", " v.inlets}"
+      for (name,checks) in v.inheritedChecks do
+        for claim in checks do lines := lines.push s!"  Carried from {name}: {claim}"
       let queries := Flow.queries v.model v.checks
       let reductions := (v.checks.zip queries).filterMap fun ((n,a),(k,_)) =>
         if k == n then none else some (Flow.cutoffSummary a n k)
@@ -139,7 +143,8 @@ private def help (mode : String) : String :=
   let detail := match mode with
     | "check" => "Directories include processes and flows recursively. Use --strict for complete coverage.\nExample: ./vowfox check --strict --json examples/dispatch"
     | "replay" => "Use --strict to reject exclusions. --exact also requires a concrete outcome and requests on every event. --coverage lists untested branches per process or flow participant.\n--repro writes failing cases, mapping and source to a new directory. --redact replaces log identifiers only.\nExample: ./vowfox replay --exact examples/limit.fox examples/replay/limit.json examples/replay/limit.jsonl"
-    | "decide" => "Supply state, fields, event and ageMs for timed states. For journals and flows supply committed history. Use wake to poll a timer. --explain identifies rules for ordinary processes. --batch reads independent JSON lines and returns one result per line.\nExample: echo '{\"state\":\"Waiting\",\"ageMs\":300001,\"event\":\"AI.Answer\"}' | ./vowfox decide examples/handoff.fox --input -"
+    | "decide" => "Supply state, fields, event and ageMs for timed states. For bounded elapsed time use ageRangeMs with min and max. For journals and flows supply committed history. Use wake to poll a timer. --explain identifies rules for ordinary processes. --batch reads independent JSON lines and returns one result per line.\nExample: echo '{\"state\":\"Waiting\",\"ageMs\":300001,\"event\":\"AI.Answer\"}' | ./vowfox decide examples/handoff.fox --input -"
+    | "ask" => "Compare 2 to 8 checked policies on at most 128 independent JSON lines. Each has request and optionally observed (the complete raw run reply). Choose the next question to minimise the worst-case count on this panel. Exit 1 for conflicting evidence, 3 if remaining candidates cannot be distinguished."
     | "diff" => "Compare one-step decisions, contracts and deadlines. Exit 1 for a change, 3 if inconclusive. No certificate is generated."
     | "cases" => "Print test cases for a service you wrote yourself.\nExample: ./vowfox cases examples/refund.fox > refund.cases.json"
     | "pack" => "Bundle the source and dependencies after a strict check. Use --proof to recheck a source certificate and --against to compare a saved plan byte for byte.\nExample: ./vowfox pack examples/refund.fox > refund.turn"
@@ -251,7 +256,7 @@ private def badArgs (json : Bool) (mode := "") : IO UInt32 := do
   else IO.eprintln msg
   return 2
 
-private def commands := ["parse","check","prove","generate","verify","extract","migrate","replay","diff","decide","cases","pack","run","recertify"]
+private def commands := ["parse","check","prove","generate","verify","extract","migrate","replay","diff","ask","decide","cases","pack","run","recertify"]
 
 private def execute (args : List String) (json : Bool) : IO UInt32 := do
   let mode :: rest := args | return ← badArgs json
@@ -294,6 +299,18 @@ private def execute (args : List String) (json : Bool) : IO UInt32 := do
     return ← output file json fun _ => do
       let text ← Application.extractFile (← readSource file) against
       return {text, details := Json.mkObj [("source",toJson text)]}
+  if mode == "ask" then
+    let "--input" :: path :: files := rest | return ← usageError
+    if files.length < 2 || files.eraseDups.length != files.length || path.startsWith "--" ||
+        files.any (fun f => f == "-" || f.startsWith "--") then return ← usageError
+    return ← output path json fun sink => do
+      if files.length > 8 then throw <| IO.userError "inconclusive: ask supports at most 8 candidates"
+      let candidates ← files.mapM fun file => do
+        let (src,deps,_) ← checkedInputs file none sink
+        return Ask.Candidate.mk file (← IO.ofExcept (Portable.prepare src deps))
+      let panel ← inputText path
+      Diagnostic.withSource path panel (sink := sink) do
+        IO.ofExcept (Ask.run candidates.toArray panel)
   if mode == "diff" then
     let [oldFile,newFile] := rest | return ← usageError
     if rest.any (·.startsWith "--") || rest.count "-" > 1 then return ← usageError

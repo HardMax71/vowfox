@@ -49,15 +49,19 @@ def processInfo (r : Report) : Json :=
     ("coverage",Json.mkObj [("total",toJson total),("covered",toJson covered),("gaps",toJson holes)]),
     ("warnings",toJson r.coverageIssues),("assumptions",toJson assumptions),
     ("examples",toJson r.examples),("histories",toJson r.histories),("formulas",toJson r.findings.size),
-    ("paths",toJson r.paths),("timersMs",Json.mkObj (m.timers.map fun (s,t) => (s,toJson t)))]
+    ("paths",toJson r.paths),("timers",toJson (m.timers.map fun (s,d) => Json.mkObj [
+      ("state",toJson s),("origin",toJson "stage entry"),("lastOnTimeMs",toJson d),
+      ("firstExpiredMs",toJson (d+1))])),("timersMs",Json.mkObj (m.timers.map fun (s,t) => (s,toJson t)))]
 
 def flowInfo (v : Flow.Verification) (issues : List String) : Json :=
   let populations := (Flow.sizes v.checks).map fun k =>
     Json.mkObj [("cases",toJson k),("assertions",toJson (v.checks.countP (·.1 == k)))]
   let graphs := v.graphs.map fun g =>
     Json.mkObj [("cases",toJson g.size),("configurations",toJson g.nodes.size)]
+  let inherited := v.inheritedChecks
   let inner := v.openInputs.map fun (name,path,inlets) =>
-    Json.mkObj [("alias",toJson name),("module",toJson path),("inlets",toJson inlets)]
+    Json.mkObj [("alias",toJson name),("module",toJson path),("inlets",toJson inlets),
+      ("carriedChecks",toJson ((inherited.lookup name).getD []))]
   let left := v.leftOut.map fun (path,checks) =>
     Json.mkObj [("module",toJson path),("checks",toJson checks)]
   Json.mkObj [("kind",toJson "flow"),("module",toJson v.name),("populations",toJson populations),

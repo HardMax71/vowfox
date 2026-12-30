@@ -2,6 +2,8 @@
 
 In v0.3.1 the application opens one local worker and calls `decide` for each event. The worker runs the compiled Lean evaluator. It remembers the approved rules between calls. Your service owns case state, credentials, clocks, delivery IDs, and requests to other systems. There is no daemon, scheduler, database or generated application handler.
 
+**Upgrading from v0.3.1.** This checkout uses `vowfox.turn/3`. All earlier bundles require repacking, including ordinary policies. Version 2 could miss a parenthesised local safety assertion when checking a nested flow. Recheck the approved sources, reprove affected flows, and use [the comparison below](#bind-a-plan-to-a-source-proof) before deployment. An old bundle fails before `--ready`. The format is a compatibility check. It cannot authenticate a hand-edited file. Keep the executable and approved bundle together.
+
 ## Try two turns
 
 From an unpacked release run the commands below. In a source checkout run `lake build`, use `.lake/build/bin/vowfox` and prefix `examples/` with `docs/`.
@@ -97,9 +99,23 @@ A line with `error` is an invalid request and supplies no decision, work or repl
 
 - Supply the current `state`, `fields` and `stack`. Start at `fresh`. The stack lists saved states with the most recent first. For an empty record or stack you may omit `fields` or `stack`.
 - Send `event` as a port name, or as `{"port":"Agent.Ready","fields":{"attempt":1}}` for a port with fields. Use `"wake"` to check for expiry and `"undo"` where enabled. The internal `after` event belongs to the interpreter.
-- Supply `ageMs` as a nonnegative integer for timed states. For later turns add time elapsed since the previous turn to the returned `ageMs`. A change of stage resets the age, even if a later answer moves back to the original stage. A same-stage retry preserves it.
+- For an exact reading supply `ageMs` as a nonnegative integer for timed states. For later turns add time elapsed since the previous turn to the returned `ageMs`. A change of stage resets the age, even if a later answer moves back to the original stage. A same-stage retry preserves it.
 - Schedule the next wake using the returned `wakeInMs` when present and non-null. Expiry runs once before the input when `ageMs` exceeds the deadline. The host owns the clock, scheduling, persistence and delivery of work.
 - Preserve exact integers. Use fixed-scale decimal strings such as `"10.00"` to avoid losing trailing zeros in floating-point clients. Choice values use their labels. Keys use ASCII letters, digits and `_@.-`.
+
+### A bounded clock reading
+
+Source builds after v0.3.1 accept an inclusive age interval on an ordinary timed frame. The same worker and C function handle this request. Supply exactly one of `ageMs` and `ageRangeMs`.
+
+```json
+{"state":"Waiting","fields":{"attempt":1},"ageRangeMs":{"min":299997,"max":300000},"event":"Desk.Retry"}
+```
+
+With `deadline.fox` this returns the second attempt, both requests in order, `ageRangeMs` unchanged and `wakeInRangeMs` equal to `{"min":1,"max":4}`. An interval response omits `ageMs` and `wakeInMs`. The next interval starts at zero after a stage change. A null wake range means there is no timer in the final stage. On a subsequent timed call add the lower and upper bounds on elapsed time to the corresponding saved endpoints, or use a tighter justified measurement. If the final stage has no timer, omit the interval on the next call.
+
+A wake hint tells the scheduler when to check again. An early poll can still be inconclusive. If the supplied age covers both 300000 and 300001, `run` returns only `{"error":"inconclusive: ..."}` on that line. `decide --json` reports exit 3. Preserve the previous state and dispatch nothing. To adjudicate a past arrival, recover evidence of its age at the relevant instant. Substituting the current age changes the question. A case that must accept uncertain arrivals needs an explicit business rule for them.
+
+This input assumes one timer and a trustworthy containing interval. Flow `afterMs` and journal history have their existing formats. Exact callers keep their previous reply shape. See [the proof](../Fox/Application/ClockWindow.lean) and [the clock study](../scientific-guide/uncertainty/).
 
 ## Journal
 
@@ -148,6 +164,7 @@ cargo build --manifest-path runtime/Cargo.toml --release --locked
 python3 runtime/tests/client.py .lake/build/bin/vowfox runtime/target/release
 python3 runtime/tests/compare.py .lake/build/bin/vowfox
 python3 runtime/tests/execution.py .lake/build/bin/vowfox
+python3 runtime/tests/questions.py .lake/build/bin/vowfox
 ```
 
-For comparison against v0.3.0, pass its CLI as the second argument to `compare.py`. Distribute the [project licence](../LICENSE) and the standard library notices from `$(rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html` with the caller library. Include the [libc notice](libc-LICENSE-MIT) on macOS.
+For comparison against v0.3.0 or v0.3.1, pass the earlier CLI as the second argument to `compare.py`. Distribute the [project licence](../LICENSE) and the standard library notices from `$(rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html` with the caller library. Include the [libc notice](libc-LICENSE-MIT) on macOS.

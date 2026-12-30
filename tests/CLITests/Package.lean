@@ -41,7 +41,7 @@ private def layout (archive : System.FilePath) : IO Unit := do
 private def portable (archive : System.FilePath) : IO Unit := do
   let plan ← packed archive #["pack", "examples/deadline.fox"] (path := empty)
   IO.FS.writeFile (archive / "policy.turn") plan
-  contains plan "vowfox.turn/2"
+  contains plan "vowfox.turn/3"
   let ext := if System.Platform.isOSX then "dylib" else "so"
   require ((← (archive / s!"libvowfox.{ext}").metadata).byteSize > 0) "missing Vowfox library"
   let request := json% {state: "Waiting", fields: {attempt: 1}, ageMs: 300001, event: "Desk.Retry"}

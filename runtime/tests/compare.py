@@ -60,7 +60,7 @@ def compare(cli, file, path, reference=None):
     pack.check_returncode()
     path.write_bytes(pack.stdout)
     plan = json.loads(pack.stdout)
-    assert plan['format'] == 'vowfox.turn/2' and plan['source'] == file.read_text()
+    assert plan['format'] == 'vowfox.turn/3' and plan['source'] == file.read_text()
     if 'flow ' in plan['source'].split('{')[0] or file.name == 'printing.fox':
         subprocess.run([cli, 'run', path], input=b'', check=True, timeout=30)
         print('HISTORY',file)

@@ -146,12 +146,22 @@ def main(executable, directory):
         plan = Path(tmp) / 'loaded bundle.turn'
         plan.write_bytes(b'{"format":"vowfox.turn/1"}')
         assert not lib.vowfox_open(bytes(cli), bytes(plan))
-        plan.write_bytes(subprocess.check_output([cli, 'pack', ROOT / 'deadline.fox']))
+        packed = subprocess.check_output([cli, 'pack', ROOT / 'deadline.fox'])
+        assert b'vowfox.turn/3' in packed
+        plan.write_bytes(packed.replace(b'vowfox.turn/3', b'vowfox.turn/2', 1))
+        assert not lib.vowfox_open(bytes(cli), bytes(plan))
+        plan.write_bytes(packed)
         with Client(lib, cli, plan) as worker:
             plan.unlink()
             assert worker.send(b'{}\n{}') is None
             assert worker.send(b'\xff') is None
             assert 'error' in json.loads(worker.send(b'{'))
+            waiting = dict(state='Waiting', fields={'attempt': 1}, event='Desk.Retry')
+            early = worker.decide(**waiting, ageRangeMs=dict(min=299997, max=300000))
+            assert early['wakeInRangeMs'] == dict(min=1, max=4)
+            assert 'ageMs' not in early
+            split = worker.decide(**waiting, ageRangeMs=dict(min=300000, max=300001))
+            assert set(split) == {'error'} and split['error'].startswith('inconclusive:')
             for _ in range(1000):
                 result = worker.decide(state='Waiting', fields={'attempt': 1}, ageMs=300001,
                                        event='Desk.Retry')

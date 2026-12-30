@@ -64,6 +64,8 @@ Since v0.2.0 `round_down`, `round_up` and `round_half_up` are [reserved for roun
 
 Version 0.3.1 replaces standalone Python, Scala and Rust targets and the separate Rust interpreter with [a shared call](commands.md#run-a-checked-process). Repack approved source files. A `vowfox.turn/2` bundle includes their full text. Its format number identifies the reader it needs. Keep your business edition, proof family, dependencies and verifier together.
 
+Source builds after v0.3.1 require `vowfox.turn/3`. Version 2 could omit parenthesised child safety assertions during checking. The worker trusts the prior check, so it refuses old bundles before signalling readiness. Recheck all approved sources, reprove affected parent flows, then [pack and compare](commands.md#run-a-checked-process) with the new toolchain. This includes repacking ordinary policies. Editing the format string would skip the check.
+
 Keep the [original verifier](https://github.com/HardMax71/vowfox/releases) for historical artefacts. `verify` still checks matching v0.3.0 proofs. To bring compatible older source evidence forward, use `recertify` in a new directory. If inputs or proof obligations changed, use `prove` and review the new result.
 
 If you use the MCP server, point your client at `vowfox_mcp.py` and rename `VOW_BIN` to `VOWFOX_BIN`.
@@ -86,7 +88,9 @@ Agents with shell access can use [JSON output](results.md#read-json-output) dire
 }
 ```
 
-The first run downloads the Python dependencies. The five tools accept source text by filename. For example, call `check` with `entry` set to `limit.fox` and `files` mapping that name to the file contents. Include sibling dependencies. Each call runs in a fresh temporary directory with a 90-second limit. `check` defaults to strict coverage, `prove` discards its temporary certificate, `diff` takes separate before and after file sets, `decide` returns proposed work and `replay` requires exact observations. Pass the original JSON Lines text as `log` to preserve decimal places. Keep customer data out of prompts and use redacted cases.
+The first run downloads the Python dependencies. The tools accept source text by filename. For example, call `check` with `entry` set to `limit.fox` and `files` mapping that name to the file contents. Include sibling dependencies. Each call runs in a fresh temporary directory with a 90-second limit. `check` defaults to strict coverage, `prove` discards its temporary certificate, `diff` takes separate before and after file sets, `decide` returns proposed work and `replay` requires exact observations. Pass the original JSON Lines text as `log` to preserve decimal places. Keep customer data out of prompts and use redacted cases.
+
+The source build after v0.3.1 also exposes [`ask`](commands.md#choose-the-next-question). Pass `candidates` as a list of file maps with the same `entry` name, and `panel` as a list of request objects wrapped in `{"request": ...}`. Each row may also have an `observed` raw reply. Paths in the result start at `candidate1/`. Use the server and binary from the same checkout.
 
 Set `explain` to `true` on [`decide`](commands.md#find-the-rule-behind-each-answer) for source locations. On [replay](replay.md#which-branches-did-the-log-exercise), set `coverage` to `true` to find untested branches and [blocked flow attempts](replay.md#which-attempts-used-the-bench). To save a [reproducible failure](replay.md#reproduce-a-disagreement), run the CLI locally.
 

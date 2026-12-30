@@ -22,14 +22,22 @@ private def within (alias : String) (line : Nat) (n : Node) : Node :=
   else if n.has "capacity" || (n.kind == "inlet" && !n.has "endpoint") then rename n 1 (alias ++ "." ++ n.word 1)
   else n
 
--- `finished` and `deadlock` cover the whole flow, so they would change their meaning outside.
-private def carried (n : Node) : Bool :=
-  let p := n.one "proposition"
-  let q := ((p.arg 0).arg 0).arg 0
+-- Only unwrap a single primary. In particular ((AG p) or q) does
+-- not reduce to AG p. Keep the original assertion for proof and reporting.
+private def single (p : Node) : Option Node := do
+  guard (p.kind == "proposition" && p.parts.size == 1 && (p.arg 0).parts.size == 1 &&
+    ((p.arg 0).arg 0).parts.size == 1)
+  return ((p.arg 0).arg 0).arg 0
+
+private def carried (n : Node) : Bool := Id.run do
+  let root : Node := (n.one "proposition").fold fun k line parts =>
+    let node := Node.mk k line parts.toArray
+    if k == "primary" && node.word 0 == "(" then (single (node.arg 1)).getD node else node
+  let some q := single root | return false
+  unless ["always","AG"].contains (q.word 0) do return false
+  -- Global observations and nested temporal operations change meaning in a parent.
   let words := (q.arg 2).fold fun kind _ parts => if parts.isEmpty then [kind] else parts.flatten
-  p.parts.size == 1 && (p.arg 0).parts.size == 1 && ((p.arg 0).arg 0).parts.size == 1 &&
-    ["always","AG"].contains (q.word 0) &&
-    !words.any ["always","possible","eventually","AG","EF","AF","EG","AX","EX","AU","EU","finished","deadlock"].contains
+  return !words.any ["always","possible","eventually","AG","EF","AF","EG","AX","EX","AU","EU","finished","deadlock"].contains
 
 /-- What every `use` stands for, next to the outer flow with merged names. -/
 structure Unfolded where

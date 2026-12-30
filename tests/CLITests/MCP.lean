@@ -59,7 +59,7 @@ private def recorded (name : String) : IO Json := do
 private def listTools : IO Unit := withServer fun session => do
   let tools ← items (← session.request "tools/list" (json% {})) "tools"
   let names ← tools.mapM (string · "name")
-  require (names.toList.mergeSort == ["check", "decide", "diff", "prove", "replay"])
+  require (names.toList.mergeSort == ["ask", "check", "decide", "diff", "prove", "replay"])
     s!"unexpected tools {names}"
 
 private def checkAndProve (tool status : String) : IO Unit := withServer fun session => do
@@ -69,6 +69,16 @@ private def identicalProcesses : IO Unit := withServer fun session => do
   let files ← get (← limitProject) "files"
   let reply ← session.call "diff" <| json% {before: $files, after: $files, entry: "limit.fox"}
   expect reply <| json% {status: "unchanged"}
+
+private def askAtLimit : IO Unit := withServer fun session => do
+  let old ← IO.FS.readFile limit
+  let edit := (old.replace "< 5000" "<= 5000").replace ">= 5000" "> 5000"
+  let files := fun src => Json.mkObj [("limit.fox",Json.str src)]
+  let args := json% {candidates: [$(files old),$(files edit)], entry: "limit.fox",
+    panel: [{request: {state: "fresh", event: {port: "Desk.Request", fields: {amount: 5000}}}}]}
+  let reply ← session.call "ask" args
+  expect reply <| json% {status: "ask", inputLine: 1, worstCaseQuestions: 1}
+  same (← get reply "possibleReplies.0.files") <| json% ["candidate1/limit.fox"]
 
 private def decisionAtLimit : IO Unit := withServer fun session => do
   let request := (← limitProject).mergeObj <| json% {
@@ -105,6 +115,7 @@ def mcp : List Case := [
   ("check", checkAndProve "check" "ok"),
   ("prove", checkAndProve "prove" "proved"),
   ("identical processes", identicalProcesses),
+  ("ask at the limit", askAtLimit),
   ("decision at the limit", decisionAtLimit),
   ("replay a process", replayProcess),
   ("replay a flow", replayFlow)
