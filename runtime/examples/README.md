@@ -32,6 +32,24 @@ In [expenses.fox](expenses.fox), `ProtectDirector` no longer covers 10,000 throu
 
 In [payment.fox](payment.fox), both an advance and a final payment transfer money. A single cap on `Bank.Transfer` covers both stages. If a business treats an advance as a reservation instead, model the reservation separately. Distinct request names have separate counts.
 
+## What does an extra minute buy?
+
+Run from the repository root with a source build after v0.3.1. The two checkouts have identical entry files. Change the imported payment deadline and move its examples to the new boundary. Exit 1 with `status` equal to `changed` is expected.
+
+```sh
+shop=docs/examples/advanced
+proposal=$(mktemp -d)
+cp "$shop/checkout.fox" "$proposal/"
+sed 's/30min/31min/g; s/1800001ms/1860001ms/g' "$shop/stripe.fox" > "$proposal/stripe.fox"
+.lake/build/bin/vowfox diff --json "$shop/checkout.fox" "$proposal/checkout.fox"
+```
+
+Holding the order changes the wake hint immediately. Suppose the payment arrives 1,800,001 ms later. The old checkout first requires `Cart.wake`. Deliver that wake, then the payment at zero additional delay. The two calls request `Cart.Stock.Release` followed by `Cart.Desk.Reconcile`. Under the proposal a single call requests `Cart.Stock.Ship`.
+
+In `changes[0]`, `steps` shows the same attempted input on each side. The old version's error explains the required ordering. `afterScheduling` shows how to respect that order. Replay its `before` calls against the approved bundle and `after` calls against the proposed bundle. These calls replace the final attempt. No action should be dispatched while comparing policies.
+
+The [comparison test](../tests/comparison.py) packs both sides independently and checks every reply. It also changes shared capacity, a nested participant and two timers that expire together.
+
 ## Can a stale revision get merged?
 
 ```sh

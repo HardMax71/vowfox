@@ -24,6 +24,7 @@ This companion to [Information and Decisions in Business Processes](../monograph
 | Withdrawal by name | [Retention.lean](Retention.lean) | Exact answers about remaining support distinguish every labelled report assignment under arbitrary harmless withdrawals. See the [application](assessment.md#what-must-survive-a-correction). |
 | Journal checkpoints | [Continuation](../../Fox/Portable/Checkpoint.lean), [wire check](../../Fox/Portable/CheckpointJson.lean), [experiment](history.py) | Every typed continuation agrees after compaction. Each emitted checkpoint reloads exactly. The [measurements](assessment.md#resuming-without-re-execution) include an additional commit at five history lengths. |
 | Linked checkpoints | [Continuation](../../Fox/Portable/FlowCheckpoint.lean), [wire check](../../Fox/Portable/FlowCheckpointJson.lean), [experiments](../../runtime/tests/flow_checkpoints.py) | A saved population preserves future observations. [Repeated undo](assessment.md#what-can-a-linked-process-forget) shows when the saved value can stay small. |
+| Comparing executions | [Replay and admission proofs](../../Fox/CLI/Diff/Execution.lean), [independent bundle replay](../../runtime/tests/comparison.py) | A reported trace ends in unequal evaluator results. The [nine-step control](assessment.md#when-do-two-versions-first-disagree) demonstrates a real difference outside the search bound. |
 | Actual replies and finite searches | [study.py](study.py), [questions.py](../../runtime/tests/questions.py), [migration experiments](editions/) | Finite checks, including negative controls and complete searches on small instances. |
 | Full release | [Rows.lean](../../Fox/Migration/Rows.lean) and [ExtensionTests.lean](../../tests/ExtensionTests.lean) | A supplied batch must match an independent roster, the reviewed batch and the single whole-population proposal. |
 
@@ -37,6 +38,7 @@ bash scientific-guide/uncertainty/check.sh
 python3 runtime/tests/questions.py .lake/build/bin/vowfox
 python3 runtime/tests/checkpoints.py .lake/build/bin/vowfox
 python3 runtime/tests/flow_checkpoints.py .lake/build/bin/vowfox
+python3 runtime/tests/comparison.py .lake/build/bin/vowfox
 ```
 
 The first experiment checks 8,320 alarm thresholds. The encoder and decoder enumerations agree on 6,560 nonempty weight tables at each of two memory budgets. The tree search counts 8, 392, 3,504 and 192 binary panels at depths 0 through 3. The joint search checks 180 combinations of candidate count, uncertainty, memory and interview depth. These checks do not estimate the frequency of any event in production.

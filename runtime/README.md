@@ -225,6 +225,7 @@ cargo test --manifest-path runtime/Cargo.toml --locked
 cargo build --manifest-path runtime/Cargo.toml --release --locked
 python3 runtime/tests/client.py .lake/build/bin/vowfox runtime/target/release
 python3 runtime/tests/compare.py .lake/build/bin/vowfox
+python3 runtime/tests/comparison.py .lake/build/bin/vowfox
 python3 runtime/tests/execution.py .lake/build/bin/vowfox
 python3 runtime/tests/questions.py .lake/build/bin/vowfox
 ```

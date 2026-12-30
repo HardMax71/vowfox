@@ -29,7 +29,7 @@ Run these commands from the [release directory](index.md#install-vowfox). In a [
 | `decide` | One event was evaluated against a supplied state. The answer can include a refusal. |
 | `cases` | The process passed its checks with complete contracts. The output is a list of test cases for [a service you wrote yourself](cases.md). |
 | `ask` (source build) | A next question is available, or just one candidate remains. See [the panel limits](#choose-the-next-question). |
-| `diff` | The two checked processes agree within the comparison below. |
+| `diff` | The processes agree within the comparison below, or the two checked flows have identical source and dependencies. |
 | `migrate` | Two checked processes differ only by the specified state renames. |
 | `pack` | Vowfox checked full coverage and bundled the source and dependencies. Add `--proof` to check a certificate. |
 | `run` | A local worker answered each input without a protocol error. Review the decisions, including refusals. |
@@ -130,7 +130,7 @@ sed 's/< 5000/<= 5000/g; s/>= 5000/> 5000/g' examples/limit.fox |
 
 The command exits with 1 and reports `changed`. At 5,000 cents the old decision was `Review`, the new one is `Auto`, and the old `AtLimitOrMore` contract fails. A change can also remove exact coverage without altering any decision.
 
-Vowfox compares typed steps, ordered requests, undo eligibility and deadlines. It checks Z3's examples with the interpreter. It also flags edits to requirement declarations, even equivalent rewrites. A schema change stops the decision comparison. An `unchanged` result covers individual typed inputs, including states that might never be reached. Use `prove` for a Lean certificate and replay the approved histories separately.
+For a pair of processes Vowfox compares typed steps, ordered requests, undo eligibility and deadlines. It checks Z3's examples with the interpreter. It also flags edits to requirement declarations, even equivalent rewrites. A schema change stops the decision comparison. An `unchanged` result covers individual typed inputs, including states that might never be reached. Use `prove` for a Lean certificate and replay the approved histories separately.
 
 ### Read a change to a requirement
 
@@ -146,11 +146,29 @@ A desk sends every receipt of 5,000 cents or more for review. A second rule forb
 | `work_trace`, `work_search` | A trace follows events from `fresh` to different work. A search status of `unsupported` or `inconclusive` leaves reachability open. |
 | `deadline` | `firstExpiryDifferenceMs` is the first age where the two expiry tests differ. Wake hints can already differ on entry. |
 
-The source build after v0.3.1 first tries to explain changed defaults. It also searches other changed decisions. It takes up to 64 example or fieldless events per version, adds solver witnesses and keeps the first 128 distinct inputs. Each search visits at most 512 nodes to depth eight. It skips timers, journals, undo and key fields. A missing trace settles nothing about reachability. Other inputs in the report are typed records. In JSON, diagnostic fields use the checker's integer representation, including scaled amounts and symbolic identities. The events in `work_trace.steps` use the turn format.
+For `work_trace` the source build after v0.3.1 first tries to explain changed defaults, then other decisions. It takes up to 64 example or fieldless events per version, adds solver witnesses and keeps the first 128 distinct inputs. Each search visits at most 512 nodes to depth eight. For timers, undo and key fields see [execution traces](#compare-two-executions). Neither search follows standalone receipt journals. A missing trace settles nothing about reachability. Other inputs in the report are typed records. In JSON, diagnostic fields use the checker's integer representation, including scaled amounts and symbolic identities. The events in `work_trace.steps` use the turn format.
 
 The comparison matches step contracts by name and route. Renaming a contract can appear as a loss and a gain. Changes to other history requirements and examples appear as declaration edits. The comparison does not establish equivalence of whole histories. See the [expense and merge examples](https://github.com/HardMax71/vowfox/tree/main/runtime/examples) for reproducible edits.
 
-When both ordinary evaluators accept an example, the source build includes a `probe` with a ready-to-send `request`, plus `beforeReply`, `afterReply` and `replyChanged`. These use the wire format, including example names for abstract keys. A probe assumes the stated frame, an empty stack and age zero for an external event. For expiry it uses `wake` at the indicated age. It can describe an unreachable frame. A missing probe may require a journal or a different valid state. For a partially covered process, fill the gaps before using `ask`.
+For a one-step example accepted by both ordinary evaluators, the source build includes a `probe` with a ready-to-send `request`, plus `beforeReply`, `afterReply` and `replyChanged`. These use the wire format, including example names for abstract keys. A probe assumes the stated frame, an empty stack and age zero for an external event. For expiry it uses `wake` at the indicated age. It can describe an unreachable frame. A missing probe may require a journal or a different valid state. For a partially covered process, fill the gaps before using `ask`.
+
+### Compare two executions
+
+In source builds after v0.3.1, run `vowfox diff --json old/flow.fox new/flow.fox`. Each side loads its own dependencies and must pass full checks. Compare the same public inputs from `fresh`. The parent files may be identical while an imported process has changed.
+
+| Flow result | Meaning |
+| --- | --- |
+| `changed` (exit 1) | An `execution_trace` reproduces a difference. A failed check also exits 1, so inspect `status`. |
+| `unchanged` (exit 0) | The checked source and ordered dependency texts are identical. |
+| `inconclusive` (exit 3) | No witness was found, or the participants, public inputs or checked case counts could not be matched. Even a whitespace edit can give this result. |
+
+Read `changes[].steps` in order. Each step sends one event to the same case after the same elapsed time. Each version continues from its own reply. `beforeRequest` and `afterRequest` are ready for `run` with the respective bundles. Compare ordered work, decisions and reasons, completion, wake priority, saved records and clocks. The search prefers an effect on work or a decision over an earlier change to a clock. A shared `probe` is present only when the last request is identical and both versions returned a reply.
+
+Suppose a checkout now allows 31 minutes. At 1,800,001 ms the previous version requires a wake before it can take the payment. The new one accepts payment immediately. This is an `availability` difference. The unavailable side has an error field because submitting the payment first violates scheduling. When `afterScheduling` is present, follow its separate calls for each version, starting just before the last step. The previous version releases stock and requests reconciliation. The new one ships. [Run the checkout example](https://github.com/HardMax71/vowfox/tree/main/runtime/examples#what-does-an-extra-minute-buy).
+
+The search matches participant aliases, public ports and their field types. It tries shared checked sizes up to 32 cases, with at most 128 distinct sampled events, eight steps, 512 paired positions and 4,096 attempts per size. Wakes are added from each version's live timers. Check `search` on a trace and `searches` on a search miss. The search samples examples and boundary values. It cannot certify equivalence, migration or the absence of a longer trace.
+
+For fully covered ordinary processes, the same search can explain deadline and undo changes, or changed decisions and defaults involving timers, undo or keys. Here `afterMs` is the increment applied to the previous `ageMs`. For a flow it is time since that case's last commit. An inconclusive `execution_search` leaves a reported one-step change in force.
 
 ## Choose the next question
 
