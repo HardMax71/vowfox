@@ -16,6 +16,7 @@ private structure Row where
   classes : Column
   matchesObserved : Option Group
   evidence : Option Json
+  claims : List Fact
   complete : Bool
   origin : Option Json := none
   deriving Inhabited
@@ -55,13 +56,15 @@ private def evaluate (candidates : Array Candidate) (line : Nat) (row : Json) : 
       s!"{kind}{c.file}: {message}"
   let some exampleReply := replies[0]? | throw "ask needs candidate policies"
   if let some reply := observed then fullReply exampleReply reply
-  let known ← confirmed.mapM (facts · exampleReply)
+  let claims ← match observed,confirmed with
+    | some reply,_ => pure [.observed reply]
+    | _,some v => facts v exampleReply
+    | _,_ => pure []
   let classes := replies.map fun reply => replies.idxOf reply
-  let matchesObserved := if observed.isNone && known.isNone then none else
-    some ((List.range candidates.size).filter fun h =>
-      observed.all (· == replies[h]!) && known.all (·.all (Fact.holds replies[h]!)))
+  let matchesObserved := if claims.isEmpty then none else
+    some ((List.range candidates.size).filter fun h => claims.all (Fact.holds replies[h]!))
   let evidence := matchesObserved.map fun _ => row.setObjVal! "line" (toJson line)
-  return {line,request,replies,classes,matchesObserved,evidence,complete := observed.isSome}
+  return {line,request,replies,classes,matchesObserved,evidence,claims,complete := observed.isSome}
 
 private def filterBy (hs : Group) (rows : Array Row) : Group :=
   rows.foldl (fun g r => match r.matchesObserved with
@@ -82,6 +85,39 @@ private def distinguishing (r : Row) (hs : Group) : Option String :=
   projections.find? fun key =>
     let values := hs.map fun i => project r.replies[i]! key
     values.all Option.isSome && values.eraseDups.length == (partition r.classes hs).length
+
+-- Compare every supplied file with the first, including eliminated
+-- alternatives. A contradiction must not erase the evidence explaining it.
+private def compareEvidence (candidates : Array Candidate) (rows : Array Row)
+    (result : Result) : Result := Id.run do
+  let names := candidates.map (·.file)
+  let some baseline := names[0]? | return result
+  let mut changes := #[]
+  let mut lines := #[]
+  for row in rows do
+    let some evidence := row.evidence | continue
+    let some matching := row.matchesObserved | continue
+    let source := evidence.getObjValD "provenance"
+    let before := row.replies[0]!
+    for i in [1:names.size] do
+      let after := row.replies[i]!
+      let removed := lost row.claims before after
+      let added := lost row.claims after before
+      if removed.isEmpty && added.isEmpty then continue
+      changes := changes.push <| Json.mkObj [
+        ("line",toJson row.line),("provenance",source),("candidate",toJson names[i]!),
+        ("matchedBefore",toJson (matching.contains 0)),("matchedAfter",toJson (matching.contains i)),
+        ("lost",toJson removed),("gained",toJson added)]
+      let origin := if source == Json.null then "unattributed" else
+        (source.getObjValD "kind").getStr?.toOption.getD "" ++ " " ++ (source.getObjValD "ref").compress
+      let labels := [(removed,"stopped matching"),(added,"started matching")].filterMap fun (keys,verb) =>
+        if keys.isEmpty then none else some (verb ++ " " ++ String.intercalate ", " keys)
+      lines := lines.push s!"Line {row.line} ({origin}). {names[i]!} {String.intercalate " and " labels}."
+  let comparison := Json.mkObj [("baseline",toJson baseline),
+    ("candidates",toJson (names.toList.drop 1)),("changes",.arr changes)]
+  let text := if lines.isEmpty then result.text else
+    String.intercalate "\n" (result.text :: s!"Compared with {baseline}." :: lines.toList)
+  return {result with text,details := result.details.setObjVal! "evidenceComparison" comparison}
 
 private def report (candidates : Array Candidate) (rows : Array Row)
     (requirements : Array Json) (auto : Bool) (skipped : Array Json) : Result := Id.run do
@@ -162,9 +198,11 @@ private def parse (candidates : Array Candidate) (panel : String) : Check (Array
 def run (candidates : Array Candidate) (panel : String) (auto := false) : IO Result := do
   let (input,requirements) ← IO.ofExcept (parse candidates panel)
   let mut rows := input
+  let finish := fun rs skipped =>
+    compareEvidence candidates input (report candidates rs requirements auto skipped)
   if !auto then
     if rows.isEmpty then throw <| IO.userError "ask needs at least one request"
-    return report candidates rows requirements false #[]
+    return finish rows #[]
   let survivors := filterBy (List.range candidates.size) rows
   let mut skipped := #[]
   for i in survivors do
@@ -191,6 +229,6 @@ def run (candidates : Array Candidate) (panel : String) (auto := false) : IO Res
         break
       unless rows.any split do
         skipped := skipped.push (pair.setObjVal! "reason" (toJson "no common distinguishing request found"))
-  return report candidates rows requirements true skipped
+  return finish rows skipped
 
 end Fox.CLI.Ask

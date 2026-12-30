@@ -116,6 +116,8 @@ def ask(candidates: list[dict[str, str]], entry: str, panel: list[Object] | None
     """Choose a question for 2 to 8 alternative file sets. Set auto to discover examples.
     Each panel row has a request and optionally an observed reply or confirmed facts
     with provenance (kind client or log and a ref). Generated replies are hypotheses.
+    Read evidenceComparison.changes for facts each alternative loses or gains
+    against the first candidate, including contradictions. Logs describe behaviour.
     A requirement with provenance is carried separately for human review.
     """
     panel = panel or []

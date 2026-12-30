@@ -7,6 +7,7 @@ open Recorded
 -- A complete list records order and multiplicity. A single named port
 -- confirms occurrence and says nothing about the rest of the work.
 inductive Fact
+  | observed (reply : Json)
   | field (key : String) (value : Json)
   | ports (names : List String)
   | includes (name : String)
@@ -59,8 +60,45 @@ def project (reply : Json) (key : String) : Option Json :=
   else (reply.getObjVal? key).toOption
 
 def Fact.holds (reply : Json) : Fact → Bool
+  | .observed expected => expected == reply
   | .field k v => project reply k == some v
   | .ports names => workPorts reply == names.map toJson
   | .includes name => (workPorts reply).contains (toJson name)
+
+def Fact.name : Fact → String
+  | .observed _ => "observed"
+  | .field key _ => key
+  | .ports _ => "requestPorts"
+  | .includes _ => "hasRequest"
+
+-- A full observation is one indivisible claim. A partial reply can lose
+-- one claim while gaining another, even if both fail the row as a whole.
+def lost (claims : List Fact) (a b : Json) :=
+  (claims.filter fun f => f.holds a && !f.holds b).map Fact.name
+
+theorem lost_iff {claims : List Fact} {a b : Json} {key : String} :
+    key ∈ lost claims a b ↔
+      ∃ f ∈ claims, f.holds a = true ∧ f.holds b = false ∧ f.name = key := by
+  simp only [lost,List.mem_map,List.mem_filter,Bool.and_eq_true,Bool.not_eq_true']
+  simp [and_assoc]
+
+-- A silent comparison means every recorded claim retained its truth
+-- value. Both candidates could still disagree with that claim.
+theorem unchanged_iff {claims : List Fact} {a b : Json} :
+    lost claims a b = [] ∧ lost claims b a = [] ↔
+      ∀ f ∈ claims, f.holds a = f.holds b := by
+  simp only [lost,List.map_eq_nil_iff,List.filter_eq_nil_iff,Bool.and_eq_true,Bool.not_eq_true']
+  grind
+
+-- A previously matched row still matches exactly when no fact was lost.
+theorem still_matches {claims : List Fact} {a b : Json}
+    (before : claims.all (Fact.holds a)) :
+    claims.all (Fact.holds b) ↔ lost claims a b = [] := by
+  simp only [lost,List.map_eq_nil_iff,List.filter_eq_nil_iff,List.all_eq_true]
+  apply forall_congr'
+  intro f
+  apply forall_congr'
+  intro h
+  simp [List.all_eq_true.mp before f h]
 
 end Fox.CLI.Ask

@@ -456,6 +456,23 @@ Use 2 to 8 distinct file paths, each with full coverage, and at most 128 nonblan
 
 The comparison assumes truthful full replies and a correct alternative in the list. It never certifies a rule. Two versions can make identical decisions while giving different guarantees. Review `diff` and the independent requirements before choosing one. Use [replay](replay.md) for a chronological log.
 
+### Trace evidence across a policy change
+
+Put the existing policy first and rerun the same panel with each proposed edit. The first file is a comparison point. It gets no preference when selecting survivors. For example, an owner asks for manual review at exactly $50 and a production log shows automatic approval. Use the two files from the refund example above.
+
+```sh
+.lake/build/bin/vowfox ask --json --input - "$old" "$tmp/over.fox" <<'JSON'
+{"request":{"state":"fresh","event":{"port":"Desk.Request","fields":{"amount":5000}}},"confirmed":{"decision":"commit","state":"Review"},"provenance":{"kind":"client","ref":"meeting 2, 14m"}}
+{"request":{"state":"fresh","event":{"port":"Desk.Request","fields":{"amount":5000}}},"confirmed":{"state":"Auto"},"provenance":{"kind":"log","ref":"run 77"}}
+JSON
+```
+
+The command exits with 1 because the observations conflict. Read `evidenceComparison.changes` even on a contradiction. The proposed edit stops matching `state` on line 1 and starts matching it on line 2. Both versions still commit. Matching the log tells you what the system did. Ask the owner which outcome the rule requires.
+
+Each entry names the candidate, input line and provenance. `lost` and `gained` list the facts that changed from true to false or vice versa. A complete raw reply counts as one fact called `observed`. Its provenance is `null` if omitted. `matchedBefore` and `matchedAfter` concern the whole observation on that line. Both can be false when one fact improves and another worsens. Look up the line in `evidence` to see the request and expected values.
+
+All alternatives are compared, including those already eliminated. An empty change list means the supplied facts kept their truth values. They may still be false. Unanswered questions, generated hypotheses and unverified requirements contribute no facts. This comparison says nothing about changes outside the panel.
+
 ## Choose what to save
 
 Give `check` and `prove` one or more process or flow files. Keep each file's dependencies in the same directory. With `--out`, the compiler keeps a review, the queries for Z3 and, for `prove`, the Lean certificate. Without it, the proof is checked in a temporary directory.

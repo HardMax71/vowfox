@@ -189,6 +189,18 @@ private def askAtLimit : IO Unit := withServer fun session => do
   let done ← session.call "ask" <| json% {
     candidates: [$(files old),$(files edit)], entry: "limit.fox", auto: true, panel: [$answer]}
   expect done <| json% {status: "one_remaining", survivors: ["candidate1/limit.fox"]}
+  same (← get done "evidenceComparison.baseline") "candidate1/limit.fox"
+  same (← get done "evidenceComparison.changes.0") <| json% {
+    candidate: "candidate2/limit.fox", line: 1, matchedBefore: true, matchedAfter: false,
+    lost: ["state"], gained: [], provenance: {kind: "client", ref: "meeting 2"}}
+  let log := json% {request: $(← get generated "request"), confirmed: {state: "Auto"},
+    provenance: {kind: "log", ref: "trace 7"}}
+  let conflict ← session.call "ask" <| json% {
+    candidates: [$(files old),$(files edit)], entry: "limit.fox", panel: [$answer, $log]}
+  expect conflict <| json% {status: "contradiction", conflictLines: [1,2], certified: false}
+  same (← get conflict "evidenceComparison.changes.1") <| json% {
+    candidate: "candidate2/limit.fox", line: 2, matchedBefore: false, matchedAfter: true,
+    lost: [], gained: ["state"], provenance: {kind: "log", ref: "trace 7"}}
 
 private def reviewLive : IO Unit := withServer fun session => do
   let src ← IO.FS.readFile "docs/examples/heartbeat.fox"

@@ -34,6 +34,7 @@ def assessment(tmp):
     names = list(map(str, files))
     question = ask(files)
     assert question["survivors"] == names and question["evidence"] == []
+    assert question["evidenceComparison"] == dict(baseline=names[0], candidates=names[1:], changes=[])
     assert question["worstCaseQuestions"] == 2 and len(question["generated"]) == 2
     assert question["suggestedFact"] in ("reason", "requestPorts")
     assert "inputLine" not in question and question["generatedBy"] in question["generated"]
@@ -63,6 +64,8 @@ def assessment(tmp):
     panel.append(dict(known(no, reason="Refer"), provenance=dict(kind="log", ref="run-4")))
     out = ask(files, panel, 1)
     assert out["conflictLines"] == [3, 5] and out["status"] == "contradiction"
+    assert [(c["line"], c["candidate"]) for c in out["evidenceComparison"]["changes"]] == [
+        (3, names[2]), (3, names[3]), (4, names[1]), (4, names[3]), (5, names[2]), (5, names[3])]
     assert [v["provenance"]["ref"] for v in out["evidence"] if v["line"] in out["conflictLines"]] == [
         "minutes-2", "run-4"]
     for ports in ([], ["Summary.Publish"] * 2):
@@ -76,6 +79,52 @@ def assessment(tmp):
                 dict(panel[1], observed={}), dict(claim, request=yes)]:
         assert ask(files, [row], 1)["status"] == "failed", row
     print("Two generated probes. Confirmations narrow 4 to 2 to 1. Conflict traced to lines 3 and 5.")
+
+
+def traceability(tmp):
+    old = guide / "cases/assessment.fox"
+    new = tmp / "reassigned.fox"
+    new.write_text(old.read_text().replace("Scored", "Filed").replace("Summary.Publish", "Summary.Archive"))
+    q = dict(state="fresh", event=dict(port="Panel.Score", fields=dict(value=1, cited=True)))
+    reply = json.loads(call("decide", old, "--input", "-", rows=[q]))
+    client = known(q, "meeting 2", state="Scored", decision="commit")
+    logged = dict(request=q, confirmed=dict(requestPorts=["Summary.Archive"]),
+                  provenance=dict(kind="log", ref="run 7"))
+    mixed = known(q, "meeting 3", state="Scored", hasRequest="Summary.Archive")
+    whole = dict(request=q, observed=reply)
+    pending = dict(requirement="Retain the assessment", provenance=client["provenance"])
+    panel = [pending, dict(request=q), client, logged, mixed, whole]
+
+    # Every eliminated alternative still gets a comparison. The returned
+    # conflict does not in general contain every changed fact.
+    out = ask([old, new], panel, 1)
+    assert out["status"] == "contradiction" and not out["survivors"]
+    assert out["unverifiedRequirements"] == [dict(pending, line=1)]
+    assert out["observations"] == 4 and len(out["conflictLines"]) < 4
+    expected = []
+    for line, before, after, lost, gained in [
+        (3, True, False, ["state"], []),
+        (4, False, True, [], ["requestPorts"]),
+        (5, False, False, ["state"], ["hasRequest"]),
+        (6, True, False, ["observed"], []),
+    ]:
+        expected.append(dict(candidate=str(new), line=line, provenance=panel[line-1].get("provenance"),
+                             matchedBefore=before, matchedAfter=after, lost=lost, gained=gained))
+    assert out["evidenceComparison"] == dict(baseline=str(old), candidates=[str(new)], changes=expected)
+    swapped = ask([new, old], panel, 1, auto=False)["evidenceComparison"]["changes"]
+    assert swapped == [dict(c, candidate=str(old), lost=c["gained"], gained=c["lost"],
+                            matchedBefore=c["matchedAfter"], matchedAfter=c["matchedBefore"]) for c in expected]
+    assert not ask([old, new], [known(q, decision="commit")])["evidenceComparison"]["changes"]
+
+    # Blank lines count as input positions. The report keeps full replies
+    # atomic even when the state and ordered work both change.
+    source = tmp / "trace.jsonl"
+    source.write_text("\n" + json.dumps(dict(whole, provenance=logged["provenance"])) + "\n")
+    item, = json.loads(call("ask", "--json", "--input", source, old, new))["evidenceComparison"]["changes"]
+    assert item == dict(expected[-1], line=2, provenance=logged["provenance"])
+    result = call("ask", "--input", source, old, new)
+    assert 'Line 2 (log "run 7")' in result and f'{new} stopped matching observed' in result
+    print("Lost and gained facts survive contradictions, swapped baselines and partial evidence.")
 
 
 def journal(tmp):
@@ -151,5 +200,6 @@ def other(tmp):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as folder:
         assessment(Path(folder))
+        traceability(Path(folder))
         other(Path(folder))
         journal(Path(folder))
