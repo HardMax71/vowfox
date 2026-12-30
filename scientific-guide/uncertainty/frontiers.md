@@ -57,6 +57,32 @@ On each valuation compare the ordered list of enabled result expressions, includ
 
 For [bound models](../../Fox/Equivalence/Bound.lean), the argument uses substitution. Identical linked models make the same scheduling choices, including at ties and for unbounded delays. The journal check removes source annotations and handler locations using the existing execution theorem, and also requires equal journal specifications. The proof covers arbitrary future commands from the same complete book. It makes no finite-state assumption about identifiers.
 
+### What can change while a clock is running?
+
+Consider the [cold-chain gate](cold-chain/inspection.fox). A shipment passes if its reading is below eight degrees. At 300,000 ms a reading can decide the outcome. One millisecond later the inspection must start first. Recording a note in the same stage preserves the age. The [linked flow](cold-chain/flow.fox) checks populations of one and two shipments.
+
+Two changes preserve the decision. Write `not (celsius >= 8)` in place of `celsius < 8` and write `300000ms` in place of `5min` in both the handler and the contract. The first change alters the decision tree. The second leaves the period unchanged but changes the stored syntax of the contract. A comparison of the entire bound models therefore fails. The joint guard partition has two cells. Both select the same outputs on each side.
+
+**Sufficient condition.** The [linked comparison](../../Fox/Equivalence/Timed.lean) pairs participants in declaration order. It retains their schemas, nominal origins, invariants, completion tags, receipt rules and timer tables. Links, accepted inputs, offers, authorised edits, forbidden combinations and capacities must agree. Each pair of routes must have the same key, domain and undo flag. The [guard argument](../../Fox/Equivalence/Symbolic.lean) equates the selected lists of output expressions under every assignment. It retains multiplicity and therefore preserves failed selections and their diagnostics as well as successful answers.
+
+There is a further dependency. The scheduler chooses representative readings using static information about which routes might commit and which timers can start only once. Even a rewrite preserving all concrete decisions can alter this analysis. The check compares both summaries. The proof transfers the concrete advance, the sampled advance, the largest overdue lag with its tie break and the lock on the first pending case. It then transfers admission, each participant turn, the linked cascade, capacity checks and the choice of clocks to reset or retain.
+
+For models passing `Timed.check`, `Timed.attempt_eq` gives equality of the two typed step functions. Substitution gives equality of observation lists and final populations on every finite input word from a common population. `Timed.fromFresh` establishes equal initial populations too. `Timed.wake` covers the remaining milliseconds shown on a participant record. There is no bound on the delay or on the number of simultaneous clocks in this argument. The CLI still restricts the supplied population sizes and limits each rewritten guard partition to ten distinct predicates. [`Review.timed`](../../Fox/Migration/Review.lean) carries the result through a successful whole-population proposal.
+
+**Where erasure is safe.** `Timed.erase_sound` removes the stored participant annotations *after* binding. Binding has already extracted the executable journal, timer and edit rules. Erasing source declarations before that step would lose information. Each edition must pass its own checks. An equivalence result says nothing about whether an altered requirement was authorised.
+
+**Experiments.** The [checkpoint test](../../runtime/tests/timed.py) saved one shipment at age 300,000 and the other at zero. Sixty calls agreed after resumption, covering all thirteen readings at the selected on-time ages, notes and wakes up to $10^{30}$ ms. Changing the cut from eight to seven produced a two-call counterexample from another saved population. The second shipment registers and a reading of seven changes which request is issued. Changing five minutes to six let an arrival through where the old version required a wake one millisecond after the snapshot. The test reconstructed those histories and replayed the schedules against separately packed plans.
+
+The [two-clock control](../../runtime/tests/comparison.py) opens A and B in the same batch. Reversing their declarations reverses their work at the common expiry, although both participants end up in the same stages. The first wake consumes the delay. The remaining wake has priority at zero delay. The [migration control](../../runtime/tests/review.py) saves the population between those two calls.
+
+| Proposed edit at that cut | Result | Explanation |
+| --- | --- | --- |
+| Rewrite the units in the handler and contract | Eligible | B still has priority and resumption reproduces its exact reply. |
+| Extend both periods to six minutes | Retained | B's immediate wake is no longer permitted. |
+| Shorten both periods to four minutes | Inconclusive | B is already overdue in both editions. The timer tables differ and no future disagreement was reproduced from this cut. |
+
+The last row distinguishes a proof for all populations from a decision about one particular population. A future extension could restrict the proof to reachable continuations of a saved population. It would have to preserve every observable remaining time before expiry and the order of effects after expiry. Testing a finite list of delays would still leave this implication open.
+
 ## What should the interviewer ask?
 
 In [the tender assessment](cases/assessment.fox), every version requires a cited reason before accepting a score. We varied the refusal reason and the work requested on success independently. Four candidate policies produced six pairwise comparisons and two distinct replayable probes. `ask` found a worst-case depth of two full answers. If we observe *only* whether each input commits, every candidate survives, even with both probes.
@@ -117,7 +143,7 @@ For an exact comparison of standalone journals, first fix a common command ident
 
 The [live review](../../Fox/CLI/LiveReview.lean) accepts a roster independent of either snapshot. Both batches must supply each case exactly once. Revisions, edition and saved data must still match. Only a strictly newer edition can be proposed. [The proof](../../Fox/Migration/Review.lean) connects the existing roster theorem to per-root evidence. For linked cases the root is the entire population. A per-case comparison would miss the third holder blocked by a reduction from three seats to two. The [regression](../../runtime/tests/review.py) replays the disagreement five arrivals after the first issue.
 
-Ordinary cases retain their exact readings and stacks. Linked flows keep the whole ordered checkpoint. Receipt journals retain command IDs, revisions, payloads, credits and the key dictionary. Each new checkpoint is decoded before the complete proposal is returned. Replacing five minutes in a handler by 300,000 milliseconds retained a pending second wake after the first participant timed out. Editing the contract spelling too prevented the model equality proof because the linked model retains annotation syntax. That change was inconclusive.
+Ordinary cases retain their exact readings and stacks. Linked flows keep the whole ordered checkpoint. Receipt journals retain command IDs, revisions, payloads, credits and the key dictionary. Each new checkpoint is decoded before the complete proposal is returned. The [clock experiment](#what-can-change-while-a-clock-is-running) covers a checkpoint saved while a second expiry still has priority. The reviewer reconstructs both sides privately and returns a candidate checkpoint only after the whole roster passes.
 
 By default the review requires the existing representation and future decisions to agree. Its assumptions include an authentic complete roster and snapshots tied to the correct sources. Neither a stale host view nor undelivered work can be repaired here. The host checks the same roster, clock references, pending work and revisions at atomic publication. A deliberate change to a right needs an explicit comparison. The following experiment supplies one for a quantity in an outgoing request.
 
@@ -161,14 +187,13 @@ Use the [reader pilot](reader-pilot.md) to prepare matched tasks for domain owne
 
 ## Reassessment after implementation
 
-The per-request experiment now distinguishes beneficial change from a lost entitlement under an independent promise. The next comparison should address timing. Today a spelling change in a linked annotation can still prevent a proof while an actual scheduling change may alter which request is issued first.
+The independent promise separates beneficial changes from a lost entitlement. Linked decision agreement now carries a guard rewrite through pending timers. Both comparisons still operate on a whole bound system. The child substitution experiment suggests the next question. Which guarantees survive when a new parent admits a wider set of inputs?
 
 | Priority | Evidence and next experiment |
 | --- | --- |
-| 1. Compare different timed models | The tie test handles equal bound models and exposes sensitivity to contract syntax. First prove that erasing irrelevant annotations preserves scheduling. Then compare a restricted pair with one live clock, including expiry order and pending wakes. Matching final stages alone is insufficient. |
-| 2. Reuse child proofs under explicit assumptions | The dispatch result breaks when Y becomes admissible. Start with one shared resource and verify that the parent establishes the child’s input restriction. Reuse must fail on the widened interface. |
-| 3. Improve inconclusive comparisons | Refine impossible guard combinations with checked arithmetic exclusions. For distinct journal models preserve the common command history and receipt references. Keep a replayed difference as the acceptance criterion for a negative result. |
-| 4. Evaluate interviews with people | Run the reader pilot independently of proof development. Compare decisions, work and residual rights on held-out examples. The current synthetic tests measure filtering and search, leaving human comprehension unmeasured. |
+| 1. Reuse child proofs under explicit assumptions | The dispatch result breaks when Y becomes admissible. Start with one shared resource and verify that the parent establishes the child’s input restriction. Reuse must fail on the widened interface. |
+| 2. Improve inconclusive comparisons | Refine impossible guard combinations with checked arithmetic exclusions. For distinct journal models preserve the common command history and receipt references. Keep a replayed difference as the acceptance criterion for a negative result. |
+| 3. Evaluate interviews with people | Run the reader pilot independently of proof development. Compare decisions, work and residual rights on held-out examples. The current synthetic tests measure filtering and search, leaving human comprehension unmeasured. |
 
 The experiments support keeping decision semantics, evidence and deployment separate. They give no reason to add another target-language generator, a timer service, a storage engine or a new syntax for each industry. They establish specific preservation results and counterexamples. They cannot establish that an unmentioned business obligation has been captured.
 
@@ -182,6 +207,7 @@ lake env lean -DwarningAsError=true scientific-guide/uncertainty/ClosureTests.le
 python3 runtime/tests/comparison.py .lake/build/bin/vowfox
 python3 runtime/tests/review.py .lake/build/bin/vowfox
 python3 runtime/tests/entitlements.py .lake/build/bin/vowfox
+python3 runtime/tests/timed.py .lake/build/bin/vowfox
 python3 runtime/tests/interviews.py .lake/build/bin/vowfox
 python3 scientific-guide/uncertainty/frontiers.py
 bash scientific-guide/uncertainty/check.sh

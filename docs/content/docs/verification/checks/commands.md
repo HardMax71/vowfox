@@ -202,11 +202,30 @@ Both sources need full coverage. Keep the same typed interface, including nomina
 
 **Symbolic guards.** For an ordinary process, the checker can also compare every typed frame directly. On a rewritten route it tries every combination of up to ten distinct guard predicates after normalising integer comparisons. For example, `amount < 5000` and `amount <= 4999` share one predicate. Each combination must select the same expressions for the next state and ordered work. Identical route bodies need no partition. This method can handle large amounts, open keys and unbounded undo histories. Different expressions that denote the same amount can make the comparison inconclusive.
 
-**Bound model equality.** A linked flow with live clocks or open keys can pass when the bound models are identical. In a standalone journal, compare the executable programs and the complete journal rules, including who may adjust a receipt. Equal models preserve every future typed turn. This test is conservative. Rephrasing a contract retained by the model can prevent a match.
+**Linked decision agreement.** A participant can rewrite a guard or rephrase a contract while a clock is running. Vowfox compares each participant's decisions, including errors and undo flags, using the same ten-predicate limit per rewritten route. It also checks the timer tables, the information used to choose clock samples, the order of roles, the links, the allowed inputs and edits, completion conditions and shared constraints. Together these checks cover every finite sequence of calls at arbitrary nonnegative delays. See the [timed example](#compare-timed-participants).
+
+**Bound model equality.** If the linked models are identical, the result reports this simpler reason. For a standalone journal, compare the executable programs and the complete journal rules, including who may adjust a receipt. Equal models preserve every future typed turn.
 
 **Bounded replay.** When these arguments fail, the checker can still report a concrete difference. Exhausting a search never establishes agreement.
 
 The result concerns the typed evaluator. `certified` is false because this command emits no independent source certificate. `contractsCompared` is false. Use ordinary `diff` to check for changed obligations. A record created under an earlier edition can contain values that neither current version can reach from fresh. Review the entire migration separately.
+
+### Compare timed participants
+
+In the [cold-chain flow](../../../../../scientific-guide/uncertainty/cold-chain/flow.fox), a [gate](../../../../../scientific-guide/uncertainty/cold-chain/inspection.fox) releases a shipment below eight degrees. After five minutes without a reading it calls an inspector. A note leaves the original deadline in force. Run this from the repository root with `lake build vowfox` complete.
+
+```sh
+src=scientific-guide/uncertainty/cold-chain
+tmp=$(mktemp -d)
+cp "$src/flow.fox" "$tmp/"
+sed 's/when celsius < 8/when not (celsius >= 8)/;s/5min/300000ms/g' \
+  "$src/inspection.fox" > "$tmp/inspection.fox"
+.lake/build/bin/vowfox diff --exact --json "$src/flow.fox" "$tmp/flow.fox"
+```
+
+The result reports `linked decision agreement`. Two truth assignments cover the rewritten guard for both checked population sizes. A reading at 300,000 ms is still on time. At 300,001 ms the host must deliver `Gate.wake` first. The comparison preserves `wakeInMs`, including the first overdue millisecond, and the next `pendingWake` after each delivery.
+
+If two participants expire together, declaration order breaks the tie. For a disputed wake, `wakeOrder` gives the calls that actually ran on each side and their ordered work. For a displaced external input, `afterScheduling` includes the arrival following the mandatory wakes. The second wake at the same instant costs zero additional milliseconds. A missing trace leaves the question open.
 
 ### Review a complete live population
 
@@ -232,7 +251,9 @@ JSON
 
 Supply the complete independent `roster`, the snapshot you reviewed and a fresh read of the population. Compare both at the same clock reference. Use nonnegative integer revisions and editions. Increase the edition and keep every saved field, exact age and undo frame. The checker groups equal frames and covers every exact age. This can withhold a proposal even when a particular clock has already passed the disagreement.
 
-For a linked flow add `populationId` at the top level. Give both snapshots a single `checkpoint` and ordered `rows` with just `caseId` and `revision`. Position one corresponds to case one. Save the original checkpoint with the decimal spelling of the edition in its scope. The checker explores the whole population together and reconstructs a target checkpoint that loads to the same population. For timed populations the bound models must agree if finite closure cannot cover their clocks. Keep the pending wake and its priority with the replacement.
+For a linked flow add `populationId` at the top level. Give both snapshots a single `checkpoint` and ordered `rows` with just `caseId` and `revision`. Position one corresponds to case one. Save the original checkpoint with the decimal spelling of the edition in its scope. The checker explores the whole population together and reconstructs a target checkpoint that loads to the same population. [Linked decision agreement](#compare-timed-participants) covers active clocks, including a checkpoint saved between tied expiries. Keep the pending wake and its priority with the replacement.
+
+If the proof cannot establish agreement, the reviewer can still search from the saved clocks. A linked `witness` with `start` set to `saved state` records the case, delay and event for each call. The reviewer checks both encodings internally and omits checkpoint bodies from the trace. To reproduce it, run the same review with the original snapshot and both sources. A failed search cannot authorise publication.
 
 For a standalone receipt journal use the ordinary row shape, with the entire checkpoint in `saved` and its number of accepted posts in `revision`. The scope must use the same case ID and decimal edition. On matching executable programs and journal rules, every replacement checkpoint must reload to the exact original book and key dictionary. Changing a correction authority or a saved layout needs a separate preservation argument.
 

@@ -28,6 +28,7 @@ This companion to [Information and Decisions in Business Processes](../monograph
 | Finite agreement | [Ordinary](../../Fox/Equivalence/Ordinary.lean), [linked](../../Fox/Equivalence/Linked.lean), [input coverage](../../Fox/Equivalence/Alphabet.lean), [controls](ClosureTests.lean) | A checked closed set covers unbounded continuations on its typed interface. The [case studies](frontiers.py) separate fresh agreement from release decisions. |
 | Actual replies and finite searches | [study.py](study.py), [questions.py](../../runtime/tests/questions.py), [migration experiments](editions/) | Finite checks, including negative controls and complete searches on small instances. |
 | Symbolic and structural agreement | [Guards](../../Fox/Equivalence/Guards.lean), [machines](../../Fox/Equivalence/Symbolic.lean), [bound models](../../Fox/Equivalence/Bound.lean) | Joint guard partitions cover ordinary inputs. Equal bound models support arbitrary future delays or retries. |
+| Timed participants | [Clock experiment](frontiers.md#what-can-change-while-a-clock-is-running), [proof](../../Fox/Equivalence/Timed.lean), [tests](../../runtime/tests/timed.py) | A change of guard and contract spelling preserves every delay. Swapping the priority of tied timers changes the order of work. |
 | Interview evidence | [Questions](../../Fox/CLI/Ask.lean), [tests](../../runtime/tests/interviews.py) | Partial confirmations filter candidates independently of proposed probes. |
 | Live continuations | [Review](../../Fox/Migration/Review.lean), [tests](../../runtime/tests/review.py) | Approval requires evidence at every supplied root, including the complete population for linked flows. |
 | Approved changes | [Promises](frontiers.md#when-equality-breaks-a-promise), [proof](../../Fox/Migration/Entitlement.lean), [tests](../../runtime/tests/entitlements.py) | A change can be required on every future credit. A single missed increase withholds the entire proposal. |
@@ -46,6 +47,7 @@ python3 runtime/tests/flow_checkpoints.py .lake/build/bin/vowfox
 python3 runtime/tests/comparison.py .lake/build/bin/vowfox
 python3 runtime/tests/review.py .lake/build/bin/vowfox
 python3 runtime/tests/entitlements.py .lake/build/bin/vowfox
+python3 runtime/tests/timed.py .lake/build/bin/vowfox
 ```
 
 The first experiment checks 8,320 alarm thresholds. The encoder and decoder enumerations agree on 6,560 nonempty weight tables at each of two memory budgets. The tree search counts 8, 392, 3,504 and 192 binary panels at depths 0 through 3. The joint search checks 180 combinations of candidate count, uncertainty, memory and interview depth. These checks do not estimate the frequency of any event in production.

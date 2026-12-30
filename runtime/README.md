@@ -211,6 +211,8 @@ Each call with `history` decodes and replays the full prefix. Transport grows wi
 
 Use [`migrate --review`](../docs/content/docs/verification/checks/commands.md#review-a-complete-live-population) for a read-only proposal across an independent roster, a reviewed snapshot and the latest snapshot. Ordinary frames need exact ages and complete stacks. A journal needs a checkpoint per case. A linked flow needs one checkpoint for the entire ordered population. Retain the original version on any mismatch or inconclusive result. At publication, the host rechecks that revisions, pending work, clock references and roster still match the approved snapshot.
 
+For [timed flows](../docs/content/docs/verification/checks/commands.md#compare-timed-participants) the reviewer can prove that rewritten participant decisions leave scheduling unchanged. Resume a pending expiry at zero delay before accepting another input, even in a different case. If the review finds a lost wake, replay the review on the original snapshot. A witness excludes the proposed checkpoint.
+
 For ordinary processes the optional [`--entitlements` contract](../docs/content/docs/verification/checks/commands.md#check-a-promised-change) relates specific integer requests across editions. Archive the independently approved text with the result. A failed comparison identifies the case and, for an amount violation, the two values. Keep the deployed plan until the whole population qualifies. The host call and its wire format stay the same.
 
 Keep v0.3.0 with historical standalone files and version 1 bundles. Repack from reviewed sources for version 3. To reuse older solver evidence run `vowfox recertify --out fresh FILE.fox OLD.lean`, then `verify` the new file. This checks exact inputs and a fresh proof. Only the original verifier can establish that a historical file matched its own proof template. If proof obligations have changed, rerun `prove` and review the result.
@@ -235,6 +237,7 @@ python3 runtime/tests/questions.py .lake/build/bin/vowfox
 python3 runtime/tests/interviews.py .lake/build/bin/vowfox
 python3 runtime/tests/review.py .lake/build/bin/vowfox
 python3 runtime/tests/entitlements.py .lake/build/bin/vowfox
+python3 runtime/tests/timed.py .lake/build/bin/vowfox
 ```
 
 For comparison against v0.3.0 or v0.3.1, pass the earlier CLI as the second argument to `compare.py`. Distribute the [project licence](../LICENSE) and the standard library notices from `$(rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html` with the caller library. Include the [libc notice](libc-LICENSE-MIT) on macOS.
