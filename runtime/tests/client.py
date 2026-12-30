@@ -40,6 +40,7 @@ def recorded(lib, cli, plan, name, source):
         for line in rows:
             trace = json.loads(line, parse_float=str)
             history, seen = [], set()
+            saved = dict(history=[])
             for step in trace['events']:
                 event = dict(port=ports[step['name']], fields=step.get('fields', {}))
                 if 'cases' in trace:
@@ -64,6 +65,9 @@ def recorded(lib, cli, plan, name, source):
                     row = dict(id=step['id'], revision=step['revision'], event=event)
                     scope = {}
                     reply = worker.decide(history=history, **row)
+                    compact = worker.decide(**saved, scope=dict(caseId='J', edition='1'), **row)
+                    saved = dict(checkpoint=compact.pop('checkpoint'))
+                    assert compact == {k: v for k, v in reply.items() if k != 'history'}
                     outcome = step.get('outcome', defaults[step['name']])
                     if outcome.startswith('reject '):
                         assert reply['decision'] == 'reject' and reply['reason'] == outcome.split()[1]

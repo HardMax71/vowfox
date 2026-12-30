@@ -36,6 +36,11 @@ private def evaluate (candidates : Array Candidate) (line : Nat) (text : String)
   let row ← Json.parse text
   fieldsOnly row ["request","observed"]
   let request ← row.getObjVal? "request"
+  -- Checkpoint metadata identifies a particular source even when the
+  -- candidates make identical decisions on every supplied input.
+  let fields ← request.getObj?
+  if fields.contains "scope" || fields.contains "checkpoint" then
+    throw "ask needs journal history without scope or checkpoint"
   let observed : Option Json ← observation row "observed"
   let replies ← candidates.mapM fun c =>
     (c.policy.decide request).mapError fun why =>

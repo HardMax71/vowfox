@@ -1,30 +1,27 @@
-import Fox.Portable.History
-import Fox.CLI.Decision
+import Fox.Portable.CheckpointJson
 import Fox.Application.Prepared
 import Fox.Flow.Evidence
 import Fox.Certificate.Source
 
 /- One solver-free call over an immutable policy. The service supplies
-   the complete current frame or committed history with every input. -/
+   the current frame, committed history or journal checkpoint with every input. -/
 namespace Fox.Portable
 open Lean (Json toJson)
 open CLI Recorded
 
-private def prior (raw : Json) (names : List String) : Check (Array Json × Json) := do
-  let history : Array Json ← readAs raw "history"
+private def currentRow (raw : Json) (names : List String) : Check Json := do
   let current ← names.mapM fun k => do return (k,← raw.getObjVal? k)
-  return (history,Json.mkObj current)
+  return Json.mkObj current
 
-private def inputs (history : Array Json) (current : Json)
-    (decode : Json → Keys → Check (α × Keys)) : Check (List α × α × Keys) := do
+private def decodeHistory (history : Array Json)
+    (decode : Json → Keys → Check (α × Keys)) : Check (List α × Keys) := do
   let mut keys := []
   let mut prefixInputs := []
   for row in history, i in [:history.size] do
     let (x,k) ← (decode row keys).mapError fun msg => s!"$.history[{i}]: {msg}"
     prefixInputs := x :: prefixInputs
     keys := k
-  let (x,k) ← decode current keys
-  return (prefixInputs.reverse,x,k)
+  return (prefixInputs.reverse,keys)
 
 namespace Receipts
 
@@ -41,21 +38,57 @@ private def decode (p : DecisionPolicy) (raw : Json) (keys : Keys) : Check (Post
   let (e,k) ← decodeFields p.program p.types p.program.events port fields keys "$.event.fields"
   return (⟨quoted,rev,.ordinary e⟩,k)
 
-def call (p : DecisionPolicy) (j : Journal.Spec) (raw : Json) : Check Json := do
-  let names := ["id","revision","event"]
-  fieldsOnly raw ("history" :: names)
-  let (history,row) ← prior raw names
-  let (posts,x,keys) ← inputs history row (decode p)
-  let b ← restore (accept p.program j) {} posts
+structure Turn where
+  reply : Json
+  book : Journal.Book
+  keys : Keys
+  committed : Bool
+
+-- The two ways of restoring a journal share the entire decision and
+-- rendering path. A refused command cannot introduce new saved keys.
+def turn (p : DecisionPolicy) (j : Journal.Spec) (before : Check (Journal.Book × Keys))
+    (row : Json) : Check Turn := do
+  let (b,old) ← before
+  let (x,keys) ← decode p row old
   let (answer,t) ← submit p.program j b x
   let result ← replyJson p keys [answer] ⟨t.state,[]⟩ 0
-  let saved := match answer with
-    | .reject _ => history
-    | .commit .. => history.push row
   let credits := t.credits.map fun (id,v) =>
     Json.mkObj [("receipt",toJson ((id.drop 1).dropEnd 1).toString),("amount",toJson v)]
-  return result.mergeObj (Json.mkObj [("history",.arr saved),("revision",toJson t.accepted.length),
+  let reply := result.mergeObj (Json.mkObj [("revision",toJson t.accepted.length),
     ("credits",toJson credits)])
+  match answer with
+  | .reject _ => return ⟨reply,t,old,false⟩
+  | .commit .. => return ⟨reply,t,keys,true⟩
+
+theorem resume_saved {p j scope b keys out} (made : save p j scope b keys = .ok out)
+    (row : Json) :
+    turn p j (load p j scope out) row = turn p j (.ok (b,keys)) row := by
+  rw [load_save made]
+
+private def replay (p : DecisionPolicy) (j : Journal.Spec) (history : Array Json) :
+    Check (Journal.Book × Keys) := do
+  let (posts,keys) ← decodeHistory history (decode p)
+  return (← restore (accept p.program j) {} posts,keys)
+
+def call (p : DecisionPolicy) (j : Journal.Spec) (source : String) (raw : Json) : Check Json := do
+  let names := ["id","revision","event"]
+  fieldsOnly raw ("scope" :: "checkpoint" :: "history" :: names)
+  let obj ← raw.getObj?
+  let resume := obj.contains "checkpoint"
+  if resume == obj.contains "history" then throw "provide exactly one of $.history or $.checkpoint"
+  let row ← currentRow raw names
+  let scope ← if obj.contains "scope" then some <$> scopeOf source raw else pure none
+  let history : Array Json ← if resume then pure #[] else readAs raw "history"
+  let prior ← if resume then do
+      let some owner := scope | throw "$.checkpoint requires $.scope"
+      pure (load p j owner (← raw.getObjVal? "checkpoint"))
+    else pure (replay p j history)
+  let t ← turn p j prior row
+  if let some owner := scope then
+    let out ← if resume && !t.committed then raw.getObjVal? "checkpoint"
+      else save p j owner t.book t.keys
+    return t.reply.setObjVal! "checkpoint" out
+  return t.reply.setObjVal! "history" (.arr (if t.committed then history.push row else history))
 
 end Receipts
 
@@ -118,8 +151,10 @@ def call (p : Policy) (raw : Json) : Check Json := do
   let size : Nat ← readAs raw "cases"
   unless size > 0 && p.sizes.contains size do throw s!"$.cases must be one of the checked sizes {p.sizes}"
   Flow.populationLimit p.model size
-  let (history,row) ← prior raw names
-  let (xs,x,keys) ← inputs history row (decode p size)
+  let history : Array Json ← readAs raw "history"
+  let row ← currentRow raw names
+  let (xs,priorKeys) ← decodeHistory history (decode p size)
+  let (x,keys) ← decode p size row priorKeys
   let pop ← restore (accept p.model) (initial p.model size) xs
   let result ← submit p.model pop x
   let next := Linked.next pop result
@@ -140,29 +175,29 @@ end Linked
 
 inductive Policy where
   | ordinary (p : DecisionPolicy)
-  | journal (p : DecisionPolicy) (j : Journal.Spec)
+  | journal (p : DecisionPolicy) (j : Journal.Spec) (source : String)
   | flow (p : Linked.Policy)
 
 -- Use exactly the source reconstruction functions named by the certificates.
-def prepareTrees (doc : Node) (deps : List Node) : Check Policy := do
+def prepareTrees (doc : Node) (deps : List Node) (sourceId : String) : Check Policy := do
   if doc.kind == "flow" then return .flow (← Linked.prepare (doc :: deps))
   let m ← Source.exampleProgram (doc :: deps)
   let root := (← surfaceTrees doc deps).1
   let p : DecisionPolicy := ⟨m,root,Scalar.literalTypes root,Prepared.machine m⟩
   match ← Journal.resolve m (← Duty.collect m) with
-  | some j => return .journal p j
+  | some j => return .journal p j sourceId
   | none => return .ordinary p
 
 def prepare (source : String) (files : List String) : Check Policy := do
   let (doc,deps) ← Snapshot.trees ⟨source,files⟩
-  prepareTrees doc deps
+  prepareTrees doc deps (toString (hash (source,files)))
 
 def Policy.decide (policy : Policy) (input : Json) (explain := false) : Check Json := do
   match policy with
   | .ordinary p => CLI.decide p explain input
-  | .journal p j =>
+  | .journal p j sourceId =>
     if explain then throw "unsupported --explain for journals"
-    Receipts.call p j input
+    Receipts.call p j sourceId input
   | .flow p =>
     if explain then throw "unsupported --explain for flows"
     Linked.call p input

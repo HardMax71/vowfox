@@ -55,7 +55,7 @@ def recordOf (m : Program) (types : Table Node) (keys : Keys) (schema : Schema)
     (kind : String) (r : Record) : Check Json := do
   return Json.mkObj [(kind,toJson r.tag),("fields",← encodeFields m types schema keys r)]
 
-private def stateOf (m : Program) (types : Table Node) (keys : Keys) (tag : String)
+def stateOf (m : Program) (types : Table Node) (keys : Keys) (tag : String)
     (fields : Json) (path := "$") : Check (Record × Keys) := do
   unless (m.states.lookup tag).isSome do throw s!"{path}.state names an unknown state {tag}"
   let pair ← decodeFields m types m.states tag fields keys (path ++ ".fields")
