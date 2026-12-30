@@ -1,11 +1,18 @@
 import Fox.Application.Interpret
 import Fox.Check.Solver
-import Fox.Codegen.Limits
-import Fox.Codegen.Model
+import Fox.Cases.Limits
 
-/- Replay inputs with the same interpreter as vowfox decide. The test printers
-   receive concrete values only and never run the target decision tree. -/
-namespace Fox.Codegen
+/- Probe typed inputs with the reference semantics, independently of
+   the prepared machine used for deployed calls. -/
+namespace Fox.Cases
+
+private def isKey (m : Program) (ty : String) := m.types.lookup ty == some .key
+
+private def bounds (m : Program) (ty : String) : Nat × Nat :=
+  match m.types.lookup ty with
+  | some (.number lo hi) => (lo,hi)
+  | some .instant => (0, 2^63-1)
+  | _ => (1,0)
 
 structure Turn where
   now : Nat
@@ -35,7 +42,7 @@ private def turn (m : Program) (store : Runtime.Store Record Record) (now : Nat)
 private def valid (m : Program) (state : Record) :=
   (m.inv state.tag).holds (state.assignment "state")
 
-/-- The interpreter trusts the saved state, while the generated code checks its invariants. -/
+/-- The interpreter trusts the saved state, while the wire adapter checks its invariants. -/
 def probe (m : Program) (state event : Record) : Probe :=
   let result := if valid m state then turn m {frame := ⟨state,[]⟩} 0 (.event event)
     else .error "InvalidInput"
@@ -89,11 +96,6 @@ private def fromExample (m : Program) (n : Node) : Check Scenario := do
       label := label ++ "_"
     keys := (value.val [],"\"" ++ label ++ "\"") :: keys
   scenario m (n.word 1) initial inputs.reverse keys
-
-def testQueries (m : Program) : List Query :=
-  m.states.map (VC.inhabited m) ++
-    (m.routes.filter (fun r => r.explicit && r.event != "after")).flatMap fun r =>
-      r.rules.map (VC.feasible r)
 
 private def witness (fs : Array Finding) (q : Query) : Check Assignment := do
   let some f := fs.find? (·.query == q) | throw s!"missing test witness for {q.label}"
@@ -192,4 +194,4 @@ def scenarios (m : Program) (fs : Array Finding) : Check (List Scenario) := do
   let deadlines ← routes.mapM (deadlines m fs)
   return examples ++ cases.reverse ++ (← ranges m fs) ++ limits ++ deadlines.flatten
 
-end Fox.Codegen
+end Fox.Cases

@@ -21,7 +21,7 @@ def checkedProcess (path : String) (sink : Diagnostic.Sink) : IO Report := do
 
 -- Keep decimal trailing zeroes through JSON clients that parse numbers
 -- as floats. The log reader retains its existing numeric-only format.
-private def decodeFields (m : Program) (types : Table Node) (schema : Schema)
+def decodeFields (m : Program) (types : Table Node) (schema : Schema)
     (tag : String) (obj : Json) (keys : Keys) (path : String) : Check (Record × Keys) := do
   let mut raw := obj
   for (field,ty) in (schema.lookup tag).getD [] do
@@ -108,6 +108,15 @@ def replyJson (policy : DecisionPolicy) (keys : Keys) (answers : List Answer)
     ("stack",toJson (← frame.stack.mapM stored)),("answers",toJson rows),
     ("requests",toJson (← (answers.flatMap Result.work).mapM request))])
 
+def eventFields (raw : Json) : Check (String × Json) := do
+  let event ← (raw.getObjVal? "event").mapError fun _ => "missing $.event"
+  match event with
+    | .str name => pure (name,Json.mkObj [])
+    | _ => do
+      (fieldsOnly event ["port","fields"]).mapError (fun e => s!"$.event {e}")
+      let port ← (readAs event "port").mapError fun _ => "$.event.port expects a port name"
+      pure (port,← fallback event "fields" (Json.mkObj []))
+
 def decide (policy : DecisionPolicy) (explain : Bool) (raw : Json) : Check Json := do
   let ⟨m,_,types,machine⟩ := policy
   fieldsOnly raw ["state","fields","ageMs","event","stack"]
@@ -128,13 +137,7 @@ def decide (policy : DecisionPolicy) (explain : Bool) (raw : Json) : Check Json 
     let (previous,more) ← stateOf m types keys name (← fallback saved "fields" (Json.mkObj [])) path
     keys := more
     stack := stack.push previous
-  let event ← (raw.getObjVal? "event").mapError fun _ => "missing $.event"
-  let (tag,fields) ← match event with
-    | .str name => pure (name,Json.mkObj [])
-    | _ => do
-      (fieldsOnly event ["port","fields"]).mapError (fun e => s!"$.event {e}")
-      let port ← (readAs event "port").mapError fun _ => "$.event.port expects a port name"
-      pure (port,← fallback event "fields" (Json.mkObj []))
+  let (tag,fields) ← eventFields raw
   let ports := ("wake",[]) :: ("undo",[]) :: m.events
   unless (ports.lookup tag).isSome do throw s!"$.event names an unknown port {tag}"
   let (e,allKeys) ← decodeFields m types ports tag fields keys "$.event.fields"

@@ -62,9 +62,9 @@ Since v0.1.0 the command is called `vowfox` instead of `vow`, and rules live in 
 
 Since v0.2.0 `round_down`, `round_up` and `round_half_up` are [reserved for rounding](../../language/values.md#can-a-rule-work-out-a-3-fee). If one of your fields has such a name, rename it.
 
-Version 0.3.0 adds a proof about execution to the certificate. Keep the approved source, dependencies, complete proof family and original verifier together for historical decisions. The runner reads a separate plan with format `vowfox.turn/1`. Its format identifies the reader it needs. It says nothing about which edition of the policy a customer approved.
+Version 0.3.1 replaces standalone Python, Scala and Rust targets and the separate Rust interpreter with [a shared call](commands.md#run-a-checked-process). Repack approved source files. A `vowfox.turn/2` bundle includes their full text. Its format number identifies the reader it needs. Keep your business edition, proof family, dependencies and verifier together.
 
-Proofs and generated code from older versions don't pass `verify` any more. Run `prove` or `generate` again in a fresh directory, or keep the old compiler for the old files. Run the `elan` command above again too, since v0.0.8 moved to a newer Lean.
+Keep the [original verifier](https://github.com/HardMax71/vowfox/releases) for historical artefacts. `verify` still checks matching v0.3.0 proofs. To bring compatible older source evidence forward, use `recertify` in a new directory. If inputs or proof obligations changed, use `prove` and review the new result.
 
 If you use the MCP server, point your client at `vowfox_mcp.py` and rename `VOW_BIN` to `VOWFOX_BIN`.
 

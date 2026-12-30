@@ -34,23 +34,19 @@ private def layout (archive : System.FilePath) : IO Unit := do
   let expected := s!"Vowfox {← setting "VOWFOX_VERSION"}"
   require (version.trimAscii.toString == expected) s!"version is {version}, expected {expected}"
   for path in [".agents/skills/vowfox/SKILL.md", "integrations/vowfox_mcp.py", "LICENSE",
-      "licenses/LICENSE", "licenses/Z3", "licenses/vowfox-run/THIRD_PARTY.txt",
-      "licenses/vowfox-run/COPYRIGHT-library.html"] do
+      "licenses/LICENSE", "licenses/Z3", "vowfox.h",
+      "licenses/vowfox/COPYRIGHT-library.html"] do
     require ((← (archive / path).metadata).byteSize > 0) s!"{path} is empty"
 
 private def portable (archive : System.FilePath) : IO Unit := do
   let plan ← packed archive #["pack", "examples/deadline.fox"] (path := empty)
   IO.FS.writeFile (archive / "policy.turn") plan
-  let runner : IO.Process.SpawnArgs :=
-    {cmd := (archive / "vowfox-run").toString, cwd := archive,
-     env := #[("PATH", empty)], inheritEnv := false}
-  let version ← run {runner with args := #["--version"]}
-  let tag ← setting "VOWFOX_VERSION"
-  contains version.stdout "vowfox.turn/1"
-  if tag != "development" then contains version.stdout ("vowfox-run " ++ (tag.drop 1).toString ++ " ")
+  contains plan "vowfox.turn/2"
+  let ext := if System.Platform.isOSX then "dylib" else "so"
+  require ((← (archive / s!"libvowfox.{ext}").metadata).byteSize > 0) "missing Vowfox library"
   let request := json% {state: "Waiting", fields: {attempt: 1}, ageMs: 300001, event: "Desk.Retry"}
-  let result ← run {runner with args := #["policy.turn"]} 0 (request.compress ++ "\n")
-  expect (← parse result.stdout) <| json% {
+  let result ← packed archive #["run","policy.turn"] 0 (request.compress ++ "\n") empty
+  expect (← parse result) <| json% {
     decision: "reject", state: "Queued", reason: "Closed", wakeInMs: null,
     answers: [{decision: "commit"}, {decision: "reject"}],
     requests: [{port: "AI.Cancel"}, {port: "People.Assign"}]}

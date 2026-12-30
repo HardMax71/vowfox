@@ -1,3 +1,4 @@
+import Fox.Portable.History
 import Fox.CLI.FlowCoverage
 import Fox.CLI.Decision
 import Fox.CLI.Output
@@ -51,24 +52,6 @@ private def delivery (v : Verification) (ep : Endpoint) (fields : Json) (work : 
   let (e,_) ← message types m [] schema ep.2 fields
   return (ep.1,e)
 
--- Authorize a canonical representative through the same scheduler as
--- Host.dispatch. Apply the admitted input with concrete keys and elapsed
--- time, so later log entries can compare identities and cumulative ages.
-private def submit (m : Flow.Model) (pop : Population) (i dt : Nat) (e : Delivery) : Check (Option Batch) := do
-  let c := pop[i]!
-  let pending := Host.lock m pop
-  if pending.isSome && dt != 0 then throw "a pending expiry must run at zero delay"
-  let mut candidate := e
-  if m.accepts.contains (e.1,e.2.tag) then
-    let ep := (e.1,e.2.tag)
-    let schema := Host.schema m ep
-    let values := e.2.fields.map (fun (_,x) => x.val [])
-    candidate := Host.message m ep (Payload.canonical (fixedKeys m) (liveKeys c) schema values)
-  let sample := Host.atDelay m c dt
-  unless Host.permits m pop pending ⟨i,sample,candidate⟩ do
-    throw s!"input {e.1}.{e.2.tag} is not permitted, check timer priority and declared inputs"
-  batch m pop i (Host.advance m c dt) e
-
 private def stages (c : Case) := Json.mkObj (c.map fun (name,s) => (name,toJson s.state.tag))
 
 private structure Observations where
@@ -106,7 +89,7 @@ private def scenario (v : Verification) (cfg : Table Endpoint) (raw : Json) (exa
                        incomplete := observations.incomplete + 1
                        missingRequests := observations.missingRequests + (if expected.isNone then 1 else 0)}
     let wanted ← (expected.getD []).mapM fun w => do delivery v (← endpoint v w.port) w.fields true
-    let result ← submit v.model pop (k-1) dt e
+    let result ← Portable.Linked.submit v.model pop ⟨k-1,dt,e⟩
     let actual := if result.isSome then "commit" else "blocked"
     let work := (result.map Batch.work).getD []
     let next := (result.map Batch.population).getD pop

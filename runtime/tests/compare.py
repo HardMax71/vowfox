@@ -1,4 +1,4 @@
-"""Differential checks. From Vowfox root run python3 runtime/tests/compare.py CLI RUNNER."""
+"""Differential checks. From Vowfox root run python3 runtime/tests/compare.py CLI [OLD_CLI]."""
 import json
 from pathlib import Path
 import subprocess
@@ -6,21 +6,17 @@ import sys
 import tempfile
 
 META = {'command','diagnostics','exitCode','file','inputLine','status'}
-EXCLUDED = {Path('docs/examples') / f: (1, 'pack requires a single process') for f in (
-    'advanced/checkout.fox','advanced/paired-checkout.fox','dispatch/flow.fox',
-    'dispatch/types.fox','parallel.fox','rates/upgrade.fox','recount.fox',
-    'refunds.fox','reservations.fox','review/flow.fox','review/release.fox',
-    'reviews.fox','shared.fox','upgrade/map.fox')}
+EXCLUDED = {Path('docs/examples') / f: (1, 'expected a process or flow')
+            for f in ('dispatch/types.fox', 'rates/upgrade.fox', 'upgrade/map.fox')}
 EXCLUDED[Path('docs/examples/credit.fox')] = (1,'incomplete step contracts')
-EXCLUDED[Path('docs/examples/printing.fox')] = (3,'unsupported journal decision')
 
-def vary(step, plan):
+def vary(step):
     q = step['request']
     yield q, step['expect']
     for event in ('wake','undo','after','Unknown.Port'):
         yield dict(q, event=event), None
-    d = int(plan['timers'].get(q['state'], 0))
-    if d:
+    d = q.get('ageMs',0) + (step['expect'].get('wakeInMs') or 0)
+    if d > 0:
         for age in {d-1,d,d+1,2*d+1}:
             for e in ('wake','undo',q['event']):
                 yield dict(q, event=e, ageMs=age), None
@@ -52,7 +48,7 @@ def contract(row):
     info = [(d['code'],d['severity']) for d in row['diagnostics']]
     return dict(row, diagnostics=info)
 
-def compare(cli, runner, file, path, reference=None):
+def compare(cli, file, path, reference=None):
     pack = subprocess.run([cli,'pack',file], capture_output=True, timeout=120)
     if file in EXCLUDED:
         code, message = EXCLUDED[file]
@@ -64,9 +60,14 @@ def compare(cli, runner, file, path, reference=None):
     pack.check_returncode()
     path.write_bytes(pack.stdout)
     plan = json.loads(pack.stdout)
+    assert plan['format'] == 'vowfox.turn/2' and plan['source'] == file.read_text()
+    if 'flow ' in plan['source'].split('{')[0] or file.name == 'printing.fox':
+        subprocess.run([cli, 'run', path], input=b'', check=True, timeout=30)
+        print('HISTORY',file)
+        return 1,0,0,0,0
     cases = json.loads(subprocess.check_output([cli,'cases',file],timeout=120))['cases']
     steps = [s for c in cases for s in c['steps']]
-    inputs = [p for s in steps for p in vary(s,plan)]
+    inputs = [p for s in steps for p in vary(s)]
     inputs += [({'state':'fresh','event':e},None) for e in ('wake','undo','after')]
     raw = b''.join(json.dumps(q,ensure_ascii=False).encode()+b'\n' for q,_ in inputs)
     opts = ['decide',file,'--batch','--input','-']
@@ -75,11 +76,11 @@ def compare(cli, runner, file, path, reference=None):
         before,code = batch([reference,*opts],raw)
         assert code == status and same(list(map(contract,before)),list(map(contract,rows))), (
             'reference mismatch',file)
-    got,code = batch([runner,path],raw)
+    got,code = batch([cli,'run',path],raw)
     accepted = [(q,response(r)) for (q,_),r in zip(inputs,rows,strict=True) if not r['exitCode']]
     if accepted:
         clean = b''.join(json.dumps(q).encode()+b'\n' for q,_ in accepted)
-        replies, rc = batch([runner,path],clean)
+        replies, rc = batch([cli,'run',path],clean)
         assert rc == 0 and same(replies,[a for _,a in accepted]), ('all valid',file)
     diff = good = 0
     for (q,expect),row,value in zip(inputs,rows,got,strict=True):
@@ -102,14 +103,14 @@ def compare(cli, runner, file, path, reference=None):
     print('TEST',file,len(steps),good,len(inputs)-good,diff)
     return 1,len(steps),good,len(inputs)-good,diff
 
-def withdrawal(cli, runner, path):
-    # Feed the exact returned frame back into both interpreters. Withdrawal
+def withdrawal(cli, path):
+    # Feed the exact returned frame back into both entry points. Withdrawal
     # retracts just that voter's support, even after a duplicate vote.
     source = "docs/examples/approvals.fox"
     path.write_bytes(subprocess.check_output([cli, "pack", source]))
     frame = {"state": "fresh"}
     rows = []
-    with subprocess.Popen([runner, path], stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
+    with subprocess.Popen([cli,'run',path], stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
         for port, fields, reason in [
             ("Desk.Open", dict(first="A", second="B", third="C"), None),
             ("Review.Vote", dict(who="A"), None),
@@ -135,13 +136,13 @@ def withdrawal(cli, runner, path):
     assert rc == 0 and same(list(map(response,answers)), [r for _,r in rows])
 
 
-def main(cli,runner,reference=None):
-    files = sorted(Path('docs/examples').rglob('*.fox')) + sorted(Path('tests/codegen').glob('*.fox'))
+def main(cli,reference=None):
+    files = sorted(Path('docs/examples').rglob('*.fox')) + sorted(Path('tests/cases').glob('*.fox'))
     files += sorted(Path('runtime/examples').glob('*.fox'))
     assert set(files) >= EXCLUDED.keys() and len(files) >= 60
     with tempfile.TemporaryDirectory() as tmp:
-        withdrawal(cli,runner,Path(tmp)/'votes.turn')
-        rows = [compare(cli,runner,f,Path(tmp)/'test.turn',reference) for f in files]
+        withdrawal(cli,Path(tmp)/'votes.turn')
+        rows = [compare(cli,f,Path(tmp)/'test.turn',reference) for f in files]
     counts = [sum(col) for col in zip(*rows)]
     print('TOTAL plans, case steps, accepted, malformed or invalid, differences',*counts)
     if counts[-1] or not counts[0]:

@@ -37,7 +37,7 @@ private def syntaxTests : IO Unit := do
       let tree ← IO.ofExcept (Parser.parse src)
       expect (Parser.accepts (src.splitOn "\n") tree) s!"invalid derivation for {file}"
       sources := sources + 1
-  let mixed ← IO.FS.readFile "tests/codegen/names.fox"
+  let mixed ← IO.FS.readFile "tests/cases/names.fox"
   let names ← IO.ofExcept (Parser.parse mixed)
   expect (Parser.accepts (mixed.splitOn "\n") names) "snake case derivation"
   expect (!Parser.accepts ((mixed.replace "order_id" "orderId").splitOn "\n") names) "altered identifier"

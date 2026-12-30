@@ -232,7 +232,7 @@ private def outcome : Answer → String
   | .reject name => "reject " ++ name
   | .commit s _ => s.tag
 
-private def command (types : Table Node) (m : Program) (keys : Keys) (port : String)
+def command (types : Table Node) (m : Program) (keys : Keys) (port : String)
     (row : Entry) : Check (Journal.Command × Keys) := do
   if journaled m then
     let some id := row.id | throw "missing journal id"

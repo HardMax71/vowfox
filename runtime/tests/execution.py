@@ -10,14 +10,14 @@ sys.path.insert(0, str(EXAMPLES))
 from adapter import Execution, Observation, Operation, Publication, Result, Status, Work, decide
 
 
-def replay(cli: str, runner: str, source: Path, changed: bool) -> None:
+def replay(cli: str, source: Path, changed: bool) -> None:
     traces = json.loads((EXAMPLES / "captures.json").read_text())["traces"]
     result = Result("output\n", "", 0)
     count = 0
     with tempfile.TemporaryDirectory() as tmp:
         plan = Path(tmp) / "execution.turn"
         plan.write_bytes(subprocess.check_output([cli, "pack", source]))
-        with subprocess.Popen([runner, plan], text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
+        with subprocess.Popen([cli, "run", plan], text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
             assert proc.stdin and proc.stdout
             for key, rows in traces.items():
                 execution = Execution(key, Status[rows[0]["before"].upper()])
@@ -65,9 +65,9 @@ def replay(cli: str, runner: str, source: Path, changed: bool) -> None:
     print(source.name, count, "turns, completion race winner:", "Cancelled" if changed else "Completed")
 
 
-def main(cli: str, runner: str) -> None:
+def main(cli: str) -> None:
     baseline = EXAMPLES / "execution.fox"
-    replay(cli, runner, baseline, False)
+    replay(cli, baseline, False)
     # A hypothetical new requirement. Retain the original examples and captures on disk.
     revised = baseline.read_text().split("example CompletionWins")[0].replace(
         "-> Running emit Bus.RequestCancel", "-> Cancelled emit Bus.RequestCancel emit Bus.ResultStored"
@@ -78,7 +78,7 @@ def main(cli: str, runner: str) -> None:
         new.write_text(revised)
         report = subprocess.run([cli, "diff", "--json", baseline, new], capture_output=True)
         assert report.returncode == 1 and json.loads(report.stdout)["sharedRouteDecisions"] == "different"
-        replay(cli, runner, new, True)
+        replay(cli, new, True)
 
 
 if __name__ == "__main__":

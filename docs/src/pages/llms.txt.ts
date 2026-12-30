@@ -13,7 +13,7 @@ export const GET: APIRoute = async ({ site }) => {
 
 > Vowfox checks business rules before you ship them. You write the rule and the outcome you expect, and it finds an input where they disagree. It also finds inputs where two rules overlap.
 
-Use it for approval limits, refunds, deadlines, retries, handoffs and duplicate events. It can also generate the rule as Python, Scala or Rust, or print test cases for a service you already have.
+Use it for approval limits, refunds, deadlines, retries, handoffs and duplicate events. Use vowfox pack and vowfox run to call the same Lean evaluator from any language. The bundle contains the full source. Use vowfox cases to test an existing service.
 
 ## Try it with one call
 

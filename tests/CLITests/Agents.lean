@@ -819,17 +819,37 @@ private def certificate : IO Unit := IO.FS.withTempDir fun dir => do
     <| json% {status: "matched", comparison: "bytes", sourceCertified: true, certified: false}
   IO.FS.writeFile plan (" " ++ bytes)
   let err ← diagnostic (← one #["pack",limit,"--against",plan.toString] 1)
-  contains err.compress "differs from the checked process"
-  IO.FS.writeFile (dir / "Shop_Limit.lean") "altered"
+  contains err.compress "differs from the checked source"
+  let original := dir / "Shop_Limit.lean"
+  let previous ← IO.FS.readFile original
+  let recover := dir / "new"
+  let args := #["recertify","--out",recover.toString,limit,original.toString]
+  -- A non-canonical proof with intact input and solver data is eligible
+  -- for a fresh proof. Ordinary verification must reject the modified file.
+  IO.FS.writeFile original (previous ++ "\n#check UnknownDeclaration\n")
+  discard <| one #["verify",limit,original.toString] 1
+  expect (← one args) <| json% {certified: true, oldProofVerified: false}
+  require ((← IO.FS.readFile (recover / "Shop_Limit.lean")) == previous) "unexpected recertified proof"
+  let edited := dir / "edited.fox"
+  IO.FS.writeFile edited ((← IO.FS.readFile limit) ++ "\n")
+  contains (← diagnostic (← one (args.set! 3 edited.toString) 1)).compress "saved inputs"
+  IO.FS.writeFile original "altered"
   discard <| one #["pack",limit,"--proof",s!"{dir}/Shop_Limit.lean"] 1
 
 private def plans : IO Unit := do
   expect (← one #["pack","docs/examples/handoff.fox"]) <| json% {
     sourceCertified: false, certified: false,
-    plan: {format: "vowfox.turn/1", timers: {Waiting: "300000"}, undo: false}}
-  for file in ["credit.fox","printing.fox","dispatch/flow.fox","dispatch/types.fox"] do
-    let failed ← one #["pack","docs/examples/" ++ file] (if file == "printing.fox" then 3 else 1)
+    plan: {format: "vowfox.turn/2", dependencies: []}}
+  for file in ["printing.fox","dispatch/flow.fox"] do
+    let bundle ← one #["pack","docs/examples/" ++ file]
+    expect bundle <| json% {plan: {format: "vowfox.turn/2"}}
+    same (← get (← get bundle "plan") "source") (Lean.toJson (← IO.FS.readFile ("docs/examples/" ++ file)))
+  for file in ["credit.fox","dispatch/types.fox"] do
+    let failed ← one #["pack","docs/examples/" ++ file] 1
     require (failed.getObjVal? "plan").toOption.isNone "an unsupported export returned a plan"
+  for target in ["python", "scala", "rust", "all"] do
+    let message ← diagnostic (← one #["generate","--target",target,"--out","unused",limit] 1)
+    contains message.compress "standalone targets retired"
   let nested := fun (n : Nat) => "module Test.Height
 key Ticket
 type Grade = Int[0..100]
@@ -844,8 +864,7 @@ contract Accept {
   in fresh on Desk.Ask must commit Open(amount = event.amount) requests exactly []
 }"
   discard <| one #["pack","-"] 0 (nested 118)
-  let message ← diagnostic (← one #["pack","-"] 1 (nested 119))
-  contains message.compress "127 JSON containers"
+  discard <| one #["pack","-"] 0 (nested 119)
 
 def agents : List Case := [
   ("errors", errors),
@@ -868,17 +887,17 @@ def agents : List Case := [
   ("exported deadline cases", exported "docs/examples/deadline.fox"),
   ("exported undo cases", exported "docs/examples/budget.fox"),
   ("exported decimal cases", exported "docs/examples/replay/fulfillment.fox"),
-  ("exported conditional values", exported "tests/codegen/shipping.fox"),
-  ("cases around a limit", limits "tests/codegen/shipping.fox" "fresh on Cart.Checkout limits"
+  ("exported conditional values", exported "tests/cases/shipping.fox"),
+  ("cases around a limit", limits "tests/cases/shipping.fox" "fresh on Cart.Checkout limits"
     "event.fields.total" (json% [4999, 5000, 5001])),
-  ("cases around a limit between two people", limits "tests/codegen/signing.fox"
+  ("cases around a limit between two people", limits "tests/cases/signing.fox"
     "Waiting on Desk.Sign limits" "fields.total" (json% [100, 100, 49, 50, 51])),
-  ("cases around a rounding", limits "tests/codegen/rounding.fox" "fresh on Checkout.Charge limits"
+  ("cases around a rounding", limits "tests/cases/rounding.fox" "fresh on Checkout.Charge limits"
     "event.fields.amount" (json% ["999.99", "999.99", "999.99", "6.33", "7.00", "3.67", "3.00", "5.00", "5.67",
       "4.00", "4.33", "9.31", "10.00", "0.69", "0.00"])),
-  ("cases around two roundings", limits "tests/codegen/rounding.fox" "fresh on Checkout.Split limits"
+  ("cases around two roundings", limits "tests/cases/rounding.fox" "fresh on Checkout.Split limits"
     "event.fields.amount" (json% ["999.99", "999.99", "999.99", "0.05", "0.06", "0.04"])),
-  ("cases around a rounding inside another", limits "tests/codegen/rounding.fox" "fresh on Checkout.Tax limits"
+  ("cases around a rounding inside another", limits "tests/cases/rounding.fox" "fresh on Checkout.Tax limits"
     "event.fields.amount" (json% ["123.99", "116.99", "57.33", "50.00"])),
   ("committed cases", committedCases),
   ("branch origins", branchOrigins),
