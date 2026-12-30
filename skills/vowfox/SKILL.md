@@ -1,6 +1,6 @@
 ---
 name: vowfox
-description: Checks business rules with Vowfox before they ship and finds an input where a rule and its expected outcome disagree. Covers refund and approval limits, deadlines, timeouts, retries, duplicate events and handoffs. Also replays past event logs, compares two versions of a policy, proves rules in Lean and generates Python, Scala or Rust. Use when writing or changing such a rule, or when a project has .fox files.
+description: Checks business rules with Vowfox before they ship and finds an input where a rule and its expected outcome disagree. Covers refund and approval limits, deadlines, timeouts, retries, duplicate events and handoffs. Also replays past event logs, compares two versions of a policy, proves rules in Lean and runs them from any host language. Use when writing or changing such a rule, or when a project has .fox files.
 ---
 
 # Vowfox
@@ -26,11 +26,13 @@ For a proposed decision, pipe `{"state":"Waiting","ageMs":300001,"event":"AI.Ans
 
 To test a service that someone wrote by hand, run `vowfox cases FILE.fox` and feed the JSON to a test in the service's own language.
 
-A fully covered single process without a journal can supply a data policy for `vowfox-run`. Run `vowfox pack FILE.fox > NEW.turn` in a fresh staging directory. Compare that exact file with `vowfox pack FILE.fox --proof CERTIFICATE.lean --against NEW.turn`. Pass the plain plan to the runner. The `--json` report wraps the plan in metadata. A match checks source evidence and the exported bytes. Treat the native interpreter and the binding to real application inputs as separate assurance questions.
+Call the shared evaluator from the service. Run `vowfox pack FILE.fox > NEW.turn` in a fresh staging directory. Compare that exact file with `vowfox pack FILE.fox --proof CERTIFICATE.lean --against NEW.turn`. Start `vowfox run NEW.turn` once or open the bundled C library and call `vowfox_decide`. Keep the bundle private. It contains all source text. The `--json` report wraps the bundle and cannot be passed to the worker.
+
+Pass the complete saved frame for an ordinary process. For journals pass committed `history`, `id`, `revision` and `event`. For flows pass the whole population's `history`, `cases`, `case`, `afterMs` and qualified `event`. Only a new history starts at `[]`. Use the returned history intact. A JSON `error` supplies no replacement state. Keep authentication, time, persistence and work delivery in the host. Never duplicate a decision in a generated handler.
 
 Record a stakeholder's boundary example before changing a rule. Keep it independent of the handler when you edit the contracts. Include repeated events, an event at the deadline, an event just after it, and any refusal that must change what happens next. A refusal alone leaves business state unchanged. A change of edition must account for every affected case together.
 
-Use `decide --explain` to locate the rule and contracts for each answer. Use `decide --batch` for independent JSON Lines requests, never to carry state forward. Use `replay --exact --coverage` for process and flow logs. For flows, inspect `branchCoverage.participants` by alias. A rolled-back proposal earns no coverage. Follow `reasons[].logLine` and `event` back to the original input. A missed branch tells you which decision the matching cases did not exercise. Check whether the mapping permits it.
+For ordinary processes use `decide --explain` to locate the rule and contracts for each answer. Use `decide --batch` for independent JSON Lines requests, never to carry state forward. Use `replay --exact --coverage` for process and flow logs. For flows, inspect `branchCoverage.participants` by alias. A rolled-back proposal earns no coverage. Follow `reasons[].logLine` and `event` back to the original input. A missed branch tells you which decision the matching cases did not exercise. Check whether the mapping permits it.
 
 For a local reproduction, add `--repro DIR` with a new directory. Use the command in `manifest.json` there and expect exit 1. Add `--redact` to replace log identifiers. Review the bundle before sharing. The model, event map, numeric data, times and command output can still identify a case.
 

@@ -25,7 +25,7 @@ jobs:
       # A push to main was already tested in its pull request, so it only builds, packs and deploys.
       areas: >-
         ${{ (github.event_name == 'workflow_dispatch' || steps.release.outputs.version != '' || steps.filter.outputs.everything == 'true')
-              && 'build proofs checks codegen packages docs'
+              && 'build proofs checks packages docs'
             || github.event_name == 'push' && 'build packages docs'
             || steps.filter.outputs.changes }}
     steps:
@@ -53,29 +53,26 @@ jobs:
               - '**'
               - '!{LICENSE,README.md,fly.toml}'
               - '!{docs,integrations,skills}/**'
-              - '!tests/{CLITests,codegen}/**'
+              - '!tests/{CLITests,cases}/**'
               - '!tests/*.lean'
-              - '!.github/workflows/{checks,codegen,docs,proofs,security,title}.yml'
+              - '!.github/workflows/{checks,docs,proofs,security,title}.yml'
             proofs: &proofs
               - 'docs/examples/**'
               - 'tests/*.lean'
-              - 'tests/codegen/**'
+              - 'tests/cases/**'
               - '.github/workflows/proofs.yml'
             checks: &checks
               - 'docs/examples/**'
               - 'integrations/**'
               - 'tests/CLITests/**'
               - '.github/workflows/checks.yml'
-            codegen: &codegen
-              - 'docs/examples/**'
-              - 'tests/codegen/**'
-              - '.github/workflows/codegen.yml'
             packages: &packages
+              - 'tests/cases/**'
               - 'docs/examples/**'
               - 'LICENSE'
               - '{integrations,skills}/**'
               - 'tests/CLITests/{Harness,Main,Package}.lean'
-            build: [*proofs, *checks, *codegen, *packages]
+            build: [*proofs, *checks, *packages]
             docs:
               - '{README.md,fly.toml}'
               - 'docs/**'
@@ -124,11 +121,6 @@ jobs:
     if: contains(needs.changes.outputs.areas, 'checks')
     uses: ./.github/workflows/checks.yml
 
-  codegen:
-    needs: [changes, build]
-    if: contains(needs.changes.outputs.areas, 'codegen')
-    uses: ./.github/workflows/codegen.yml
-
   # Runs on main too, since a pull request can restore only its own caches and those of main.
   packages:
     name: ${{ matrix.package }}
@@ -153,25 +145,33 @@ jobs:
         with:
           targets: vowfox cli-tests
           version: ${{ needs.changes.outputs.version }}
-      - name: Build and test the turn runner
+      - name: Build and test the caller library
         run: |
           rustc --version
           cargo test --locked --manifest-path runtime/Cargo.toml
           cargo build --release --locked --manifest-path runtime/Cargo.toml
-      - name: Compare both evaluators and replay the integration
+          cc -Wall -Werror -Iruntime/include runtime/tests/disconnect.c \
+            -Lruntime/target/release -lvowfox -Wl,-rpath,"$PWD/runtime/target/release" \
+            -o runtime/target/disconnect
+          runtime/target/disconnect
+          python3 runtime/tests/client.py .lake/build/bin/vowfox runtime/target/release
+      - name: Compare entry points and replay the integration
         if: matrix.package == 'vowfox-linux-x86_64'
         run: |
-          python3 runtime/tests/compare.py .lake/build/bin/vowfox runtime/target/release/vowfox-run
-          python3 runtime/tests/execution.py .lake/build/bin/vowfox runtime/target/release/vowfox-run
+          python3 runtime/tests/compare.py .lake/build/bin/vowfox
+          python3 runtime/tests/execution.py .lake/build/bin/vowfox
       - name: Pack the archives
         shell: bash
         run: |
           app="target/$VOWFOX_PACKAGE"
           mkdir -p "$app"/{.agents/skills,integrations,licenses,runtime/bin}
           strip -o "$app/vowfox" .lake/build/bin/vowfox
-          cp runtime/target/release/vowfox-run "$app"
-          mkdir -p "$app/licenses/vowfox-run"
-          cp runtime/THIRD_PARTY.txt "$(rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html" "$app/licenses/vowfox-run"
+          ext=so
+          if [[ "$RUNNER_OS" == macOS ]]; then ext=dylib; fi
+          cp runtime/target/release/libvowfox.$ext runtime/include/vowfox.h "$app"
+          mkdir -p "$app/licenses/vowfox"
+          cp "$(rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html" "$app/licenses/vowfox"
+          if [[ "$RUNNER_OS" == macOS ]]; then cp runtime/libc-LICENSE-MIT "$app/licenses/vowfox"; fi
           cp -R LICENSE docs/examples "$app"
           cp -R skills/vowfox "$app/.agents/skills"
           cp integrations/vowfox_mcp.py "$app/integrations"
@@ -203,7 +203,7 @@ jobs:
 
   # Branch protection on main requires the `compiler` and `documentation` checks.
   compiler:
-    needs: [changes, build, proofs, checks, codegen, packages]
+    needs: [changes, build, proofs, checks, packages]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -215,7 +215,6 @@ jobs:
             ${{ !contains(needs.changes.outputs.areas, 'build') && 'build,' || '' }}
             ${{ !contains(needs.changes.outputs.areas, 'proofs') && 'proofs,' || '' }}
             ${{ !contains(needs.changes.outputs.areas, 'checks') && 'checks,' || '' }}
-            ${{ !contains(needs.changes.outputs.areas, 'codegen') && 'codegen,' || '' }}
             ${{ !contains(needs.changes.outputs.areas, 'packages') && 'packages,' || '' }}
 
   documentation:

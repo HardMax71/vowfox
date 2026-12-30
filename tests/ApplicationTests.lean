@@ -1,5 +1,6 @@
 import Fox.Application
-import Fox.Codegen.Original
+import Fox.Application.Original
+import Fox.Cases.Scenarios
 import Fox.Check.Artifacts
 import Fox.Application.Audit
 import Fox.Flow
@@ -37,39 +38,18 @@ process P by K {
 example Small { Desk.Put(n = 0) -> A emit Log.Sent(n = 0) emit Log.Ack emit Log.Ack }
 "
 
-private def nativeTests : IO Unit := do
+private def caseAndArchiveTests : IO Unit := do
   for source in [tinySource, ← readSource "docs/examples/refund.fox", ← readSource "docs/examples/budget.fox",
       ← readSource "docs/examples/replay/fulfillment.fox", ← readSource "docs/examples/membership.fox",
-      ← readSource "tests/codegen/names.fox", ← readSource "tests/codegen/collisions.fox",
-      ← readSource "tests/codegen/rounding.fox"] do
+      ← readSource "tests/cases/names.fox", ← readSource "tests/cases/collisions.fox",
+      ← readSource "tests/cases/rounding.fox"] do
     let input : Snapshot := ⟨source,[]⟩
     let m ← IO.ofExcept input.compile
-    let normalized ← IO.ofExcept (Application.normalize source)
+    discard <| IO.ofExcept (Application.normalize source)
     if m.name == "Project.Allocation" then
-      rejects "missing test witness" (Codegen.scenarios m #[])
+      rejects "missing test witness" (Cases.scenarios m #[])
       let bad := Record.mk "Draft" [("limit",.num 10),("used",.num 11)]
-      rejects "violates an invariant" (Codegen.scenario m "invalid draft" bad [(0,.wake)])
-    for t in Codegen.targets do
-      let files ← IO.ofExcept (Codegen.emit t m normalized)
-      let edited := fun (old new : String) => files.map fun (name,text) => (name, text.replace old new)
-      requireTest ((← IO.ofExcept (Codegen.extract t files (some input))) == normalized) "native recovery"
-      rejects "trailing code" (Codegen.extract t (files.map fun (name,text) => (name, text ++ "extra")))
-      rejects "differs" (Codegen.extract t files.dropLast)
-      for (name,_) in files.tail do
-        let changed := files.map fun (other,text) => (other, if other == name then text ++ "extra" else text)
-        rejects s!"generated code in {name} differs" (Codegen.extract t changed)
-      if m.name == "Shop.Returns" then
-        rejects "differs" (Codegen.extract t (edited "state_amount < " "state_amount <= "))
-        rejects "differs" (Codegen.extract t (edited "RefundsPay" "RefundsDuplicate"))
-        rejects "supplied Fox source" (Codegen.extract t files (some ⟨source.replace "SaveTerms" "NewName",[]⟩))
-      if m.name == "Billing.Rounding" then
-        rejects "differs" (Codegen.extract t (edited "d - 1" "d - 2"))
-      if m.name == "Tiny" then
-        let pair : String := match t.name with
-          | "python" => "t.LogAck(), t.LogAck()"
-          | "rust" => "Request::LogAck, Request::LogAck"
-          | _ => "Request.LogAck, Request.LogAck"
-        rejects "differs" (Codegen.extract t (edited pair "LogAck"))
+      rejects "violates an invariant" (Cases.scenario m "invalid draft" bad [(0,.wake)])
   IO.FS.withTempDir fun dir => do
     let src := dir / "Demo.fox"
     let lib := dir / "App_Demo.lean"
@@ -77,7 +57,7 @@ private def nativeTests : IO Unit := do
     let file := dir / "App_Demo.py"
     IO.FS.writeFile file "frozen"
     let changed ← try
-      Codegen.publish dir fun tmp => do
+      Original.publish dir fun tmp => do
         IO.FS.writeFile (tmp / "App_Demo.py") "new"
         IO.FS.writeFile (tmp / "App_Demo.rs") "partial"
       pure false
@@ -115,9 +95,9 @@ private def snapshotTests : IO Unit := IO.FS.withTempDir fun dir => do
   let test := fun strings =>
     "import Fox.Certificate.Embedding\ndef inputLines : List (List String) := " ++
     reprStr (input.map (·.splitOn "\n")) ++ "\n" ++ Embedding.witness strings
-  let original ← IO.ofExcept (Codegen.readOriginal (test input))
+  let original ← IO.ofExcept (Original.readOriginal (test input))
   requireTest (original.source :: original.libraries == input) "lost source bytes"
-  rejects "invalid byte" (Codegen.readOriginal ("\n" ++ (Embedding.witness ["a"]).replace "[97]" "[256]"))
+  rejects "invalid byte" (Original.readOriginal ("\n" ++ (Embedding.witness ["a"]).replace "[97]" "[256]"))
   IO.FS.writeFile path (test input)
   kernelCheck path
   IO.FS.writeFile path (test (input.map (·.replace "\r" "")))
@@ -340,7 +320,7 @@ def applicationTests : IO Unit := do
   profileTests
   snapshotTests
   recoverTests
-  nativeTests
+  caseAndArchiveTests
   executeTests
   adapterTests
   IO.println "Profile checks, UTF-8 snapshots, independent extraction and certified applications OK"

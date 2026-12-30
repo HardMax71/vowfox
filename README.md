@@ -9,7 +9,7 @@
   <a href="https://github.com/HardMax71/vowfox/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/HardMax71/vowfox/ci.yml?branch=main&amp;label=build" alt="Build status"></a>
 </p>
 
-Vowfox checks business rules before you ship them. You write the rule and the outcome you expect in a `.fox` file, and it finds an input where they disagree. It also finds inputs where two rules overlap. Use it for approval limits, refunds, deadlines, retries, handoffs and duplicate events. It can also run the checked rule, generate Python, Scala or Rust, or print test cases for a service you already have.
+Vowfox checks business rules before you ship them. You write the rule and the outcome you expect in a `.fox` file, and it finds an input where they disagree. It also finds inputs where two rules overlap. Use it for approval limits, refunds, deadlines, retries, handoffs and duplicate events. Call the same decision function from Python, Scala, Rust or another language. You can also print test cases for an existing service.
 
 Try it in the [playground](https://vowfox-site.fly.dev/playground/) or run the [latest release](https://github.com/HardMax71/vowfox/releases/latest). It includes Z3, so there's nothing else to install. On Linux x86-64:
 
@@ -19,11 +19,11 @@ gh release verify-asset -R HardMax71/vowfox vowfox-linux-x86_64.tar.gz &&
 tar xzf vowfox-linux-x86_64.tar.gz && cd vowfox-linux-x86_64 && ./vowfox check examples/handoff.fox
 ```
 
-To use one policy from different applications, export it once and send JSON lines to the [runner](runtime/). A retry at five minutes can still succeed. One millisecond later the retry is refused, but the reply still contains the work requested by the timeout.
+To use one policy from different applications, package it once and use [`vowfox_decide` or JSON lines](runtime/). The bundle includes the full text of the process and its imports. A retry at five minutes can still succeed. One millisecond later the retry is refused, but the reply still contains the work requested by the timeout.
 
 ```sh
 ./vowfox pack examples/deadline.fox > deadline.turn &&
-  ./vowfox-run deadline.turn <<'JSON'
+  ./vowfox run deadline.turn <<'JSON'
 {"state":"Waiting","fields":{"attempt":1},"ageMs":300000,"event":"Desk.Retry"}
 {"state":"Waiting","fields":{"attempt":1},"ageMs":300001,"event":"Desk.Retry"}
 JSON

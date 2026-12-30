@@ -4,7 +4,7 @@ import Std.Data.HashSet
 /- Inputs around every comparison of a route: just below the limit, on it and
    just above it, where this comparison alone decides the answer.
    Around a rounding: the last input before the result changes and the first after. -/
-namespace Fox.Codegen.Limits
+namespace Fox.Cases.Limits
 
 private def comparisons (x : Expr) : List Expr :=
   match x with
@@ -192,4 +192,4 @@ def inputs (r : Route) (keys : List String) (valid : Assignment → Bool)
     found := (search tries sides (sideOf atom) next decides).reverse ++ found
   return found.reverse
 
-end Fox.Codegen.Limits
+end Fox.Cases.Limits

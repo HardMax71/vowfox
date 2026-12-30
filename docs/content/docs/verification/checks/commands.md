@@ -23,13 +23,16 @@ Run these commands from the [release directory](index.md#install-vowfox). In a [
 | `parse` | The file follows the grammar. You can parse a library or a proposed language feature. |
 | `check` | The declarations, rules, contracts and supplied examples passed their checks. Vowfox also explored the required histories or flow. |
 | `prove` | Lean checked a certificate for the supplied files and the obligations derived from them. |
-| `verify` | Lean rechecked the saved evidence against the current files, including dependencies and companion libraries. For a native core it also compared the core, its types, rules and tests byte for byte. This command runs without Z3. |
+| `verify` | Lean rechecked the saved evidence against the current files, including dependencies and companion libraries. This command runs without Z3. |
+| `recertify` | Lean checked a fresh source proof using the saved inputs and solver evidence. The old proof text remains unchecked. |
 | `replay` | The mapped outcomes and any recorded request lists agree on every included case. Check the warnings for missing data. |
 | `decide` | One event was evaluated against a supplied state. The answer can include a refusal. |
 | `cases` | The process passed its checks with complete contracts. The output is a list of test cases for [a service you wrote yourself](cases.md). |
 | `diff` | The two checked processes agree within the comparison below. |
 | `migrate` | Two checked processes differ only by the specified state renames. |
-| `generate` | Lean checked the generated Lean library. Vowfox checked recovery of each [native core](../generated-code/generate.md#freeze-a-python-scala-or-rust-core) and wrote its tests. |
+| `pack` | Vowfox checked full coverage and bundled the source and dependencies. Add `--proof` to check a certificate. |
+| `run` | A local worker answered each input without a protocol error. Review the decisions, including refusals. |
+| `generate` | Lean checked the [generated Lean library](../generated-code/generate.md) and its proof. |
 | `extract` | The library fits the supported format. Add `--against` to compare it with a particular source. |
 
 ## Check a project
@@ -54,9 +57,11 @@ The timeout commits `Queued` and requests `Human.Assign`. Then the late answer r
 
 Start with `{"state":"fresh","event":{"port":"Desk.Request","fields":{"amount":5000}}}` for the [refund limit](../../../../examples/limit.fox). For later calls, carry over the returned `state`, `fields` and undo `stack`. Add elapsed milliseconds to `ageMs` for a timed state. `wakeInMs` gives the delay until expiry, or `null` for an untimed state. Use `"wake"` for a timer poll and `"undo"` for a reversible process. Decimal fields accept strings such as `"42.00"` and return strings to preserve scale.
 
-`decide` requires complete process coverage and checks the supplied state against its invariants. The caller owns persistence and delivery IDs. Use [replay](replay.md) to check a sequence, journal receipts or a linked flow.
+`decide` requires complete coverage. For an ordinary process it checks the supplied state against its invariants. For a journal or linked flow, supply the [committed history](#run-a-checked-process). The caller owns persistence and delivery IDs. Use [replay](replay.md) to check a recorded sequence of decisions.
 
 ### Find the rule behind each answer
+
+`--explain` is available for ordinary processes. For a journal or linked flow, inspect the accepted history and use `replay --coverage` on the recorded log.
 
 Add `--explain` to see which rules ran. Each entry in `explanations` corresponds to the answer at the same position in `answers`. The late reply above takes two steps.
 
@@ -82,11 +87,11 @@ The first reply closes the case. The second queues human review. Each JSON resul
 
 ## Run a checked process
 
-For a single process with full step coverage and no journal, export a plan once. Keep the runner open and send one turn per line. Each line supplies its own saved state. Processes that use journals and multi-process flows need the other interfaces.
+Pack a fully covered process or flow once. Keep the local worker open and send one turn per line. Each request supplies its own saved state or committed history. The worker keeps the policy in memory. It never schedules a timer.
 
 ```sh
 ./vowfox pack examples/deadline.fox > deadline.turn &&
-  ./vowfox-run deadline.turn <<'JSON'
+  ./vowfox run deadline.turn <<'JSON'
 {"state":"Waiting","fields":{"attempt":1},"ageMs":300000,"event":"Desk.Retry"}
 {"state":"Waiting","fields":{"attempt":1},"ageMs":300001,"event":"Desk.Retry"}
 JSON
@@ -105,7 +110,9 @@ src=examples/deadline.fox
 ./vowfox pack "$src" --proof "$stage/proofs/Support_Deadline.lean" --against "$stage/deadline.turn"
 ```
 
-Deploy only the compared bytes from a successful run. Keep the file protected against replacement. Lean checks the source certificate and relates the prepared Lean evaluator to the rules. The exporter, JSON encoding, Rust runner, service inputs and actual effects are outside that proof. Use [the runner guide](https://github.com/HardMax71/vowfox/tree/main/runtime) to compare the Rust replies with `decide --batch` and to inspect the typed application example.
+Deploy only the compared bytes from a successful run. Protect the file against replacement and disclosure. It contains the full source. The [proof boundary](../../semantics/code.md#what-crosses-the-application-boundary) leaves service inputs, transport and actual effects to the host.
+
+For journals send `history`, `id`, `revision` and `event`. For linked flows send the joint `history`, `cases`, `case`, `afterMs` and a qualified `event`. Begin with `history: []` and persist the returned history intact. Refusals and blocked batches leave it unchanged. The worker checks the prefix anew on each call. Only this turn's work appears in `requests`. The [caller guide](https://github.com/HardMax71/vowfox/tree/main/runtime) covers the exact formats, clock priority, C interface and typed application example.
 
 ## Compare two policies
 
@@ -165,8 +172,10 @@ The first command asks Z3 the individual questions again. A satisfying assignmen
 
 `verify` reads [saved answers](../../../../../Fox/Certificate/Replay.lean) from the first line of each process certificate. It rebuilds the questions from the current Fox files, checks each witness against its question and asks Lean to prove each exclusion. For a flow, keep the participant certificates beside the flow proof. Vowfox reconstructs the flow and rechecks the assertions too.
 
-Vowfox runs Lean only on files it writes in a temporary directory. It compares all the saved Lean files with those files byte for byte. Editing a comment, an import, a participant or a generated library can invalidate a proof. Use the same toolchain for both runs. Certificates from before v0.1.0 start with a different marker. Run `prove` or `generate` again to replace them.
+Vowfox runs Lean only on files it writes in a temporary directory. It compares all the saved Lean files with those files byte for byte. Editing a comment, an import, a participant or a generated library can invalidate a proof. Use the same toolchain for both runs.
 
-When you use `--out`, Vowfox tracks the files it published for that input in a hidden `.vowfox-*` index. A new check or proof clears the previous report and evidence for the same path before reading the input. A failed Lean-only generation clears its earlier application pair. Native generation uses a separate directory and preserves the existing files on failure. Use separate directories for independent runs that share module names. Keep the index with the files.
+To issue a new proof using old solver answers, run `./vowfox recertify --out fresh examples/limit.fox old/Shop_Limit.lean`. This requires identical source and dependency bytes, readable evidence, full coverage and a successful Lean check. Keep flow participants next to the old flow certificate. Vowfox treats the old proof text as untrusted and checks a new certificate. Verify the old artefact separately with its original toolchain if you need that assurance. If the evidence format or questions differ, run `prove` from scratch.
+
+When you use `--out`, Vowfox tracks the files it published for that input in a hidden `.vowfox-*` index. A new check or proof clears the previous report and evidence for the same path before reading the input. A failed Lean-only generation clears its earlier application pair. Use separate directories for independent runs that share module names. Keep the index with the files.
 
 [See what Lean checks](../lean/certificates.md) or [check whether a support ticket can stay open forever](progress.md).

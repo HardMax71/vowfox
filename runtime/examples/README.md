@@ -1,13 +1,13 @@
 # Decisions to try from the repository root
 
-Build with `lake build` and `cargo build --locked --release --manifest-path runtime/Cargo.toml`. The two Python checks need Python 3.11 or later and use only the standard library.
+Build with `lake build`. The two Python checks need Python 3.11 or later and use only the standard library.
 
 ## Can a completed run still beat a cancellation?
 
 [Integr8sCode](https://github.com/HardMax71/Integr8sCode/tree/59a557d68788cee9c6051835df220fc6c14f7c7e) distinguishes [requesting cancellation](https://github.com/HardMax71/Integr8sCode/blob/59a557d68788cee9c6051835df220fc6c14f7c7e/backend/app/services/execution_service.py#L227-L259) from [writing a terminal result](https://github.com/HardMax71/Integr8sCode/blob/59a557d68788cee9c6051835df220fc6c14f7c7e/backend/app/db/repositories/execution_repository.py#L32-L61). The first successful terminal write settles the run. [execution.fox](execution.fox) models that decision. The [observations](captures.json) come from five scenarios at the pinned revision. The test runs entirely on local fixtures.
 
 ```sh
-python3 runtime/tests/execution.py .lake/build/bin/vowfox runtime/target/release/vowfox-run
+python3 runtime/tests/execution.py .lake/build/bin/vowfox
 ```
 
 1. The host checks access, reads the execution by ID and passes its status and one observed operation to the [adapter](adapter.py). It keeps the original result payload.

@@ -1,11 +1,10 @@
 import Fox.CLI.Decision
-import Fox.Codegen.Scenarios
+import Fox.Cases.Scenarios
 
-/- A step holds a request for vowfox decide and the reply it gives. The replies come from
-   the run behind the generated tests, so the two can be compared. -/
+/- Each step pairs the input with a reference reply for an application test. -/
 namespace Fox.CLI.Cases
 open Lean (Json toJson)
-open Codegen (Probe Scenario Turn)
+open Fox.Cases (Probe Scenario Turn)
 open Recorded (Keys)
 
 private def request (policy : DecisionPolicy) (keys : Keys) (frame : Frame Record) (age : Nat)
@@ -54,7 +53,7 @@ def «export» (r : Report) : Check Json := do
   let policy ← prepareDecision r
   let m := policy.program
   let mut rows := #[]
-  for s in ← Codegen.scenarios m r.findings do
+  for s in ← Fox.Cases.scenarios m r.findings do
     rows := rows.push (Json.mkObj [("name",toJson s.name),("steps",.arr (← steps policy s))])
     let probes := s.probes.filter fun p =>
       writable policy m.states p.state && writable policy m.events p.event

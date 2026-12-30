@@ -1,72 +1,65 @@
-import Fox.CLI.Decision
-import Fox.Application.Prepared
+import Fox.Portable.Call
 
-/- A deployment artifact contains decisions and boundary types. Keep solver
-   queries, proof generation, input discovery and authoring in the full CLI. -/
+/- Bundle the reviewed input bytes, including transitive dependencies.
+   Loading resolves just this closed set. No source path, Lean code, solver
+   invocation or generated target-language handler comes from the bundle. -/
 namespace Fox.CLI.Pack
 open Lean (Json toJson)
+open Recorded
 
-def expr : Expr → Json
-  | .num x => .arr #[.str "i", .str (toString x)]
-  | .truth b => .arr #[.str "b", .bool b]
-  | .var k => .arr #[.str "v", .str k]
-  | .choose p x y => .arr #[.str "?", expr p, expr x, expr y]
-  | .op op x y => .arr #[.str op, expr x, expr y]
+def format := "vowfox.turn/2"
 
-private def record (r : Record) : Json :=
-  Json.mkObj [("tag", .str r.tag),
-    ("fields", Json.mkObj (r.fields.map fun (name, value) => (name, expr value)))]
+def encode (source : String) (files : List String) : Json :=
+  Json.mkObj [("format",toJson format),("source",toJson source),("dependencies",.arr (files.map Json.str).toArray)]
 
-private def answer : Answer → Json
-  | .reject code => Json.mkObj [("reject", .str code)]
-  | .commit t ws => Json.mkObj [("next", record t), ("work", toJson (ws.map record))]
+private def dependencies (data : Json) : Check (List String) := do
+  let values ← (← data.getObjVal? "dependencies").getArr?
+  values.toList.mapM Json.getStr?
 
-private def route (r : Prepared.Entry) : Json :=
-  let rules := r.rules.map fun b =>
-    Json.mkObj [("guard", expr b.enabled), ("answer", answer b.result)]
-  Json.mkObj [("state", .str r.state), ("event", .str r.event), ("domain", expr r.domain),
-    ("reversible", .bool r.reversible), ("rules", toJson rules)]
+def load (data : Json) : Check Portable.Policy := do
+  let version : String ← readAs data "format"
+  if version == "vowfox.turn/1" then throw "v0.3.0 plan: repack the approved .fox sources with this version"
+  unless version == format do throw s!"unsupported plan format, expected {format}"
+  fieldsOnly data ["format","source","dependencies"]
+  Portable.prepare (← readAs data "source") (← dependencies data)
 
-private def schema (s : Schema) : Json :=
-  Json.mkObj (s.map fun (tag, fields) =>
-    (tag, Json.mkObj (fields.map fun (k,ty) => (k,.str ty))))
+private theorem strings (files : List String) :
+    (files.map Json.str).mapM Json.getStr? = .ok files := by
+  induction files with
+  | nil => rfl
+  | cons x xs ih =>
+    simp [List.mapM_cons, Json.getStr?, ih]
+    rfl
 
-private def domain (scalars : Table Node) (ty : String) (d : Domain) : Check Json := do
-  let bounds := fun (lo hi : Nat) (kind : String) (extra : List (String × Json)) =>
-    Json.mkObj ([("kind",.str kind),("lo",.str (toString lo)),("hi",.str (toString hi))] ++ extra)
-  match d with
-  | .key => return Json.mkObj [("kind", .str "key")]
-  | .instant => return bounds 0 (2^63-1) "instant" []
-  | .number lo hi =>
-    if ty == Boolean.storage then return bounds lo hi "bool" []
-    let some dom := scalars.lookup ty | return bounds lo hi "int" []
-    if dom.has "|" then return bounds lo hi "choice" [("names",toJson dom.names)]
-    let some price := Decimal.literal (dom.word 2) | throw s!"unsupported scalar type {ty}"
-    unless price.exponent > 0 && price.exponent ≤ 100000 do
-      throw s!"cannot pack {ty} with decimal scale {price.exponent}, expected 1 through 100000"
-    return bounds lo hi "decimal" [("scale",toJson price.exponent)]
+-- The packaged entry point implements the source entry point for every
+-- policy and request. The statement starts at JSON values, before printing.
+theorem load_encode (source : String) (files : List String) :
+    load (encode source files) = Portable.prepare source files := by
+  have deps : dependencies (encode source files) = .ok files := by
+    change (files.map Json.str).toArray.toList.mapM Json.getStr? = .ok files
+    rw [List.toList_toArray, strings]
+  unfold load
+  rw [deps]
+  rfl
 
--- Match the compact reader's depth limit. The enclosing records count too.
-def fitsDepth : Nat → Json → Bool
-  | 0, .arr _ | 0, .obj _ => false
-  | n+1, .arr a => a.all (fitsDepth n)
-  | n+1, .obj o => o.toList.all (fun (_,v) => fitsDepth n v)
-  | _, _ => true
-
-def exportPolicy (p : DecisionPolicy) : Check Json := do
-  let m := p.program
-  let policy := Prepared.lower m
-  let types ← m.types.mapM fun (name,d) => do pure (name, ← domain p.types name d)
-  let invariants := m.invs.map fun (tag,_) => (tag,expr (m.inv tag))
-  let timers := policy.timers.map fun (tag,ms) => (tag,Json.str (toString ms))
-  let plan := Json.mkObj [
-    ("format",.str "vowfox.turn/1"),("module",.str m.name),
-    ("types",Json.mkObj types),("states",schema m.states),
-    ("events",schema m.events),("sinks",schema m.sinks),
-    ("invariants",Json.mkObj invariants),("timers",Json.mkObj timers),
-    ("undo",.bool policy.canUndo),("routes",toJson (policy.routes.map route))]
-  unless fitsDepth 127 plan do
-    throw "cannot pack a plan deeper than 127 JSON containers, simplify nested expressions"
-  return plan
+def run (path : String) (ready : Bool) : IO UInt32 := do
+  let policy ← IO.ofExcept (Json.parse (← readSource path) >>= load)
+  let input ← IO.getStdin
+  let output ← IO.getStdout
+  if ready then
+    output.putStrLn (Json.mkObj [("ready",toJson true)]).compress
+    output.flush
+  let mut code := 0
+  repeat
+    let line ← input.getLine
+    if line.isEmpty then break
+    let result := Json.parse line >>= fun request => policy.decide request
+    match result with
+    | .ok response => output.putStrLn response.compress
+    | .error msg =>
+      code := 1
+      output.putStrLn (Json.mkObj [("error", toJson msg)]).compress
+    output.flush
+  return code
 
 end Fox.CLI.Pack

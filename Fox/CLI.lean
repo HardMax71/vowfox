@@ -1,7 +1,7 @@
 import Fox.Check.Artifacts
 import Fox.Application.Flow
 import Fox.Application.Prepared
-import Fox.Codegen.Original
+import Fox.Application.Original
 import Fox.Flow.Review
 import Fox.Migration
 import Fox.CLI.Cases
@@ -17,14 +17,16 @@ private def version := "Vowfox development"
 private def usage := "./vowfox parse FILE.fox ...
 ./vowfox check [--strict] [--verbose] [--out DIR] FILE.fox|DIR|- ...
 ./vowfox prove [--allow-partial | --strict] [--verbose] [--out DIR] FILE.fox ...
-./vowfox verify [--allow-partial | --strict] FILE.fox CERTIFICATE.lean|APP.py|APP.scala|APP.rs
+./vowfox verify [--allow-partial | --strict] FILE.fox CERTIFICATE.lean
+./vowfox recertify --out DIR FILE.fox OLD.lean
 ./vowfox migrate BEFORE.fox MAP.fox AFTER.fox
 ./vowfox replay [--strict | --exact] [--coverage] [--out DIR | --repro DIR [--redact]] FILE.fox MAP.json LOG.jsonl
-./vowfox generate [--allow-partial | --strict] [--target lean|python|scala|rust|all] --out DIR FILE.fox
-./vowfox extract [--against FILE.fox] FILE.lean|APP.py|APP.scala|APP.rs
+./vowfox generate [--allow-partial | --strict] --out DIR FILE.fox
+./vowfox extract [--against FILE.fox] FILE.lean
 ./vowfox extract --original [--out DIR] APP.proof.lean
 ./vowfox decide [--explain] [--batch] FILE.fox --input REQUEST|-
 ./vowfox pack FILE.fox [--proof CERTIFICATE.lean] [--against FILE.turn]
+./vowfox run [--ready] FILE.turn
 ./vowfox diff BEFORE.fox AFTER.fox
 ./vowfox cases FILE.fox
 
@@ -48,12 +50,13 @@ private def requireCoverage (sink : Diagnostic.Sink) (info : Json) (file : Strin
 private def applicationProof (library : String) :=
   (library.dropEnd 5).toString ++ ".proof.lean"
 
+private def flowIssues (v : Flow.Verification) : List String :=
+  let missing := if v.checks.isEmpty then ["no flow assertions were written"] else []
+  missing ++ v.participants.flatMap fun (name,r) =>
+    r.coverageIssues.map fun issue => s!"{name}: {issue}"
+
 private def runFile (mode file source : String) (out : Option System.FilePath)
-    (verbose strict partialOK : Bool) (sink : Diagnostic.Sink) (artifact : Option System.FilePath := none)
-    (requested : List Codegen.Target := []) : IO CLI.Result := do
-  let native := artifact.bind Codegen.targetOf
-  let requested := if native.isSome then native.toList else requested
-  let saved := if native.isSome then artifact.map (·.withExtension "proof.lean") else artifact
+    (verbose strict partialOK : Bool) (sink : Diagnostic.Sink) (saved : Option System.FilePath := none) : IO CLI.Result := do
   if mode == "parse" then
     let n ← IO.ofExcept (Parser.parse source)
     return {text := s!"ok  {file}  ({n.kind} syntax)", details := Json.mkObj [("kind",toJson (if n.kind == "unit" then "process" else n.kind))]}
@@ -67,12 +70,8 @@ private def runFile (mode file source : String) (out : Option System.FilePath)
   if doc.kind == "migration" then throw <| IO.userError "unsupported standalone migration, use ./vowfox migrate BEFORE.fox MAP.fox AFTER.fox"
   if doc.kind == "library" then throw <| IO.userError "check a process that imports this library"
   if doc.kind == "flow" then
-    unless requested.isEmpty do
-      throw <| IO.userError "native targets require a single process, use --target lean for linked flows"
     let v ← Flow.analyzeFile dir source file (saved.map fun path => path.parent.getD ".") sink
-    let missing := if v.checks.isEmpty then ["no flow assertions were written"] else []
-    let issues := missing ++ v.participants.flatMap fun (name,r) =>
-      r.coverageIssues.map fun issue => s!"{name}: {issue}"
+    let issues := flowIssues v
     let info := flowInfo v issues
     if gate then requireCoverage sink info file issues (!strict)
     let mut detail := ""
@@ -119,32 +118,12 @@ private def runFile (mode file source : String) (out : Option System.FilePath)
     return {text := String.intercalate "\n" lines.toList ++ detail, status := CLI.status issues prove,
             details := info.setObjVal! "certified" (toJson prove)}
   let input ← loadSnapshot dir source
-  unless requested.isEmpty do IO.ofExcept (Codegen.checkInput input)
   let r ← analyzeSnapshot input file saved sink
   let info := processInfo r
   if gate then requireCoverage sink info file r.coverageIssues (!strict)
   let result := fun (text : String) => CLI.Result.mk text (info.setObjVal! "certified" (toJson prove))
     0 (CLI.status r.coverageIssues prove) #[] ""
   let summary := r.result file prove verbose
-  unless requested.isEmpty do
-    let names := requested.flatMap fun t =>
-      t.files (Generate.moduleName r.program) ++ [t.testName r.program]
-    let verb ← if let some path := artifact then do
-        Artifacts.verify path (companions := names.tail) fun tmp => do
-          discard <| Codegen.writeReport tmp r requested
-          return names.head!
-        pure "verified"
-      else do
-        discard <| Codegen.writeReport out.get! r requested
-        pure "generated"
-    let scope := "Lean checked the companion. " ++ (if artifact.isSome then
-      "The generated files match. Run the tests in the target language."
-      else "Run the generated tests in the target language.")
-    let details := info.mergeObj (Json.mkObj [("targets",toJson (requested.map (·.name))),
-      ("artifacts",toJson names),("certified",toJson false),("leanCertified",toJson true),
-      ("nativeCheck",toJson "regeneration")])
-    let status := if r.coverageIssues.isEmpty then verb else "partial"
-    return {text := summary ++ s!"\n  {verb} {Codegen.comma names}\n  {scope}",details,status}
   if let some cert := saved then
     Artifacts.verify cert fun tmp => do
       if application then return applicationProof (← Application.writeReport tmp r)
@@ -160,18 +139,20 @@ private def help (mode : String) : String :=
   let detail := match mode with
     | "check" => "Directories include processes and flows recursively. Use --strict for complete coverage.\nExample: ./vowfox check --strict --json examples/dispatch"
     | "replay" => "Use --strict to reject exclusions. --exact also requires a concrete outcome and requests on every event. --coverage lists untested branches per process or flow participant.\n--repro writes failing cases, mapping and source to a new directory. --redact replaces log identifiers only.\nExample: ./vowfox replay --exact examples/limit.fox examples/replay/limit.json examples/replay/limit.jsonl"
-    | "decide" => "Supply state, fields, event and ageMs for timed states. Use wake to poll a timer. --explain identifies the rules and contracts for each answer. --batch reads independent JSON lines and returns one result per line.\nExample: echo '{\"state\":\"Waiting\",\"ageMs\":300001,\"event\":\"AI.Answer\"}' | ./vowfox decide examples/handoff.fox --input -"
+    | "decide" => "Supply state, fields, event and ageMs for timed states. For journals and flows supply committed history. Use wake to poll a timer. --explain identifies rules for ordinary processes. --batch reads independent JSON lines and returns one result per line.\nExample: echo '{\"state\":\"Waiting\",\"ageMs\":300001,\"event\":\"AI.Answer\"}' | ./vowfox decide examples/handoff.fox --input -"
     | "diff" => "Compare one-step decisions, contracts and deadlines. Exit 1 for a change, 3 if inconclusive. No certificate is generated."
     | "cases" => "Print test cases for a service you wrote yourself.\nExample: ./vowfox cases examples/refund.fox > refund.cases.json"
-    | "pack" => "Check full coverage and print a data artifact for vowfox-run. Use --proof to recheck a source certificate and --against to compare a saved plan byte for byte. Only single processes supported by decide can be packed.\nExample: ./vowfox pack examples/refund.fox > refund.turn"
+    | "pack" => "Bundle the source and dependencies after a strict check. Use --proof to recheck a source certificate and --against to compare a saved plan byte for byte.\nExample: ./vowfox pack examples/refund.fox > refund.turn"
+    | "run" => "Load an approved bundle once. Read one JSON request per line on stdin and flush one reply per line. --ready adds a startup acknowledgement."
     | "parse" => "Check syntax only. Use - for stdin."
-    | "verify" => "Have Lean recheck saved evidence without Z3. Pass a native core to compare its bytes, the files next to it and the Lean pair."
+    | "recertify" => "Rebuild a strict source certificate from saved solver evidence. Checks exact inputs and the new proof. Use verify to check the old certificate itself."
+    | "verify" => "Have Lean recheck saved evidence without Z3."
     | "prove" => "Have Lean check all obligations. Use --out to keep the certificate."
-    | "generate" => "Generate a Lean application and check its proof. Native targets add standalone process code and tests in a fresh directory. Use all to emit all three."
-    | "extract" => "Recover rules from a generated Lean application or a frozen native file. Add --against to compare with the current source. Use --original [--out DIR] APP.proof.lean for exact input files."
+    | "generate" => "Generate a Lean application and check its proof. Use pack and run for calls from other languages."
+    | "extract" => "Recover rules from a generated Lean application. Add --against to compare with the current source. Use --original [--out DIR] APP.proof.lean for exact input files."
     | "migrate" => "Check a state and field rename against the two processes."
     | _ => ""
-  synopsis ++ "\n" ++ detail ++ "\nAdd --json for structured results."
+  synopsis ++ "\n" ++ detail ++ (if mode == "run" then "" else "\nAdd --json for structured results.")
 
 private def printResult (mode file : String) (json : Bool) (result : CLI.Result) : IO UInt32 := do
   if json then
@@ -185,20 +166,58 @@ private def printResult (mode file : String) (json : Bool) (result : CLI.Result)
 private def emit (mode file : String) (json : Bool) (run : Diagnostic.Sink → IO CLI.Result) : IO UInt32 := do
   printResult mode file json (← capture file run)
 
+-- Keep byte verification separate from reusing an old solver transcript.
+-- Never elaborate the untrusted file, even when it contains a matching snapshot.
+private def sameInputs (path : System.FilePath) (source : String) (deps : List String) : IO Unit := do
+  let stored ← IO.ofExcept (Original.readOriginal (← readSource path))
+  unless stored.source == source && stored.libraries == deps do
+    throw <| IO.userError s!"saved inputs in {path} differ from the current source or dependencies"
+
+private def checkedInputs (file : String) (proof : Option System.FilePath) (sink : Diagnostic.Sink)
+    (recertifyTo : Option System.FilePath := none) :
+    IO (String × List String × String) := do
+  let src ← inputText file
+  let dir := (System.FilePath.mk file).parent.getD "."
+  Diagnostic.withSource file src (sink := sink) do
+    let doc ← IO.ofExcept (Parser.parse src)
+    if doc.kind == "flow" then
+      let v ← Flow.analyzeFile dir src file (proof.map fun path => path.parent.getD ".") sink
+      let issues := flowIssues v
+      requireCoverage sink (flowInfo v issues) file issues false
+      if let some path := proof then
+        if let some dest := recertifyTo then
+          sameInputs path src v.files
+          for (_,r) in v.participants do
+            let name := r.program.name.replace "." "_" ++ ".lean"
+            sameInputs (path.parent.getD "." / name) r.snapshot.source r.snapshot.libraries
+          Original.publish dest fun tmp => v.write tmp true false
+        else
+          Artifacts.verify path fun tmp => do
+            v.write tmp true false
+            return v.name ++ "-Flow.lean"
+      return (src,v.files,v.name)
+    unless doc.kind == "unit" do throw <| IO.userError "expected a process or flow"
+    let snap ← loadSnapshot dir src
+    let r ← analyzeSnapshot snap file proof sink
+    requireCoverage sink (processInfo r) file r.coverageIssues false
+    if let some path := proof then
+      if let some dest := recertifyTo then
+        sameInputs path src snap.libraries
+        discard <| Original.publish dest r.writeProof
+      else Artifacts.verify path r.writeProof
+    return (src,snap.libraries,r.program.name)
+
 private def decisions (file request : String) (batch explain json : Bool) : IO UInt32 := do
   let print := printResult "decide" file (json || batch)
   let prepared ← attempt file fun sink => do
-    let r ← checkedProcess file sink
-    requireCoverage sink (processInfo r) file r.coverageIssues false
-    let policy ← IO.ofExcept (prepareDecision r)
-    if batch then return {policy with machine := Prepared.machine r.program}
-    return policy
+    let (src,files,_) ← checkedInputs file none sink
+    IO.ofExcept (Portable.prepare src files)
   match prepared with
   | .error problem => print problem
   | .ok policy =>
     let evaluate := fun (src : IO String) => capture request fun sink => do
       let data ← Diagnostic.withSource request "" (sink := sink) do
-        IO.ofExcept (Json.parse (← src) >>= CLI.decide policy explain)
+        IO.ofExcept (Json.parse (← src) >>= fun input => policy.decide input explain)
       return {text := data.compress,details := data}
     unless batch do return ← print (← evaluate (inputText request))
     let stream ← attempt request fun _ => do
@@ -232,11 +251,19 @@ private def badArgs (json : Bool) (mode := "") : IO UInt32 := do
   else IO.eprintln msg
   return 2
 
-private def commands := ["parse","check","prove","generate","verify","extract","migrate","replay","diff","decide","cases","pack"]
+private def commands := ["parse","check","prove","generate","verify","extract","migrate","replay","diff","decide","cases","pack","run","recertify"]
 
 private def execute (args : List String) (json : Bool) : IO UInt32 := do
   let mode :: rest := args | return ← badArgs json
   let usageError := badArgs json mode
+  if mode == "run" then
+    let ready := rest.head? == some "--ready"
+    let [path] := (if ready then rest.tail else rest) | return ← usageError
+    if json || path.startsWith "--" then return ← usageError
+    try return ← Pack.run path ready
+    catch err =>
+      IO.eprintln err
+      return 2
   let output := emit mode
   if mode == "migrate" then
     let [oldFile,mapFile,newFile] := rest | return ← usageError
@@ -251,10 +278,10 @@ private def execute (args : List String) (json : Bool) : IO UInt32 := do
       let [file] := files | return ← usageError
       if file.startsWith "--" || out.any (·.toString.startsWith "--") then return ← usageError
       return ← output file json fun _ => do
-        let input ← Codegen.original file
-        let inputs ← IO.ofExcept (Codegen.originalFiles input)
+        let input ← Original.original file
+        let inputs ← IO.ofExcept (Original.originalFiles input)
         if let some dir := out then
-          Codegen.publish dir fun tmp => do
+          Original.publish dir fun tmp => do
             for (name, data) in inputs do IO.FS.writeFile (tmp / name) data
         let details := Json.mkObj [("source",toJson input.source),("files",Json.mkObj
           (inputs.map fun (name, data) => (name,toJson data)))]
@@ -265,11 +292,7 @@ private def execute (args : List String) (json : Bool) : IO UInt32 := do
       | _ => (none, [])
     let [file] := files | return ← usageError
     return ← output file json fun _ => do
-      let text ← if let some t := Codegen.targetOf file then do
-          let src ← against.mapM fun (f : String) => do
-            loadSnapshot ((System.FilePath.mk f).parent.getD ".") (← readSource f)
-          IO.ofExcept (Codegen.extract t (← Codegen.readFiles t file) src)
-        else Application.extractFile (← readSource file) against
+      let text ← Application.extractFile (← readSource file) against
       return {text, details := Json.mkObj [("source",toJson text)]}
   if mode == "diff" then
     let [oldFile,newFile] := rest | return ← usageError
@@ -289,6 +312,14 @@ private def execute (args : List String) (json : Bool) : IO UInt32 := do
               status := if changed then "changed" else "unchanged"
               details := Json.mkObj [("beforeFile",toJson oldFile),("changes",.arr (changes.map (·.details))),
                 ("scope",toJson "typed steps"),("sharedRouteDecisions",toJson decisions),("certified",toJson false)]}
+  if mode == "recertify" then
+    let ["--out",dest,file,cert] := rest | return ← usageError
+    if [dest,file,cert].any (fun s => s.isEmpty || s.startsWith "--") then return ← usageError
+    return ← output file json fun sink => do
+      let (_,_,name) ← checkedInputs file (some cert) sink (some dest)
+      return {text := s!"recertified  {name}  (new proof in {dest}, old proof text unchecked)",
+              status := "proved", details := Json.mkObj [("certified",toJson true),
+                ("oldProofVerified",toJson false),("directory",toJson dest)]}
   if mode == "pack" then
     let some (file, proof, against) := (match rest with
       | [file] => some (file, none, none)
@@ -301,24 +332,17 @@ private def execute (args : List String) (json : Bool) : IO UInt32 := do
       return ← usageError
     let proof := proof.map System.FilePath.mk
     return ← output file json fun sink => do
-      let src ← inputText file
-      Diagnostic.withSource file src (sink := sink) do
-        let doc ← IO.ofExcept (Parser.parse src)
-        unless doc.kind == "unit" do throw <| IO.userError "pack requires a single process"
-        let snap ← loadSnapshot ((System.FilePath.mk file).parent.getD ".") src
-        let r ← analyzeSnapshot snap file proof sink
-        requireCoverage sink (processInfo r) file r.coverageIssues false
-        let policy ← IO.ofExcept (prepareDecision r)
-        if let some path := proof then Artifacts.verify path r.writeProof
-        let data ← IO.ofExcept (Pack.exportPolicy policy)
-        if let some plan := against then
-          unless (← IO.FS.readBinFile plan) == (data.compress ++ "\n").toUTF8 do
-            throw <| IO.userError s!"saved plan {plan} differs from the checked process"
-          let details := Json.mkObj [("artifact",toJson plan), ("sourceCertified",toJson proof.isSome),
-            ("certified",toJson false), ("comparison",toJson "bytes")]
-          return {text := s!"matched  {plan}  ({r.program.name})", status := "matched", details}
-        return {text := data.compress, details := Json.mkObj [
-          ("plan",data), ("sourceCertified",toJson proof.isSome), ("certified",toJson false)]}
+      let (src,files,name) ← checkedInputs file proof sink
+      let data := Pack.encode src files
+      discard <| IO.ofExcept (Pack.load data)
+      if let some plan := against then
+        unless (← IO.FS.readBinFile plan) == (data.compress ++ "\n").toUTF8 do
+          throw <| IO.userError s!"saved plan {plan} differs from the checked source"
+        let details := Json.mkObj [("artifact",toJson plan), ("sourceCertified",toJson proof.isSome),
+          ("certified",toJson false), ("comparison",toJson "bytes")]
+        return {text := s!"matched  {plan}  ({name})", status := "matched", details}
+      return {text := data.compress, details := Json.mkObj [
+        ("plan",data), ("sourceCertified",toJson proof.isSome), ("certified",toJson false)]}
   if mode == "cases" then
     let [file] := rest | return ← usageError
     if file.startsWith "--" then return ← usageError
@@ -348,13 +372,8 @@ private def execute (args : List String) (json : Bool) : IO UInt32 := do
     return ← output file json fun sink => do
       let source ← readSource file
       Diagnostic.withSource file source (runFile mode file source none false strict partialOK sink (some cert)) sink
-  let (requested, rest) ← if rest.contains "--target" then do
-      if mode != "generate" || rest.count "--target" != 1 then return ← usageError
-      let i := rest.idxOf "--target"
-      let some name := rest[i+1]? | return ← usageError
-      let some ts := Codegen.select name | return ← usageError
-      pure (ts, rest.take i ++ rest.drop (i+2))
-    else pure ([], rest)
+  if mode == "generate" && rest.contains "--target" then
+    return ← output "" json fun _ => throw <| IO.userError "standalone targets retired, use vowfox pack and vowfox run"
   let verbose := rest.contains "--verbose"
   if verbose && !["check","prove"].contains mode then return ← usageError
   let redact := rest.contains "--redact"
@@ -394,13 +413,12 @@ private def execute (args : List String) (json : Bool) : IO UInt32 := do
       let code ← output file json fun sink => do
         let run := fun dest => do
           let source ← inputText file
-          Diagnostic.withSource file source (runFile mode file source dest verbose strict partialOK sink none requested) sink
+          Diagnostic.withSource file source (runFile mode file source dest verbose strict partialOK sink) sink
         match out with
         | none => run none
         | some dest =>
           let dest := if scan then dest / toString (hash file) else dest
-          if !requested.isEmpty then Codegen.publish dest (fun tmp => run (some tmp))
-          else Artifacts.update dest file (mode == "generate") (fun tmp => run (some tmp))
+          Artifacts.update dest file (mode == "generate") (fun tmp => run (some tmp))
       exitCode := max exitCode code
   return exitCode
 

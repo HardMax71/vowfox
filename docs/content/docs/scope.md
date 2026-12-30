@@ -27,12 +27,10 @@ Not when the number of parcels changes from order to order. A flow has a fixed l
 
 `check` stays quick, but the proof gets slow. We tried v0.1.0 on a made-up approval chain where each stage can pass, fail, be withdrawn or time out. With 8 stages, `check` took 2 seconds and `generate` took 3 minutes. With 16 stages it was 3 seconds and 23 minutes. The machine had 16 cores and other work to do, so take the times as rough.
 
-Use `check` while you edit, and run `generate` when the rule is ready.
+Use `check` while you edit. Run `prove` when the rule is ready.
 
-## Why generate the code at all?
+## How does a service use the rule?
 
-You could write the refund rule by hand, or ask an LLM to. Either of them can misread the description. Later someone fixes the code and forgets the description, and then nobody knows which one is right.
+[Pack the approved source](verification/checks/commands.md#run-a-checked-process) and call the same evaluator from every service. The service supplies the saved facts and an event. Vowfox returns the decision and the work it requires. Keep the decision in the Fox file. For a service written in Lean you can also [generate a library with a proof](semantics/code.md#compare-the-executable-answer).
 
-`generate` translates the file the same way every time, so the rule changes in one place. For Lean there's a [proof](semantics/code.md#compare-the-executable-answer) that the code and the file give the same answer. Python, Scala and Rust have no such proof. They come with [generated tests](verification/generated-code/generate.md#what-the-tests-cover) that you run with your own compiler.
-
-If you already have a working service, you can keep its code. [Replay a log](verification/checks/replay.md) of its decisions, and Vowfox shows where they differ from the rule.
+If you already have a working service, [replay a log](verification/checks/replay.md) of its decisions to see where they differ from the rule.
