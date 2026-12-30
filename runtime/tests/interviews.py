@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 import tempfile
 
-from checkpoints import call
+from checkpoints import call, run
 
 guide = Path("scientific-guide/uncertainty")
 examples = Path("docs/examples")
@@ -78,6 +78,47 @@ def assessment(tmp):
     print("Two generated probes. Confirmations narrow 4 to 2 to 1. Conflict traced to lines 3 and 5.")
 
 
+def journal(tmp):
+    old = examples / "printing.fox"
+    new = tmp / "journal.fox"
+    # Remove all example histories so discovery must construct the prefix.
+    bare = tmp / "original.fox"
+    core = old.read_text().split("history Recount")[0]
+    bare.write_text(core)
+    new.write_text(core.replace("correct by Press", "correct by Desk"))
+    diff = json.loads(call("diff", "--json", bare, new, code=1))
+    trace = diff["changes"][0]
+    assert trace["kind"] == "journal_trace" and diff["sharedRouteDecisions"] == "same"
+    question = ask([bare, new])
+    req = trace["probe"]["request"]
+    assert question["request"] == req and req["event"]["port"] == "correct"
+    assert req["event"]["fields"]["receipt"] == req["history"][1]["id"]
+    assert len(req["history"]) == req["revision"] == 2
+    assert trace["beforeReply"]["decision"] == "commit"
+    assert trace["afterReply"]["reason"] == "Unauthorized"
+    for side, policy in [("before", bare), ("after", new)]:
+        plan = tmp / (side+".turn")
+        plan.write_text(call("pack", policy))
+        history = []
+        for post in req["history"]:
+            reply, = run(plan, dict(post, history=history))
+            history = reply["history"]
+        assert history == req["history"]
+        replay = dict(history=history, **history[-1])
+        conflict = dict(replay, revision=2)
+        duplicate, reused, actual = run(plan, replay, conflict, req)
+        assert duplicate["reason"] == "Duplicate" and reused["reason"] == "ConflictingId"
+        assert actual == trace[side+"Reply"]
+    yes = known(req, reason="Unauthorized")
+    assert ask([bare, new], [yes])["survivors"] == [str(new)]
+    assert "journal" in json.loads(call("diff", "--exact", "--json", bare, new, code=3))["reason"]
+    new.write_text(core.replace("contract FinishJob", "contract FinalJob"))
+    miss = json.loads(call("diff", "--json", bare, new, code=1))["changes"][-1]
+    assert miss["kind"] == "journal_search" and miss["status"] == "inconclusive"
+    assert ask([bare, new], code=3)["generated"] == []
+    print("Journal authority distinguished after a shared two-post history without written examples.")
+
+
 def other(tmp):
     a = examples / "limit.fox"
     b = tmp / "b.fox"
@@ -105,3 +146,4 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as folder:
         assessment(Path(folder))
         other(Path(folder))
+        journal(Path(folder))

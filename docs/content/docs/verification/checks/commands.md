@@ -172,6 +172,12 @@ The search matches participant aliases, public ports and their field types. It t
 
 For fully covered ordinary processes, the same search can explain deadline and undo changes, or changed decisions and defaults involving timers, undo or keys. Here `afterMs` is the increment applied to the previous `ageMs`. For a flow it is time since that case's last commit. An inconclusive `execution_search` leaves a reported one-step change in force.
 
+### Compare correction rights
+
+For fully covered standalone journals with a detected edit, `diff` also looks for a `journal_trace`. `ask --auto` can use the same search. Its `probe.request` contains a shared committed history and the final post. Replay it with `run` on each version. The ordinary handlers may agree even when a correction commits on one side and is refused on the other.
+
+The search samples up to 128 ordinary events, proposes adjustments to actual receipts, and tries duplicate, conflicting and stale posts. It keeps at most 128 histories, looks six steps ahead and makes at most 4,096 attempts. A `journal_search` miss leaves cross-edition journal behaviour unresolved. The host still needs to retain old IDs and their contents.
+
 ### Check agreement from fresh
 
 Use a source build after v0.3.1. Suppose someone renames a requirement in a process with a loop. The ordinary comparison reports the changed declaration. The exact comparison checks whether the running process will respond differently.

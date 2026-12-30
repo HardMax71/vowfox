@@ -377,7 +377,9 @@ private def execute (args : List String) (json : Bool) : IO UInt32 := do
       let changed := !changes.isEmpty
       let decisions := if changes.any (·.kind == "schema") then "not_compared"
         else if changes.any (·.kind == "decision") then "different" else "same"
-      let summary := if changed && decisions == "same" then
+      let summary := if changes.any (·.kind == "journal_trace") && decisions == "same" then
+          ["The ordinary handlers agree. The journal protocol distinguishes these editions."]
+        else if changed && decisions == "same" then
           ["The two handlers give the same answers on all shared typed routes."] else []
       let text := if changed then String.intercalate "\n" (changes.toList.map (·.text) ++ summary)
         else "No changes in typed decisions, timers, undo eligibility or declared requirements."

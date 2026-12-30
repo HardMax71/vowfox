@@ -1,4 +1,5 @@
 import Fox.CLI.Diff.Exact
+import Fox.CLI.Diff.Journal
 
 /- Compare typed, one-step decisions. Check every positive witness again
    with the ordinary interpreter. This command produces no certificate. -/
@@ -133,7 +134,14 @@ def compareReports (before after : Report) : IO (Array Change) := do
   let changed := !seeds.isEmpty || !warnings.isEmpty
   let extended := changes.any (fun c => c.kind == "deadline" || c.kind == "reversible") ||
     (changed && (!traceable m || !traceable n))
-  if extended && !Recorded.journaled m && !Recorded.journaled n &&
+  if !changes.isEmpty && Recorded.journaled m && Recorded.journaled n &&
+      before.coverageIssues.isEmpty && after.coverageIssues.isEmpty then
+    let a ← IO.ofExcept (Portable.prepare before.snapshot.source before.snapshot.libraries)
+    let b ← IO.ofExcept (Portable.prepare after.snapshot.source after.snapshot.libraries)
+    if let some trace := Receipts.compare a b then
+      if trace.kind == "journal_trace" then changes := #[trace] ++ changes
+      else changes := changes.push trace
+  else if extended && !Recorded.journaled m && !Recorded.journaled n &&
       before.coverageIssues.isEmpty && after.coverageIssues.isEmpty then
     let a ← IO.ofExcept (Portable.prepare before.snapshot.source before.snapshot.libraries)
     let b ← IO.ofExcept (Portable.prepare after.snapshot.source after.snapshot.libraries)

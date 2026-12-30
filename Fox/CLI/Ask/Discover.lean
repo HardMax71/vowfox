@@ -14,7 +14,11 @@ structure Probe where
 
 private def probe (c : Diff.Change) : Option Probe := do
   let req ← ((c.details.getObjValD "probe").getObjVal? "request").toOption
-  return ⟨req,if c.kind == "execution_trace" then "execution from fresh" else "hypothetical " ++ c.kind⟩
+  let method := match c.kind with
+    | "execution_trace" => "execution from fresh"
+    | "journal_trace" => "committed journal history"
+    | k => "hypothetical " ++ k
+  return ⟨req,method⟩
 
 private def trace (a b : Candidate) (sizes : List Nat) : List Probe := Id.run do
   let .ok c := Diff.Execution.compare a.policy b.policy sizes | return []
@@ -35,6 +39,11 @@ def discover (a b : Candidate) : IO (List Probe) := do
     let probes := changes.toList.filterMap probe
     if probes.isEmpty then return trace a b [0]
     return probes
+  | .journal x ..,.journal y .. =>
+    let (some l,some r) := (a.report,b.report) | return []
+    unless (← IO.ofExcept (Diff.shape l)) == (← IO.ofExcept (Diff.shape r)) &&
+        x.program.toSchemaSet == y.program.toSchemaSet do return []
+    return ((Diff.Receipts.compare a.policy b.policy).bind probe).toList
   | .flow l,.flow r =>
     unless (Diff.Execution.compatible l r).isOk do return []
     match Diff.Exact.compare a.policy b.policy with
