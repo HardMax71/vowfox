@@ -222,14 +222,14 @@ def outputs(old, other, core):
     # Reduced fractions cancel across spelling differences, even in a live journal.
     for rhs in ("round_up(event.left / 3) + round_down(event.left * 2 / 3)",
                 "round_down(event.left * 4 / 6) + round_up(event.left / 3)",
+                "round_half_up(event.left * 2 / 6) + round_half_up(event.left * 4 / 6)",
                 "round_half_up(event.left * 2 / 5) + round_half_up(event.left * 3 / 5)"):
         other.write_text(core.replace("left = event.left)", f"left = {rhs})"))
         assert compare(old, other, 0, exact=True)["checks"] == [check]
         assert review(old, other, raw)["checks"] == [check]
-    # Here sixths can tie in general, but the two reduced shares have
-    # denominator three. Nearest rounding still lacks that reduction.
+    # A sum under division has no literal multiplier to cancel.
     other.write_text(core.replace("left = event.left)",
-        "left = round_half_up(event.left * 2 / 6) + round_half_up(event.left * 4 / 6))"))
+        "left = round_down((event.left + event.left) / 2))"))
     assert compare(old, other, 3, exact=True)["method"] == "journal comparison"
     miss = compare(old, other)["changes"][-1]
     assert miss["kind"] == "journal_search" and miss["status"] == "inconclusive"

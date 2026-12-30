@@ -21,22 +21,28 @@ private def quotient (op : String) (orig x : Expr) (k d : Int) (a : Form) : Form
   else if 0 < d ∧ 0 < k ∧ (op = "round_up" ∨ op = "round_half_up" ∧ d = 2) then
     let r := Fractions.atom x (d - k%d) d
     ⟨r :: a.atoms, fun ts => .sub (.mulR (a.build ts) (k/d+1)) (.var (ts.idxOf r))⟩
-  else if 0 < d ∧ d % 2 = 1 ∧ op = "round_half_up" then
-    if 2*k > d then
-      let r := Expr.op op (.op "*" x (.num (d-k))) (.num d)
-      ⟨r :: a.atoms, fun ts => .sub (a.build ts) (.var (ts.idxOf r))⟩
+  else if 0 < d ∧ 0 < k ∧ op = "round_half_up" then
+    if d % 2 = 1 ∧ 2*(k%d) > d then
+      let r := Expr.op op (.op "*" x (.num (d-k%d))) (.num d)
+      ⟨r :: a.atoms, fun ts => .sub (.mulR (a.build ts) (k/d+1)) (.var (ts.idxOf r))⟩
     else
-      let r := Expr.op op (.op "*" x (.num k)) (.num d)
-      ⟨[r], fun ts => .var (ts.idxOf r)⟩
+      let r := Expr.op op (.op "*" x (.num (k%d))) (.num d)
+      ⟨r :: a.atoms, fun ts => .add (.mulR (a.build ts) (k/d)) (.var (ts.idxOf r))⟩
   else
     let e := Expr.op op orig (.num d)
     ⟨[e], fun ts => .var (ts.idxOf e)⟩
 
+private def reduced (op : String) (orig x : Expr) (k d : Int) (a : Form) : Form :=
+  if op = "round_half_up" ∧ 0 < d then
+    let g : Int := Int.gcd k d
+    quotient op (.op "*" x (.num (k/g))) x (k/g) (d/g) a
+  else quotient op orig x k d a
+
 private def factored (op : String) (orig x : Expr) (k d : Int) (a : Form) : Form :=
   if k < 0 then
-    quotient op orig (.op "*" x (.num (-1))) (-k) d
+    reduced op orig (.op "*" x (.num (-1))) (-k) d
       ⟨a.atoms,fun ts => .mulR (a.build ts) (-1)⟩
-  else quotient op orig x k d a
+  else reduced op orig x k d a
 
 private def reify : Expr → Form
   | .num n => ⟨[], fun _ => .num n⟩
@@ -58,7 +64,7 @@ private def reify : Expr → Form
     factored op (.op "*" x (.num k)) x k d (reify x)
   | .op op (.op "*" (.num k) x) (.num d) =>
     factored op (.op "*" (.num k) x) x k d (reify x)
-  | .op op x (.num d) => quotient op x x 1 d (reify x)
+  | .op op x (.num d) => factored op x x 1 d (reify x)
   | x => ⟨[x], fun ts => .var (ts.idxOf x)⟩
 
 private theorem scaled {op : String} {x : Expr} {k d : Int} (ρ : Assignment)
@@ -122,16 +128,38 @@ private theorem quotient_correct (ts : List Expr) (ρ : Assignment) (op : String
   rw [ite_eq_right up]
   split at mem <;> rename_i near
   · rw [ite_eq_left near,asProduct]
-    obtain ⟨pos,odd,rfl⟩ := near
+    obtain ⟨pos,hk,rfl⟩ := near
+    have whole := Fractions.nearestWhole (x.val ρ) pos hk (fun h => exactQ ⟨by decide,pos,h⟩)
     split at mem <;> rename_i high
     · rw [ite_eq_left high]
       simp only [List.mem_cons,Int.Internal.Linear.Expr.denote,Int.Internal.Linear.Var.denote] at mem ⊢
-      rw [ih (fun t ht => mem t (.inr ht)),read (mem _ (.inl rfl)) ρ]
-      exact Fractions.nearest _ pos odd
+      rw [ih (fun t ht => mem t (.inr ht)),read (mem _ (.inl rfl)) ρ, Int.mul_add,Int.mul_one]
+      change _ - round_half_up (x.val ρ * (d-k%d)) d = round_half_up (x.val ρ * k) d
+      rw [Int.add_sub_assoc,Fractions.nearest _ pos high.1]
+      exact whole
     · rw [ite_eq_right high]
-      exact read (mem _ (by simp)) ρ
+      simp only [List.mem_cons,Int.Internal.Linear.Expr.denote,Int.Internal.Linear.Var.denote] at mem ⊢
+      rw [ih (fun t ht => mem t (.inr ht)),read (mem _ (.inl rfl)) ρ]
+      exact whole
   · rw [ite_eq_right near]
     exact read (mem _ (by simp)) ρ
+
+private theorem reduced_correct (ts : List Expr) (ρ : Assignment) (op : String)
+    (orig x : Expr) (k d : Int) (a : Form) (value : orig.val ρ = x.val ρ * k)
+    (ih : (∀ t ∈ a.atoms, t ∈ ts) → (a.build ts).denote (context ts ρ) = x.val ρ)
+    (mem : ∀ t ∈ (reduced op orig x k d a).atoms, t ∈ ts) :
+    ((reduced op orig x k d a).build ts).denote (context ts ρ) = (Expr.op op orig (.num d)).val ρ := by
+  by_cases near : op = "round_half_up" ∧ 0 < d
+  · obtain ⟨rfl,pos⟩ := near
+    simp only [reduced,true_and,pos,ite_true] at mem ⊢
+    let g : Int := Int.gcd k d
+    refine (quotient_correct ts ρ "round_half_up" (.op "*" x (.num (k/g))) x (k/g) (d/g) a
+      rfl ih mem).trans ?_
+    change round_half_up (x.val ρ * (k/g)) (d/g) = round_half_up (orig.val ρ) d
+    rw [value]
+    exact Fractions.reducedNearest _ _ pos
+  · simp only [reduced,ite_eq_right near] at mem ⊢
+    exact quotient_correct _ _ _ _ _ _ _ _ value ih mem
 
 private theorem factored_correct (ts : List Expr) (ρ : Assignment) (op : String)
     (orig x : Expr) (k d : Int) (a : Form) (value : orig.val ρ = x.val ρ * k)
@@ -140,13 +168,13 @@ private theorem factored_correct (ts : List Expr) (ρ : Assignment) (op : String
     ((factored op orig x k d a).build ts).denote (context ts ρ) = (Expr.op op orig (.num d)).val ρ := by
   by_cases neg : k < 0
   · simp only [factored,ite_eq_left neg] at mem ⊢
-    refine quotient_correct ts ρ _ _ _ _ _ _ ?_ (fun h => ?_) mem
+    refine reduced_correct ts ρ _ _ _ _ _ _ ?_ (fun h => ?_) mem
     · change orig.val ρ = x.val ρ * (-1) * (-k)
       simp [value,Int.neg_mul,Int.mul_neg]
     · simp only [Int.Internal.Linear.Expr.denote,ih h]
       rfl
   · simp only [factored,ite_eq_right neg] at mem ⊢
-    exact quotient_correct _ _ _ _ _ _ _ _ value ih mem
+    exact reduced_correct _ _ _ _ _ _ _ _ value ih mem
 
 private theorem correct (ts : List Expr) (ρ : Assignment) (e : Expr)
     (mem : ∀ x ∈ (reify e).atoms, x ∈ ts) :
@@ -168,7 +196,7 @@ private theorem correct (ts : List Expr) (ρ : Assignment) (e : Expr)
     rfl
   · exact factored_correct ts ρ _ _ _ _ _ _ rfl (by assumption) mem
   · exact factored_correct ts ρ _ _ _ _ _ _ (Int.mul_comm _ _) (by assumption) mem
-  · exact quotient_correct ts ρ _ _ _ _ _ _ (Int.mul_one _).symm (by assumption) mem
+  · exact factored_correct ts ρ _ _ _ _ _ _ (Int.mul_one _).symm (by assumption) mem
   · exact read (mem _ rfl) ρ
 
 def equal (x y : Expr) : Bool :=

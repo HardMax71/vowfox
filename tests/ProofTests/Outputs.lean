@@ -38,6 +38,11 @@ private def fraction (mode : String) (k d : Int) := Expr.op mode (scale k) (.num
 #guard Affine.equal (plus (fraction "round_up" 7 3) (fraction "round_down" 2 3)) (scale 3)
 #guard Affine.equal (plus (fraction "round_half_up" 2 5) (fraction "round_half_up" 3 5)) x
 #guard Affine.equal (plus (fraction "round_up" (-2) 5) (fraction "round_down" (-3) 5)) (scale (-1))
+#guard Affine.equal (plus (fraction "round_half_up" 2 6) (fraction "round_half_up" 4 6)) x
+#guard Affine.equal (plus (fraction "round_half_up" 10 6) (fraction "round_half_up" 7 21)) (scale 2)
+#guard Affine.equal (fraction "round_half_up" 2 8) (.op "round_half_up" x (.num 4))
+#guard Affine.equal (fraction "round_half_up" 6 12) up
+#guard !Affine.equal (plus (fraction "round_half_up" 2 8) (fraction "round_half_up" 6 8)) x
 #guard !Affine.equal (plus (fraction "round_half_up" 1 4) (fraction "round_half_up" 3 4)) x
 #guard !Affine.equal (plus (fraction "round_up" 1 3) (fraction "round_down" 3 5)) x
 #guard !Affine.equal (.op "round_down" (scale 3) (.num 2)) x
@@ -100,11 +105,15 @@ def main : IO Unit := do
       let b := (d : Int) - a
       let total := plus (fraction "round_up" a d) (fraction "round_down" (3*b) (3*d))
       let near := plus (fraction "round_half_up" a d) (fraction "round_half_up" b d)
-      unless Affine.equal total x && (d % 2 == 0 || Affine.equal near x) do
+      let normalized := (d / Nat.gcd k d) % 2 == 1
+      let rescaled := plus (fraction "round_half_up" (2*a) (2*d)) (fraction "round_half_up" (3*b) (3*d))
+      unless Affine.equal total x && Affine.equal near rescaled &&
+          Affine.equal near x == normalized do
         throw <| IO.userError "missed complementary ratio"
       for i in [0:65] do
         let ρ := [("event_amount",(i : Int) - 32)]
-        unless total.val ρ == x.val ρ && (d % 2 == 0 || near.val ρ == x.val ρ) do
+        unless total.val ρ == x.val ρ && near.val ρ == rescaled.val ρ &&
+            (!normalized || near.val ρ == x.val ρ) do
           throw <| IO.userError "incorrect complementary ratio"
   let ties := plus (fraction "round_half_up" 1 4) (fraction "round_half_up" 3 4)
   unless ties.val [("event_amount",2)] == 3 do throw <| IO.userError "lost tie counterexample"

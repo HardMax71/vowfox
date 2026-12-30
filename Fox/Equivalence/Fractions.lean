@@ -51,8 +51,13 @@ theorem complement (x : Int) {k r n d : Int}
     rw [cut,Int.add_mul_ediv_right _ _ (Int.ne_of_gt pos),round_mirror pos]
     omega
 
-theorem remainder (x : Int) {k d : Int} (pos : 0 < d) (hk : 0 < k) (h : ¬ d ∣ k) :
-    x*(k/d) + round_down (x*(k%d)) d = round_down (x*k) d := by
+private def biased (negative nonnegative x d : Int) : Int :=
+  (if x < 0 then x + negative else x + nonnegative) / d
+
+private theorem whole (negative nonnegative x : Int) {k d : Int} (pos : 0 < d) (hk : 0 < k)
+    (h : ¬ d ∣ k) :
+    x*(k/d) + biased negative nonnegative (x*(k%d)) d =
+      biased negative nonnegative (x*k) d := by
   have hr : 0 < k%d := by
     have := Int.emod_nonneg k (Int.ne_of_gt pos)
     have ne : k%d ≠ 0 := fun eq => h (Int.dvd_of_emod_eq_zero eq)
@@ -60,12 +65,52 @@ theorem remainder (x : Int) {k d : Int} (pos : 0 < d) (hk : 0 < k) (h : ¬ d ∣
   have cut : x*k = x*(k/d)*d + x*(k%d) := by
     rw [Int.mul_assoc,← Int.mul_add,Int.ediv_mul_add_emod]
   by_cases neg : x < 0
-  · rw [round_down,ite_eq_left (Int.mul_neg_of_neg_of_pos neg hr),
-        round_down,ite_eq_left (Int.mul_neg_of_neg_of_pos neg hk),cut,Int.add_assoc,
+  · rw [biased,ite_eq_left (Int.mul_neg_of_neg_of_pos neg hr),
+        biased,ite_eq_left (Int.mul_neg_of_neg_of_pos neg hk),cut,Int.add_assoc,
         Int.mul_add_ediv_right _ _ (Int.ne_of_gt pos)]
-  · rw [round_down,ite_eq_right (Int.not_lt.mpr (Int.mul_nonneg (by omega) (by omega))),
-        round_down,ite_eq_right (Int.not_lt.mpr (Int.mul_nonneg (by omega) (by omega))),cut,
+  · rw [biased,ite_eq_right (Int.not_lt.mpr (Int.mul_nonneg (by omega) (by omega))),
+        biased,ite_eq_right (Int.not_lt.mpr (Int.mul_nonneg (by omega) (by omega))),cut,Int.add_assoc,
         Int.mul_add_ediv_right _ _ (Int.ne_of_gt pos)]
+
+theorem remainder (x : Int) {k d : Int} (pos : 0 < d) (hk : 0 < k) (h : ¬ d ∣ k) :
+    x*(k/d) + round_down (x*(k%d)) d = round_down (x*k) d := by
+  simpa only [biased,Int.add_zero,round_down] using whole (d-1) 0 x pos hk h
+
+-- Cancelling a common factor leaves a tie on the same side of zero.
+-- For negative amounts the bias is (d-1)/2, not d/2.
+theorem cancelNearest (x d : Int) {g : Int} (gp : 0 < g) :
+    round_half_up (x*g) (d*g) = round_half_up x d := by
+  have shift (c : Int) : (x*g + c)/(d*g) = (x + c/g)/d := by
+    rw [Int.mul_comm d g,← Int.ediv_ediv_of_nonneg (by omega : 0 ≤ g),
+        Int.mul_add_ediv_right _ _ (Int.ne_of_gt gp)]
+  have bias (c : Int) : c/2/g = c/g/2 := by
+    rw [Int.ediv_ediv_of_nonneg (by decide : (0 : Int) ≤ 2),Int.mul_comm 2 g,
+        Int.ediv_ediv_of_nonneg (by omega : 0 ≤ g)]
+  unfold round_half_up
+  by_cases neg : x < 0
+  · have cut : d*g-1 = (d-1)*g+(g-1) := by rw [Int.sub_mul,Int.one_mul]; omega
+    rw [ite_eq_left (Int.mul_neg_of_neg_of_pos neg gp),ite_eq_left neg,shift,bias,cut,
+        Int.mul_add_ediv_right _ _ (Int.ne_of_gt gp),(show (g-1)/g = 0 from Int.ediv_eq_zero_of_lt (by omega) (by omega)),
+        Int.add_zero]
+  · have nn := Int.mul_nonneg (by omega : 0 ≤ x) (by omega : 0 ≤ g)
+    rw [ite_eq_right (Int.not_lt.mpr nn),ite_eq_right neg,shift,bias,Int.mul_ediv_cancel _ (by omega)]
+
+theorem reducedNearest (x k : Int) {d : Int} (pos : 0 < d) :
+    let g : Int := Int.gcd k d
+    round_half_up (x*(k/g)) (d/g) = round_half_up (x*k) d := by
+  let g : Int := Int.gcd k d
+  have gp : 0 < g := by
+    have := Int.gcd_pos_of_ne_zero_right k (Int.ne_of_gt pos)
+    unfold g
+    omega
+  dsimp only
+  rw [← cancelNearest _ _ gp, Int.mul_assoc,
+      Int.ediv_mul_cancel (show g ∣ k from Int.gcd_dvd_left k d),
+      Int.ediv_mul_cancel (show g ∣ d from Int.gcd_dvd_right k d)]
+
+theorem nearestWhole (x : Int) {k d : Int} (pos : 0 < d) (hk : 0 < k) (h : ¬ d ∣ k) :
+    x*(k/d) + round_half_up (x*(k%d)) d = round_half_up (x*k) d := by
+  exact whole ((d-1)/2) (d/2) x pos hk h
 
 -- With an odd denominator no integer numerator can be exactly halfway.
 -- For an even denominator rounding both ties away from zero loses equality.
