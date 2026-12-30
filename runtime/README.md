@@ -47,6 +47,8 @@ The [bundle theorem](../Fox/CLI/Pack.lean) starts at JSON values. Loading an enc
 
 Every archive contains `vowfox`, `vowfox.h` and `libvowfox.so` on Linux or `libvowfox.dylib` on macOS. Pass trusted absolute paths to `vowfox_open`. One handle owns one local subprocess. A call blocks for its reply. Use one caller at a time per handle. A null result is a startup, framing or transport failure. Close the handle and investigate before retrying. No request is automatically retried.
 
+The library writes to the worker through a local [Unix socket pair](https://doc.rust-lang.org/std/os/unix/net/struct.UnixStream.html#sigpipe) so a disconnected worker cannot terminate the host with `SIGPIPE`. It opens no listening socket and leaves the host's signal handlers alone. In a sandbox that denies socket operations, use `vowfox run` directly over standard streams.
+
 ```c
 #include "vowfox.h"
 #include <stdio.h>

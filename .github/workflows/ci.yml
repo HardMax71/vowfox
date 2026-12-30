@@ -150,6 +150,10 @@ jobs:
           rustc --version
           cargo test --locked --manifest-path runtime/Cargo.toml
           cargo build --release --locked --manifest-path runtime/Cargo.toml
+          cc -Wall -Werror -Iruntime/include runtime/tests/disconnect.c \
+            -Lruntime/target/release -lvowfox -Wl,-rpath,"$PWD/runtime/target/release" \
+            -o runtime/target/disconnect
+          runtime/target/disconnect
           python3 runtime/tests/client.py .lake/build/bin/vowfox runtime/target/release
       - name: Compare entry points and replay the integration
         if: matrix.package == 'vowfox-linux-x86_64'

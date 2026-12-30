@@ -1,13 +1,15 @@
 //! A persistent connection to the bundled Lean evaluator. Only framing lives here.
 use std::ffi::{CStr, CString, c_char};
 use std::io::{self, BufRead, BufReader, Write};
+use std::os::fd::OwnedFd;
+use std::os::unix::net::UnixStream;
 use std::path::Path;
-use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::process::{Child, ChildStdout, Command, Stdio};
 use std::ptr;
 
 pub struct Vowfox {
     child: Child,
-    input: ChildStdin,
+    input: UnixStream,
     output: BufReader<ChildStdout>,
     failed: bool,
     reply: CString,
@@ -16,14 +18,17 @@ pub struct Vowfox {
 impl Vowfox {
     /// Start a local worker and wait until it has loaded the bundle.
     pub fn open(executable: &Path, bundle: &Path) -> io::Result<Self> {
+        // An embedding C process may terminate on SIGPIPE. UnixStream
+        // suppresses it per write without changing host signal handlers.
+        let (input, reader) = UnixStream::pair()?;
         let mut child = Command::new(executable)
             .args(["run", "--ready"])
             .arg(bundle)
-            .stdin(Stdio::piped())
+            .stdin(OwnedFd::from(reader))
             .stdout(Stdio::piped())
             .spawn()?;
         let mut worker = Self {
-            input: child.stdin.take().expect("piped stdin"),
+            input,
             output: BufReader::new(child.stdout.take().expect("piped stdout")),
             child,
             failed: false,
