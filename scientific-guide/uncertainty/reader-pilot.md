@@ -19,6 +19,19 @@ Within each group, shuffle assignments in blocks of eight. Each row gives the pr
 
 For each answer, record the predicted decision, requested work in order, and the remaining right or limit on the conclusion. Allow “cannot tell”. Ask for confidence from zero to one hundred before feedback. Record elapsed time separately. Give feedback only after all four tasks.
 
+## Prepare the forms
+
+From the repository root, choose a new output directory. Running the [preparation script](reader_pilot.py) without `--out` checks the materials in temporary storage.
+
+```sh
+lake build vowfox
+python3 scientific-guide/uncertainty/reader_pilot.py --out target/reader-forms
+```
+
+Give each reader only the assigned `form-N.md`. Keep `facilitator.csv` private. It identifies the task and representation behind each position. The script checks the eight assignments, including how often each task follows another. It includes both complete editions on the source form for task C. It exercises the correction and citation histories against the evaluator. The [companion studies](frontiers.py) check the timer sequence and all nine imported amount combinations.
+
+Record responses separately under the study code. Give scorers the task and response without the form number or representation. After adjudication, transfer scores to a fresh copy of the sheet for that block. Record `correct`, `incorrect`, `omitted` or `cannot tell` separately for each column. Leave cells blank until adjudication. Keep elapsed time and confidence at task level. An empty sheet is a template and contains no study results.
+
 ## A. Reporting a correction
 
 **F** uses [correction.fox](cases/correction.fox).

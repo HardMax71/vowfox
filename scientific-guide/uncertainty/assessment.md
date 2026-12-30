@@ -50,6 +50,8 @@ The [planner](../../Fox/Inquiry/Questions.lean) considers all subsets of the sur
 
 One row is one independent hypothetical call. The same saved frame or committed history is supplied to every candidate. A decoding error or inconclusive time is never treated as a policy vote. `observed` is compared by JSON value with the complete raw reply, including the final frame, ordered answers, work and wake. Object member order does not matter. Array order does. An empty survivor set produces an inclusion-minimal conflicting subset by deleting redundant observations. It need not be the shortest possible conflict. No existing reply proves a hypothetical case was reachable, that an agent picked the correct alternatives, or that a historical implementation was authorised.
 
+The conflict subset explains why no candidate survives. For the impact of an edit, [group the original answers by source](../../runtime/tests/interviews.py) even when some answers are absent from that subset. Imagine a meeting with three answers. An edit loses the first, gains the second and still misses the third. Counting matches gives one before and one after. The [line comparison](../../Fox/CLI/Ask/Facts.lean) shows which fact changed and which answer neither policy meets. A log with the same reference as the meeting stays separate.
+
 The two extreme failure modes are important. After a deadline changes, asking only about the final state can miss a newly accepted late signature. Conversely, when an independent prohibition disappears, every executable reply may still agree. Ask who may waive the remaining rule. A larger behavioural test suite alone cannot answer that question.
 
 ## What must survive a correction?

@@ -338,11 +338,15 @@ def paired(root):
         print(f"{method} agrees on {count} public transitions across one to four orders.")
 
 
+def revised_legacy(src):
+    return src.replace("value = quoted", "value = revised").replace(
+        "value = state.quoted", "value = state.revised")
+
+
 def legacy(root):
     src = examples / "legacy.fox"
     revised = root / "revised.fox"
-    revised.write_text(src.read_text().replace("value = quoted", "value = revised")
-                       .replace("value = state.quoted", "value = state.revised"))
+    revised.write_text(revised_legacy(src.read_text()))
     assert compare(src, revised, False)["checks"] == [dict(states=5, transitions=25)]
     review = json.loads(call("diff", "--json", src, revised, code=1))
     assert review["sharedRouteDecisions"] == "different"
