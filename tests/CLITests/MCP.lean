@@ -59,7 +59,8 @@ private def recorded (name : String) : IO Json := do
 private def listTools : IO Unit := withServer fun session => do
   let tools ← items (← session.request "tools/list" (json% {})) "tools"
   let names ← tools.mapM (string · "name")
-  require (names.toList.mergeSort == ["ask", "check", "decide", "diff", "prove", "replay", "review_migration"])
+  require (names.toList.mergeSort ==
+    ["ask", "check", "decide", "describe", "diff", "prove", "replay", "review_migration"])
     s!"unexpected tools {names}"
 
 private def checkAndProve (tool status : String) : IO Unit := withServer fun session => do
@@ -147,6 +148,8 @@ private def journal : IO Unit := withServer fun session => do
   let core ← before (← IO.FS.readFile "docs/examples/printing.fox") "history Recount"
   let files := fun (src : String) => Json.mkObj [("orders.fox",toJson src)]
   let old := files core
+  let info ← session.call "describe" <| json% {files: $old, entry: "orders.fox"}
+  expect info <| json% {protocol: "journal", prior: ["history", "checkpoint"], scope: ["caseId", "edition"]}
   let rewrite := files (core.replace "left = event.left)" "left = event.left + 0)")
   let changed := files (core.replace "correct by Press" "correct by Desk")
   let exact ← session.call "diff" <| json% {
@@ -260,6 +263,36 @@ private def reviewEntitlements : IO Unit := withServer fun session => do
   expect missed <| json% {status: "retained", rootCaseId: "member-3"}
   same (← get missed "witness.violation.after") (Lean.toJson 21)
 
+private def describeDeadline : IO Unit := withServer fun session => do
+  let source ← IO.FS.readFile "docs/examples/deadline.fox"
+  let project := json% {entry: "ticket.fox", files: {"ticket.fox": $source}}
+  let info ← session.call "describe" project
+  expect info <| json% {
+    status: "described", protocol: "ordinary", sourceCertified: false, certified: false}
+  let some ready := field? (← get info "events") "Agent.Ready"
+    | throw <| IO.userError "missing public event"
+  expect (← get ready "fields.attempt") <| json% {kind: "integer", min: 1, max: 2}
+  let due ← get info "states.Waiting.firstExpiryMs"
+  same due (toJson 300001)
+  let result ← session.call "decide" <| project.mergeObj <| json% {request: {
+    state: "Waiting", fields: {attempt: 1}, ageMs: $due, event: "Desk.Retry"}}
+  expect result <| json% {decision: "reject", state: "Queued", requests: [
+    {port: "AI.Cancel"}, {port: "People.Assign"}]}
+  let requests ← get info "requests"
+  for item in ← items result "requests" do
+    let port ← string item "port"
+    require (field? requests port).isSome s!"undeclared work {port}"
+
+private def refusedDescription : IO Unit := withServer fun session => do
+  let source ← IO.FS.readFile "docs/examples/credit.fox"
+  let files := json% {"credit.fox": $source}
+  let reply ← session.call "describe" <| json% {files: $files, entry: "credit.fox"}
+  expect reply <| json% {status: "failed", exitCode: 1}
+  require (field? reply "events" == none) "published an interface with missing coverage"
+  let invalid ← session.request "tools/call" <| json% {
+    name: "describe", arguments: {files: $files, entry: "missing.fox"}}
+  expect invalid <| json% {isError: true}
+
 private def decisionAtLimit : IO Unit := withServer fun session => do
   let request := (← limitProject).mergeObj <| json% {
     request: {state: "fresh", event: {port: "Desk.Request", fields: {amount: 5000}}}}
@@ -278,8 +311,13 @@ private def replayFlow : IO Unit := withServer fun session => do
   for file in ← System.FilePath.readDir "docs/examples/dispatch" do
     if file.path.extension == some "fox" then
       files := (file.fileName, toJson (← IO.FS.readFile file.path)) :: files
-  let request := (← recorded "dispatch").mergeObj <| json% {
-    files: $(Json.mkObj files), entry: "flow.fox", coverage: true}
+  let project := json% {files: $(Json.mkObj files), entry: "flow.fox"}
+  let info ← session.call "describe" project
+  expect info <| json% {protocol: "flow", scope: ["populationId", "edition"]}
+  let events ← get info "events"
+  require (field? events "Sale.Store.Purchase").isSome "public sale port missing"
+  require (field? events "Pack.Warehouse.Prepare" == none) "internal link exposed as a caller input"
+  let request := ((← recorded "dispatch").mergeObj project).setObjVal! "coverage" (toJson true)
   let coverage ← get (← session.call "replay" request) "branchCoverage"
   same (← get coverage "blocked") <| json% {capacity: 1, refusal: 1, finished: 0}
   expect coverage <| json% {participants: {Pack: {covered: 3}}}
@@ -305,6 +343,8 @@ def mcp : List Case := [
   ("review a live edition", reviewLive),
   ("review a live layout", reviewLayout),
   ("review a promised bonus", reviewEntitlements),
+  ("describe a deadline and use its first expiry", describeDeadline),
+  ("refuse partial or missing source descriptions", refusedDescription),
   ("decision at the limit", decisionAtLimit),
   ("replay a process", replayProcess),
   ("replay a flow", replayFlow)

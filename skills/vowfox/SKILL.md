@@ -44,6 +44,8 @@ In v0.4.0 use `vowfox ask --auto --json A.fox B.fox` to generate examples. Add `
 
 Ask the owner about the proposed business case. Record only what they confirm in `confirmed` with `provenance` containing `kind` of `client` and a nonempty `ref`. Use `log` for historical observations. Use `observed` only for a complete raw reply. Keep omissions open. Check `conflictLines` against `evidence`. For a change put the baseline first and inspect `evidenceComparison.changes` for every candidate, even on a contradiction. Read `evidenceComparison.bySource` for unmatched lines, including facts that every candidate misses. Report the source, line and facts lost or gained. A gain cannot cancel a loss. A log describes past behaviour and cannot authorise an edit. Report every `indistinguishable` group, `unresolvedPairs` and `unverifiedRequirements`. Agreement on replies cannot settle a removed obligation.
 
+Inspect the checked interface with `vowfox describe --source FILE.fox` or the MCP tool `describe(files, entry)` in this build. Use the public events, exact types and declared offers. Leave internal links to the evaluator. Check the actual outcome even for a declared event.
+
 For a proposed decision, pipe `{"state":"Waiting","ageMs":300001,"event":"AI.Answer"}` into `vowfox decide --json examples/handoff.fox --input -`. Inspect the whole turn. A rejection can follow a timeout that queued work. The CLI sends nothing. Never dispatch work on the strength of a simulated decision alone.
 
 To test a service that someone wrote by hand, run `vowfox cases FILE.fox` and feed the JSON to a test in the service's own language.
@@ -59,6 +61,8 @@ For a linked flow supply `populationId` and `edition` in `scope` with the whole 
 Record a stakeholder's boundary example before changing a rule. Keep it independent of the handler when you edit the contracts. Include repeated events, an event at the deadline, an event just after it, and any refusal that must change what happens next. A refusal alone leaves business state unchanged. A change of edition must account for every affected case together.
 
 With a bounded elapsed time on an ordinary timed state, Vowfox v0.4.0 can take `ageRangeMs` with inclusive `min` and `max` instead of `ageMs`. Preserve `ageRangeMs` and `wakeInRangeMs` in interval replies. A crossing needs better evidence. Never choose an endpoint just to force a decision.
+
+With this build and the proofs archive, prefer `vowfox run --ready --proof CERTIFICATE.lean NEW.turn` for startup verification. Require `{"ready":true,"sourceCertified":true}`. Keep participant proofs together. Stop on failure. The host chooses the approved evidence and saves the complete reply, including work before a refusal.
 
 For ordinary processes use `decide --explain` to locate the rule and contracts for each answer. Use `decide --batch` for independent JSON Lines requests, never to carry state forward. Use `replay --exact --coverage` for process and flow logs. For flows, inspect `branchCoverage.participants` by alias. A rolled-back proposal earns no coverage. Follow `reasons[].logLine` and `event` back to the original input. A missed branch tells you which decision the matching cases did not exercise. Check whether the mapping permits it.
 

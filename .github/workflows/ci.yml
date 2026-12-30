@@ -180,6 +180,8 @@ jobs:
           cp "$(rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html" "$app/licenses/vowfox"
           if [[ "$RUNNER_OS" == macOS ]]; then cp runtime/libc-LICENSE-MIT "$app/licenses/vowfox"; fi
           cp -R LICENSE docs/examples "$app"
+          mkdir -p "$app/clients"
+          cp runtime/clients/{client.py,client.rs,Client.scala} "$app/clients/"
           cp -R scientific-guide/uncertainty/entitlements "$app/examples/"
           cp -R scientific-guide/uncertainty/cold-chain "$app/examples/"
           cp -R scientific-guide/uncertainty/substitution "$app/examples/"

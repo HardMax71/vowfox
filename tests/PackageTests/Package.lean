@@ -35,6 +35,7 @@ private def layout (archive : System.FilePath) : IO Unit := do
   require (version.trimAscii.toString == expected) s!"version is {version}, expected {expected}"
   for path in [".agents/skills/vowfox/SKILL.md", "integrations/vowfox_mcp.py", "LICENSE",
       "licenses/LICENSE", "licenses/Z3", "vowfox.h",
+      "clients/client.py", "clients/client.rs", "clients/Client.scala",
       "licenses/vowfox/COPYRIGHT-library.html"] do
     require ((← (archive / path).metadata).byteSize > 0) s!"{path} is empty"
 
@@ -128,7 +129,16 @@ private def noProof (archive : System.FilePath) : IO Unit := do
 
 private def proof (archive : System.FilePath) : IO Unit := IO.FS.withTempDir fun dir => do
   discard <| packed archive #["prove", "--out", dir.toString, bundled]
-  discard <| packed archive #["verify", bundled, s!"{dir}/Shop_Limit.lean"]
+  let certificate := s!"{dir}/Shop_Limit.lean"
+  discard <| packed archive #["verify", bundled, certificate]
+  let plan := dir / "shop.turn"
+  IO.FS.writeFile plan (← packed archive #["pack", bundled])
+  let request := json% {state: "fresh", event: {port: "Desk.Request", fields: {amount: 5000}}}
+  let args := #["run", "--ready", "--proof", certificate, plan.toString]
+  let result ← packed archive args 0 (request.compress ++ "\n")
+  let greeting :: reply :: _ := result.splitOn "\n" | throw <| IO.userError result
+  expect (← parse greeting) <| json% {ready: true, sourceCertified: true}
+  expect (← parse reply) <| json% {decision: "commit", state: "Review"}
 
 private def noLean (archive : System.FilePath) : IO Unit := do
   let toolchain := (← IO.FS.readFile (archive / "lean-toolchain")).trimAscii

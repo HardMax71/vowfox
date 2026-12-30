@@ -41,13 +41,30 @@ fn suppress_sigpipe(socket: &UnixStream) -> io::Result<()> {
 impl Vowfox {
     /// Start a local worker and wait until it has loaded the bundle.
     pub fn open(executable: &Path, bundle: &Path) -> io::Result<Self> {
+        Self::start(executable, bundle, None)
+    }
+
+    /// Check the exact bundle and its source certificate with Lean before
+    /// serving. A failed proof or an ordinary greeting yields no handle.
+    pub fn open_verified(executable: &Path, bundle: &Path, proof: &Path) -> io::Result<Self> {
+        Self::start(executable, bundle, Some(proof))
+    }
+
+    fn start(executable: &Path, bundle: &Path, proof: Option<&Path>) -> io::Result<Self> {
         // Keep the host's signal handlers intact. Linux UnixStream writes
         // use MSG_NOSIGNAL. macOS also needs a socket option.
         let (input, reader) = UnixStream::pair()?;
         #[cfg(target_os = "macos")]
         suppress_sigpipe(&input)?;
-        let mut child = Command::new(executable)
-            .args(["run", "--ready"])
+        let mut command = Command::new(executable);
+        command.args(["run", "--ready"]);
+        let greeting = if let Some(cert) = proof {
+            command.arg("--proof").arg(cert);
+            r#"{"ready":true,"sourceCertified":true}"#
+        } else {
+            r#"{"ready":true}"#
+        };
+        let mut child = command
             .arg(bundle)
             .stdin(OwnedFd::from(reader))
             .stdout(Stdio::piped())
@@ -59,7 +76,7 @@ impl Vowfox {
             failed: false,
             reply: CString::default(),
         };
-        if worker.receive()? != r#"{"ready":true}"# {
+        if worker.receive()? != greeting {
             return Err(io::Error::other("unexpected Vowfox greeting"));
         }
         Ok(worker)
@@ -113,16 +130,44 @@ impl Drop for Vowfox {
 /// Both paths must point to valid NUL-terminated UTF-8 strings or be null.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn vowfox_open(exe: *const c_char, bundle: *const c_char) -> *mut Vowfox {
-    if exe.is_null() || bundle.is_null() {
-        return ptr::null_mut();
-    }
-    let (Ok(exe), Ok(bundle)) = (
-        unsafe { CStr::from_ptr(exe) }.to_str(),
-        unsafe { CStr::from_ptr(bundle) }.to_str(),
-    ) else {
+    unsafe { open_paths(exe, bundle, None) }
+}
+
+/// # Safety
+/// All three paths must point to valid NUL-terminated UTF-8 strings or be null.
+/// A null certificate fails. It never requests an unchecked worker.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vowfox_open_verified(
+    exe: *const c_char,
+    bundle: *const c_char,
+    proof: *const c_char,
+) -> *mut Vowfox {
+    unsafe { open_paths(exe, bundle, Some(proof)) }
+}
+
+unsafe fn open_paths(
+    exe: *const c_char,
+    bundle: *const c_char,
+    proof: Option<*const c_char>,
+) -> *mut Vowfox {
+    let path = |p: *const c_char| {
+        if p.is_null() {
+            return None;
+        }
+        // SAFETY: the exported entry points require live NUL-terminated strings.
+        unsafe { CStr::from_ptr(p) }.to_str().ok().map(Path::new)
+    };
+    let (Some(exe), Some(bundle)) = (path(exe), path(bundle)) else {
         return ptr::null_mut();
     };
-    match Vowfox::open(Path::new(exe), Path::new(bundle)) {
+    let proof = match proof {
+        None => None,
+        Some(p) => match path(p) {
+            Some(p) => Some(p),
+            None => return ptr::null_mut(),
+        },
+    };
+    match Vowfox::start(exe, bundle, proof) {
         Ok(worker) => Box::into_raw(Box::new(worker)),
         Err(_) => ptr::null_mut(),
     }
@@ -157,7 +202,7 @@ pub unsafe extern "C" fn vowfox_decide(
 }
 
 /// # Safety
-/// The pointer must be null or an exclusively held handle from vowfox_open.
+/// The pointer must be null or an exclusively held handle from either opener.
 /// A non-null handle becomes invalid immediately.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn vowfox_close(worker: *mut Vowfox) {
@@ -177,6 +222,9 @@ mod tests {
     fn null_handles() {
         unsafe {
             assert!(vowfox_open(ptr::null(), c"/plan".as_ptr()).is_null());
+            assert!(
+                vowfox_open_verified(c"/exe".as_ptr(), c"/plan".as_ptr(), ptr::null()).is_null()
+            );
             assert!(vowfox_decide(ptr::null_mut(), c"{}".as_ptr()).is_null());
             vowfox_close(ptr::null_mut());
         }

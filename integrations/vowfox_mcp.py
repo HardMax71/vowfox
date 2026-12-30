@@ -80,9 +80,19 @@ def prove(files: dict[str, str], entry: str) -> Object:
 
 
 @server.tool()
+def describe(files: dict[str, str], entry: str) -> Object:
+    """Inspect the decision interface of a fully covered process, journal or linked flow.
+    Supply the entry and its sibling .fox files. Read events, states and outgoing requests
+    before building a request for decide. Declarations alone do not establish which events
+    can commit in a particular state. This source check does not certify a deployed plan.
+    """
+    return run("describe", "--source", project(files, entry), projects={"project": files})
+
+
+@server.tool()
 def decide(files: dict[str, str], entry: str, request: Object, explain: bool = False) -> Object:
     """Simulates one event against a business rule, such as a refund at the limit or an answer after
-    the deadline. Set explain to include the rules and contracts for each answer.
+    the deadline. For ordinary processes only, set explain to include the rules and contracts for each answer.
     """
     return run("decide", *(["--explain"] if explain else []), project(files, entry), "--input", "input.json",
                projects={"project": files}, data={"input.json": json.dumps(request)})
