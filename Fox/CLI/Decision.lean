@@ -34,7 +34,7 @@ def decodeFields (m : Program) (types : Table Node) (schema : Schema)
           raw := raw.setObjVal! field (.num price)
   messageAt types m keys schema tag raw (some path)
 
-def encodeFields (m : Program) (types : Table Node) (schema : Schema) (keys : Keys)
+def encodeFieldsBy (m : Program) (types : Table Node) (schema : Schema) (key : Int → Option String)
     (r : Record) : Check Json := do
   let some fields := schema.lookup r.tag | throw s!"unknown output {r.tag}"
   let fmt := Diagnostic.displayFields schema types
@@ -43,13 +43,16 @@ def encodeFields (m : Program) (types : Table Node) (schema : Schema) (keys : Ke
     let some ty := fields.lookup name | throw s!"unknown field {name}"
     let v := expr.val []
     let value ← if m.types.lookup ty == some .key then do
-        let some quoted := keys.lookup v | throw s!"missing key for {name}"
+        let some quoted := key v | throw s!"missing key for {name}"
         pure (toJson ((quoted.drop 1).dropEnd 1).toString)
       else if ty == Boolean.storage then pure (toJson (v == 1))
       else if (types.lookup ty).isSome then pure (toJson (fmt.field r.tag name v))
       else pure (toJson v)
     obj := obj.setObjVal! name value
   return obj
+
+def encodeFields (m : Program) (types : Table Node) (schema : Schema) (keys : Keys) :=
+  encodeFieldsBy m types schema (fun v => keys.lookup v)
 
 def recordOf (m : Program) (types : Table Node) (keys : Keys) (schema : Schema)
     (kind : String) (r : Record) : Check Json := do

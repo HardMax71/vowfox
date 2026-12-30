@@ -1,0 +1,8 @@
+flow Directory {
+  use Directory.Card as Card finish Done
+  accept Card.Desk.Start
+  accept Card.Desk.Change
+  accept Card.Desk.Publish
+  accept Card.undo
+  check always(possible(finished))
+}

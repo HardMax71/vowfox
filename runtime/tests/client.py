@@ -65,9 +65,6 @@ def recorded(lib, cli, plan, name, source):
                     row = dict(id=step['id'], revision=step['revision'], event=event)
                     scope = {}
                     reply = worker.decide(history=history, **row)
-                    compact = worker.decide(**saved, scope=dict(caseId='J', edition='1'), **row)
-                    saved = dict(checkpoint=compact.pop('checkpoint'))
-                    assert compact == {k: v for k, v in reply.items() if k != 'history'}
                     outcome = step.get('outcome', defaults[step['name']])
                     if outcome.startswith('reject '):
                         assert reply['decision'] == 'reject' and reply['reason'] == outcome.split()[1]
@@ -76,6 +73,11 @@ def recorded(lib, cli, plan, name, source):
                     assert reply['revision'] == len(reply['history'])
                     if row['id'] == 'a':
                         assert reply['credits'] == [dict(receipt='a', amount=4)]
+                owner = (dict(populationId=trace['key'], edition='1') if 'cases' in trace
+                         else dict(caseId=trace['key'], edition='1'))
+                compact = worker.decide(**scope, **saved, scope=owner, **row)
+                saved = dict(checkpoint=compact.pop('checkpoint'))
+                assert compact == {k: v for k, v in reply.items() if k != 'history'}
                 assert reply['requests'] == step['requests'], (reply, step)
                 if reply['decision'] == 'commit':
                     history.append(row)

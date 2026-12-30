@@ -1,10 +1,10 @@
 import Fox.Portable.CheckpointJson
 import Fox.Application.Prepared
-import Fox.Flow.Evidence
+import Fox.Portable.FlowCheckpointJson
 import Fox.Certificate.Source
 
 /- One solver-free call over an immutable policy. The service supplies
-   the current frame, committed history or journal checkpoint with every input. -/
+   the current frame, committed history or checkpoint with every input. -/
 namespace Fox.Portable
 open Lean (Json toJson)
 open CLI Recorded
@@ -22,6 +22,32 @@ private def decodeHistory (history : Array Json)
     prefixInputs := x :: prefixInputs
     keys := k
   return (prefixInputs.reverse,keys)
+
+-- Both protocols accept exactly one source of saved state. A scoped history
+-- bootstraps a checkpoint, even when the new input is refused or blocked.
+private inductive Prior (α : Type) where
+  | history (rows : Array Json) (owner : Option α)
+  | checkpoint (owner : α) (value : Json)
+
+private def priorOf (raw : Json) (scope : Json → Check α) : Check (Prior α) := do
+  let obj ← raw.getObj?
+  if obj.contains "checkpoint" == obj.contains "history" then
+    throw "provide exactly one of $.history or $.checkpoint"
+  if obj.contains "checkpoint" then
+    unless obj.contains "scope" do throw "$.checkpoint requires $.scope"
+    return .checkpoint (← scope raw) (← raw.getObjVal? "checkpoint")
+  let owner ← if obj.contains "scope" then some <$> scope raw else pure none
+  return .history (← readAs raw "history") owner
+
+private def Prior.attach (prior : Prior α) (row reply : Json) (commit : Bool)
+    (save : α → Check Json) : Check Json := do
+  match prior with
+  | .history rows none =>
+    return reply.setObjVal! "history" (.arr (if commit then rows.push row else rows))
+  | .history _ (some owner) => return reply.setObjVal! "checkpoint" (← save owner)
+  | .checkpoint owner old =>
+    let out ← if commit then save owner else pure old
+    return reply.setObjVal! "checkpoint" out
 
 namespace Receipts
 
@@ -73,46 +99,20 @@ private def replay (p : DecisionPolicy) (j : Journal.Spec) (history : Array Json
 def call (p : DecisionPolicy) (j : Journal.Spec) (source : String) (raw : Json) : Check Json := do
   let names := ["id","revision","event"]
   fieldsOnly raw ("scope" :: "checkpoint" :: "history" :: names)
-  let obj ← raw.getObj?
-  let resume := obj.contains "checkpoint"
-  if resume == obj.contains "history" then throw "provide exactly one of $.history or $.checkpoint"
+  let prior ← priorOf raw (scopeOf source)
   let row ← currentRow raw names
-  let scope ← if obj.contains "scope" then some <$> scopeOf source raw else pure none
-  let history : Array Json ← if resume then pure #[] else readAs raw "history"
-  let prior ← if resume then do
-      let some owner := scope | throw "$.checkpoint requires $.scope"
-      pure (load p j owner (← raw.getObjVal? "checkpoint"))
-    else pure (replay p j history)
-  let t ← turn p j prior row
-  if let some owner := scope then
-    let out ← if resume && !t.committed then raw.getObjVal? "checkpoint"
-      else save p j owner t.book t.keys
-    return t.reply.setObjVal! "checkpoint" out
-  return t.reply.setObjVal! "history" (.arr (if t.committed then history.push row else history))
+  let before := match prior with
+    | .history rows _ => replay p j rows
+    | .checkpoint owner value => load p j owner value
+  let t ← turn p j before row
+  prior.attach row t.reply t.committed (fun owner => save p j owner t.book t.keys)
 
 end Receipts
 
 namespace Linked
 open Flow
 
-structure Policy where
-  model : Flow.Model
-  sizes : List Nat
-  types : Table (Table Node)
-
-def prepare (trees : List Node) : Check Policy := do
-  let (m,claims) ← Flow.bindTrees trees
-  if claims.isEmpty then throw "a flow needs at least one assertion"
-  let libs := trees.filter (·.kind == "library")
-  let mut types := []
-  for (aliasName,r) in m.roles do
-    let some doc := trees.find? (fun n => n.kind == "unit" && (n.arg 1).text == r.program.name)
-      | throw s!"missing source for {aliasName}"
-    let root := (← surfaceTrees doc libs).1
-    types := (aliasName,Scalar.literalTypes root) :: types
-  return ⟨m,Flow.sizes claims,types⟩
-
-private def decode (p : Policy) (n : Nat) (raw : Json) (keys : Keys) : Check (Input × Keys) := do
+private def decode (p : Policy) (n : Nat) (raw : Json) : Check Input := do
   fieldsOnly raw ["case","afterMs","event"]
   let k : Nat ← readAs raw "case"
   if k == 0 || k > n then throw s!"$.case outside 1..{n}"
@@ -124,52 +124,73 @@ private def decode (p : Policy) (n : Nat) (raw : Json) (keys : Keys) : Check (In
   let make := fun (e : Record) => Input.mk (k-1) dt (a,e)
   if port == "wake" || port == "undo" then
     fieldsOnly fields []
-    return (make {tag := if port == "wake" then "after" else port},keys)
+    return make {tag := if port == "wake" then "after" else port}
   if ["amend","correct","reverse"].contains port then
     fieldsOnly fields ["receipt","amount"]
     let i : Nat ← readAs fields "receipt"
     let amount : Nat ← readAs fields "amount"
-    return (make ⟨port,[("receipt",.num i),("amount",.num amount)]⟩,keys)
-  let (e,seen) ← decodeFields r.program (p.types.lookup a).get! r.program.events port fields keys "$.event.fields"
-  return (make e,seen)
+    return make ⟨port,[("receipt",.num i),("amount",.num amount)]⟩
+  let (e,_) ← decodeFields r.program (p.types.lookup a).get! r.program.events port fields [] "$.event.fields"
+  return make e
 
-private def workJson (p : Policy) (keys : Keys) (w : Delivery) : Check Json := do
+private def workJson (p : Policy) (w : Delivery) : Check Json := do
   let m := (p.model.roles.lookup w.1).get!.program
-  let fields ← encodeFields m (p.types.lookup w.1).get! m.sinks keys w.2
+  let fields ← encodeFieldsBy m (p.types.lookup w.1).get! m.sinks keyName w.2
   return Json.mkObj [("port",toJson (w.1 ++ "." ++ w.2.tag)),("fields",fields)]
 
-private def stateJson (p : Policy) (keys : Keys) (aliasName : String) (slot : Slot) : Check Json := do
-  let m := (p.model.roles.lookup aliasName).get!.program
-  let stored := recordOf m (p.types.lookup aliasName).get! keys m.states "state"
+private def stateJson (p : Policy) (a : String) (slot : Slot) : Check Json := do
+  let m := (p.model.roles.lookup a).get!.program
+  let stored := fun s : Record => do
+    return Json.mkObj [("state",toJson s.tag),("fields",← stateFields p a s)]
   let wake := (m.timers.lookup slot.state.tag).map (fun d => d + 1 - slot.age)
   return (← stored slot.state).mergeObj (Json.mkObj [("ageMs",toJson slot.age),("wakeInMs",toJson wake),
     ("stack",toJson (← slot.stack.mapM stored)),("credits",toJson slot.credits)])
 
+private def replay (p : Policy) (size : Nat) (rows : Array Json) : Check Population := do
+  let mut pop := initial p.model size
+  for row in rows, i in [:rows.size] do
+    let x ← (decode p size row).mapError fun msg => s!"$.history[{i}]: {msg}"
+    pop ← accept p.model pop x
+  return pop
+
+structure Turn where
+  reply : Json
+  population : Population
+  committed : Bool
+
+def turn (p : Policy) (size : Nat) (before : Check Population) (row : Json) : Check Turn := do
+  let pop ← before
+  let x ← decode p size row
+  let (result,next) := attempt p.model pop x
+  let o ← result
+  let states := Json.mkObj (o.records.map fun (a,s) => (a,toJson s.state.tag))
+  let records ← o.records.mapM fun (a,s) => do return (a,← stateJson p a s)
+  let work ← o.requests.mapM (workJson p)
+  let pending := match o.pending with
+    | none => Json.null
+    | some (i,who) => Json.mkObj [("case",toJson (i+1)),("afterMs",toJson 0),("event",toJson (who ++ ".wake"))]
+  let reply := Json.mkObj [("decision",toJson (if o.committed then "commit" else "blocked")),
+    ("case",toJson (x.index+1)),("cases",toJson size),("states",states),("records",Json.mkObj records),
+    ("finished",toJson o.finished),("requests",toJson work),("pendingWake",pending)]
+  return ⟨reply,next,o.committed⟩
+
+theorem resume_saved {p owner pop out} (made : save p owner pop = .ok out) (row : Json) :
+    turn p owner.size (load p owner out) row = turn p owner.size (.ok pop) row := by
+  rw [load_save made]
+
 def call (p : Policy) (raw : Json) : Check Json := do
   let names := ["case","afterMs","event"]
-  fieldsOnly raw ("history" :: "cases" :: names)
+  fieldsOnly raw ("scope" :: "checkpoint" :: "history" :: "cases" :: names)
   let size : Nat ← readAs raw "cases"
   unless size > 0 && p.sizes.contains size do throw s!"$.cases must be one of the checked sizes {p.sizes}"
   Flow.populationLimit p.model size
-  let history : Array Json ← readAs raw "history"
+  let prior ← priorOf raw (scopeOf size)
   let row ← currentRow raw names
-  let (xs,priorKeys) ← decodeHistory history (decode p size)
-  let (x,keys) ← decode p size row priorKeys
-  let pop ← restore (accept p.model) (initial p.model size) xs
-  let result ← submit p.model pop x
-  let next := Linked.next pop result
-  let c := next[x.index]!
-  let states := Json.mkObj (c.map fun (a,s) => (a,toJson s.state.tag))
-  let records ← c.mapM fun (a,s) => do return (a,← stateJson p keys a s)
-  let work ← (Linked.work result).mapM (workJson p keys)
-  let mut pending := Json.null
-  if let some i := Host.lock p.model next then
-    let some who := firstDue p.model next[i]! | throw "missing priority expiry"
-    pending := Json.mkObj [("case",toJson (i+1)),("afterMs",toJson 0),("event",toJson (who ++ ".wake"))]
-  return Json.mkObj [("decision",toJson (if result.isSome then "commit" else "blocked")),
-    ("case",toJson (x.index+1)),("cases",toJson size),("states",states),("records",Json.mkObj records),
-    ("finished",toJson (p.model.finished c)),("requests",toJson work),("pendingWake",pending),
-    ("history",.arr (if result.isSome then history.push row else history))]
+  let before := match prior with
+    | .history rows _ => replay p size rows
+    | .checkpoint owner value => load p owner value
+  let t ← turn p size before row
+  prior.attach row t.reply t.committed (fun owner => save p owner t.population)
 
 end Linked
 
@@ -180,7 +201,7 @@ inductive Policy where
 
 -- Use exactly the source reconstruction functions named by the certificates.
 def prepareTrees (doc : Node) (deps : List Node) (sourceId : String) : Check Policy := do
-  if doc.kind == "flow" then return .flow (← Linked.prepare (doc :: deps))
+  if doc.kind == "flow" then return .flow (← Linked.prepare (doc :: deps) sourceId)
   let m ← Source.exampleProgram (doc :: deps)
   let root := (← surfaceTrees doc deps).1
   let p : DecisionPolicy := ⟨m,root,Scalar.literalTypes root,Prepared.machine m⟩
