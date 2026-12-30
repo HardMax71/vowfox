@@ -134,8 +134,10 @@ private def ordinary (a b : DecisionPolicy) (old new : String) (contract : Optio
       | .error why => return held why true
       | .ok events => pure events
     let g := Entitlement.graph c.rules a.machine b.machine es
-    let check := closure g (Entitlements.replay a b c.rules)
+    let audit := closure g (Entitlements.replay a b c.rules)
       (reason := "A future execution violates the migration contract.")
+    let check : Inspect (fun s : Ordinary.State => Closed g (s,[])) :=
+      fun id row => audit id ⟨row.revision,row.wire,(row.root,[])⟩
     return ← gate ids edition before current check replace
       (fun _ => Entitlements.unused a.machine es c.rules current.rows)
   if h : Diff.Exact.sameMachine a.program b.program then

@@ -1,20 +1,11 @@
+import Fox.Migration.Entitlement.Amounts
 import Fox.Equivalence.Ordinary
 
-/- A migration contract relates individual work items at the same position.
+/- A migration contract relates work items at the same position.
    Even identical outputs have to satisfy it. The two processes still share
    one saved frame, clock and future input word. -/
 namespace Fox.Migration.Entitlement
 open Fox.Equivalence Ordinary
-
-structure Clause where
-  name : String
-  field : String
-  test : Expr
-
-abbrev Rules := Table Clause
-
-def Clause.accepts (c : Clause) (x y : Int) : Bool :=
-  c.test.holds [("oldValue",x),("newValue",y)]
 
 -- A field may occur exactly once. Preserve all other values and their order.
 def split (field : String) (r : Record) : Option (Int × Values) := do
@@ -26,13 +17,13 @@ def work (rules : Rules) (a b : Record) : Bool :=
   | none => decide (a = b)
   | some c =>
     match split c.field a, split c.field b with
-    | some (x,l), some (y,r) => decide (a.tag = b.tag ∧ l = r) && c.accepts x y
+    | some (x,l), some (y,r) => decide (a.tag = b.tag ∧ l = r) && (c.perPair || c.accepts x y)
     | _,_ => false
 
 theorem selected {rules : Rules} {a b : Record} {c : Clause}
     (sel : rules.lookup a.tag = some c) (ok : work rules a b) :
     a.tag = b.tag ∧ ∃ x y rest, split c.field a = some (x,rest) ∧
-      split c.field b = some (y,rest) ∧ c.accepts x y := by
+      split c.field b = some (y,rest) ∧ (c.perPair || c.accepts x y) := by
   simp only [work,sel] at ok
   split at ok
   · rename_i x l y r hl hr
@@ -83,10 +74,103 @@ def next (rules : Rules) : Option (Reply × State) → Option (Reply × State) �
     if decide (s = t ∧ l.2 = r.2) && pairs (answer rules) l.1 r.1 then some s else none
   | _,_ => none
 
-def graph (rules : Rules) (a b : Ordinary.Model) (es : List Event) : Graph State (Nat × Event) :=
-  {Ordinary.graph a b es with next := fun s x => next rules (call a s x) (call b s x)}
+/- The graph remembers one outstanding (old,new) pair of amounts per port.
+   Request position, order and all non-quantity fields remain protected by
+   Allowed. Only after matching those do we aggregate across turns. -/
+def entry (rules : Rules) (p : Record × Record) : Option (String × Amount) := do
+  let c ← rules.lookup p.1.tag
+  if !c.perPair then none
+  let (x,_) ← split c.field p.1
+  let (y,_) ← split c.field p.2
+  return (p.1.tag,x,y)
 
-variable {rules : Rules} {a b : Ordinary.Model} {es : List Event} {states : List State} {root : State}
+def entries (rules : Rules) (l r : List Answer) : Pending :=
+  (l.zip r).flatMap fun (x,y) => (x.work.zip y.work).flatMap (fun p => (entry rules p).toList)
+
+def history (rules : Rules) (l r : List Reply) : Pending :=
+  (l.zip r).flatMap fun (x,y) => entries rules x.1 y.1
+
+-- State the public claim by reading one edition's replies independently.
+-- In particular, a zip of two unequal traces could never hide a lost credit.
+def valuesAt (port field : String) (w : Record) : List Int :=
+  if w.tag = port then ((split field w).map Prod.fst).toList else []
+
+def valuesIn (port field : String) (a : Answer) := a.work.flatMap (valuesAt port field)
+def valuesOf (port field : String) (o : Reply) := o.1.flatMap (valuesIn port field)
+def amounts (port field : String) (trace : List Reply) := trace.flatMap (valuesOf port field)
+
+private def Reads (port : String) (items : Pending) (old new : List Int) : Prop :=
+  (forPort port items).map Prod.fst = old ∧ (forPort port items).map Prod.snd = new
+
+private theorem readPairs {port : String} {rel : α → α → Prop}
+    (both : α × α → Pending) (one : α → List Int)
+    (step : ∀ x y, rel x y → Reads port (both (x,y)) (one x) (one y))
+    {l r : List α} (ok : Paired rel l r) :
+    Reads port ((l.zip r).flatMap both) (l.flatMap one) (r.flatMap one) := by
+  induction ok with
+  | nil => exact ⟨rfl,rfl⟩
+  | cons h _ ih =>
+    obtain ⟨a,b⟩ := step _ _ h
+    obtain ⟨c,d⟩ := ih
+    simp only [Reads,List.zip_cons_cons,List.flatMap_cons,forPort,List.filterMap_append,List.map_append]
+    simp only [forPort] at a b c d
+    rw [a,b,c,d]
+    exact ⟨rfl,rfl⟩
+
+private theorem readWork {rules : Rules} {c : Clause} {port : String}
+    (sel : rules.lookup port = some c) (grouped : c.perPair)
+    (a b : Record) (ok : work rules a b) :
+    Reads port (entry rules (a,b)).toList (valuesAt port c.field a) (valuesAt port c.field b) := by
+  cases h : rules.lookup a.tag with
+  | none =>
+    have diff : a.tag ≠ port := fun eq => by rw [eq,sel] at h; contradiction
+    rw [← untouched h ok]
+    simp [Reads,forPort,entry,h,valuesAt,diff]
+  | some rule =>
+    obtain ⟨tags,x,y,r,hx,hy,_⟩ := selected h ok
+    by_cases same : a.tag = port
+    · subst port
+      rw [sel] at h
+      cases h
+      simp [Reads,forPort,entry,sel,grouped,hx,hy,valuesAt,← tags]
+    · cases active : rule.perPair <;>
+        simp [Reads,forPort,entry,h,active,hx,hy,valuesAt,← tags,same]
+
+private theorem readHistory {rules : Rules} {c : Clause} {port : String}
+    (sel : rules.lookup port = some c) (grouped : c.perPair) {l r}
+    (ok : Paired (Allowed rules) l r) :
+    Reads port (history rules l r) (amounts port c.field l) (amounts port c.field r) := by
+  apply readPairs (fun p : Reply × Reply => entries rules p.1.1 p.2.1) (valuesOf port c.field) _ ok
+  intro x y turn
+  apply readPairs (fun p : Answer × Answer => (p.1.work.zip p.2.work).flatMap
+    (fun q => (entry rules q).toList)) (valuesIn port c.field) _ turn.2
+  intro a b ans
+  cases a <;> cases b <;> simp only [Respects] at ans
+  · exact ⟨rfl,rfl⟩
+  · exact readPairs (fun q => (entry rules q).toList) _ (readWork sel grouped) ans.2
+
+def Honours (rules : Rules) (l r : List Reply) : Prop :=
+  Paired (Allowed rules) l r ∧ ∀ port c, rules.lookup port = some c → c.perPair →
+    ∃ qs : List Amount, qs.map Prod.fst = amounts port c.field l ∧
+      qs.map Prod.snd = amounts port c.field r ∧ Totals c none qs
+
+abbrev Tracked := State × Pending
+
+def advance (rules : Rules) (due : Pending) (x y : Option (Reply × State)) :
+    Option Tracked := do
+  let s ← next rules x y
+  let some (l,_) := x | none
+  let some (r,_) := y | none
+  let rest ← (entries rules l.1 r.1).foldlM (accumulate rules) due
+  return (s,rest)
+
+def graph (rules : Rules) (a b : Ordinary.Model) (es : List Event) : Graph Tracked (Nat × Event) where
+  start := (start,[])
+  valid s := (Ordinary.graph a b es).valid s.1
+  moves s := (Ordinary.graph a b es).moves s.1
+  next s x := advance rules s.2 (call a s.1 x) (call b s.1 x)
+
+variable {rules : Rules} {a b : Ordinary.Model} {es : List Event} {states : List Tracked} {root : Tracked}
 
 private theorem admitted {x y t} (ok : next rules x y = some t) :
     ∃ l r, x = some (l,t) ∧ y = some (r,t) ∧ Allowed rules l r := by
@@ -102,42 +186,67 @@ private theorem admitted {x y t} (ok : next rules x y = some t) :
   | none,_ => contradiction
   | some _,none => contradiction
 
+private theorem advanced {due x y t} (ok : advance rules due x y = some t) :
+    ∃ l r, x = some (l,t.1) ∧ y = some (r,t.1) ∧ Allowed rules l r ∧
+      (entries rules l.1 r.1).foldlM (accumulate rules) due = some t.2 := by
+  cases h : next rules x y with
+  | none => simp [advance,h] at ok
+  | some frame =>
+    obtain ⟨l,r,hx,hy,hr⟩ := admitted h
+    subst x y
+    cases fold : (entries rules l.1 r.1).foldlM (accumulate rules) due <;>
+      simp [advance,h,fold] at ok
+    subst t
+    exact ⟨l,r,rfl,rfl,hr,fold⟩
+
 theorem allAges (ok : ((graph rules a b es).rooted root).check states)
     {s} (hs : s ∈ states) {e} (he : e ∈ es) (n : Nat) :
-    ∃ t ∈ states, ∃ l r, call a s (n,e) = some (l,t) ∧ call b s (n,e) = some (r,t) ∧
-      Allowed rules l r := by
+    ∃ t ∈ states, ∃ l r, call a s.1 (n,e) = some (l,t.1) ∧ call b s.1 (n,e) = some (r,t.1) ∧
+      Allowed rules l r ∧
+      (entries rules l.1 r.1).foldlM (accumulate rules) s.2 = some t.2 := by
   obtain ⟨valid,closed⟩ := (Graph.closed ok).2 s hs
-  have timer : a.delay s.current = b.delay s.current := of_decide_eq_true valid
-  obtain ⟨k,hk,h⟩ := representative (a.delay s.current) n
+  have timer : a.delay s.1.current = b.delay s.1.current := of_decide_eq_true valid
+  obtain ⟨k,hk,h⟩ := representative (a.delay s.1.current) n
   obtain ⟨t,ht,step⟩ := closed (k,e) (List.mem_flatMap.mpr ⟨k,hk,List.mem_map.mpr ⟨e,he,rfl⟩⟩)
-  obtain ⟨l,r,ha,hb,hr⟩ := admitted (rules := rules) (x := call a s (k,e)) (y := call b s (k,e)) step
+  obtain ⟨l,r,ha,hb,hr,fold⟩ := advanced (rules := rules) (due := s.2)
+    (x := call a s.1 (k,e)) (y := call b s.1 (k,e)) step
   refine ⟨t,ht,?_⟩
   rcases h with rfl | ⟨pos,same⟩
-  · exact ⟨l,r,ha,hb,hr⟩
-  · refine ⟨shift n l,shift n r,transport ha pos same,transport hb pos ?_,?_,hr.2⟩
+  · exact ⟨l,r,ha,hb,hr,fold⟩
+  · refine ⟨shift n l,shift n r,transport ha pos same,transport hb pos ?_,⟨?_,hr.2⟩,fold⟩
     · unfold Timed.due; rw [← timer]; exact same
     · simp [shift,hr.1]
 
 /-- Every finite continuation has two defined runs with related replies,
-    the same final frame and the same next deadline. -/
-theorem soundFrom (ok : ((graph rules a b es).rooted root).check states)
+    the same final frame and the same next deadline. Pending amounts belong
+    to one case only. The first pair begins at the migration cut. -/
+theorem soundFrom {frame : State} (ok : ((graph rules a b es).rooted (frame,[])).check states)
     (xs : List (Nat × {e // e ∈ es})) :
-    ∃ l r t, run (onEvents a es) root xs = some (l,t) ∧
-      run (onEvents b es) root xs = some (r,t) ∧ Paired (Allowed rules) l r ∧
+    ∃ l r t, run (onEvents a es) frame xs = some (l,t) ∧
+      run (onEvents b es) frame xs = some (r,t) ∧ Honours rules l r ∧
       a.delay t.current = b.delay t.current := by
-  suffices ∀ s ∈ states, ∃ l r t, run (onEvents a es) s xs = some (l,t) ∧
-      run (onEvents b es) s xs = some (r,t) ∧ Paired (Allowed rules) l r ∧
-      a.delay t.current = b.delay t.current from this root (Graph.closed ok).1
+  suffices ∀ s ∈ states, ∃ l r t due, run (onEvents a es) s.1 xs = some (l,t) ∧
+      run (onEvents b es) s.1 xs = some (r,t) ∧ Paired (Allowed rules) l r ∧
+      (history rules l r).foldlM (accumulate rules) s.2 = some due ∧
+      a.delay t.current = b.delay t.current by
+    obtain ⟨l,r,t,due,hl,hr,pairs,fold,timer⟩ := this _ (Graph.closed ok).1
+    refine ⟨l,r,t,hl,hr,⟨pairs,?_⟩,timer⟩
+    intro port c sel grouped
+    obtain ⟨left,right⟩ := readHistory sel grouped pairs
+    exact ⟨_,left,right,totals sel fold⟩
   induction xs with
   | nil =>
     intro s hs
-    exact ⟨[],[],s,rfl,rfl,.nil,of_decide_eq_true ((Graph.closed ok).2 s hs).1⟩
+    exact ⟨[],[],s.1,s.2,rfl,rfl,.nil,rfl,of_decide_eq_true ((Graph.closed ok).2 s hs).1⟩
   | cons x xs ih =>
     intro s hs
-    obtain ⟨u,hu,l,r,ha,hb,hr⟩ := allAges ok hs x.2.property x.1
-    obtain ⟨ls,rs,t,hl,hh,hp,hd⟩ := ih u hu
-    refine ⟨l :: ls,r :: rs,t,?_,?_,.cons hr hp,hd⟩
+    obtain ⟨u,hu,l,r,ha,hb,hr,step⟩ := allAges ok hs x.2.property x.1
+    obtain ⟨ls,rs,t,due,hl,hh,hp,tail,hd⟩ := ih u hu
+    refine ⟨l :: ls,r :: rs,t,due,?_,?_,.cons hr hp,?_,hd⟩
     · rw [run]; simp only [onEvents,ha,Bind.bind,Option.bind,hl]; rfl
     · rw [run]; simp only [onEvents,hb,Bind.bind,Option.bind,hh]; rfl
+    · change (entries rules l.1 r.1 ++ history rules ls rs).foldlM _ _ = _
+      rw [List.foldlM_append,step]
+      exact tail
 
 end Fox.Migration.Entitlement

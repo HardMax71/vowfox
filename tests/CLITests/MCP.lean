@@ -207,18 +207,24 @@ private def reviewEntitlements : IO Unit := withServer fun session => do
     let text ← IO.FS.readFile (dir / name)
     pure (Json.mkObj [("club.fox",Json.str text)])
   let old ← project "before.fox"
-  let rights ← IO.FS.readFile (dir / "promise.fox")
   let snapshot ← IO.ofExcept (Json.parse (← IO.FS.readFile (dir / "holders.json")))
-  let review := fun name => do
+  let review := fun rule name => do
+    let rights ← IO.FS.readFile (dir / rule)
     let proposal ← project name
     session.call "review_migration" <| json% {
       before: $old, after: $proposal, entry: "club.fox", snapshot: $snapshot, entitlements: $rights}
-  let ok ← review "approved.fox"
+  let ok ← review "promise.fox" "approved.fox"
   expect ok <| json% {status: "eligible", installed: false}
   same (← get ok "replacement.edition") (Lean.toJson 2)
-  let loss ← review "loss.fox"
+  let loss ← review "promise.fox" "loss.fox"
   expect loss <| json% {status: "retained", rootCaseId: "member-3", installed: false}
   same (← get loss "witness.violation.contract") (Json.str "Bonus")
+  let rebalanced ← review "paired.fox" "rebalanced.fox"
+  expect rebalanced <| json% {status: "eligible", installed: false}
+  same (← get rebalanced "entitlements.clauses.0.perRequests") (Lean.toJson 2)
+  let missed ← review "paired.fox" "loss.fox"
+  expect missed <| json% {status: "retained", rootCaseId: "member-3"}
+  same (← get missed "witness.violation.after") (Lean.toJson 21)
 
 private def decisionAtLimit : IO Unit := withServer fun session => do
   let request := (← limitProject).mergeObj <| json% {

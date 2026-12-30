@@ -39,6 +39,17 @@ def replay(tmp, witness, before, after):
                 assert req[field] == prior[field]
 
 
+def manual_plans(tmp):
+    manual = []
+    for source in (old, loss):
+        path = tmp / ("manual-" + source.name)
+        text = source.read_text()
+        text = text[:text.index("contract Automatic")] + text[text.index("contract Collect"):]
+        path.write_text("\n".join(line for line in text.splitlines() if "after 30min" not in line))
+        manual.append(path)
+    return manual
+
+
 def outcomes(tmp):
     review(approved, 1, rule=None)
     review(old, 0, rule=None)
@@ -66,13 +77,7 @@ def outcomes(tmp):
     assert valid["satisfied"] and valid["answerIndex"] == 0
     assert invalid == w["violation"] and not invalid["satisfied"] and invalid["answerIndex"] == 1
     # Without automatic validation the same breach needs two wire calls.
-    manual = []
-    for source in (old, loss):
-        path = tmp / source.name
-        text = source.read_text()
-        text = text[:text.index("contract Automatic")] + text[text.index("contract Collect"):]
-        path.write_text("\n".join(line for line in text.splitlines() if "after 30min" not in line))
-        manual.append(path)
+    manual = manual_plans(tmp)
     w = review(manual[1], 1, before=manual[0])["witness"]
     replay(tmp, w, *manual)
     first, last = w["steps"]
@@ -183,7 +188,110 @@ def coverage(tmp):
     print("Every promise has a live application. The last on-time millisecond and lower fees are covered.")
 
 
+def pairs(tmp):
+    rule, even = root / "paired.fox", root / "rebalanced.fox"
+    # The first credit loses a point. Only the combined two-credit promise passes.
+    review(even, 1)
+    out = review(even, 0, rule=rule)
+    assert out["entitlements"]["clauses"][0]["perRequests"] == 2
+    for order in permutations(holders["current"]["rows"]):
+        raw = dict(holders, current=dict(holders["current"], rows=order))
+        held = review(loss, 1, raw, rule)
+        assert held["rootCaseId"] == "member-3"
+    w = held["witness"]
+    replay(tmp, w, old, loss)
+    step, = w["steps"]
+    first, second = step["comparisons"]
+    assert first["pending"] and "satisfied" not in first
+    assert first["answerIndex"] == 0 and second["answerIndex"] == 1
+    assert second == w["violation"] and second["perRequests"] == 2
+    assert (second["before"], second["after"]) == (20, 21)
+
+    # The manual route needs two turns. The first amount is still visible
+    # at the second, even though the last two wire replies then coincide.
+    manual = manual_plans(tmp)
+    w = review(manual[1], 1, rule=rule, before=manual[0])["witness"]
+    replay(tmp, w, *manual)
+    first, last = w["steps"]
+    assert first["comparisons"][0]["pending"] and last["beforeReply"] == last["afterReply"]
+    assert (w["violation"]["firstBefore"], w["violation"]["firstAfter"]) == (10, 11)
+    assert (w["violation"]["before"], w["violation"]["after"]) == (20, 21)
+
+    # Three holders each with one credit left cannot supply a pair.
+    raw = deepcopy(holders)
+    for side in ("current", "reviewed"):
+        for row in raw[side]["rows"]:
+            row["saved"]["state"] = "Active"
+    assert review(even, 3, raw, rule)["unexercised"] == ["TwoCredits"]
+    raw = deepcopy(holders)
+    raw["current"]["rows"][2]["revision"] += 1
+    assert "stale" in review(even, 1, raw, rule)["reason"]
+
+    # Test the range of the sum, not the range of an individual payment.
+    a, b = tmp / "high-old.fox", tmp / "high-new.fox"
+    for path, value in [(a, 80), (b, 81)]:
+        path.write_text(old.read_text().replace("points = 10", f"points = {value}"))
+    high = tmp / "high.fox"
+    high.write_text(rule.read_text().replace("ensuring ", "ensuring prior >= 150 and "))
+    review(b, 0, rule=high, before=a)
+    high.write_text(high.read_text().replace("150", "201"))
+    review(b, 1, rule=high, before=a)
+    for size in (0, 1, 3):
+        high.write_text(rule.read_text().replace("per 2", f"per {size}"))
+        assert "per 2 requests" in review(even, 1, rule=high)["reason"]
+    print("Disjoint credit pairs cover two replies or two turns. Separate holders cannot form a pair.")
+
+
+def converging(tmp):
+    # Different paths converge on the same saved frame. Remember the earlier
+    # amount when proving the second transition, even on a self loop.
+    def policy(name, first, second):
+        path = tmp / (name + ".fox")
+        path.write_text(f"""module Club.Rewards
+key Member
+type Tier = Int[1..3]
+type Points = Int[0..100]
+source Desk = Open(tier: Tier) | Validate | Claim
+sink Ledger = Credit(tier: Tier, points: Points)
+
+process Grant by Member {{
+  state Pending(tier: Tier)
+  start Desk.Open(tier) -> Pending(tier)
+  in Pending(tier) {{
+    on Desk.Validate -> Pending(tier) emit Ledger.Credit(tier, points = {first})
+    on Desk.Claim -> Pending(tier) emit Ledger.Credit(tier, points = {second})
+  }}
+  otherwise reject Unavailable
+}}
+contracts complete otherwise reject Unavailable
+contract Begin {{
+  in fresh on Desk.Open must commit Pending(tier = event.tier) requests exactly []
+}}
+contract Manual {{
+  in Pending on Desk.Validate must commit Pending(tier = state.tier)
+  requests exactly [Ledger.Credit(tier = state.tier, points = {first})]
+}}
+contract Collect {{
+  in Pending on Desk.Claim must commit Pending(tier = state.tier)
+  requests exactly [Ledger.Credit(tier = state.tier, points = {second})]
+}}
+""")
+        return path
+
+    before = policy("base", 10, 10)
+    good = policy("good", 12, 11)
+    bad = policy("bad", 12, 10)
+    rule = root / "paired.fox"
+    report = review(good, 0, rule=rule, before=before)
+    assert all(c["states"] == 3 for c in report["checks"])
+    w = review(bad, 1, rule=rule, before=before)["witness"]
+    replay(tmp, w, before, bad)
+    assert [s["event"]["port"] for s in w["steps"]] == ["Desk.Claim", "Desk.Claim"]
+    assert w["violation"]["before"] == w["violation"]["after"] == 20
+    print("A repeated low credit fails even when both calls return to the same saved frame.")
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as path:
-        for test in (outcomes, adversarial, protections, coverage):
+        for test in (outcomes, adversarial, protections, coverage, pairs, converging):
             test(Path(path))
