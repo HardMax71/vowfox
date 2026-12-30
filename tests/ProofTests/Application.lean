@@ -324,3 +324,5 @@ def applicationTests : IO Unit := do
   executeTests
   adapterTests
   IO.println "Profile checks, UTF-8 snapshots, independent extraction and certified applications OK"
+
+def main : IO Unit := applicationTests

@@ -1,12 +1,13 @@
-import CLITests.Harness
+import TestSupport.CLI
+import Fox.Syntax.Parser
 
 namespace CLITests
 
-private def exceptions := ["docs/examples/credit.fox", "docs/examples/dispatch/types.fox",
-  "docs/examples/upgrade/map.fox", "docs/examples/rates/upgrade.fox"]
+-- This deliberately incomplete process has its own negative assertions.
+private def partialSource := "docs/examples/credit.fox"
 
 private def partialExample : IO Unit := IO.FS.withTempDir fun dir => do
-  let source := "docs/examples/credit.fox"
+  let source := partialSource
   contains (← vowfox #["check", source]) "partial  "
   contains (← vowfox #["check", "--strict", source] 1) "error[coverage]"
   contains (← vowfox #["prove", "--out", dir.toString, source] 1) "error[coverage]"
@@ -114,9 +115,14 @@ private def handoffRoundTrip : IO Unit := IO.FS.withTempDir fun dir => do
 
 def check : IO (List Case) := do
   let files := (← System.FilePath.walkDir "docs/examples").map (·.toString)
-  let sources := files.filter fun file => file.endsWith ".fox" && !exceptions.contains file
-  let examples := sources.toList.mergeSort.map fun source =>
-    (source, discard <| vowfox #["check", "--strict", source])
+  let sources := files.filter fun file => file.endsWith ".fox" && file != partialSource
+  let examples := sources.toList.mergeSort.map fun source => (source, do
+    let doc ← IO.ofExcept (Fox.Parser.parse (← IO.FS.readFile source))
+    let args := #["check","--strict",source]
+    match doc.kind with
+    | "migration" => contains (← vowfox args 3) "unsupported standalone migration"
+    | "library" => contains (← vowfox args 1) "imports this library"
+    | _ => discard <| vowfox args)
   return examples ++ [
     ("partial example", partialExample),
     ("flow assertions and timeouts", flowAssertions),
@@ -134,3 +140,5 @@ def check : IO (List Case) := do
   ]
 
 end CLITests
+
+def main : IO UInt32 := CLITests.runCases CLITests.check

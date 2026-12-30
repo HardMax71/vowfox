@@ -158,3 +158,5 @@ example : applyAll old {offer with localCheck := fun k _ _ =>
     if k.val == "desk" then .pass else .fail} = .unchanged old := by rfl
 
 end SuppliedRows
+
+def main : IO Unit := extensionProofTests

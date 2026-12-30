@@ -42,3 +42,5 @@ For long histories, resume a [receipt journal](runtime/#resume-a-journal) or [li
 If you're a coding agent, [llms.txt](https://vowfox-site.fly.dev/llms.txt) has a check you can run with one curl call. Each archive also has a [skill](https://github.com/HardMax71/vowfox/tree/main/skills/vowfox) and an [MCP server](https://github.com/HardMax71/vowfox/blob/main/integrations/vowfox_mcp.py) for agents, and the [compiler guide](https://vowfox-site.fly.dev/docs/verification/#use-a-coding-agent) shows how to set them up.
 
 [Information and Decisions in Business Processes](scientific-guide/) studies what a process must remember to make the right decision. Chapter 11 works through seven Vowfox programs and their proofs. The [follow-up study](scientific-guide/uncertainty/) answers the book’s closing questions for explicit models of clock error, memory and policy discovery. The [engineering assessment](scientific-guide/uncertainty/assessment.md) traces the implications for Vowfox.
+
+Use `lake test` for the proofs and `lake test -- --list` to see the discovered suites. The [testing guide](tests/README.md) covers the CLI, runtime, native library and package checks.

@@ -66,7 +66,7 @@ int main(int argc, char **argv) {
 }
 ```
 
-Keep the returned string only until the next call or close. Copy it if necessary. [Python's ctypes example](tests/client.py) uses the same [C interface](include/vowfox.h). Rust callers can depend on this directory and use [`Vowfox::open` and `decide`](src/lib.rs) directly.
+Keep the returned string only until the next call or close. Copy it if necessary. [Python's ctypes example](tests/native/client.py) uses the same [C interface](include/vowfox.h). Rust callers can depend on this directory and use [`Vowfox::open` and `decide`](src/lib.rs) directly.
 
 ```rust
 let mut worker = vowfox::Vowfox::open(executable, bundle)?;
@@ -231,15 +231,10 @@ Run from the repository root with Lean, Z3, stable Rust and Python 3.11 or later
 lake build vowfox
 cargo test --manifest-path runtime/Cargo.toml --locked
 cargo build --manifest-path runtime/Cargo.toml --release --locked
-python3 runtime/tests/client.py .lake/build/bin/vowfox runtime/target/release
-python3 runtime/tests/compare.py .lake/build/bin/vowfox
-python3 runtime/tests/comparison.py .lake/build/bin/vowfox
-python3 runtime/tests/execution.py .lake/build/bin/vowfox
-python3 runtime/tests/questions.py .lake/build/bin/vowfox
-python3 runtime/tests/interviews.py .lake/build/bin/vowfox
-python3 runtime/tests/review.py .lake/build/bin/vowfox
-python3 runtime/tests/entitlements.py .lake/build/bin/vowfox
-python3 runtime/tests/timed.py .lake/build/bin/vowfox
+python3 runtime/tests .lake/build/bin/vowfox --native runtime/target/release
+python3 runtime/tests .lake/build/bin/vowfox
 ```
+
+Add `--list` to either Python command to inspect its suites. See [test discovery](../tests/README.md) for the file conventions.
 
 For comparison against v0.3.0 or v0.3.1, pass the earlier CLI as the second argument to `compare.py`. Distribute the [project licence](../LICENSE) and the standard library notices from `$(rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html` with the caller library. Include the [libc notice](libc-LICENSE-MIT) on macOS.

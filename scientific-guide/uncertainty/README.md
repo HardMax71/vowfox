@@ -34,22 +34,17 @@ This companion to [Information and Decisions in Business Processes](../monograph
 | Interview evidence | [Questions](../../Fox/CLI/Ask.lean), [tests](../../runtime/tests/interviews.py) | Partial confirmations filter candidates independently of proposed probes. |
 | Live continuations | [Review](../../Fox/Migration/Review.lean), [tests](../../runtime/tests/review.py) | Approval requires evidence at every supplied root, including the complete population for linked flows. |
 | Approved changes | [Promises](frontiers.md#when-equality-breaks-a-promise), [proof](../../Fox/Migration/Entitlement.lean), [tests](../../runtime/tests/entitlements.py) | A change can be required on every future credit. A single missed increase withholds the entire proposal. |
-| Full release | [Rows.lean](../../Fox/Migration/Rows.lean) and [ExtensionTests.lean](../../tests/ExtensionTests.lean) | A supplied batch must match an independent roster, the reviewed batch and the single whole-population proposal. |
+| Full release | [Rows.lean](../../Fox/Migration/Rows.lean) and [Extensions.lean](../../tests/ProofTests/Extensions.lean) | A supplied batch must match an independent roster, the reviewed batch and the single whole-population proposal. |
 
 ## Reproduce from the repository root
 
 Use the repository's Lean toolchain, Z3 and Python 3.11 or later. The experiments use the Python standard library. Run with assertions enabled.
 
 ```sh
-lake build vowfox ExtensionTests
+lake build vowfox
+lake test -- extensions
 bash scientific-guide/uncertainty/check.sh
-python3 runtime/tests/questions.py .lake/build/bin/vowfox
-python3 runtime/tests/checkpoints.py .lake/build/bin/vowfox
-python3 runtime/tests/flow_checkpoints.py .lake/build/bin/vowfox
-python3 runtime/tests/comparison.py .lake/build/bin/vowfox
-python3 runtime/tests/review.py .lake/build/bin/vowfox
-python3 runtime/tests/entitlements.py .lake/build/bin/vowfox
-python3 runtime/tests/timed.py .lake/build/bin/vowfox
+python3 runtime/tests .lake/build/bin/vowfox
 ```
 
 The first experiment checks 8,320 alarm thresholds. The encoder and decoder enumerations agree on 6,560 nonempty weight tables at each of two memory budgets. The tree search counts 8, 392, 3,504 and 192 binary panels at depths 0 through 3. The joint search checks 180 combinations of candidate count, uncertainty, memory and interview depth. These checks do not estimate the frequency of any event in production.

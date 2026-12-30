@@ -102,4 +102,22 @@ def one (args : Array String) (code : UInt32 := 0) (stdin : String := "")
     | throw <| IO.userError s!"{args} should print one row"
   return row
 
+private def runCase (name : String) (test : IO Unit) : IO Bool := do
+  let start ← IO.monoMsNow
+  try
+    test
+    IO.println s!"{name} passed in {(← IO.monoMsNow) - start}ms"
+    return true
+  catch err =>
+    IO.println s!"{name} FAILED: {err}"
+    return false
+
+def runCases (cases : IO (List Case)) : IO UInt32 := do
+  -- Lean runs at most one of these tasks per core.
+  let tasks ← (← cases).mapM fun (name, test) => IO.asTask (runCase name test)
+  let results ← tasks.mapM fun task => do IO.ofExcept (← IO.wait task)
+  let failed := results.count false
+  IO.println s!"{results.length - failed} passed, {failed} failed"
+  return if failed == 0 then 0 else 1
+
 end CLITests

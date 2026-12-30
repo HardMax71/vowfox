@@ -258,16 +258,7 @@ Run from the repository root using its Lean toolchain, Z3 and Python 3.11 or lat
 
 ```sh
 lake build vowfox
-lake env lean -DwarningAsError=true scientific-guide/uncertainty/ClosureTests.lean
-lake env lean -DwarningAsError=true scientific-guide/uncertainty/ArithmeticTests.lean
-python3 runtime/tests/arithmetic.py .lake/build/bin/vowfox
-python3 runtime/tests/comparison.py .lake/build/bin/vowfox
-python3 runtime/tests/review.py .lake/build/bin/vowfox
-python3 runtime/tests/entitlements.py .lake/build/bin/vowfox
-python3 runtime/tests/timed.py .lake/build/bin/vowfox
-python3 runtime/tests/composition.py .lake/build/bin/vowfox
-python3 runtime/tests/interviews.py .lake/build/bin/vowfox
-python3 scientific-guide/uncertainty/frontiers.py
+python3 runtime/tests .lake/build/bin/vowfox
 bash scientific-guide/uncertainty/check.sh
 ```
 

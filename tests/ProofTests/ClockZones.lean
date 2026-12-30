@@ -610,3 +610,5 @@ def clockZoneTests : IO Unit := do
   IO.println s!"32 pairs, {raw} raw and {reduced} sampled states matched"
   let (x,y) ← run "1ms x 3" (← triage "1ms") triageExpected true
   IO.println s!"Three timers, {x} raw and {y} sampled states matched"
+
+def main : IO Unit := clockZoneTests

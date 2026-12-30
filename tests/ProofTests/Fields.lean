@@ -390,3 +390,5 @@ def fieldTests : IO Unit := do
   roundingTests
   timerTests
   IO.println "Recorded cases, bounded sets, migrations, solver groups and generated timers OK"
+
+def main : IO Unit := fieldTests

@@ -2,10 +2,10 @@
 # From the repository root, after lake build vowfox.
 set -euo pipefail
 d=scientific-guide/uncertainty
-for proof in Budget Joint Retention ClosureTests ArithmeticTests; do
-  lake env lean -DwarningAsError=true "$d/$proof.lean"
+for proof in "$d"/*.lean; do
+  lake env lean -DwarningAsError=true "$proof"
 done
-python3 "$d/study.py"
-python3 "$d/frontiers.py"
-python3 "$d/history.py"
+for study in "$d"/*.py; do
+  python3 "$study"
+done
 bash "$d/editions/check.sh"

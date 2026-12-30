@@ -355,3 +355,5 @@ def startIndexed (n : Nat) : Option (Fox.Flow.Host.Runtime boundModel) :=
   containsAll (← IO.FS.readFile (dir / "Release-Flow.review.md")) ["## Inner flows", "Images", "flow Publication {",
     "accept Images.Legal.Reviewer.Sign", "Not carried over from Publication: `possible (Legal.Pending)`"]
   IO.println "Review tables, replayed covers, counterexamples and scope OK"
+
+def main : IO Unit := reviewTests

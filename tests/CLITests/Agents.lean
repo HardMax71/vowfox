@@ -1,4 +1,4 @@
-import CLITests.Harness
+import TestSupport.CLI
 
 open Lean
 
@@ -934,3 +934,5 @@ def agents : List Case := [
 ]
 
 end CLITests
+
+def main : IO UInt32 := CLITests.runCases (pure CLITests.agents)

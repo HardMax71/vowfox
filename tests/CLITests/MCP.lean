@@ -1,4 +1,4 @@
-import CLITests.Harness
+import TestSupport.CLI
 
 open Lean
 
@@ -243,3 +243,5 @@ def mcp : List Case := [
   (s!"invalid filename {name}", invalidFilename name)
 
 end CLITests
+
+def main : IO UInt32 := CLITests.runCases (pure CLITests.mcp)

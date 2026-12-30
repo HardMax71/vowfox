@@ -20,24 +20,21 @@ needs = ["Proofs"]
 moreLinkArgs = ["-linitialize_minimal"]
 
 [[lean_lib]]
-name = "FoxTests"
+name = "TestSupport"
 srcDir = "tests"
-roots = ["ReviewTests", "ExtensionTests", "ApplicationTests", "HistoryTests", "FieldTests", "ClockZones"]
+globs = ["TestSupport.+"]
 
 [[lean_exe]]
 name = "tests"
 srcDir = "tests"
 root = "Tests"
-
-[[lean_lib]]
-name = "CLITests"
-srcDir = "tests"
-globs = ["CLITests.+"]
+needs = ["Fox", "TestSupport"]
 
 [[lean_exe]]
 name = "cli-tests"
 srcDir = "tests"
-root = "CLITests.Main"
+root = "CLI"
+needs = ["TestSupport"]
 
 [[lean_exe]]
 name = "playground"

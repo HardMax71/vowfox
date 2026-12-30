@@ -2,6 +2,8 @@ name: CLI and MCP checks
 
 on:
   workflow_call:
+    inputs:
+      suites: {type: string, required: true}
 
 permissions:
   contents: read
@@ -14,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [check, replay, agents, mcp]
+        suite: ${{ fromJSON(inputs.suites) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
