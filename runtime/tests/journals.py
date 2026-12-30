@@ -26,6 +26,35 @@ def resume(plan, checkpoint, *posts):
     return run(plan, *(dict(scope=scope, checkpoint=checkpoint, **p) for p in posts))
 
 
+def roster(old, new):
+    # Two distinct owners have identical books. Share the decision proof
+    # but issue one scoped checkpoint per owner, in the current row order.
+    before, after = pack(old), pack(new)
+    a, b = [snapshot(before, name, [start, count]) for name in ("A", "B")]
+    c = snapshot(before, "C", [start])
+    raw = population([a, b, c])
+    current = dict(edition=1, rows=[c, b, a])
+    out = review(old, new, dict(raw, current=current))
+    assert len(out["checks"]) == 2
+    rows = out["replacement"]["rows"]
+    assert [(r["caseId"], r["revision"]) for r in rows] == [("C", 1), ("B", 2), ("A", 2)]
+    for row in rows:
+        saved = row["saved"]
+        assert saved["caseId"] == row["caseId"] and saved["edition"] == "2"
+        result, = resume(after, saved, count)
+        if row["caseId"] == "C":
+            assert result["decision"] == "commit"
+        else:
+            assert result["reason"] == "Duplicate" and result["checkpoint"] == saved
+
+    for invalid in ([c, b], [c, b, b], [c, b, dict(a, revision=3)],
+                    [c, b, dict(a, saved=b["saved"])], [c, b, snapshot(before, "A", [start])]):
+        held = review(old, new, dict(raw, current=dict(current, rows=invalid)), 1)
+        assert not ({"checkpoint", "checks", "replacement", "saved"} & held.keys()), held
+        assert "vowfox.journal/1" not in json.dumps(held)
+    print("Three owners share two proofs. Missing, duplicate, stale and swapped rows block every replacement.")
+
+
 def agreements(old, new):
     evidence = compare(old, new, 0, exact=True)
     check, = evidence["checks"]
@@ -246,6 +275,7 @@ if __name__ == "__main__":
         new.write_text(core.replace("Produce", "Fulfil").replace("left = event.left)", "left = event.left + 0)").replace(
             "when event.left < left", "when not (event.left >= left)"))
         agreements(old, new)
+        roster(old, new)
         new.write_text(core.replace("correct by Press", "correct by Desk"))
         authority(old, new)
         outputs(old, new, core)

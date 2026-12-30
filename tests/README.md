@@ -2,6 +2,8 @@
 
 Run from the repository root with the pinned Lean toolchain and Z3. The compiled drivers discover files each time they run. Adding a suite requires no import list or CI matrix edit.
 
+For a new verification result, follow the [theorem reuse workflow](../CONTRIBUTING.md). The optional [CSLib experiment](../scientific-guide/uncertainty/cslib/) has a separate runner because it uses an external Lean library.
+
 ```sh
 lake build vowfox tests cli-tests
 lake test -- --list

@@ -1,4 +1,5 @@
 import Fox.CLI.Entitlements
+import Fox.Migration.Reissue
 
 namespace Fox.CLI.LiveReview
 open Lean (toJson Json)
@@ -283,9 +284,9 @@ private def journals (a b : DecisionPolicy) (j k : Journal.Spec) (old new : Stri
     let inspect : Inspect (fun _ : SavedBook => Journals.check a.program b.program j k = true) :=
       fun _ _ => .inr ⟨summary,ok⟩
     gate ids edition before current inspect fun _ => do
-      let replacements ← current.rows.mapM fun (id,row) => do
-        let saved ← Portable.Receipts.save b k ⟨id,toString target,new⟩ row.root.1 row.root.2
-        return Json.mkObj [("caseId",toJson id),("revision",toJson row.revision),("saved",saved)]
+      let issued ← Reissue.batch b k edition current
+      let replacements := issued.map fun (id,row) =>
+        Json.mkObj [("caseId",toJson id),("revision",toJson row.revision),("saved",row.saved)]
       return Json.mkObj [("edition",toJson target),("rows",toJson replacements)]
   else
     -- Check the roster and freshness first. A search result cannot supply

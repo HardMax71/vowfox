@@ -79,6 +79,27 @@ theorem sound (ok : check a b j k) (book : Book) (xs : List Receipts.Post) :
   unfold attempt
   rw [posted ok]
 
+theorem expanded (ok : check a b j k) (c : Checkpoint) : c.expand k = c.expand j := by
+  obtain ⟨_,qty,_,_⟩ := of_decide_eq_true (Bool.and_eq_true_iff.mp
+    (Bool.and_eq_true_iff.mp ok).1).2
+  exact c.expand_eq (by rw [qty])
+
+-- Compare a full source book with a target that compacts after every post.
+def Preserved (a b : Program) (j k : Spec) (book : Book) (xs : List Receipts.Post) :=
+  let full := turns (attempt a j) book xs
+  let saved := turns (resumeStep b k) (checkpoint book) xs
+  full.1 = saved.1 ∧ full.2 = saved.2.expand k
+
+theorem compacted (ok : check a b j k) {book}
+    (valid : Consistent a j book) (names : Aligned j book) (xs : List Receipts.Post) :
+    Preserved a b j k book xs := by
+  have step : resumeStep b k = resumeStep a j := by
+    funext c x
+    simp only [resumeStep,attempt,expanded ok,posted ok]
+  have kept := fromBook valid names xs
+  simp only [Preserved,step,expanded ok]
+  exact ⟨kept.1.symm,kept.2.2.symm⟩
+
 -- A common prefix must be accepted in the same order. Equal balances alone
 -- would not justify resuming with the same receipt names.
 theorem history (ok : check a b j k) (prefixPosts : List Receipts.Post) :

@@ -26,6 +26,15 @@ def Checkpoint.expand (c : Checkpoint) (j : Spec) : Book :=
   let accepted := (c.commands.zip revs).map fun ((id,cmd),rev) => (id,rev,cmd)
   ⟨c.state,accepted,(c.receipts j).zip c.amounts⟩
 
+-- Only the progress tag affects how implicit receipt names are rebuilt.
+theorem Checkpoint.expand_eq (c : Checkpoint) {j k : Spec}
+    (same : j.qty.progress = k.qty.progress) : c.expand j = c.expand k := by
+  have tags : receipt j = receipt k := by
+    funext p
+    obtain ⟨id,cmd⟩ := p
+    cases cmd <;> simp [receipt,same]
+  simp only [Checkpoint.expand,Checkpoint.receipts,tags]
+
 private theorem names_after {m j b id cmd s ws cs}
     (ok : execute m j b id cmd = .ok (.commit s ws,cs)) :
     cs.map Prod.fst = (receipt j (id,cmd)).toList ++ b.credits.map Prod.fst := by
@@ -149,17 +158,20 @@ def turns {S : Type} (step : S → Post → Check Answer × S) :
 def resumeStep (m : Program) (j : Spec) (c : Checkpoint) (x : Post) :=
   Prod.map id checkpoint (attempt m j (c.expand j) x)
 
-private theorem commute {m j b} (ok : Consistent m j b) (names : Aligned j b)
+/-- A live book need only satisfy the two reconstruction invariants.
+    A retained history is one way of establishing them. -/
+theorem fromBook {m j b} (ok : Consistent m j b) (names : Aligned j b)
     (xs : List Post) :
-    turns (resumeStep m j) (checkpoint b) xs =
-      Prod.map id checkpoint (turns (attempt m j) b xs) := by
+    let full := turns (attempt m j) b xs
+    let resumed := turns (resumeStep m j) (checkpoint b) xs
+    resumed.1 = full.1 ∧ resumed.2 = checkpoint full.2 ∧ resumed.2.expand j = full.2 := by
   induction xs generalizing b with
-  | nil => rfl
+  | nil => exact ⟨rfl,rfl,expand_checkpoint ok names⟩
   | cons x xs ih =>
     have next := maintain ok names x
-    simp only [turns,resumeStep,expand_checkpoint ok names,Prod.map,id_eq]
-    exact congrArg (fun pair : List (Check Answer) × Checkpoint =>
-      ((attempt m j b x).1 :: pair.1,pair.2)) (ih next.1 next.2)
+    simp only [turns,resumeStep,expand_checkpoint ok names,Prod.map,id_eq,
+      List.cons.injEq,true_and]
+    exact ih next.1 next.2
 
 /-- After any committed prefix, compacting between *every* future pair of
     commands preserves the entire trace, including refusals, ordered work,
@@ -168,18 +180,8 @@ theorem continuation {m j history b} (prior : restore (accept m j) {} history = 
     (suffix : List Post) :
     let full := turns (attempt m j) b suffix
     let resumed := turns (resumeStep m j) (checkpoint b) suffix
-    resumed.1 = full.1 ∧ resumed.2 = checkpoint full.2 ∧ resumed.2.expand j = full.2 := by
-  have invariant (xs : List Post) (s : Book) (ok : Consistent m j s) (names : Aligned j s) :
-      let t := (turns (attempt m j) s xs).2
-      Consistent m j t ∧ Aligned j t := by
-    induction xs generalizing s with
-    | nil => exact ⟨ok,names⟩
-    | cons x xs ih =>
-      have next := maintain ok names x
-      exact ih _ next.1 next.2
-  have last := invariant suffix b (consistent prior) (aligned prior)
-  rw [commute (consistent prior) (aligned prior)]
-  exact ⟨rfl,rfl,expand_checkpoint last.1 last.2⟩
+    resumed.1 = full.1 ∧ resumed.2 = checkpoint full.2 ∧ resumed.2.expand j = full.2 :=
+  fromBook (consistent prior) (aligned prior) suffix
 
 -- Reference semantics for an unscoped caller that keeps only the committed
 -- prefix. Every attempt starts from a fresh reconstruction of that prefix.
