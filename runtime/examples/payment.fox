@@ -1,0 +1,31 @@
+module Benefits.Disbursement
+key Claim
+type Stage = Advance | Final
+type Cents = Int[1..50000]
+source Desk = Open(amount: Cents) | Pay(stage: Stage)
+sink Bank = Transfer(amount: Cents, stage: Stage)
+
+process Disbursement by Claim {
+  state Open(amount: Cents) | Paid
+  start Desk.Open(amount) -> Open(amount)
+  in Open(amount) {
+    on Desk.Pay(stage) -> Paid emit Bank.Transfer(amount, stage)
+  }
+  otherwise reject Closed
+}
+
+contracts complete otherwise reject Closed
+contract RecordClaim {
+  in fresh on Desk.Open must commit Open(amount = event.amount) requests exactly []
+}
+contract Settle {
+  in Open on Desk.Pay
+  must commit Paid requests exactly [Bank.Transfer(amount = state.amount, stage = event.stage)]
+}
+contract OneTransfer { per case at most 1 Bank.Transfer }
+
+example AdvanceIsPayment {
+  Desk.Open(amount = 5000) -> Open(amount = 5000)
+  Desk.Pay(stage = Advance) -> Paid emit Bank.Transfer(amount = 5000, stage = Advance)
+  Desk.Pay(stage = Final) -> reject Closed
+}

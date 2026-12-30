@@ -1,0 +1,141 @@
+module Consulting.Fit
+key Proposal
+type Grade = Int[0..100]
+type Band = Weak | Borderline | Strong
+type Choice = Advance | Decline
+
+source Desk = Open | Variant(coverage: Grade, readiness: Grade) | Seal
+source Principal = Establish(band: Band)
+source Panel = File(choice: Choice)
+
+process Screening by Proposal {
+  state Reading(low: Bool, mid: Bool, high: Bool)
+    | Clarify(low: Bool, mid: Bool, high: Bool)
+    | Ready(menu: Band)
+    | Filed(outcome: Choice)
+
+  start Desk.Open -> Reading(low = false, mid = false, high = false)
+  in Reading(low, mid, high) {
+    on Desk.Variant(coverage, readiness) {
+      when coverage < 60 or readiness < 60
+        -> Reading(low = true, mid, high)
+      when coverage >= 80 and readiness >= 80
+        -> Reading(low, mid, high = true)
+      else -> Reading(low, mid = true, high)
+    }
+    on Desk.Seal {
+      require low or mid or high else -> reject NoEvidence
+      when low and not mid and not high -> Ready(menu = Weak)
+      when not low and mid and not high -> Ready(menu = Borderline)
+      when not low and not mid and high -> Ready(menu = Strong)
+      else -> Clarify(low, mid, high)
+    }
+  }
+  in Clarify(low, mid, high) {
+    on Principal.Establish(band) {
+      require (band == Weak and low) or (band == Borderline and mid)
+        or (band == Strong and high) else -> reject UnseenBand
+      -> Ready(menu = band)
+    }
+  }
+  in Ready(menu) {
+    on Panel.File(choice) {
+      when menu == Weak and choice == Advance -> reject OutsideMandate
+      when menu == Strong and choice == Decline -> reject OutsideMandate
+      else -> Filed(outcome = choice)
+    }
+  }
+  otherwise reject OutOfOrder
+}
+
+contracts complete otherwise reject OutOfOrder
+contract Open {
+  in fresh on Desk.Open
+  must commit Reading(low = false, mid = false, high = false) requests exactly []
+}
+contract AtLeastOneBelowSixty {
+  in Reading on Desk.Variant when not (event.coverage >= 60 and event.readiness >= 60)
+  must commit Reading(low = true, mid = state.mid, high = state.high) requests exactly []
+}
+contract BothAtLeastEighty {
+  in Reading on Desk.Variant when not (event.coverage < 80 or event.readiness < 80)
+  must commit Reading(low = state.low, mid = state.mid, high = true) requests exactly []
+}
+contract BetweenCuts {
+  in Reading on Desk.Variant when event.coverage >= 60 and event.readiness >= 60
+    and (event.coverage < 80 or event.readiness < 80)
+  must commit Reading(low = state.low, mid = true, high = state.high) requests exactly []
+}
+contract Empty {
+  in Reading on Desk.Seal when not (state.low or state.mid or state.high)
+  must reject NoEvidence
+}
+contract NoAdvance {
+  in Reading on Desk.Seal when state.low and not (state.mid or state.high)
+  must commit Ready(menu = Weak) requests exactly []
+}
+contract LeaveChoice {
+  in Reading on Desk.Seal when state.mid and not (state.low or state.high)
+  must commit Ready(menu = Borderline) requests exactly []
+}
+contract NoDecline {
+  in Reading on Desk.Seal when state.high and not (state.low or state.mid)
+  must commit Ready(menu = Strong) requests exactly []
+}
+contract DifferentMenus {
+  in Reading on Desk.Seal when (state.low and state.mid) or (state.low and state.high)
+    or (state.mid and state.high)
+  must commit Clarify(low = state.low, mid = state.mid, high = state.high) requests exactly []
+}
+contract Possible {
+  in Clarify on Principal.Establish when (event.band == Weak and state.low)
+    or (event.band == Borderline and state.mid) or (event.band == Strong and state.high)
+  must commit Ready(menu = event.band) requests exactly []
+}
+contract Impossible {
+  in Clarify on Principal.Establish when (event.band == Weak and not state.low)
+    or (event.band == Borderline and not state.mid) or (event.band == Strong and not state.high)
+  must reject UnseenBand
+}
+contract Permitted {
+  in Ready on Panel.File when state.menu == Borderline
+    or (state.menu == Weak and event.choice == Decline)
+    or (state.menu == Strong and event.choice == Advance)
+  must commit Filed(outcome = event.choice) requests exactly []
+}
+contract Forbidden {
+  in Ready on Panel.File when (state.menu == Weak and event.choice == Advance)
+    or (state.menu == Strong and event.choice == Decline)
+  must reject OutsideMandate
+}
+
+example CrossedReports {
+  Desk.Open -> Reading(low = false, mid = false, high = false)
+  Desk.Variant(coverage = 55, readiness = 85) -> Reading(low = true, mid = false, high = false)
+  Desk.Variant(coverage = 85, readiness = 55) -> Reading(low = true, mid = false, high = false)
+  Desk.Seal -> Ready(menu = Weak)
+  Panel.File(choice = Advance) -> reject OutsideMandate
+  Panel.File(choice = Decline) -> Filed(outcome = Decline)
+}
+example PairedReports {
+  Desk.Open -> Reading(low = false, mid = false, high = false)
+  Desk.Variant(coverage = 55, readiness = 55) -> Reading(low = true, mid = false, high = false)
+  Desk.Variant(coverage = 85, readiness = 85) -> Reading(low = true, mid = false, high = true)
+  Desk.Seal -> Clarify(low = true, mid = false, high = true)
+  Panel.File(choice = Decline) -> reject OutOfOrder
+  Principal.Establish(band = Borderline) -> reject UnseenBand
+  Principal.Establish(band = Strong) -> Ready(menu = Strong)
+  Panel.File(choice = Advance) -> Filed(outcome = Advance)
+}
+example CanStillDecline {
+  Desk.Open -> Reading(low = false, mid = false, high = false)
+  Desk.Variant(coverage = 60, readiness = 80) -> Reading(low = false, mid = true, high = false)
+  Desk.Seal -> Ready(menu = Borderline)
+  Panel.File(choice = Decline) -> Filed(outcome = Decline)
+}
+example CanStillAdvance {
+  Desk.Open -> Reading(low = false, mid = false, high = false)
+  Desk.Variant(coverage = 79, readiness = 80) -> Reading(low = false, mid = true, high = false)
+  Desk.Seal -> Ready(menu = Borderline)
+  Panel.File(choice = Advance) -> Filed(outcome = Advance)
+}
