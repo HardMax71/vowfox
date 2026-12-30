@@ -21,7 +21,7 @@ Not when the number of parcels changes from order to order. A flow has a fixed l
 
 ## What about cases that are already open?
 
-[`migrate`](verification/generated-code/migrate.md) accepts new names for states and fields. It refuses a new state, a wider type or a changed rule. Finish the open cases on the old version and start new ones on the new version.
+[`migrate`](verification/generated-code/migrate.md) accepts new names for states and fields. It refuses a new state, a wider type or a changed rule. Check the complete set of affected cases before switching versions. If any case lacks a valid conversion, keep the previous version active for the whole set.
 
 ## How long can a process get?
 
