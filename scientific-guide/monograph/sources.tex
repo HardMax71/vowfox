@@ -1,0 +1,16 @@
+% Attach the complete programs used in Chapter 11 without printing them.
+\begingroup
+% Give each embedded copy the publication timestamp for reproducible builds.
+\makeatletter
+\def\pdf@filemoddate#1{\pdfcreationdate}
+\makeatother
+\newcommand{\attachsource}[3]{%
+  \embedfile[filespec={#1},mimetype=text/plain,desc={#2}]{#3}}
+\attachsource{approval.fox}{Invoice approvals}{../lab/invoice/approval.fox}
+\attachsource{correction.fox}{Correction methods}{../expressibility/lab/vat/correction.fox}
+\attachsource{clock-compact.fox}{Handwritten monitor}{../expressibility/lab/compact/clock.fox}
+\attachsource{inferred.fox}{Recovered counter}{../expressibility/lab/inferred.fox}
+\attachsource{clock-flat.fox}{Generated table, all rules and contracts}{../expressibility/lab/clock.fox}
+\attachsource{escalation.fox}{Escalation and reopening}{../expressibility/lab/timer/escalation.fox}
+\attachsource{loans.fox}{Library circulation}{catalogue/loans.fox}
+\endgroup

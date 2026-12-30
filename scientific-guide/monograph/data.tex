@@ -1,0 +1,156 @@
+\section{What can one guard express?}\label{sec:guards}
+
+Tables assume that any required cell can be named. With typed fields
+one expression may have to cover many cells. For example, an ordering
+on tracking numbers determines which of two numbers comes first.
+A rule that can test only equality cannot compute this comparison
+on an infinite domain. Exchanging two distinct numbers outside the finite set of literals
+preserves every equality test but reverses the order of those two
+numbers.
+
+For a fixed record type \(Q\), suppose the chosen language can
+express both the entry decoder and the display. Let the
+available guards partition record and request pairs into finitely
+many \emph{guard cells} \(\gamma(q,u)\). A guard cell can group
+several entries of an ordinary table. A permitted body \(\beta\) for cell \(c\)
+computes a reply and a proposed successor from both arguments.
+This is a form of symbolic transduction~\cite{symbolic}.
+
+\begin{proposition}[One body per cell]\label{prop:guard}
+An implementation exists for this partition if and only if a
+relation \(\mathcal R(x,q)\) satisfies the entry, display and inactive-step
+conditions of Section~\ref{sec:product} of Chapter~\ref{ch:meaning} and the following condition.
+For each cell \(c\) there is one permitted body \(\beta\) such that,
+whenever
+\[
+ \mathcal R(x,q),\qquad \gamma(q,u)=c,\qquad x\xrightarrow{u/o_*}y,
+\]
+the pair \((o,t)=\beta(q,u)\) has \(o=o_*\) and satisfies \(\mathcal R(y,t)\)
+on a permitted write and \(\mathcal R(y,q)\) otherwise.
+\end{proposition}
+\begin{proof}
+A correct program supplies its reachable pairs and its chosen
+bodies. Conversely, using one witness per cell makes the relation
+inductive on every prescribed step. The quantifier over bodies
+precedes the quantifier over related states, so the program never
+has to inspect a hidden world to select its expression.
+\end{proof}
+
+Finite lists of records and candidate bodies give a finite search
+on a finite source. An unsuccessful search at a fixed partition
+leaves other guard languages open.
+
+\begin{example}[A correction threshold]\label{ex:threshold}
+Consider a restricted model of the choice of correction method in
+VAT Notice 700/45, sections 4.2--4.4~\cite{vat}. We use
+whole pounds and assume the period's final box~6 total is already
+available. We do not model pence or estimates made during the period.
+Let \(e\) be the positive magnitude of a net error and \(b\ge0\)
+the box 6 total for the period of discovery, both at most six
+million. An independent finding \(d\) says whether the error was
+deliberate. For a timely correction our model always offers separate
+notification and offers adjustment on the return precisely when
+\[
+ \neg d\ \land\ (e\le10\,000\ \lor\
+       (e\le50\,000\ \land\ 100e\le b)).
+\]
+Assessment of intent, netting, time limits and other disclosure
+duties lie outside the model. At \(e=12\,000\), \(b=1\,200\,000\)
+omitting \(d\) prevents the correct menu from being displayed.
+Separate notification remains a possible selection in either case.
+
+Suppose \(d\) is false and each positive rule accepts a Cartesian
+product \(U\times V\) of arbitrary sets of field values. With a
+negative default, the minimum number of products is \(40\,001\). Indeed, the accepted points \((i,100i)\) for
+\(10\,000\le i\le50\,000\) must lie in distinct products. Covering
+two with \(i<j\) would also accept \((j,100i)\). This is a
+fooling-set argument~\cite{rectangle}. One product covers all errors
+through \(10\,000\), and one per larger eligible error covers its
+allowed totals. The bound holds only for a union of positive rules. It says nothing
+about priorities, negated rows or arithmetic across fields. With
+arithmetic the displayed formula needs only a multiplication by a
+literal and a comparison.
+\end{example}
+
+\section{Unbounded counts and opaque identifiers}
+
+Suppose each approval increments a balance and each withdrawal
+consumes one approval or fails at zero. Two counts \(i<j\) can be
+distinguished by \(i+1\) withdrawals because only the smaller balance
+runs out before the last request. One natural number suffices, yet no finite table
+can represent every balance.
+
+When a counter is hidden and the rules may perform arbitrary
+computable tests on its value, even deciding whether one record
+suffices becomes impossible.
+
+\begin{proposition}[An unobserved counter]\label{prop:hidden-counter}
+For arbitrary computable transition rules, no algorithm can decide in
+general whether a deterministic receiver exists. Even checking a
+specified receiver is undecidable. One initial world, a repeatable unobserved
+increment and a read-only probe suffice.
+\end{proposition}
+\begin{proof}
+For a given machine let \(P(n)\) say whether it halts within \(n\)
+steps. A counter starts at zero and can increase by one on a step
+inactive for the receiver. The probe leaves the counter unchanged.
+It returns false at zero and \(P(n)\) at \(n+1\), so each individual
+probe requires only a bounded simulation.
+
+Before the first probe all counter values share the same signal and
+empty retained word. A deterministic receiver must therefore give the
+answer for zero in every world. This works only if the machine never
+halts, in which case the constant-false receiver is correct on every
+history. A decision procedure for either question would
+therefore decide the halting problem~\cite{halt}.
+\end{proof}
+
+For opaque identifiers a finite comparison is sometimes possible.
+Consider two deterministic programs reading at most one key per
+input. Include their records and any relevant environment state
+in a joint state. Let \(L\) be the finite set of literal keys.
+
+\begin{definition}[Support of a state]
+A set of nonliteral keys \emph{supports} a state if swapping any
+two other nonliteral keys leaves that state unchanged. We call
+the keys of the chosen support \emph{live} at that state.
+\end{definition}
+
+\begin{theorem}[A finite set of test keys]\label{th:keys}
+Suppose every reachable joint state is supported by a set of at
+most \(k\) live nonliteral keys. Suppose also that renaming
+nonliteral keys preserves input legality, commutes with the joint
+update and preserves agreement of the replies.
+Successor keys may come only from the current live keys, the
+input and \(L\). For any initial state, choose \(k+1\) nonliteral
+keys including its live keys. At every finite depth it suffices to
+compare on words using these keys and \(L\). In general \(k\)
+nonliteral keys are insufficient.
+\end{theorem}
+\begin{proof}
+Take a distinguishing word. If its next input uses an outside
+key, swap that key throughout the remaining word with a nonliteral test key that is not live at the current state.
+Such a key exists because at most \(k\) of the \(k+1\) test keys are
+live. The swap fixes the current state and preserves
+the disagreement. The next live keys still belong to the test set.
+Induct on the remaining length. For sharpness, compare a constant
+reply with a program storing the first \(k\) distinct nonliteral
+keys and differing only on the next new one.
+\end{proof}
+
+For one register automaton, Lemma~1 of Libkin and Vrgo\v{c}~\cite{keys}
+gives the \(k+1\) bound for accepted words of a given length.
+Here a common renaming applies to a pair of programs with literals
+and preserves disagreement between replies.
+Renaming each reply independently might hide a payment addressed to
+the wrong recipient. When the remaining control and data are finite,
+the reduced alphabet permits a finite product search.
+
+For example, a registry refuses a filing if its key occurs among the
+last \(w_{\rm q}\) committed filings. A queue of \(w_{\rm q}\) keys suffices.
+Under equality and copying alone, after \(w_{\rm q}\) distinct nonliteral
+filings fewer slots would leave a forgotten key indistinguishable
+from a new one. With \(w_{\rm q}=2\), the middle \(A\) in \(A,B,A,C,A\)
+is refused and does not refresh its position. The final \(A\)
+succeeds. Remembering every filing forever would defeat any fixed
+slot bound by the same argument.

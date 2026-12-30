@@ -1,0 +1,65 @@
+\section{The value of a single observation}\label{sec:observation}
+
+An outside office may supply a fact, a judgement or a choice.
+We call the source of one such observation a \emph{helper}.
+A service can supply a sequence of observations over several turns.
+Suppose the receiver sees \(v(x)\) in world \(x\) and a helper
+may send any element of a nonempty set \(C(x)\) before the decision.
+The observation has no side effects. If the interface allows failure,
+failure counts as a possible message. A correct assisted rule must work for
+every message the helper is allowed to send.
+
+Call the helper dispensable for a class of tasks if every task in
+that class solvable with assistance is also solvable from \(v\)
+alone. We allow arbitrary functions and nonempty output types,
+including the message alphabet. In each nonempty fibre \(F\) of \(v\), join
+\(x,y\) when \(C(x)\cap C(y)\ne\varnothing\).
+
+\begin{theorem}[One observation]\label{th:observation}
+For prescribed answers, including complete menus, a helper is
+dispensable if and only if every fibre's graph is connected.
+For selection of one legal answer the condition is
+\(\bigcap_{x\in F}C(x)\ne\varnothing\) in each fibre.
+\end{theorem}
+\begin{proof}
+A common message forces equal prescribed answers, so equality
+propagates along paths. In a disconnected fibre, membership in one
+component gives a Boolean task that the raw view cannot decide. A message identifies the component because any two worlds
+allowing it are adjacent.
+
+For selection, substitute a common message for the entire fibre.
+Conversely take the task whose legal answers are precisely the
+messages in \(C(x)\). The assisted receiver can echo its message.
+A raw solution must supply a common value.
+\end{proof}
+
+The sets \(\{a,b\},\{b,c\},\{a,c\}\) have a connected overlap
+graph and empty intersection. The helper adds no power for exact
+answers yet enables a selection. The connected components give
+Nair's overlap partition~\cite{overlap}. For selection, the sets
+of worlds still possible after observing a message cover the raw
+fibre. A common message means one such set contains the entire
+fibre. This is the lower order on covers of Del Tedesco, Hunt and
+Sands~\cite{knowledge}, comparing the raw partition with the cover
+after assistance.
+
+Two observations can each be dispensable for exact answers and
+still be informative together. Take three worlds with the same
+raw view. In these worlds the first call allows \(\{a\}\),
+\(\{a,b\}\) and \(\{b\}\), while the second allows \(\{c\}\),
+\(\{d\}\) and \(\{c,d\}\). Suppose every combination allowed
+within a world is possible. Each overlap graph is connected, so
+neither call helps with exact answers on its own. Yet \((a,c)\)
+is the only pair the first world can produce, and neither other
+world can produce it. The two calls together therefore decide
+whether the world is the first.
+
+If the language must express the solution, suppose it can echo
+the helper's message and substitute a raw expression for it.
+The helper is then dispensable for all expressible selection tasks
+if and only if some term \(t\) satisfies \(t(v(x))\in C(x)\) for
+every \(x\).
+Apply the echo task for necessity and substitute for sufficiency.
+A limit on storage or expression size can break closure under
+substitution. When a limit applies, the substituted program must
+still fit within it.

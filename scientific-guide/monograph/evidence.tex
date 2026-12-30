@@ -1,0 +1,176 @@
+\chapter{Finite experiments}\label{app:evidence}
+
+We tested the general results on small instances and, where
+possible, compared two independent methods. A disagreement can reveal a missing hypothesis, while a concrete
+instance can show why a weaker test fails. The archive contains the programs and their
+recorded outputs.
+
+\input{census}
+
+\section{Approval and display}
+
+We constructed the graph of named approvals for each of \(1\,497\)
+systems of approvals and revisions. We then hid the signer's name,
+treated the possible approvals as alternative edges with the same
+label and grouped states by their finite public action languages.
+The counts agreed with Proposition~\ref{prop:approval} for named
+actions and Theorem~\ref{th:public} for public actions. We included
+every nonempty family of revision masks up to three roles, up to
+three masks for four roles and up to two masks for five roles.
+
+For the two-child display problem we enumerated all binary and
+ternary \(3\times3\) tables and all binary \(3\times4\) tables.
+This gave \(24\,291\) tests of tables with a specified output alphabet.
+The 512 binary \(3\times3\) arrays also occurred in the ternary
+test, leaving \(23\,779\) distinct arrays. For each test we tried every pair of encoders up to message renaming
+and used an independent decoder search to check whether each pair of
+messages determined a unique reply. All \(812\,075\) combinations of table and encoders agreed with
+Theorem~\ref{th:displays}. Every input domain was a full product.
+
+\section{Identifying an unknown state}
+
+For the deadline monitor we first grouped states by their replies
+and repeatedly refined the partition by the classes of their
+successors. A separate computation asked which sets of possible
+starts admitted an identification tree.
+
+We explored the candidate sets reachable from the full set.
+An attempt giving two candidates the same reply and successor
+would destroy a distinction permanently, so we discarded it.
+For every remaining attempt, each possible reply determined a new
+candidate set. We included the full set and every singleton reached
+in the count of candidate sets.
+
+To compute depths we worked in the opposite direction. Singletons
+had depth zero. At depth \(d+1\) we added each unsolved set for
+which some attempt led only to sets solvable by depth \(d\).
+Induction on tree depth justifies this recurrence. For each
+\(D=2,\ldots,32\) we sought the depth of the full set of business
+states.
+Table~\ref{tab:depths} compares the greatest depth needed for a pair
+with the depth needed to identify an arbitrary starting state.
+
+\begin{table}[!ht]
+\caption{Pairwise separation and identification depths}\label{tab:depths}
+\begin{tabular}{rrrrr}
+\hline
+\(D\) & States & Candidate sets & Pair depth & Tree depth\\
+\hline
+2 & 12 & 15 & 2 & 4\\
+3 & 17 & 17 & 3 & 5\\
+20 & 102 & 51 & 20 & 22\\
+32 & 162 & 75 & 32 & 34\\
+\hline
+\end{tabular}
+\end{table}
+
+The information and exhaustion calculation in
+Theorem~\ref{th:exhaustion} was also checked by optimising over the
+subsets of live states and the possible assignments of initial
+messages. We enumerated \(1\,024\) such subsets for \(D=2\) and \(32\,768\) for
+\(D=3\). With \(D=3\), one, two and three message values gave
+minimum losses of ten, five and zero respectively. Separate tests
+of the constructive strategy covered all \(2\,728\) combinations of
+\(2\le D\le32\) and \(1\le M\le5D+3\).
+
+\section{Time and missing associations}
+
+For the twenty-day monitor we allowed at most two fee pauses
+and at most one eligible day per pause. We reached 406
+configurations. The 400 pending ones had a decreasing bound on
+remaining eligible days. Each of the two terminal outcomes retained
+the number of unused fee pauses, zero, one or two, giving six
+finished configurations. The longest run reached day 23.
+
+For the two-stage timer with durations two and four we checked
+\(6\,956\) instances of the remaining budget inequality. For each
+gap bound \(g=1,\ldots,6\) and remaining restart budget
+\(k=0,\ldots,5\), we counted one test per combination of active
+record, starting age, delay and input. Each of the two waiting
+records allowed ages zero through two, and the escalated record
+allowed zero through four. We tried delays zero through \(g\) and all four inputs, including a
+wake, but excluded turns that spent a restart with none left. Separate schedules attained the
+bound at all 36 settings.
+
+For the two-stage case of Theorem~\ref{th:closuretime}, a longest
+path computation varied both durations and the maximum observation
+gap from one to seven and the restart allowance from zero to four.
+All \(1\,715\) maxima agreed with the expression in the theorem.
+
+For Proposition~\ref{prop:associations} we searched over assignments
+of the multiset to case identifiers. A query partitioned those
+assignments by the returned value. Wherever the output vector
+still varied, the search chose a query minimising the greatest
+remaining depth over its possible replies. The minima agreed with
+the formula on \(3\,099\) distinct-value instances through four positions,
+up to reordering the positions and independently renaming the
+outputs at each position. In 254 instances some positions were
+sensitive but no pair of values distinguished all of them. A
+further 87 instances used repeated values.
+
+\section{Two failures of pairwise testing}
+
+We used three labelled states, two inputs and two replies. Since each
+of the six cells selects a reply and one of three successors, there
+are \(6^6=46\,656\) total deterministic tables. For exact
+identification, we used partition refinement to check whether every
+pair could be separated. Independently we tested whether a single
+copy sufficed by Theorem~\ref{th:active}. Table~\ref{tab:three} separates the cases
+in which these two tests disagree.
+\begin{table}[!ht]
+\caption{Identification outcomes for three-state systems}\label{tab:three}
+\begin{tabular}{lr}
+\hline
+Outcome & Tables\\
+\hline
+Some pair cannot be separated & \(11\,016\)\\
+All pairs separate but one copy fails & \(4\,536\)\\
+A single copy suffices & \(31\,104\)\\
+\hline
+\end{tabular}
+\end{table}
+
+We can recover the difference of \(4\,536\) without searching any
+trees. Give each state its \emph{profile}, the two immediate reply
+bits. Each ordered triple of profiles permits \(3^6\) assignments
+of successors. If all profiles agree, no question ever distinguishes
+two states. If all three differ, the states are pairwise separable
+immediately. Either first question singles out one state and leaves
+a pair with the same reply. Three of the nine ordered successor pairs merge those states
+irreversibly. In the other six, the successors have distinct
+profiles, so a second question suffices. The two questions use separate successor cells. Both
+first questions fail in
+\[
+                4\cdot3\cdot2\cdot3^6(3/9)^2=1\,944
+\]
+tables.
+
+Now let states in \(T\) share a profile and let \(z\) be the
+third state with a different profile. A question separates the
+members of \(T\) on a later turn if it sends one to \(z\) and
+one into \(T\). Call this a crossing. There are four crossing
+assignments out of nine. Pairwise separation requires a crossing
+on at least one question, giving \(9^2-5^2=56\) assignments on
+\(T\). If the profiles differ in both bits, start with a crossing
+question. Its reply distinguishes \(z\) immediately, and the next
+question distinguishes the other two.
+
+When the profiles differ in just one bit, the first informative
+question must use that bit. A preceding question with a constant
+reply must permute all three states or lose a distinction. On the
+informative question the pair must cross immediately or be
+permuted within \(T\) so the other question can cross next.
+This gives \(4\cdot9+2\cdot4=44\) assignments. Choose \(T\) in
+three ways, its profile in four, the differing bit in two and
+the successors from \(z\) in nine. The additional failures number
+\[
+             3\cdot4\cdot2\cdot9(56-44)=2\,592 .
+\]
+Together the two cases give the observed difference.
+
+For a fixed observation, the five partitions of three old cases
+and \(8^3\) assignments of target sets over three destinations
+give \(2\,560\) instances. The intersection test and direct enumeration
+agree that \(1\,289\) admit a total importer. Pairwise intersections give
+six false positives, the permutations of the example in
+Chapter~\ref{ch:migrate}.

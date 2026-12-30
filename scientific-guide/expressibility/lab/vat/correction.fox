@@ -1,0 +1,64 @@
+module VAT.Correction
+// One timely prior-period error, whole pounds. An officer supplies the facts.
+key Filing
+type Pounds = Int[0..6000000]
+source Desk = Open(net: Pounds, box: Pounds, deliberate: Bool) | M1 | M2
+sink Action = AdjustReturn | NotifySeparately
+
+process Correction by Filing {
+  state Choice | NoticeOnly | Selected
+  start Desk.Open(net, box, deliberate) {
+    require net > 0 else -> reject Empty
+    when deliberate or net > 50000 or (net > 10000 and net * 100 > box) -> NoticeOnly
+    else -> Choice
+  }
+  in Choice { on Desk.M1 -> Selected emit Action.AdjustReturn }
+  in NoticeOnly { on Desk.M1 -> reject SeparateRequired }
+  in Choice | NoticeOnly { on Desk.M2 -> Selected emit Action.NotifySeparately }
+  otherwise reject Unavailable
+}
+
+contracts complete otherwise reject Unavailable
+contract EmptyCase {
+  in fresh on Desk.Open when event.net == 0 must reject Empty
+}
+contract WithinLimit {
+  in fresh on Desk.Open when event.net > 0 and not event.deliberate and
+    (event.net <= 10000 or (event.net <= 50000 and event.net * 100 <= event.box))
+  must commit Choice requests exactly []
+}
+contract OutsideLimit {
+  in fresh on Desk.Open when event.net > 0 and not
+    (not event.deliberate and
+      (event.net <= 10000 or (event.net <= 50000 and event.net * 100 <= event.box)))
+  must commit NoticeOnly requests exactly []
+}
+contract ReturnAllowed {
+  in Choice on Desk.M1 must commit Selected requests exactly [Action.AdjustReturn]
+}
+contract ReturnExcluded {
+  in NoticeOnly on Desk.M1 must reject SeparateRequired
+}
+contract SeparateAllowed {
+  in Choice | NoticeOnly on Desk.M2 must commit Selected requests exactly [Action.NotifySeparately]
+}
+
+example ExactlyOnePercent {
+  Desk.Open(net = 12000, box = 1200000, deliberate = false) -> Choice
+  Desk.M1 -> Selected emit Action.AdjustReturn
+  Desk.M2 -> reject Unavailable
+}
+example VoluntaryNotice {
+  Desk.Open(net = 12000, box = 1200000, deliberate = false) -> Choice
+  Desk.M2 -> Selected emit Action.NotifySeparately
+}
+example JustOver {
+  Desk.Open(net = 12000, box = 1199999, deliberate = false) -> NoticeOnly
+  Desk.M1 -> reject SeparateRequired
+  Desk.M2 -> Selected emit Action.NotifySeparately
+}
+example Deliberate {
+  Desk.Open(net = 12000, box = 1200000, deliberate = true) -> NoticeOnly
+  Desk.M1 -> reject SeparateRequired
+  Desk.M2 -> Selected emit Action.NotifySeparately
+}

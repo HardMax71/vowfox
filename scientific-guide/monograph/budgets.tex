@@ -1,0 +1,152 @@
+\section{Trading a message for local memory}\label{sec:jointbudget}
+
+A filing office in one of two regions can send one bit naming its region.
+The number of records this bit saves depends on which alternatives
+the service may discard.
+
+Return to the entry sets \(I_u\) of Section~\ref{sec:menus} and
+the legal successors \(N(x,e,o)\). We now ask for a safe selection
+under the same write restrictions as the menu test. In this section a
+table gives one reply to each request at each record.
+A record may stand for several worlds and a world may occur at
+several records. Consider first the case where every world can enter
+separately, messages are unrestricted and all updates are writable.
+If all legal replies at \(x,e\) lead to the same single successor
+\(f(x,e)\), the conditions below reduce to the familiar closed cover
+test for incompletely specified machines~\cite{cover,renkin}. The
+blocks must cover the worlds, admit a common output for each input
+and send all corresponding successors into one block.
+
+\begin{theorem}[Joint budgets]\label{th:joint}
+A safe selection is possible with \(m\) messages and \(r\) records
+if and only if there are blocks \(C_1,\ldots,C_r\subseteq X\)
+and a decoder \(d:\{1,\ldots,m\}\to\{1,\ldots,r\}\) satisfying
+the following conditions.
+\begin{enumerate}
+\item For every \(u\), some \(h\) has \(I_u\subseteq C_{d(h)}\).
+\item For every record \(s\) and request \(e\), there is a reply
+\(o\) and a record \(t\) such that
+\[
+  \varnothing\ne N(x,e,o)\subseteq C_t\quad(x\in C_s).
+\]
+If the label \((e,o)\) is read-only, then \(t=s\).
+\end{enumerate}
+\end{theorem}
+\begin{proof}
+Given a safe implementation, put a world in \(C_s\) whenever it
+can occur with record \(s\). The sender witnesses the first
+condition. Every hidden successor of the chosen reply can occur
+with the next record, proving the second. Conversely choose one
+witnessing message for each outcome and one witnessing pair for
+each record and request. Induction on turns keeps the current world in the
+current block. The reply is therefore always legal.
+\end{proof}
+
+\begin{example}[A necessary overlap]
+A repeated request has only answer \(a\) at \(x\), leading to
+\(x\) or \(y\), and only \(b\) at \(z\), leading to \(y\) or \(z\).
+At \(y\) both answers loop. Each singleton can be an entry.
+The blocks \(\{x,y\}\) and \(\{y,z\}\) may repeat \(a\) and \(b\)
+respectively. In a partition, the successors of \(x\) force
+\(x,y\) into the same block and those of \(z\) force \(y,z\)
+together. Then \(x,z\) have no common answer.
+\end{example}
+
+Call a family of nonempty blocks \emph{closed} if each block has,
+for each request, a reply and a target in the family satisfying
+condition~(2) of Theorem~\ref{th:joint}, including its write
+restriction. Start with all nonempty blocks and delete any block
+that lacks such a reply and target for some request. Continue
+until no further deletion is possible.
+
+\begin{corollary}[Minimum number of entry messages]\label{cor:messages}
+With no bound on the number of records, a safe selection exists
+if and only if the sets \(\{u:I_u\subseteq C\}\), as \(C\) ranges
+over the surviving blocks, cover all outcomes. When they do, the
+minimum number of messages is the least size of such a cover.
+\end{corollary}
+\begin{proof}
+Suppose a deletion removes some member of a closed family. At the
+first such deletion all its witnesses are still present, so the
+member cannot be removed. Every closed family therefore survives. When deletions cease, the
+surviving family is itself closed. In a working table the nonempty blocks of reachable worlds
+form a closed family by Theorem~\ref{th:joint}. Each message in use selects a block containing the entire entry set
+of each outcome sent under it. These blocks therefore give a cover.
+
+Conversely, use all surviving blocks as records. Closure supplies
+the replies and updates. Only the entry blocks in a chosen cover
+need messages, since the sender can choose any one of them
+containing the entire entry set for its outcome.
+\end{proof}
+
+The read-only restriction explains why one tests containment.
+If a read-only request must take \(x\) to \(y\) and then loop at
+\(y\), even a receiver that knows the entry was \(x\) may have to
+use the block \(\{x,y\}\) from the start.
+
+The set cover problem already arises with a single repeated request.
+Suppose each outcome has a persistent world and the candidate sets
+cover all worlds. Each set has its own reply, legal at all and only
+its members. Since the first reply to a message must serve the whole
+group of outcomes, the sets chosen by these replies form a cover.
+Conversely, the receiver can repeat the reply for each selected set
+forever.
+
+Pfleeger~\cite[Thms.~1 and~2]{pfleeger} proved NP-completeness
+for two forms of state reduction in incompletely specified
+deterministic machines, with only a bound on the number of states.
+The reduction
+below keeps both budgets and the number of replies constant.
+
+\begin{proposition}[Finding an encoding]\label{prop:encoding}
+For explicitly listed finite instances and unary budgets, deciding
+joint feasibility is NP-complete. Hardness holds with three messages,
+three records and two replies when the request alphabet can grow.
+\end{proposition}
+\begin{proof}
+An encoder, a decoder and a table form a certificate. A reachability
+test on world and record pairs verifies every chosen cell in
+polynomial time.
+For hardness we reduce from three-colouring~\cite{color}.
+Each vertex is a possible known outcome with a single persistent
+world. Orient each edge and make it a request. Its tail requires
+reply zero, its head requires one, and elsewhere either reply is
+legal. The endpoints require different replies to the same request,
+so they cannot share an entry record. The entry records of a
+working table therefore give a colouring. Conversely, given a
+colouring, keep one record per colour with all updates looping.
+No edge has both endpoints of one colour, so each record can
+supply a consistent reply to every edge. This is the confusability argument for
+zero-error communication~\cite{zero}.
+\end{proof}
+
+If \(r\) and the request alphabet \(E\) are fixed, enumerate at
+most \((r|O|)^{r|E|}\) tables and \(2^r\) subsets of entry records.
+Keep subsets of size at most \(m\). Test each outcome for safety
+from some selected entry by reachability. Once the table is fixed,
+these choices are independent. This gives a polynomial procedure
+even when the reply alphabet grows.
+
+\begin{example}[Recurring filings]
+Each period brings the same request. In region \(b\in\{0,1\}\)
+the service can file local form \(b\) and remain there or enrol in
+a common plan. Enrolment requires \(n\ge0\) interim filings followed
+by managed filings forever. The replies are distinct. All updates
+are writable and no period number is supplied.
+
+Suppose first that the region is hidden. The first reply has to be
+legal in both regions, so the service must enrol. After that the
+number of interim filings still owed runs down from \(n\) to zero.
+These \(n+1\) counts need distinct records because the first managed
+filing falls due at a different time for each. Enrolment needs one
+more record, and a countdown attains \(n+2\).
+
+If one bit names the region, two records suffice, one local loop
+per region. Even with the bit, a single record would have to enrol
+and then repeat enrolment illegally. The bit saves \(n\) records.
+
+Preserving every choice costs more. With the region known the
+table needs the two distinct regional menus and all \(n+1\) shared
+stages, hence \(n+3\) records. Without the region the menus already
+disagree at entry, so by Theorem~\ref{th:menu} no table works.
+\end{example}

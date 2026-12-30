@@ -1,0 +1,524 @@
+\chapter{Implementing the rules in Vowfox}\label{ch:software}
+
+A program has to do more than name the states in a model. It must
+say which fields a turn reads, what it saves, which attempts it
+refuses and what it asks another system to do. We now make those
+choices in one language and check the result against the preceding
+mathematics.
+
+Vowfox is a language for specifying and executing decisions in a
+business process. The author of this book also wrote Vowfox.
+We use version 0.2.0, available at
+\href{https://github.com/HardMax71/vowfox/tree/b4db920fed6efdab995425366ae2d8ff35c3eba3}{\port{github.com/HardMax71/vowfox}}
+(revision \port{b4db920f}). A process has a key identifying the case, a set of input variants,
+possible states with typed fields and a vocabulary of work requests.
+A rule specifies a decision. A contract states a requirement on
+that decision. The surrounding application supplies the current
+record and the input, saves the result and arranges any requested
+work. We use Lean, a proof assistant, to check mathematical claims
+about the rules. Its
+\href{https://lean-lang.org/doc/reference/latest/Axioms/}{reference
+manual on axioms} explains how to inspect the assumptions on which
+a theorem depends. Names such as \port{Imported.result} refer to
+theorems in the accompanying proof files.
+
+The PDF includes all seven programs as attachments.
+Table~\ref{tab:sizes} lists the three versions of the deadline monitor.
+The programs, proofs and book sources are available individually
+or together in \port{monograph.zip} at\newline
+{\small\url{https://github.com/HardMax71/vowfox/tree/monograph-v1.0/scientific-guide}}.
+
+\section{Invoice approvals and handoffs}
+
+The standalone process in \port{approval.fox} starts at \port{fresh}.
+When intake supplies the case, an unsigned draft of
+Chapter~\ref{ch:requirements} enters at \port{Ready}.
+The records with one signature
+are \port{ManagerOnly} and \port{FinanceOnly}. Once both have signed the record is \port{Both}.
+The issue rule enters \port{Issued} and requests one invoice.
+The five ordinary records suffice when intake supplies a handoff.
+
+A test that starts both a draft and an endorsed invoice at
+\port{Ready} will lose the endorsement. Supplying the manager-only
+record for the endorsed invoice gives the two different replies to
+\(fi\) required by Chapter~\ref{ch:authority}. The independent
+comparison in the archive checks all six records against the four
+inputs, including the ordered work and the next record.
+
+The independent policy uses one Boolean value for each signature and
+a third for issuance. Only five combinations are reachable, one for
+each ordinary record. \port{Imported.result} checks their continuations and the lower
+bound. The entry criterion follows from \port{Imported.encoding}. For every producer and every valid request word,
+\port{Splice.composition} shows that replacing the specified receiver
+by the program preserves the possible reply logs. The association
+with the intake outcome matters. In \port{Splice.lost\_correlation}
+swapping the entries preserves the pooled logs but changes the
+replies required after a draft.
+
+Hiding the signer turns two different inputs into one displayed
+action. After one approval, the underlying records differ but both
+allow exactly one more approval before issuance. The relation in
+\port{Menu.exact\_menu} therefore associates both with the same
+public record. The proof in \port{Menu.result} links this four-record
+menu to the source file. Removing issuance keeps every remaining
+action legal and loses a choice. Repeating revisions forever also
+remains legal. Neither check alone would establish that a bill can
+and eventually will be issued.
+
+\section{A choice determined by arithmetic}
+
+In \port{correction.fox}, an opening request supplies the two
+amounts and the finding in Example~\ref{ex:threshold}. A zero error
+is refused. For a positive, unintentional error the independent
+specification compares \(e\) with
+\[
+        \max(10\,000,\min(50\,000,\lfloor b/100\rfloor)).
+\]
+The two formulations agree because \(e\le\lfloor b/100\rfloor\)
+is equivalent to \(100e\le b\). A deliberate error leaves only
+notification. Choosing an available method requests the corresponding
+work and closes the choice. An unavailable method leaves the other
+option intact. The proof in \port{VatStudy.result} relates the
+source to this specification over the bounded opening fields and
+every finite sequence of method attempts.
+
+The executable comparison covered 144 openings and 576 method
+attempts. It paired ten net amounts with both findings on intent
+and a grid of box~6 totals, including \(100e-1,100e,100e+1\)
+where in range. Repeated grid points were counted once.
+Changing the exclusion test from \(100e>b\) to \(100e\ge b\)
+removes the adjustment for unintentional errors at equality in the
+band \(10\,000<e\le50\,000\). The original contract rejects
+the change. Changing the contract as well and omitting the examples
+allows the local checks to pass. The independent threshold still
+detects the missing option.
+
+\section{A rule and its contract}
+
+A live record in the deadline monitor has a phase and a remaining
+allowance. Let \(A(r)\) be a running case with \(r\) days left and the
+right to ask for information still unused. Let \(F(r)\) be the same
+case waiting for a fee reply. The corresponding Vowfox declaration
+restricts the allowance to twenty possible values.
+\excerpt{3}{3}
+The handwritten monitor handles a fee wait as follows.
+\excerpt{37}{40}
+A request to count a day during the wait reports that the clock is
+paused, while the matching fee reply resumes it. In both branches,
+\port{left} in the result denotes the value matched in the incoming
+record. A case with one day left therefore resumes with one day left.
+
+\par\smallskip
+\noindent\begin{minipage}{\linewidth}
+The author states the rule independently as the following contract.
+\begin{verbatim}
+contract UseFee {
+  in F on Input.FeeReply
+    must commit A(left = state.left)
+    requests exactly [Work.Accepted]
+}
+\end{verbatim}
+\end{minipage}
+\par\smallskip
+\noindent A commit specifies both a successor and an ordered list of work.
+The list describes what the caller is asked to do, so its presence
+alone cannot certify that anyone delivered a message or booked a
+payment. A refusal supplies
+a reason and leaves the record unchanged in this program.
+
+Write \(f(r)\) for the value that an implementation stores in \(A\)
+on this branch. Suppose the tag and the work list are already correct.
+Then the remaining obligation reduces to
+\begin{equation}\label{eq:resume}
+  \forall r\in\mathbb Z,\qquad 1\le r\le 20 \ \Longrightarrow\ f(r)=r .
+\end{equation}
+This expression states the mathematical content of the field check.
+Although an implementation with \(f(r)=20\) is well typed,
+substituting \(r=19\) refutes \eqref{eq:resume}. If the author also changes the
+contract to demand twenty days, the revised field check succeeds. An
+independent account of the client's words makes that change detectable.
+
+\section{Expiry and the last day}
+For \(D=20\), the field \port{left} has type \port{Int[1..20]}.
+The following branch of the handwritten monitor applies while the
+clock is running and the office can still ask for information.
+\excerpt{17}{24}
+\noindent
+When one day remains, subtracting would leave the declared range.
+The first guard enters \port{Miss} and emits \port{Work.Exhausted}.
+This distinguishes expiry from a later attempt. The same contract
+governs both running phases. We reflow it here for readability.
+\begin{verbatim}
+contract LastDay {
+  in A | B on Input.Day when state.left == 1
+    must commit Miss requests exactly [Work.Exhausted]
+}
+\end{verbatim}
+\noindent
+Could a fee reply accidentally reset the allowance to twenty while
+the program still satisfies this contract? From \(A(20)\), try
+\[
+  \days,\quad\mathtt{Fee},\quad\feer,\quad\days^{19}.
+\]
+In a copy of the transition table we changed just the fee reply to
+perform that reset in \(F\). This violates the \port{UseFee}
+contract from the preceding section. Both last-day branches still satisfy \port{LastDay}.
+The stored allowances differ on request 3, with twenty days left
+instead of nineteen. The first difference visible in the replies
+comes on request 22, when we see \port{Tick} in place of
+\port{Exhausted}.
+
+\section{From the stored record to the model}
+Write \(\rho\) for the ordinary encoding. For example,
+\(\rho(F(3))\) has tag \port{F} and field \port{left} equal to three.
+The terminal encodings have no fields. Let
+\[
+ R(s,q)\quad\Longleftrightarrow\quad
+ q=\rho(s)\ \lor\ (s=A(20)\land q=\port{fresh}).
+\]
+The following are the opening commits in the compact source.
+\excerpt{12}{15}
+An unsolicited \(\infr\) at opening is refused. As a result,
+\port{fresh} survives that request. A fee reply from \(F(20)\) instead
+saves an ordinary \(A(20)\). Both records represent the same business
+state.
+
+For each related pair, evaluation must succeed and satisfy
+\eqref{eq:after}. The visible answer gives the same branch in any
+experiment. The next record must again encode the required state.
+Proposition~\ref{prop:transfer} then applies.
+
+The Lean proof for the handwritten monitor starts with the source
+text and a derivation of its parse. It identifies the
+routes and generated verification conditions of the elaborated
+program with the ones covered by the certificate. Separately it
+compares the decision semantics with the independent monitor on all
+\(103\cdot6=618\) record and request pairs. The two obligations are
+different. A mistake shared by a rule and its contract could survive
+contract checking and fail the comparison.
+
+\section{Three representations of the same policy}
+
+We can write out one decision per cell, recover a counter using
+Proposition~\ref{prop:align}, or write the counter rules directly.
+The three programs use the same request and work vocabularies.
+Table~\ref{tab:sizes} reports the number of ordinary state names
+and the file sizes including contracts. These sizes describe only
+the three files under study. The flat table assigns a name to every
+ordinary state. Both counters store the allowance in a field.
+\begin{table}[!ht]
+\caption{Source sizes for the twenty-day monitor}\label{tab:sizes}
+\begin{tabular}{@{}llrr@{}}
+\hline
+Source & PDF attachment & Ordinary state names & Bytes\\
+\hline
+Flat table & \port{clock-flat.fox} & 102 & \(77\,898\)\\
+Recovered counter & \port{inferred.fox} & 7 & \(5\,131\)\\
+Handwritten counter & \port{clock-compact.fox} & 7 & \(4\,166\)\\
+\hline
+\end{tabular}
+\end{table}
+
+Each source represents the same 102 business states, admits the
+additional unopened record and is compared with the same mathematical
+monitor. For the recovered counter, \port{InferredStudy.result}
+checks both the source certificate and agreement with the monitor.
+
+For the flat table every primitive verification condition is closed.
+By structural induction its value is independent of the variable
+assignment, so evaluating it once suffices. The proof in
+\port{FlatCertificate.sound} combines these evaluations with the
+decision comparison and the language's soundness theorem.
+Of the three proofs, only the one for the flat table relies on Lean's
+native evaluator. It uses that evaluator for the concrete calculation
+in \port{FlatGround.result}.
+
+\section{Elapsed time in a two-stage process}
+
+Let \(k\) bound the number of successful restarts and \(g\ge1\)
+the gap between consecutive observations. For two stages of
+durations \(u,v\), Theorem~\ref{th:closuretime} gives the bound
+\(k(u+g+v)+u+v+2g\). Consider \port{escalation.fox}. In
+\port{Waiting} the rule \port{after 2ms} requests an alert and
+enters \port{Escalated}. There \port{after 4ms} requests archival
+and enters \port{Closed}. Each turn checks at most one expiration
+before processing the offered input. An \port{Open} in escalation
+restarts \port{Waiting}. A \port{Flag} updates a field only in
+\port{Waiting}, and an explicit \port{Close} can end either active stage.
+
+Consider three separate turns, each starting in \port{Waiting}.
+At age two the timer has yet to expire, so a \port{Flag} updates
+the field and the clock stays at two.
+
+At age three an \port{Open} finds the timer expired. The turn
+requests the alert and then reopens the case. The stage name is
+the same before and after, although the final age is zero.
+
+At age one hundred a \port{Flag} triggers the alert too, but the
+flag itself is refused because the case has already moved to
+\port{Escalated}. Saving only the final reply loses the alert.
+The move starts the archival timer at zero, so none of the hundred
+milliseconds counts towards archival.
+
+Without the restart limit, an \port{Open} every three milliseconds
+can keep the process open indefinitely. With the limit, the Lean proof
+\port{PhaseStudy.result} bounds elapsed time
+by \(k(6+g)+6+2g\) on successful prefixes through first closure. The checked run starts just after opening, when the stack is empty.
+The proof covers four records, six age classes and four inputs. The gap and restart
+limits are assumptions on the input stream in \port{PhaseStudy.Prefix}.
+The program itself enforces neither. Manual closure need
+never request archival. Delivery requires another participant.
+
+\begin{example}[A run attaining the bound]
+With one reopen and at most two milliseconds between observations,
+the largest elapsed time for the released example is
+\(1(2+2+4)+2+4+4=18\) milliseconds. The case opens at time zero and receives a wake every two
+milliseconds except at time eight, when it receives a reopen. Table~\ref{tab:reopen} gives the record \emph{after} each
+turn. An empty work list is denoted by \(\varnothing\).
+\filbreak
+\begin{table}[H]
+\caption{Timer trace with a restart at 8 ms and closure at 18 ms}\label{tab:reopen}
+\medskip
+\begin{tabular}{@{}rllrl@{}}
+\hline
+Time (ms) & Turn & Stage & Age (ms) & Work\\
+\hline
+ 0 & \port{Open} & Waiting & 0 & \(\varnothing\)\\
+ 2 & Wake & Waiting & 2 & \(\varnothing\)\\
+ 4 & Wake & Escalated & 0 & Alert\\
+ 6 & Wake & Escalated & 2 & \(\varnothing\)\\
+ 8 & \port{Open} & Waiting & 0 & \(\varnothing\)\\
+10 & Wake & Waiting & 2 & \(\varnothing\)\\
+12 & Wake & Escalated & 0 & Alert\\
+14 & Wake & Escalated & 2 & \(\varnothing\)\\
+16 & Wake & Escalated & 4 & \(\varnothing\)\\
+18 & Wake & Closed & 0 & Archive\\
+\hline
+\end{tabular}
+\end{table}
+
+At time eight the escalation is four milliseconds old, so the strict
+test still permits a reopen. At time sixteen the same age is reached
+again, this time without a reopen, and the next wake causes archival. Each turn in this trace uses the record and age
+returned by the preceding turn, adding the elapsed time before
+calling the monitor again.
+\end{example}
+
+\section{Remembering completed loans}
+
+A library that wants to flag copies after two completed loans faces
+the problem of Example~\ref{ex:library}. The available and on-loan
+phases alone lose the distinction between no completed loans and one.
+The program \port{loans.fox} adds a field of type
+\port{Int[0..2]}. Here is the full decision body.
+
+\VerbatimInput[firstline=7,lastline=20,samepage=true]{catalogue/loans.fox}
+
+Suppose the first borrower returns a book, a clerk accidentally
+submits the return again, and a second borrower takes the book.
+The extra return is refused in \port{Available}. The next borrow
+retains a count of one. Only the next valid return raises the count
+to two. From then on the count remains two even if the copy goes
+out many more times. A later policy distinguishing two completed
+loans from three would require another field value.
+
+Now let the duplicate arrive \emph{after} the second borrow. The
+program sees \port{Borrow}, \port{Return}, \port{Borrow},
+\port{Return}. It accepts the last input, marks the copy available
+and records two completed loans while the second borrower still
+has the book. Both the program and the ledger below assume that a
+return in \port{Out} belongs to the current loan. To check this,
+the desk could store the active loan number and require it on
+each return.
+
+\begin{proposition}\label{prop:loans}
+Suppose a ledger records the lending phase and the unbounded number
+\(n\) of completed loans. After registration the program stores the phase and the capped count
+\(\min(n,2)\). From any corresponding records the program
+and ledger give the same visible replies on every finite input word,
+and their final records still correspond.
+\end{proposition}
+\begin{proof}
+Registration starts the count at zero. Borrowing preserves it.
+A successful return applies \(c\mapsto\min(c+1,2)\) to the stored
+value. The identity
+\[
+             \min(\min(n,2)+1,2)=\min(n+1,2)
+\]
+proves the update condition. Refusals preserve the record. Each
+successful branch requests the corresponding work and the remaining
+inputs return the common refusal. Apply
+Theorem~\ref{th:representation} with the stated encoding.
+\end{proof}
+
+The proof in \port{LoanStudy.result} starts from the source file,
+checks the contract certificate and compares its decision function
+with a ledger whose count is a natural number. Its induction on
+request words covers arbitrarily long histories. The separate
+executable check reads all 21 cells of the stored table and repeats
+the comparison for counts through nine. The source maintains enough
+information for the policy from the time of registration. It offers
+no way to reconstruct a count that an earlier system discarded.
+
+\section{What the proofs cover}
+
+Table~\ref{tab:proofs} covers every numbered lemma, proposition,
+theorem and corollary. Each number links to the statement. A row
+marked \emph{General} gives a proof at the stated level of generality.
+\emph{Paper} means that the proof is in the text alone. Other rows
+name the part or instance checked by the indicated declaration.
+The notes following the table describe the remaining steps.
+
+\begingroup
+\small
+\begin{longtable}{@{}lll@{}}
+\caption{Scope of the machine proofs}\label{tab:proofs}\\[8pt]
+\hline
+Result & Lean declaration & Scope\\
+\hline
+\endfirsthead
+\multicolumn{3}{c}{\tablename~\thetable\ (continued)}\\
+\hline
+Result & Lean declaration & Scope\\
+\hline
+\endhead
+\hline
+\endfoot
+\ref{prop:approval} & \port{Invoice.minimum} & Two roles\\
+\ref{prop:handoff_classes} & \port{Imported.encoding} & Two intake outcomes\\
+\ref{th:public} & --- & Paper\\
+\ref{th:safe} & \port{Selection.test} & General\\
+\ref{prop:trace} & --- & Paper\\
+\ref{th:menu} & \port{Branch.representation} & General\\
+\ref{cor:public} & --- & Paper\\
+\ref{th:joint} & \port{Interface.protocol} & General\\
+\ref{cor:messages} & \port{Interface.messages} & Cover criterion\\
+\ref{prop:encoding} & \port{Coloring.reduction} & Graph reduction\\
+\ref{lem:retained} & \port{Observation.retained} & General\\
+\ref{th:local} & \port{Observation.finite} & General\\
+\ref{th:representation} & \port{Refinement.criterion} & General\\
+\ref{cor:product} & \port{Compare.Problem.distinguish} & Total tables\\
+\ref{prop:manifest} & \port{Parallel.required} & Lower bound\\
+\ref{th:compose} & \port{Composition.candidate\_iff} & Given tables\\
+\ref{prop:exchange} & \port{Independence.criterion} & General\\
+\ref{prop:merge} & --- & Paper\\
+\ref{th:exhaustion} & --- & Paper\\
+\ref{cor:costs} & --- & Paper\\
+\ref{th:fixed} & \port{Identification.sufficient} & \(D=20\)\\
+\ref{th:pair} & \port{Identification.waiting} & Lower bound, \(D=20\)\\
+\ref{th:adaptive} & \port{Identification.lower} & \(D=20\)\\
+\ref{th:close} & \port{Identification.mustExpire} & \(D=20\)\\
+\ref{prop:opening} & \port{Minimum.exact\_minimum} & Residual count\\
+\ref{prop:align} & --- & Paper\\
+\ref{prop:guard} & \port{Guards.criterion} & General\\
+\ref{prop:hidden-counter} & \port{Limit.fits\_iff} & Predicate test\\
+\ref{th:keys} & \port{History.cutoff} & Key bound\\
+\ref{prop:transfer} & \port{Released.drive\_correct} & \(D=20\)\\
+\ref{prop:marked} & \port{Progress.finite\_response} & Cycle test\\
+\ref{cor:recurrence} & --- & Paper\\
+\ref{prop:pausebudget} & --- & Paper\\
+\ref{prop:age} & \port{TurnTime.traces} & One age\\
+\ref{prop:remaining} & \port{Cost.criterion} & General\\
+\ref{th:closuretime} & \port{PhaseStudy.result} & Two stages\\
+\ref{th:displays} & --- & Paper\\
+\ref{prop:counters} & \port{Population.criterion} & General\\
+\ref{th:duplicate} & \port{Population.single\_copy} & General\\
+\ref{prop:associations} & --- & Paper\\
+\ref{th:observation} & \port{Helpers.exact\_iff} & Prescribed replies\\
+\ref{th:remove} & \port{Conversation.criterion} & General\\
+\ref{prop:service} & --- & Paper\\
+\ref{prop:productsize} & \port{Distributed.cutoff} & Horizon bound\\
+\ref{prop:horizons} & \port{Distributed.coded\_compactness} & Finite coding\\
+\ref{th:tile} & \port{Tiling.two\_desks} & Tiling equivalence\\
+\ref{th:migrate} & \port{Migration.criterion} & General\\
+\ref{th:active} & \port{ActiveMigration.criterion} & General\\
+\ref{prop:copies} & --- & Paper\\
+\ref{prop:notice} & \port{Migration.result} & \(D=20\)\\
+\ref{th:retain} & \port{Retention.criterion} & Existence\\
+\ref{prop:loans} & \port{LoanStudy.result} & General\\
+\end{longtable}
+\endgroup
+
+\paragraph{Choice and memory.}
+For Proposition~\ref{prop:approval} with two roles,
+\port{Imported.result} gives five ordinary records.
+\port{Invoice.minimum} includes the unopened record, bringing the
+total to six. For
+Proposition~\ref{prop:handoff_classes}, \port{Imported.encoding}
+treats a draft and an endorsed invoice, and
+\port{Identification.handoff} treats the twenty-day monitor.
+Neither proof ranges over arbitrary handoffs.
+The proof of Theorem~\ref{th:safe} takes one entry block and permits
+every write in \port{Selection.test}. The finite iteration is
+\port{Selection.finite}. For Corollary~\ref{cor:messages} the text
+derives the deletion algorithm and minimum from the cover condition.
+For Proposition~\ref{prop:encoding} it supplies the complexity argument.
+
+\paragraph{Representation.}
+Local existence follows from \port{Observation.synthesis} and the
+record bound from \port{Observation.finite}. For
+Corollary~\ref{cor:product} the comparison in Lean uses two total
+deterministic tables. The path argument also covers partial evaluation
+and several prescribed paths. The upper bound and the count with
+distinct intake in Proposition~\ref{prop:manifest} are on paper.
+For Theorem~\ref{th:compose}, \port{Composition.compose} combines
+the local witnesses and \port{Composition.adequate} treats the case
+where the tables are unknown.
+
+\paragraph{Experiments.}
+The monitor proofs use \(D=20\), storing the allowance minus one in
+\(\mathrm{Fin}\,20\). In Proposition~\ref{th:pair},
+\port{Identification.waiting} proves that no test of depth at most
+nineteen separates \(I(19)\) and \(I(20)\). The upper bound for
+all pairs is proved in the text. For Theorem~\ref{th:close},
+\port{Identification.unresolved} handles a pair and
+\port{Identification.fullAllowance} covers the five starts that
+stay open. The type \port{Tree} fixes a uniform depth. The padding
+argument in Chapter~\ref{ch:monitor} covers early stopping.
+The source checks are \port{ClockRefinement.result} and
+\port{Released.result}. The proofs for arbitrary \(D\) and for
+side information are on paper.
+
+\paragraph{Data and time.}
+The proof of Proposition~\ref{prop:opening} counts the distinct
+continuations after a commit and adds the unopened record.
+The text derives the two cases from this count.
+For Proposition~\ref{prop:hidden-counter}, \port{Limit.constant\_iff}
+checks the constant candidate. The reduction from halting is on paper.
+For Theorem~\ref{th:keys}, \port{History.Tight.sharp} gives the
+matching lower bound. The ranking in Proposition~\ref{prop:marked}
+is covered by \port{Progress.finite\_criterion}. The age proof in Lean, \port{TurnTime.traces} in
+\port{expressibility/proofs/Time.lean}, covers one age, which may be reset or retained. The text also treats copying ages.
+For Theorem~\ref{th:closuretime} the checked durations are two and
+four milliseconds. The proof of sharpness for the corresponding
+graph is \port{Escalation.attains}. The text treats arbitrary chains.
+
+\paragraph{Information and cooperation.}
+For Theorem~\ref{th:observation}, \port{Helpers.safe\_iff} covers
+selection among legal replies. The search in Chapter~\ref{ch:joint}
+checks a supplied list of tables. The text explains how to enumerate
+them and constructs the finite coding of histories for
+Proposition~\ref{prop:horizons}. The results \port{Tiling.criterion}
+and \port{Tiling.two\_desks} relate coordinate equations to periodic
+tilings. The reduction from private schedules and the undecidability
+conclusion of Theorem~\ref{th:tile} are on paper.
+
+\paragraph{Changes of policy.}
+The migration criterion uses classical choice. An importer in Lean
+must also have a value at unused observations. The text restricts
+the domain to the image of the observation map.
+In Theorem~\ref{th:active} the branches may stop at different depths.
+For Proposition~\ref{prop:notice}, \port{MonitorHistory.result}
+in \port{monograph/History.lean} relates the original tag to
+prior commitments. The file \port{expressibility/proofs/History.lean}
+instead treats keys and histories in Theorem~\ref{th:keys}. Theorem~\ref{th:retain}
+gives an existence criterion. Its minimum alphabet formula is derived
+in the text. The circulation proof is in \port{catalogue/LoanStudy.lean}.
+
+The proofs use the Lean semantics. Separate experiments test the
+released executable. The client must recognise the histories, and the
+application must supply the declared observations one input at a time
+per case, respect each decision and carry out its work. For recovery the application can save the record and pending work
+together. If delivery can be retried after a lost acknowledgement, the system
+also needs a way to recognise work already performed. The application remains responsible for
+waking timers and installing a migration atomically.

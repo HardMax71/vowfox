@@ -1,0 +1,3 @@
+All 21 stored decisions and their successors agree with the ledger.
+The 63 probes include uncapped ledger counts 0 through 9 and the unopened copy.
+The future flag partitions require k+1 field values per worst record for k=1..32.

@@ -1,0 +1,147 @@
+\section{Possible histories and actual choices}\label{sec:menus}
+
+A receiver allowed to select a safe reply may discard alternatives.
+If the choice belongs to the caller, even a table that reproduces
+every possible trace and admits no other trace can offer an action
+unavailable in the actual world. This distinction
+between traces and branching behaviour~\cite{linear,alternating}
+has a concrete consequence for the print shop. We give one test for reconstructing traces and another for offering
+the actual menu.
+
+Let the possible worlds form a finite set \(X\). An upstream
+outcome \(u\) admits a nonempty entry set \(I_u\). The sender
+knows \(u\) and sends \(\eta(u)\). For a received message \(h\) write
+\(B_h=\bigcup_{u:\eta(u)=h}I_u\).
+An edge \(x\xrightarrow{a}y\) has an observed label \(a=(e,o)\)
+consisting of a request and its reply. Several successors may
+carry the same label. Public actions can be treated as replies
+to a single request to choose an action. Assume every request
+admits at least one reply at each world. Fix a set of read-only
+labels.
+
+\begin{definition}[Menu and table]
+The \emph{menu} at a world is the set of labels on its outgoing
+edges. A \emph{table} implements a receiver by assigning a menu
+to each record and one next record to each offered label at that
+record. A read-only label must leave the record unchanged.
+\end{definition}
+
+The menu describes the choices available now. A display can also
+show a status between requests, even when no choice is being made.
+In the table, the record and observed label determine the update. This is the observability convention
+for input and output machines~\cite{hierons}.
+
+Write \(T_x\) for the set of all finite label words possible from
+\(x\), including the empty word. Let \(B_h(w)\) be the worlds
+reachable from \(B_h\) by \(w\). For each feasible prefix \(w\),
+the set of possible continuations is
+\[
+ L_{h,w}=\bigcup_{x\in B_h(w)}T_x
+       =\{z:wz\in L_{h,\epsilon}\}.
+\]
+It is called the residual after \(w\).
+
+\begin{proposition}[Trace reconstruction]\label{prop:trace}
+A table realising all and only the feasible words for each message
+exists if and only if \(L_{h,wa}=L_{h,w}\) on every feasible read-only
+extension \(a\). The minimum size is the number of distinct residuals.
+\end{proposition}
+\begin{proof}
+A message and a feasible prefix lead to a single record whose set of
+continuations must equal the residual. Distinct residuals
+therefore need different records and a forbidden write cannot
+change the residual. Conversely store the residual \(L\). Offer
+each one-letter word \(a\in L\) and update to
+\(a^{-1}L=\{z:az\in L\}\). Every update gives a reachable residual
+and the loop condition respects write permissions. Induction on
+words gives equality. There are at most \(2^{|X|}-1\) nonempty
+sets of possible worlds, so this construction is finite.
+\end{proof}
+
+This is the usual subset construction followed by identification of
+equal futures~\cite{sachtleben,afp}. It groups histories by message.
+If the receiver must reproduce the possible words for each upstream
+outcome separately, outcomes sent under the same message must have
+the same language \(\bigcup_{x\in I_u}T_x\). Otherwise the union
+admits a word impossible for one of them.
+
+For actual choices we require the table to offer exactly the menu
+at \emph{each} possible current world. Every hidden successor on an
+offered label must still match the resulting record. Form pairs
+starting in \(B_h\times B_h\) for every \(h\) and advance both
+components on the same label in every possible way. Call a world
+reachable if it occurs on a path from an entry.
+
+As in tests for process determinacy, two copies follow the same
+observations~\cite{determinate,twocopy}. Here the copies may start
+in any two worlds sharing a message. The union of their traces
+forgets which alternatives are available together, so we compare
+the menus at every reached pair. Write permissions impose a
+separate test on individual edges.
+
+\begin{theorem}[Preserving a menu]\label{th:menu}
+A table preserving actual choices exists if and only if the worlds in every
+reached pair have equal menus and every reachable read-only edge
+\(x\xrightarrow{a}y\) satisfies \(T_x=T_y\). The least number of
+records is the number of different \(T_x\) among reachable worlds.
+\end{theorem}
+\begin{proof}
+The same observed word from a common message leads to the same
+record. A correct table has the menu of each world it represents.
+By induction on word length it also has that world's future.
+This proves necessity and the lower bound.
+
+Conversely, induction on continuation length gives equal futures
+for the two members of every reached pair. Their first labels
+agree, and every pair of successors on such a label is again a
+reached pair. In particular all successors of a reachable world \(x\)
+on \(a\) have a common future, equal to \(a^{-1}T_x\).
+Store \(T_x\), initially common to the entire entry set. Its
+one-letter words give the required menu. The derivative gives the
+correct record for every successor and the second condition makes
+each read-only update a loop.
+\end{proof}
+
+If the task is solvable when each outcome has its own message, the
+minimum number of messages is the number of distinct entry futures.
+Two outcomes with different futures cannot lead to the same entry
+record. Conversely, when their futures agree the construction above
+assigns them the same record, so one message suffices for both.
+If a single receipt routes a file privately to either an auditor
+or a clerk and only the auditor can release it, the two successors
+already violate the menu test. Even sending the entire entry world
+cannot disclose a later hidden choice.
+
+\begin{corollary}[Updating the approval display]\label{cor:public}
+Assume that every update is writable. Starting from the unsigned object of Chapter~\ref{ch:requirements},
+a display observing only the public actions can always offer the
+actual menu if and only if all roles have the same set of revision
+types invalidating their approvals.
+\end{corollary}
+\begin{proof}
+A single class permits a counter and a closed record. Otherwise
+choose a revision affecting one of two roles and sparing the other.
+Approve once using either role, make that revision and approve
+\(k-1\) more times. Both histories have the same public word.
+Only the history whose first approval survived now permits release.
+\end{proof}
+
+The seven summaries in the print shop describe known states.
+The corollary explains why no number of records can update that
+shop's exact menu from public actions alone. In billing the four
+summaries can be updated this way.
+
+\begin{example}[An undisclosed owner]
+One of \(n\ge2\) offices owns a file. Each question asks whether a
+particular office is the owner. The owner never changes. With the
+owner hidden, asking about the complement of any nonempty subset
+and observing negative replies leaves exactly that subset possible.
+A positive reply distinguishes any two different subsets. Thus
+trace reconstruction needs \(2^n-1\) records when writes are
+permitted. If negative replies cannot change memory, even trace
+reconstruction fails. Once an office has answered no, the same office cannot answer yes.
+Yet with the record unchanged the table still offers that reply. The actual first answer depends on
+the owner, so neither the exact menu nor a safe answer is available
+from the pooled entry. Naming the owner makes \(n\) records necessary
+and sufficient for all three tasks.
+\end{example}

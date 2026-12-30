@@ -1,0 +1,49 @@
+\chapter*{List of symbols}
+
+The notation below follows the order of the argument. Letters
+used only in a particular example are defined there.
+
+\begin{description}
+\item[\(x\in X,\ q\in Q\)] A world of the process and a record
+of the receiver. In a representation pair \((x,q)\) the world
+comes first.
+\item[\(x\xrightarrow{e/o}y\)] A request \(e\) in world \(x\)
+requires reply \(o\) and can lead to \(y\). A label \(a=(e,o)\)
+records what was requested and what was returned.
+\item[\(w,\epsilon\)] A finite word and the empty word.
+Juxtaposition denotes concatenation, and \(e^n\) repeats \(e\)
+a total of \(n\) times.
+\item[\(K,S,D_j\)] The approval roles, the subset currently in
+force and the roles whose approvals revision \(j\) cancels.
+\item[\(\eta(u),I_u,B_h\)] The message sent for outcome \(u\),
+its possible entry worlds and the union of those sets for all
+outcomes sending \(h\) in Chapter~\ref{ch:authority}.
+\item[\(N(x,e,o)\)] Possible successors for reply \(o\) to \(e\)
+at \(x\). The empty set forbids that reply.
+\item[\(T_x,L_{h,w}\)] The possible label words from \(x\) and
+the continuations after message \(h\) and observed prefix \(w\).
+\item[\(x\rightsquigarrow y\)] A step erased from the retained
+word. The step \(x\overset{e}{\Longrightarrow}y\) permits a
+write and contributes \(e\).
+\item[\(P,d(x)\)] The relation pairing worlds reached with the
+same entry message and retained word, and the required display
+in Chapter~\ref{ch:knowledge}.
+\item[\(L(s,w),L_T(s)\)] The replies from state \(s\) to a fixed
+word \(w\) or an adaptive experiment \(T\).
+\item[\(D,r\)] The full allowance and the days remaining in the
+deadline monitor. In \(A(r)\), for instance, the clock is running
+and the information pause is unused.
+\item[\(d,g,k\)] A stage duration, the greatest permitted gap
+between observations and the restart budget in
+Chapter~\ref{ch:progress}.
+\item[\(v(x),C(x)\)] The receiver's own observation and the
+messages a helper may send in world \(x\).
+\item[\(v(h),C(h)\)] The visible request word and the permitted
+message words for history \(h\). For a finite service, \(K\)
+is the set of possible private states and \(K_0(x)\) the set
+of private entries at \(x\).
+\item[\(h(u),K(u)\)] What the importer sees of old case \(u\)
+and the records acceptable for it in Chapter~\ref{ch:migrate}.
+\item[\(F_x,\mathcal F_q\)] The future function \(w\mapsto f(xw)\) and the set of such functions
+possible at old record \(q\).
+\end{description}

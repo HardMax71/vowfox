@@ -1,0 +1,4 @@
+D=2: 1024 live subsets, exact adaptive optima for M=1..3 are [5, 0, 0]. All larger budgets spare every start.
+D=3: 32768 live subsets, exact adaptive optima for M=1..4 are [10, 5, 0, 0]. All larger budgets spare every start.
+Grouped probes passed 2728 (D,M) settings for D=2..32 and M=1..5D+3.
+Both terminal starts were identified. Costs count originally live starts ending in Miss.

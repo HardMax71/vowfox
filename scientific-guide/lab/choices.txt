@@ -1,0 +1,10 @@
+Hidden owner tested for 2 through 10 offices (1023 vs 10 rows at 10).
+Read-only memory may require a strict superset of the initial fibre.
+Hidden fork after a common output fails at the second request.
+Fixed reply 0 preserves the merged future but changes a singleton future.
+Three-world case admits two overlapping controller states and no partition.
+entry mode sources trace exact safe safe_only no_safe_trace no_trace_safe
+merged write 50625 50625 9801 42849 33048 7776 0
+merged fixed 50625 19855 9801 42849 33048 542 23536
+split write 50625 50625 13321 45089 31768 5536 0
+split fixed 50625 12837 10345 43633 33288 0 30796

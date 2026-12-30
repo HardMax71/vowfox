@@ -1,0 +1,131 @@
+\section{Testing a receiver with a display}\label{sec:product}
+
+Return to Chapter~\ref{ch:knowledge}. A display is visible even
+between requests. A read-only answer can therefore be correct at
+the moment it is given and leave the wrong status on screen.
+
+For a proposed table with records \(S\), begin with every pair
+\((x,s)\) of a possible entry world and its decoded record. Check the
+display at each pair and compare the reply on every active edge.
+Follow all possible successors, updating the record on a writable
+answer and otherwise retaining it, including on inactive steps.
+The test explores at most \(|X||S|\) pairs. If it succeeds, the
+pairs reached form an invariant, and every such invariant must
+contain them by entry and closure.
+
+We can therefore test a budget of \(k\) records by looking for \(k\)
+possibly overlapping sets \(C_s\) of worlds, each with a common
+display and closed under inactive steps. Each entry set must be
+contained in its decoded block. Every required edge on request \(e\)
+out of \(C_s\) must give the same answer and land in the chosen
+next block, or in \(C_s\) itself if the answer forbids writing.
+From a passing table take the worlds reached with each record.
+In the reverse direction, membership supplies the invariant.
+Here every prescribed edge matters. The receiver of
+Theorem~\ref{th:joint} could discard edges belonging to replies
+it never selects.
+
+\section{Putting the receivers together}\label{sec:compose}
+
+Suppose an environment in world \(x\) admits a raw attempt \(a\).
+The attempt is an event for the network as a whole. A fixed
+interface determines which participants receive local requests
+and what those requests are. Each participant has its own record, entry signal and
+display. The source prescribes a vector of replies. A common
+environment relation gives the possible next worlds from \(x,a\)
+and that vector. Every prescribed attempt has at least one successor. The proposed
+network uses the same relation with its actual replies, and we assume
+that the specified requests reach the designated participants. A request built from a child's display must be computed
+from the actual display. Chapter~\ref{ch:offices} examines this
+wiring condition.
+
+Every global invariant must include every admissible initial world
+paired with the tuple decoded from its entry signals. Local entries
+are the projections of these same initial configurations.
+
+For the local product test, the source projected to participant \(i\)
+keeps \emph{every} source edge. An attempt that does not address
+\(i\) becomes an inactive step. It leaves the record alone, but we
+must still check the display at its destination. The earlier
+projection onto received requests suppresses such steps and would
+miss this check.
+
+\begin{theorem}[Composition at fixed ports]\label{th:compose}
+A global invariant preserving all displays and prescribed reply
+vectors exists if and only if every local product test succeeds on
+the projected source with inactive steps retained. For finite
+instances there is some such
+network if and only if every local pair relation of
+Theorem~\ref{th:local} is consistent.
+\end{theorem}
+\begin{proof}
+Given local relations \(L_i\), relate \(x\) to the tuple \(\mathbf s\) when \(L_i(x,s_i)\) holds for every \(i\). Each admitted
+attempt has a source edge, so every active participant supplies the
+prescribed answer. Substitution gives identical sets of environment
+successors. The local relations survive each such successor,
+including at inactive participants. This proves global closure.
+By induction on the step number, every network path has a source path
+with the same observations, and conversely. This also holds for
+infinite paths since at each step we can follow the same choice of
+environment successor.
+
+Conversely, from a global relation \(L\) define \(L_i(x,t)\) by
+the existence of a tuple related to \(x\) with component \(t\)
+at \(i\). Each projected source edge has a witnessing raw attempt
+at \(x\). Apply global agreement and closure to that tuple and
+project the resulting witness. This verifies the local test.
+The last assertion follows by building the tables independently.
+\end{proof}
+
+A mismatch in a product test rejects a given program. A conflict
+in the pair relation rejects every deterministic program using
+the same information and write permissions. A search that stops early without finding a witness establishes
+neither conclusion.
+There is a related synthesis question in which the admissible
+language itself can be restricted~\cite{control}. Here every
+admitted attempt must remain possible, including those requiring
+a refusal. Deleting a troublesome request changes the contract.
+
+\section{Can independent actions change places?}\label{sec:squares}
+
+Each label has a fixed nonempty set of participants, as in a
+distributed alphabet~\cite{async}, and includes the requests
+addressed to them and their replies. The projection of a word to a participant
+deletes labels omitting it. The proof uses this word for comparison.
+We do not assume that the participant can observe the whole word.
+
+Cori and Perrin~\cite[Prop.~1.1]{cori} test equality of traces
+by projecting onto single letters and pairs of dependent letters.
+Here two labels are dependent when they share a participant.
+Every such pair occurs in some participant's alphabet, and every
+label belongs to at least one such alphabet. Thus the participant
+projections determine all the projections in their test. The next
+proof also tracks the possible endpoints of the paths.
+
+\begin{proposition}[Exchanging actions]\label{prop:exchange}
+In a possibly nondeterministic graph, the following are equivalent.
+\begin{enumerate}
+\item Every path of length two on disjoint participant sets has a
+path with the same endpoints in the opposite label order.
+\item From each state, words with equal projections at every
+participant have equal sets of possible endpoints.
+\end{enumerate}
+\end{proposition}
+\begin{proof}
+The second condition immediately permits one exchange. Conversely,
+given a path labelled \(u\) and a target word \(av\) with equal
+projections, some participant sees \(a\), so \(a\) occurs in \(u\).
+Every label preceding its first occurrence is disjoint from \(a\).
+Otherwise a participant shared with \(a\) sees the wrong first
+label. Move \(a\) to the front by successive exchanges, preserving
+the endpoint. Induct on the target length for the remaining path.
+An empty target forces an empty path by nonempty participation.
+Exchange the two words for the opposite inclusion.
+\end{proof}
+
+A source exchange lifts to the network in Theorem~\ref{th:compose}.
+Updates on disjoint records commute. A step inactive for every
+participant could change an endpoint without changing a
+projection. The nonempty participation assumption excludes it.
+The test concerns finite reorderings and makes no assertion about
+physical overlap in time.

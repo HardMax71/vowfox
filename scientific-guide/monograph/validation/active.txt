@@ -1,0 +1,12 @@
+All pairs separate, yet one copy cannot identify the original record.
+Merging y and z, or making Y acceptable to both, requires just one request.
+A common target permits stopping immediately.
+reply profiles                tables  pairwise  one copy
+all equal                       2916         0         0
+all distinct                   17496     17496     15552
+two profiles, differ once      17496     12096      9504
+two profiles, differ twice      8748      6048      6048
+total                          46656     35640     31104
+At least one inseparable pair in 11016 tables.
+Every pair separates but no identifying tree on one copy in 4536 tables.
+An identifying tree on one copy exists in 31104 tables.

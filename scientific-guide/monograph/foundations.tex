@@ -1,0 +1,596 @@
+\chapter{From a conversation to a specification}
+\label{ch:requirements}
+
+One way to learn what matters to a client is to compare two histories
+that differ in a single detail. If the client expects different
+decisions, who will know that detail when the decision falls due?
+
+Consider an approval followed by a revision. A change of ink may
+invalidate a colour proof while leaving the page layout approved.
+A change of hours on an invoice may invalidate every signature.
+To count the approvals still in force, we need to know what each
+approval covers.
+
+\section{Requests, replies and histories}
+
+\begin{definition}[World, receiver and record]
+A \emph{world}, or business state, determines which
+steps are possible and what each participant owes. A \emph{receiver}
+is a participant whose decisions we want to implement. Its
+\emph{record} is the information it keeps between decisions.
+Several worlds may correspond to the same record.
+\end{definition}
+
+\begin{definition}[Request, reply and history]
+A \emph{request} is an input to a receiver. Its \emph{reply} is
+the result visible to the caller. A \emph{word} is a finite sequence of requests, or of other symbols
+where specified. A \emph{history} records the initial world
+and the successive steps, including requests, replies and changes
+of world.
+\end{definition}
+
+In the programs studied here a refusal carries a reason and a
+commitment carries an ordered list of work requests, possibly
+empty. Requesting work and observing its eventual completion are
+separate events.
+
+Two histories with the same request word can still differ because
+they began in different worlds or because a step had several possible
+outcomes. Even if their replies agree so far, the histories can
+still impose different obligations tomorrow.
+
+Let \(\mathcal A\) be the set of state and request pairs for which the caller
+is entitled to an answer. Suppose an unordered collection of clauses
+has guards \(g_j\) and results \(b_j\), each result giving both the
+reply and the successor. For each \((x,e)\in\mathcal A\), form
+\[
+ C(x,e)=\{b_j(x,e)\mid g_j(x,e)\}.
+\]
+An empty set exhibits a gap. In a deterministic next-state table two
+distinct results conflict, but several clauses may give the same
+result. If clauses have priority, first restrict each guard
+to the cases where earlier guards fail.
+
+In a process that permits several outcomes, two distinct successors
+can be intentional even when the reply is fixed. If the replies differ, the specification must say who can choose
+between them. Chapter~\ref{ch:authority} examines that choice.
+
+A default refusal fills every remaining gap but can conceal a missing
+permission. Can any history from an agreed starting state produce the promised
+work?
+
+\section{What the process promises}
+
+An office can record every missed deadline correctly while missing
+every deadline. To distinguish these outcomes, let \(W(u,v)\)
+describe what the environment permits, \(\mathcal S(u,v)\) what the proposed
+rules require and \(R(u,v)\) what the client wants. Here \(u\)
+records observations and \(v\) the behaviour under design.
+Two obligations follow the requirements model of Gunter and
+colleagues~\cite{world}.
+\[
+\begin{aligned}
+ \forall u\quad &(\exists v\, W(u,v))\ \Longrightarrow\
+                       \exists v\, (W(u,v)\land \mathcal S(u,v)),\\
+ \forall u,v\quad &W(u,v)\land \mathcal S(u,v)\ \Longrightarrow\ R(u,v).
+\end{aligned}
+\]
+The first prevents a rule from excluding an inconvenient input.
+The second fails for the office if both \(W\) and \(\mathcal S\) permit inaction
+and the requirement promises a timely decision.
+
+Even together these conditions allow hindsight. Suppose today's
+decision must predict tomorrow's delivery. For every delivery history there is a correct prediction, yet no
+participant can guarantee a correct answer today if two histories
+agree so far and the deliveries tomorrow differ. The remaining chapters ask for a single rule that works
+as observations arrive.
+
+\section{From a process model to requests}
+
+How should a clerk interpret an unavailable action? In a workflow
+net~\cite{wf}, a marking \(x\) records the tokens at each place.
+A transition consuming \(c\) and producing \(b\) is enabled when
+\(x\ge c\) componentwise and gives \(x-c+b\). Bounds \(b_j\) on
+the places give at most \(\prod_j(b_j+1)\) markings. If the clerk
+can try a disabled transition, we must specify its reply as well.
+
+\begin{example}[Parallel checks]
+Opening a file creates two tasks \(a\) and \(b\). Assessment
+replaces \(a\) by \(A\) and review replaces \(b\) by \(B\). From
+\(AB\) the office can return the file to \(ab\) or forward it,
+requesting filing followed by notification. There are six markings,
+the unopened and forwarded states and \(ab,Ab,aB,AB\).
+Disabled attempts are refused, so after assessment a second
+assessment fails while review still succeeds. If both requests were
+called \emph{check}, the receiver could not tell which reply to give.
+The two checks can be done in either order, but they still need
+distinct names.
+\end{example}
+
+In a dynamic condition response graph~\cite{dcr}, let \(U,P,I\)
+contain the executed, pending and included events. An included event
+\(e\) may occur when all its included conditions have occurred. With
+responses \(T_e\), exclusions \(X_e\) and inclusions \(Y_e\), its
+successor is
+\[
+ (U\cup\{e\}, (P\setminus\{e\})\cup T_e, (I\setminus X_e)\cup Y_e).
+\]
+For \(n\) events this gives at most \(8^n\) markings. A finite run
+can finish when \(P\cap I=\varnothing\).
+Consider a form with four actions, add, sign, withdraw and reinstate.
+Adding creates a duty to sign later, but signing is enabled only
+after an addition and while the action is included. Withdrawal
+excludes signing until reinstatement includes it again.
+Initially all actions are included and the other sets are empty.
+The graph has twenty reachable markings. Withdrawing after an
+addition suspends the duty, and reinstatement restores it unless the
+form was signed after the latest addition. A record saying only that the case can finish loses this
+distinction.
+
+Other source models raise related questions. A decision table's hit
+policy determines which matching results count~\cite{dmn}. A timed
+automaton can distinguish delays that a caller reports as a single
+tick~\cite{timed}. A data model may rely on a key or an external
+service absent from the recipient's record~\cite{data}. In each
+case we first specify the observation, then ask what it preserves.
+
+\section{Approvals on a changing object}
+
+Let \(K\) be a set of \(k\ge1\) roles, each entitled to approve once
+while its approval remains valid. Let \(J\) be a finite nonempty set
+of revision types. For each \(j\in J\), specify the set
+\(D_j\subseteq K\) of roles whose approvals that revision cancels.
+
+A live state \(S\subseteq K\) records the approvals in force. No role has yet approved at the
+start, so the initial state is \(\varnothing\). A request \(a\in K\) presents that role's approval,
+\(r_j\) records a revision, and \(i\) requests release. The state after release is \(z\). The committing steps are
+\[
+\begin{aligned}
+ S &\xrightarrow{a} S\cup\{a\} && a\in K\setminus S,\\
+ S &\xrightarrow{r_j} S\setminus D_j && j\in J,\\
+ K &\xrightarrow{i}z .
+\end{aligned}
+\]
+Only release emits work. Unlisted attempts are refused without
+changing the state. We assume that each approval comes from the stated role and concerns
+the current version, since detecting a stale approval would require
+evidence about the version it covers. We count roles,
+so a person authorised in two roles may approve once in each.
+Requiring two different people would need evidence of identity.
+
+A deterministic receiver computes its reply and its next record
+from the current record and the request. We count the distinct
+records it can reach. The lower bound uses the Myhill--Nerode
+argument. If some continuation requires different replies after two
+histories, a deterministic receiver must distinguish them already.
+We will use the same argument for sets of possible continuations.
+
+\begin{proposition}\label{prop:approval}
+Release occurs at most once in any history. A deterministic receiver
+reproducing all replies needs at least \(2^k+1\) records, and that
+many suffice, independently of the sets \(D_j\).
+\end{proposition}
+\begin{proof}
+Release enters \(z\), which all requests leave unchanged. Presenting the members of any subset reaches that subset, and
+presenting all roles followed by a request for release reaches \(z\). A role in the symmetric difference
+of two live subsets can approve in exactly one of them. A revision
+commits in every live state and is refused in \(z\). Thus every pair
+of states requires distinct records. The displayed rules suffice.
+\end{proof}
+
+\section{An invoice with two signers}
+
+For an invoice, \(K=\{m,f\}\) represents the engagement manager
+and finance. A revision \(r\) cancels both approvals. Release
+requests one ledger entry. Every refusal reports unavailability.
+The word \(mfi\) issues an invoice, whereas the revision in \(mfri\)
+forces refusal of the last request.
+
+Without the release clause the default refusal would still cover
+every input. The limit of one issuance would hold only because
+nobody could issue an invoice. Proposition~\ref{prop:approval}
+gives five records for the original rules. Which one should the
+receiver use at handoff?
+
+\chapter{Who chooses the next action?}
+\label{ch:authority}
+
+Three agreements can lead to different programs for the same process.
+A supplier may have decided an outcome that a receiver must honour.
+A customer may still be entitled to choose among several actions.
+Alternatively, the receiver may have discretion to select a single
+action.
+
+\section{Preserving an upstream decision}
+
+\begin{definition}[Entry message]
+A \emph{message} at a handoff is the value the sender supplies
+once, when the receiver takes over. A \emph{decoder} assigns an
+initial record to each message. An entry signal is such a message
+when the interface fixes what the sender can reveal.
+\end{definition}
+
+Let \(U\) be a finite nonempty set of possible upstream outcomes.
+For each \(u\in U\), suppose a deterministic finite receiver is
+available which, starting from that outcome, produces the prescribed
+reply log \(\lambda(u,w)\) on every request word \(w\). Use common finite
+request and reply alphabets. The receiver is given a message \(\eta(u)\)
+once, can distinguish the different message values and has no later
+access to the supplier.
+
+\begin{proposition}\label{prop:handoff_classes}
+A single deterministic finite receiver can reproduce every prescribed
+continuation from the message alone if and only if
+\[
+ \eta(u)=\eta(v)\quad\Longrightarrow\quad
+ \lambda(u,w)=\lambda(v,w)\quad\text{for every }w.
+\]
+The smallest possible number of message values is the number of
+distinct functions \(\lambda(u,\cdot)\).
+\end{proposition}
+\begin{proof}
+Equal messages give the same starting record and hence, by induction
+on the request word, equal reply logs. Conversely, for each message
+in use we can run the receiver for any one outcome producing it,
+since every other such outcome requires the same logs. The
+disjoint union of the finitely many receivers is a finite implementation.
+The necessity argument separates any two distinct functions. Sending
+the index of the function attains the bound.
+\end{proof}
+
+A test which checks only the set \(\{\lambda(u,w)\mid u\in U\}\) for each
+\(w\) is invariant under every permutation of the outcomes. If two
+functions differ, swapping their starting records passes every such
+test and gives a wrong reply on some word. A test must retain the
+association between each outcome and its continuation.
+
+In the invoice example intake can send a draft \(d\) or an endorsed
+invoice \(b\). Endorsement counts as the manager's approval.
+Table~\ref{tab:invoice} shows why the first reply to \(fi\) cannot
+tell the clerk whether the invoice will be issued.
+\begin{table}
+\caption{Invoice decisions after two different handoffs}\label{tab:invoice}
+\begin{tabular}{lll}
+\hline
+Entry & Finance approval \(f\) & Issue request \(i\)\\
+\hline
+Draft \(d\) & Commit & Refuse\\
+Endorsed \(b\) & Commit & Request one invoice\\
+\hline
+\end{tabular}
+\end{table}
+
+One bit suffices. Decode the two messages as \(\varnothing\) and
+\(\{m\}\). A constant message fails on the second request.
+
+The same argument applies when a supplier may produce several
+outcomes. Let \(P(v,u)\) relate an upstream history \(v\) to its
+permitted outcomes. Let \(\mathcal D(u)\) be the set of possible continuations
+after \(u\). The combined process permits \((v,w)\) exactly when
+\[
+                   \exists u\ (P(v,u)\land w\in \mathcal D(u)).
+\]
+Two receivers agree for every producer relation precisely when
+their sets \(\mathcal D(u)\) agree for each \(u\). Substitution proves one
+direction. For the other, take a producer with a single possible
+outcome. This substitution test~\cite{service} assumes that \(u\)
+carries all constraints that the upstream history places on the
+continuation. If a promise made during review still matters, include
+it in \(u\).
+
+\section{Preserving the choices of an office}
+
+Suppose a public display groups all role-specific approvals under
+one action, \emph{approve}. The office can perform this action through
+any role whose approval is still missing. The display also offers
+each revision type separately, offers release when all roles have
+approved, and reports only \emph{closed} after release. It shows the
+actions available to the office. It gives no individual the power to
+act for another role.
+
+A public word is possible if some sequence of authorised signers
+realises its approval steps and every action is available when taken.
+A \emph{closed} report leaves \(z\) unchanged. We want a summary of the actual state from
+which the full set of possible public words can be determined. The
+summary may have several possible successors on \emph{approve}.
+
+For each role \(a\), write \(\rho(a)=\{j\in J\mid a\in D_j\}\).
+Partition \(K\) into classes \(\mathcal G\) by equality of \(\rho(a)\).
+Thus two roles belong to the same class \(G\) if and only if the same
+revisions affect them.
+
+\begin{theorem}\label{th:public}
+The minimum number of summary values preserving all public words
+from every state is
+\[
+                 1+\prod_{G\in\mathcal G}(|G|+1).
+\]
+\end{theorem}
+\begin{proof}
+For a live state store the counts \(|S\cap G|\), one per class.
+An approval increments any one count below its maximum. Revision \(j\)
+clears the counts of the classes affected by \(j\) and leaves the
+others unchanged.
+Release is available exactly when every count is full. Each of these
+public steps can be realised from every concrete state with the given
+counts. Conversely every concrete step projects to such a step.
+Induction on words gives sufficiency, with one extra value for \(z\).
+
+For necessity, take \(T\subseteq J\) and perform once each revision
+whose type lies outside \(T\). The number of approvals still in force is
+\[
+ b(T)=\sum_{V\subseteq T} c(V),\qquad
+ c(V)=|\{a\in S\mid \rho(a)=V\}|.
+\]
+It is determined by the public words, since the longest possible run
+of consecutive approvals after those revisions has length \(k-b(T)\).
+In increasing order of \(|T|\), recover \(c(T)\) by subtracting
+\(\sum_{V\subsetneq T}c(V)\) from \(b(T)\). Thus the public words
+determine every class count. All combinations of counts are reachable,
+and \(z\) alone permits \emph{closed}.
+\end{proof}
+
+The theorem counts different summaries of known states. If two classes
+can still approve, observing only the word \emph{approve} may leave the
+next summary uncertain. A display maintained from that word alone must
+account for both possibilities.
+
+\begin{example}[A print run]
+A print shop needs three approvals. The editor and the proofreader
+repeat their checks after a text change, and the colour specialist
+repeats a check after an ink change. Each revision leaves the other
+approvals intact. By Proposition~\ref{prop:approval} with \(k=3\),
+the office needs nine records to process named approvals.
+
+A public summary needs only seven. The editor and the proofreader
+form one class, so a count from zero to two for text and a single
+bit for colour give six values. The closed state is the seventh.
+A total count alone fails. Suppose one approval has been given and
+the ink then changes. If it was a text approval it survives, and
+two more approvals suffice for release. If it was the colour
+approval it lapses, and three are needed.
+\end{example}
+
+When every revision clears all approvals, the single class gives
+\(k+2\) public values. For billing these are zero, one or two approvals
+and the issued state. Either first signer leads to the same public
+successor.
+
+Removing release from a menu leaves every displayed action legal.
+It also prevents the office from choosing release. If the receiver instead
+has authority to select any single legal action, the question becomes
+whether it can continue to choose legally after every possible response.
+
+\section{Choices that remain safe}
+
+Let \(X,E,O\) be finite nonempty sets of worlds, requests and replies.
+Every request can occur at every turn. Let \(N(x,e,o)\subseteq X\)
+be the possible successor worlds if the receiver answers \(o\) to \(e\)
+in world \(x\). An empty set forbids that answer. The environment
+chooses the successor without revealing it. The receiver knows its
+initial set of possible worlds and observes only the requests and its
+own replies. In this section the receiver may update its record on every turn.
+Chapter~\ref{ch:knowledge} drops that assumption. We use the
+knowledge sets of imperfect-information games~\cite{games}.
+
+\begin{definition}[Safe selection]
+A \emph{strategy} chooses a reply using only the information the
+receiver has when the request arrives. It gives a \emph{safe
+selection} if every reply remains legal for every possible initial
+world, every sequence of requests and every choice of successors
+by the environment.
+\end{definition}
+
+A nonempty set \(B\subseteq X\) describes the possible current worlds.
+A reply is legal throughout \(B\) if \(N(x,e,o)\ne\varnothing\) for
+all \(x\in B\). After such a reply the new set is
+\[
+ F(B,e,o)=\bigcup_{x\in B}N(x,e,o).
+\]
+Start with the family of all nonempty subsets of \(X\). At each round
+remove every \(B\) for which some request has no reply legal throughout
+\(B\) with \(F(B,e,o)\) still in the family at the start of the round.
+Write \(\mathcal W\) for the family when deletions cease.
+
+\begin{theorem}[Safe selection with unrestricted writes]\label{th:safe}
+The receiver can keep answering legally from initial uncertainty \(B\)
+against every sequence of requests and hidden choices if and only if
+\(B\in\mathcal W\).
+\end{theorem}
+\begin{proof}
+The family stabilises because it is finite and can only shrink. For
+each surviving set and request, choose a legal reply whose successor
+set survives. Storing that set at each turn keeps the actual world
+among the possibilities, so induction gives safety.
+
+Conversely, a set deleted in the first round has a request with no
+common legal reply. If the set disappears in a later round, some request forces every
+common legal reply to lead to a set deleted earlier. After
+the reply the same continuation strategy must work for all worlds in
+that successor set, since the receiver cannot observe which one occurred.
+Induction on the deletion round rules out such a strategy.
+\end{proof}
+
+\begin{example}[A carrier reservation]
+A dispatcher must answer each request for the next instruction on
+a shipment. Initially it may reserve a named depot \(a\) or accept
+a cheaper allocation by the carrier. The carrier may allocate depot
+\(a\) or \(b\) without disclosing which. The next instruction must
+route the shipment to the reserved depot. After routing, the only
+instruction is to report completion.
+
+The set containing both reservations disappears in the first deletion
+round because neither route is legal throughout it.
+Reserving \(a\) directly leaves a singleton and a safe continuation.
+The cheaper choice is legal initially but prevents any safe strategy.
+If the carrier reveals its allocation before the routing decision,
+the dispatcher can instead separate the two singleton cases.
+\end{example}
+
+The result guarantees legality at each turn. In the approval process,
+revising a draft forever is legal and never releases it. A promise
+of eventual release requires a progress condition.
+
+\input{choices}
+
+\input{budgets}
+
+\chapter{What a receiver can know}
+\label{ch:knowledge}
+
+A receiver may owe an exact reply even on turns when it cannot save
+what happened. In that case the full history can contain distinctions
+unavailable at the next request. We now ask whether \emph{any}
+deterministic receiver with the specified access can do the job.
+In Chapter~\ref{ch:authority} we matched complete observed actions
+to preserve a choice. Here the answer is prescribed. Two histories with
+the same entry signal and the same sequence of requests on writable
+steps must leave the same record, even if they contain different
+intervening observations.
+
+\section{Histories that leave the same record}
+
+Let \(X\) be a finite set of business states. For an entry signal \(h\)
+let \(I_h\subseteq X\) be the nonempty set of possible initial states.
+The alphabets of signals, requests and replies are finite and
+nonempty.
+Write \(x\xrightarrow{e/o}y\) for a step requiring reply \(o\) on
+request \(e\), with possible successor \(y\). There may be several such successors, but the receiver gets \(h\)
+only once, on entry.
+
+\begin{definition}[Inactive and erased steps]
+A step is \emph{inactive} for a receiver if the receiver gets no
+request on it. The world may still change. On an active step the
+receiver owes a reply, and the predicate \(W(o)\) says whether
+that reply permits a write.
+
+An \emph{erased step}, written \(x\rightsquigarrow y\), is
+either inactive or active with no write permission. Both leave
+the record unchanged. We write \(x\overset{e}{\Longrightarrow}y\)
+for a step on which a write is permitted, even if the receiver
+chooses to keep its record. The \emph{retained word} lists the
+requests on these writable steps in order.
+\end{definition}
+
+\begin{remark}
+The interface determines which facts may govern an update.
+Here the receiver knows its reply when it writes. In
+Chapter~\ref{ch:authority} the interface can distinguish two
+requests with the same reply, so permission depends on both.
+In Chapter~\ref{ch:offices} the service and its replacement must
+agree on when they may write even if their messages differ.
+They use the visible request alone. In Chapter~\ref{ch:migrate}
+an extra field can change only when the old record and request
+permit a write to the old system.
+\end{remark}
+
+Let \(P\) be the least relation containing every pair in
+\(I_h\times I_h\) for every signal \(h\) and closed under the following
+rules. From \((x,y)\) add
+\[
+\begin{array}{ll}
+ (x',y) & \text{if } x\rightsquigarrow x',\\
+ (x,y') & \text{if } y\rightsquigarrow y',\\
+ (x',y')& \text{if }x\overset{e}{\Longrightarrow}x'\text{ and }y\overset{e}{\Longrightarrow}y'
+           \text{ for the same }e.
+\end{array}
+\]
+
+\begin{lemma}[Histories with the same retained word]\label{lem:retained}
+A pair of worlds belongs to \(P\) if and only if there are two
+histories, one ending at the first world and one at the second, with
+the same initial signal and the same retained word.
+\end{lemma}
+\begin{proof}
+The starting pairs and each closure rule preserve the stated property.
+Conversely, strip the trailing erased steps from each history. Either
+both histories are now empty or both end with the same retained
+request, so the two writable steps can be removed together. Induction
+on the sum of the lengths reconstructs the pair.
+\end{proof}
+
+\section{Constructing the receiver}
+
+Suppose the receiver must also display \(d(x)\) between requests.
+Take \(d\) constant if no display is required. Call \(P\) consistent
+if every \((x,y)\in P\) satisfies \(d(x)=d(y)\) and
+\[
+ x\xrightarrow{e/o}x',\quad y\xrightarrow{e/o'}y'
+      \quad\Longrightarrow\quad o=o'.
+\]
+The test includes \(x=y\). A missing request imposes no obligation, so if a caller can attempt a
+forbidden action the model must include the refusal explicitly.
+
+\begin{theorem}\label{th:local}
+A deterministic receiver respecting the write permissions can reproduce
+all prescribed replies and displays if and only if \(P\) is consistent. When one
+exists, at most \(2^{|X|}\) records suffice.
+\end{theorem}
+\begin{proof}
+Histories with a common signal begin in the same record. Erased steps
+leave it unchanged. At each common retained request the deterministic
+receiver makes the same update. By Lemma~\ref{lem:retained}, the two worlds in each pair can
+therefore occur with the same record. They must have a common
+display and agree on every common request.
+
+Conversely, let \(C(B)\) contain all states reachable from \(B\) by
+zero or more erased steps. Use \(C(I_h)\) as the initial record.
+In record \(B\) show the common display and inspect all required replies to \(e\) from states in
+\(B\). If none is prescribed, use an arbitrary reply and keep the
+record. Otherwise give the common reply, keeping the record unless
+a write is permitted. On a permitted write store
+\[
+ C(\{y\mid \exists x\in B,\ x\overset{e}{\Longrightarrow}y\}).
+\]
+Indeed, each reachable record collects the endpoints for a common
+signal and retained word. This holds at entry by closure. The displayed
+update appends the common request and permits any erased suffix.
+On an erased step the actual world stays inside the same closed set.
+Thus Lemma~\ref{lem:retained} and consistency justify the common
+reply at every stage.
+There are at most as many records as subsets of \(X\).
+\end{proof}
+
+At most \(|X|^2\) pairs need inspection. A shortest path to a bad
+pair uses at most \(|X|^2-1\) edges, followed by the disputed attempt
+if the conflict concerns a reply. Storing predecessors recovers both
+histories. This form of the paired observer~\cite{twin} treats a
+visible but unwritable request as erased for future decisions.
+
+\section{Missing information at entry and during a run}
+
+A records office can stop a deadline once to ask for information.
+An answer before the first day ends restarts the clock with twenty
+days left, just as on a newly opened case. A signal reporting only
+that the clock is running and that twenty days remain therefore puts
+these cases in a starting pair in \(P\). The office
+must accept a request to pause the new case and refuse it on the
+resumed case. Sending one more bit about prior use separates the pair.
+
+\begin{example}[Repeated defects]
+A factory sends an inspection desk a report each time the same defect
+recurs on a production run. The desk must refuse to open an
+investigation on the first \(n-1\) reports, open one on report \(n\)
+and refuse every later report. Suppose \(n\ge2\) and all reports
+are identical, with no sequence number.
+
+If refusals forbid writes, each of the first \(n-1\) reports is an
+erased step. Thus \(P\) pairs the initial state with the state
+after \(n-1\) reports. The next report must be refused in the
+first state and must open an investigation in the second. Since no single record can give both replies, adding storage cannot
+help while the desk lacks permission to write it.
+
+If the desk may record each report, a counter capped at \(n\) suffices.
+All \(n+1\) values are necessary. For \(0\le i<j<n\), the next \(n-j\)
+reports open an investigation from count \(j\) but not from count
+\(i\). From count \(n\) no future report opens one. Thus a change in
+write permission turns an impossible requirement into an exact
+memory bound.
+\end{example}
+
+The construction answers an existence question. To check a particular
+program, let \(q_h\) be its record on entry and form
+\(J=\bigcup_h\{(x,q_h)\mid x\in I_h\}\).
+For each active step the program computes \(p(q,e)=(o,q')\).
+The next chapter asks how to relate these concrete records to the
+business states through every future request.
