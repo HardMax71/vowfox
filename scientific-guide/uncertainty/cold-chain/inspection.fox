@@ -1,0 +1,35 @@
+module Freight.Inspection
+key Shipment
+type Celsius = Int[0..12]
+source Dock = Register | Note
+source Probe = Read(celsius: Celsius)
+sink Crew = Release | Inspect
+
+process Clearance by Shipment {
+  state Waiting | Released | Held
+  start Dock.Register -> Waiting
+  in Waiting {
+    on Dock.Note -> Waiting
+    on Probe.Read(celsius) {
+      when celsius < 8 -> Released emit Crew.Release
+      else -> Held emit Crew.Inspect
+    }
+    after 5min -> Held emit Crew.Inspect
+  }
+  otherwise reject Unavailable
+}
+
+contracts complete otherwise reject Unavailable
+contract Begin { in fresh on Dock.Register must commit Waiting requests exactly [] }
+contract Annotate { in Waiting on Dock.Note must commit Waiting requests exactly [] }
+contract Cold {
+  in Waiting on Probe.Read when event.celsius < 8
+  must commit Released requests exactly [Crew.Release]
+}
+contract Warm {
+  in Waiting on Probe.Read when event.celsius >= 8
+  must commit Held requests exactly [Crew.Inspect]
+}
+contract Missing {
+  in Waiting after 5min must commit Held requests exactly [Crew.Inspect]
+}

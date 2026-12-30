@@ -1,5 +1,5 @@
 name = "vowfox"
-version = "0.3.1"
+version = "0.4.0"
 defaultTargets = ["vowfox"]
 testDriver = "tests"
 
@@ -10,7 +10,7 @@ globs = ["Fox.+"]
 # Generated files import these modules, and the command itself doesn't.
 [[lean_lib]]
 name = "Proofs"
-roots = ["Fox.Application.Audit", "Fox.ExtensionProof", "Fox.Flow", "Fox.Migration.Evidence", "Fox.Migration.Declared", "Fox.Migration.Population"]
+roots = ["Fox.Application.Audit", "Fox.ExtensionProof", "Fox.Flow", "Fox.Migration.Evidence", "Fox.Migration.Declared", "Fox.Migration.Population", "Fox.Migration.Rows"]
 
 [[lean_exe]]
 name = "vowfox"
@@ -20,24 +20,21 @@ needs = ["Proofs"]
 moreLinkArgs = ["-linitialize_minimal"]
 
 [[lean_lib]]
-name = "FoxTests"
+name = "TestSupport"
 srcDir = "tests"
-roots = ["ReviewTests", "ExtensionTests", "ApplicationTests", "HistoryTests", "FieldTests", "ClockZones"]
+globs = ["TestSupport.+"]
 
 [[lean_exe]]
 name = "tests"
 srcDir = "tests"
 root = "Tests"
-
-[[lean_lib]]
-name = "CLITests"
-srcDir = "tests"
-globs = ["CLITests.+"]
+needs = ["Fox", "TestSupport"]
 
 [[lean_exe]]
 name = "cli-tests"
 srcDir = "tests"
-root = "CLITests.Main"
+root = "CLI"
+needs = ["TestSupport"]
 
 [[lean_exe]]
 name = "playground"

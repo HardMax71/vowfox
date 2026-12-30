@@ -1,0 +1,10 @@
+flow Access {
+  use Lab.Pass as Pass finish Spent
+  capacity Seats 3 when Pass.Inside
+  accept Pass.Desk.Issue
+  accept Pass.Holder.Enter
+  accept Pass.Holder.Leave
+
+  check 3 cases possible(Pass.Issued[1] and Pass.Issued[2] and Pass.Issued[3])
+  check 3 cases always(possible(finished))
+}

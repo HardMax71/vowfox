@@ -121,14 +121,37 @@ def Balanced (j : Spec) (s : Record) (cs : Table Int) :=
   (j.duty.pending.contains s.tag → 0 < amount s j.qty.left ∧
     amount s j.qty.left + (cs.map Prod.snd).sum = amount s j.qty.total)
 
-private def audit (j : Spec) (s : Record) (cs : Table Int) :=
-  decide (cs.map Prod.fst).Nodup && cs.all (fun p => 0 ≤ p.2) &&
+-- Keep the direct list specification for kernel reduction in certificates.
+-- Compiled replay and resumption use the equivalent set scan.
+private def distinctIds (xs : List String) := decide xs.Nodup
+
+private def scanIds (seen : Std.HashSet String) : List String → Bool
+  | [] => true
+  | x :: xs => if seen.contains x then false else scanIds (seen.insert x) xs
+
+private theorem scanIds_iff (seen : Std.HashSet String) (xs : List String) :
+    scanIds seen xs ↔ xs.Nodup ∧ ∀ x ∈ xs, x ∉ seen := by
+  induction xs generalizing seen with
+  | nil => simp [scanIds]
+  | cons x xs ih =>
+    simp [scanIds,ih,Std.HashSet.contains_iff_mem,Std.HashSet.mem_insert,List.nodup_cons]
+    grind
+
+private def distinctFast (xs : List String) := scanIds ∅ xs
+
+@[csimp] private theorem distinctIds_eq_fast : distinctIds = distinctFast := by
+  funext xs
+  apply Bool.eq_iff_iff.mpr
+  simp [distinctIds,distinctFast,scanIds_iff]
+
+def audit (j : Spec) (s : Record) (cs : Table Int) :=
+  distinctIds (cs.map Prod.fst) && cs.all (fun p => 0 ≤ p.2) &&
     (!j.duty.pending.contains s.tag ||
       (decide (0 < amount s j.qty.left) &&
         amount s j.qty.left + (cs.map Prod.snd).sum == amount s j.qty.total))
 
 private theorem audited {j s cs} (ok : audit j s cs) : Balanced j s cs := by
-  simp only [audit,Bool.and_eq_true,decide_eq_true_eq,List.all_eq_true,Bool.or_eq_true,
+  simp only [audit,distinctIds,Bool.and_eq_true,decide_eq_true_eq,List.all_eq_true,Bool.or_eq_true,
     Bool.not_eq_true',beq_iff_eq] at ok
   exact ⟨ok.1.1,ok.1.2,fun active => ok.2.resolve_left (by rw [active]; decide)⟩
 

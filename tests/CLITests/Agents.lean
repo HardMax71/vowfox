@@ -1,4 +1,4 @@
-import CLITests.Harness
+import TestSupport.CLI
 
 open Lean
 
@@ -839,10 +839,10 @@ private def certificate : IO Unit := IO.FS.withTempDir fun dir => do
 private def plans : IO Unit := do
   expect (← one #["pack","docs/examples/handoff.fox"]) <| json% {
     sourceCertified: false, certified: false,
-    plan: {format: "vowfox.turn/2", dependencies: []}}
+    plan: {format: "vowfox.turn/3", dependencies: []}}
   for file in ["printing.fox","dispatch/flow.fox"] do
     let bundle ← one #["pack","docs/examples/" ++ file]
-    expect bundle <| json% {plan: {format: "vowfox.turn/2"}}
+    expect bundle <| json% {plan: {format: "vowfox.turn/3"}}
     same (← get (← get bundle "plan") "source") (Lean.toJson (← IO.FS.readFile ("docs/examples/" ++ file)))
   for file in ["credit.fox","dispatch/types.fox"] do
     let failed ← one #["pack","docs/examples/" ++ file] 1
@@ -934,3 +934,5 @@ def agents : List Case := [
 ]
 
 end CLITests
+
+def main : IO UInt32 := CLITests.runCases (pure CLITests.agents)

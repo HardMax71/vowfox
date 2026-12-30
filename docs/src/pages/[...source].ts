@@ -18,7 +18,13 @@ export const getStaticPaths = (async () => {
     return { params: { source: id + ".md" }, props: { markdown } }
   })
   const examples = globSync(["examples/**/*.fox", "examples/*.lean", "examples/replay/*.{json,jsonl}", "examples/typescript/*"])
-  const library = globSync("Fox/**/*.{g4,lean}", { cwd: ".." })
+  const library = globSync([
+    "Fox/**/*.{g4,lean}",
+    "scientific-guide/uncertainty/entitlements/*.{fox,json}",
+    "scientific-guide/uncertainty/cold-chain/*.fox",
+    "scientific-guide/uncertainty/substitution/**/*.fox",
+    "scientific-guide/uncertainty/guards/*.fox",
+  ], { cwd: ".." })
   return [
     ...pages, { params: { source: "README.md" }, props: pages.find(p => p.params.source === "get-started.md")!.props },
     ...examples.map(source => ({ params: { source }, props: { file: source } })),

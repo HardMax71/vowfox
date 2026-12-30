@@ -1,4 +1,4 @@
-import CLITests.Harness
+import TestSupport.CLI
 
 namespace CLITests
 
@@ -134,3 +134,5 @@ def replay : List Case := [
 ]
 
 end CLITests
+
+def main : IO UInt32 := CLITests.runCases (pure CLITests.replay)

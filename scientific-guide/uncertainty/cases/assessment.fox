@@ -1,0 +1,23 @@
+module Review.Assessment
+key Tender
+type Grade = Int[0..2]
+source Panel = Score(value: Grade, cited: Bool)
+sink Summary = Publish(value: Grade) | Archive(value: Grade)
+
+process Assessment by Tender {
+  state Scored(value: Grade)
+  start Panel.Score(value, cited) {
+    require cited else -> reject MissingCitation
+    -> Scored(value) emit Summary.Publish(value)
+  }
+  otherwise reject Final
+}
+
+contracts complete otherwise reject Final
+contract Evidence {
+  in fresh on Panel.Score when not event.cited must reject MissingCitation
+}
+contract Result {
+  in fresh on Panel.Score when event.cited
+  must commit Scored(value = event.value) requests exactly [Summary.Publish(value = event.value)]
+}

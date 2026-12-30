@@ -1,12 +1,12 @@
 import Fox.CLI.Diff.Contracts
 
-/- Search for a short consequence of a route falling through to the
-   default. Only report a concrete replay from fresh. No negative result
+/- Search for a short consequence of a changed decision.
+   Only report a concrete replay from fresh. No negative result
    from this search is a claim of equivalence or unreachability. -/
 namespace Fox.CLI.Diff
 open Lean (toJson Json)
 
-private def alphabet (m : Program) : Check (List Record) := do
+def alphabet (m : Program) : Check (List Record) := do
   let mut events := []
   for n in m.annotations.filter (·.kind == "example") do
     let (env,_) ← exampleStart m n
@@ -32,7 +32,9 @@ private def successor (s : Record) : Answer → Record
 private def story (m : Program) (root : Node) (fmt : Display) (path : List Step) : Check Change := do
   let types := Scalar.literalTypes root
   let mut trace := #[]
-  let mut lines := ["From fresh, the new default leads to different work:"]
+  let title := if path.any (·.fell) then "From fresh, the new default leads to different work:"
+    else "From fresh, the two handlers request different work:"
+  let mut lines := [title]
   for step in path do
     let e ← recordOf m types [] m.events "port" step.input
     trace := trace.push <| Json.mkObj [("event",e),("before",Diagnostic.answerJson step.old),
@@ -44,14 +46,13 @@ private def story (m : Program) (root : Node) (fmt : Display) (path : List Step)
   return change "work_trace" (String.intercalate "\n" lines.reverse)
     [("start",toJson "fresh"),("steps",.arr trace)]
 
-private def traceable (m : Program) : Bool :=
+def traceable (m : Program) : Bool :=
   m.timers.isEmpty && !Recorded.journaled m && !m.annotations.any (·.kind == "undo") &&
     !(m.events ++ m.states ++ m.sinks).any (fun (_,fs) =>
       fs.any fun (_,ty) => m.types.lookup ty == some .key)
 
-def workTrace (m n : Program) (root : Node) (fmt : Display) : Check (Option Change) := do
-  if !traceable m || !traceable n then return none
-  let events := ((← alphabet m) ++ (← alphabet n)).eraseDups
+private def search (m n : Program) (root : Node) (fmt : Display)
+    (events : List Record) (requireFallback : Bool) : Check (Option Change) := do
   let start := (Record.mk "fresh" [], Record.mk "fresh" [], false)
   let mut seen := #[start]
   let mut queue := #[(start, ([] : List Step))]
@@ -61,9 +62,9 @@ def workTrace (m n : Program) (root : Node) (fmt : Display) : Check (Option Chan
     for e in events do
       let a ← decideStep m x e
       let b ← decideStep n y e
-      let fell := !diverged && (← m.route x.tag e.tag).explicit && !(← n.route y.tag e.tag).explicit
+      let fell := !diverged && a != b && (← m.route x.tag e.tag).explicit && !(← n.route y.tag e.tag).explicit
       -- Require the first difference to be caused by this specific edit.
-      if !diverged && a != b && !fell then continue
+      if requireFallback && !diverged && a != b && !fell then continue
       let changed := diverged || a != b
       let next := (successor x a,successor y b,changed)
       let steps := Step.mk e a b fell :: path
@@ -72,5 +73,18 @@ def workTrace (m n : Program) (root : Node) (fmt : Display) : Check (Option Chan
         seen := seen.push next
         queue := queue.push (next,steps)
   return none
+
+def workTrace (m n : Program) (root : Node) (fmt : Display)
+    (fallback : Bool) (seeds : List Record) : Check Change := do
+  if !traceable m || !traceable n then
+    return change "work_search" "No history search for processes with timers, keys in records, undo or journals."
+      [("status",toJson "unsupported")]
+  let events := (((← alphabet m) ++ (← alphabet n) ++ seeds).eraseDups).take 128
+  if fallback then
+    if let some trace ← search m n root fmt events true then return trace
+  if let some trace ← search m n root fmt events false then return trace
+  return change "work_search" "No different work found in the bounded search. Reachable effects remain inconclusive."
+    [("status",toJson "inconclusive"),("inputCount",toJson events.length),
+     ("maxSteps",toJson 8),("maxNodes",toJson 512)]
 
 end Fox.CLI.Diff

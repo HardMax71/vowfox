@@ -35,6 +35,12 @@ A rule that passes gets a 200. A 429 means both compiler slots are busy, so try 
 
 Send it sample data only. For private rules, [install Vowfox](${new URL("docs/verification.md#install-vowfox", site)}) and run \`./vowfox check FILE\` on your own machine. The [same guide](${new URL("docs/verification.md#use-a-coding-agent", site)}) covers the skill and the MCP server for coding agents.
 
+In v0.4.0, use \`vowfox ask --input probes.jsonl A.fox B.fox\` for questions about alternative checked rules. A diff probe supplies a request. Only confirmed complete replies count as observations. An ageRangeMs that straddles expiry yields no decision. Never infer approval or a delivery guarantee from these checks.
+
+Compare two checked flows with \`vowfox diff --json OLD.fox NEW.fox\`. Read execution_trace from fresh. For a changed deadline inspect afterScheduling for the required wakes and ordered work. A bounded search miss leaves equivalence open. Add --exact for a finite closure check of all typed executions from fresh. The equivalent status covers that interface only. Review contract changes and older saved cases separately.
+
+To resume a receipt journal, Vowfox v0.4.0 accepts scope (caseId and edition) with a committed history. Send the returned checkpoint instead of history on later calls, with the same trusted scope. The host protects integrity and freshness. For linked flows use populationId and edition in scope. Keep one checkpoint for the whole ordered roster and submit pendingWake at zero delay before any other input. Use unscoped full histories for ask.
+
 ## Guides
 
 ${links.join("\n")}

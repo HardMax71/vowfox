@@ -26,6 +26,10 @@ The [pricing map](../../../../examples/rates/upgrade.fox) renames `Priced(lane, 
 
 ## Update saved records
 
+If both editions share a layout, use [`migrate --review`](../checks/commands.md#review-a-complete-live-population) with an independent roster, the reviewed snapshot and the latest snapshot. It compares future decisions from the supplied records. For linked cases it checks one complete population. The [review theorem](../../../../../Fox/Migration/Review.lean) connects each successful typed check to the roster. A rename map alone cannot supply this evidence.
+
+If the owner promised a change to an amount, supply the approved [migration contract](../checks/commands.md#check-a-promised-change) separately. It applies to each corresponding request, including requests issued during a timeout. One missed payment holds back the entire population. A promise about a cumulative balance or a shared limit needs a separate argument.
+
 Plan one change for all affected cases. Include each current record and its undo stack. Preserve the entry time, attempt IDs, delivery IDs, pending work and journal receipts. Do not replay an opening request. Check that the input still represents the complete active set. Publish the entire converted set together or keep the entire previous set active.
 
 The [Lean transport](../../../../../Fox/Migration.lean) proves that an inverse rename restores the saved data under its stated conditions. The command checks compatibility and leaves storage untouched. A change to a deadline can require a business decision about earlier entitlements even when the saved field types are identical.
@@ -39,8 +43,16 @@ Build the library with `lake build Fox`. Import `Fox.Migration.Declared` and `Fo
 
 The application must supply the complete set of affected cases, bind the actual definitions to their editions, protect the snapshot and publish atomically. Preserve the clock, processed command IDs and outbox along with the business record. A matching state name alone cannot identify the correct runtime store. The CLI does not infer a simulation proof for arbitrary upgrades.
 
+## Validate a supplied list of cases
+
+In v0.4.0, import [Fox.Migration.Rows](../../../../../Fox/Migration/Rows.lean) when the host supplies named rows. Start with an independently established list of affected IDs. `Rows.roster` turns a duplicate-free list into a finite key type. Supply a reviewed batch, a current batch and one conversion proposal to `Rows.install`. Each batch carries its edition and a list of ID and record pairs.
+
+Order can change. IDs must match the roster exactly once and each reviewed value must still match its current value. An extra, duplicated, stale or absent row leaves the exact current batch unchanged. `Rows.installed_iff` connects that test to the version, conversion, local and joint obligations of `Cohort.Valid`. See the [executable examples](../../../../../tests/ProofTests/Extensions.lean). The general preservation relation is a Lean interface. The CLI works on supplied snapshots and leaves installation to the host.
+
+Building the roster from the same possibly incomplete export would hide any omission. The host supplies the independent roster, the full business record and trustworthy edition identities. The business owner specifies the joint conditions. A joint check that always passes cannot establish a capacity limit.
+
 ## When the old record lost a fact
 
 Suppose one of three reviewers was recused. Any two possible histories leave someone eligible, but no assignment works for all three if the old record omitted the name. Recover the identity from an authorised source or define an explicit referral outcome before changing editions.
 
-For finite, complete sets of histories and choices, [Evidence.menu](../../../../../Fox/Migration/Evidence.lean) lists choices permitted by every history with the same observation. Check only observations that can arise. `possible_iff_menus` proves that a deterministic selection exists precisely when each such menu has an entry. Granting the caller its own choice is a separate requirement. Preserve the alternatives that caller is entitled to select. [The Lean examples](../../../../../tests/ExtensionTests.lean) check the missing-name case and the effect of restoring the evidence.
+For finite, complete sets of histories and choices, [Evidence.menu](../../../../../Fox/Migration/Evidence.lean) lists choices permitted by every history with the same observation. Check only observations that can arise. `possible_iff_menus` proves that a deterministic selection exists precisely when each such menu has an entry. Granting the caller its own choice is a separate requirement. Preserve the alternatives that caller is entitled to select. [The Lean examples](../../../../../tests/ProofTests/Extensions.lean) check the missing-name case and the effect of restoring the evidence.

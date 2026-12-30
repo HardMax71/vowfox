@@ -1,0 +1,30 @@
+module Benefits.Allowance
+key Account
+type Cents = Int[1..50000]
+source Desk = SetLimit(ceiling: Cents) | Claim(amount: Cents)
+sink Treasury = Pay(amount: Cents) | Refer
+
+process Allowance by Account {
+  state Open(ceiling: Cents) | Done
+  start Desk.SetLimit(ceiling) -> Open(ceiling)
+  in Open(ceiling) {
+    on Desk.Claim(amount) {
+      when amount < ceiling -> Done emit Treasury.Pay(amount)
+      else -> Done emit Treasury.Refer
+    }
+  }
+  otherwise reject Closed
+}
+
+contracts complete otherwise reject Closed
+contract OpenAccount {
+  in fresh on Desk.SetLimit must commit Open(ceiling = event.ceiling) requests exactly []
+}
+contract PayBelow {
+  in Open on Desk.Claim when event.amount < state.ceiling
+  must commit Done requests exactly [Treasury.Pay(amount = event.amount)]
+}
+contract ReferRest {
+  in Open on Desk.Claim when event.amount >= state.ceiling
+  must commit Done requests exactly [Treasury.Refer]
+}

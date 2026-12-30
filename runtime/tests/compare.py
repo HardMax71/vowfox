@@ -1,14 +1,13 @@
 """Differential checks. From Vowfox root run python3 runtime/tests/compare.py CLI [OLD_CLI]."""
 import json
+import re
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 
 META = {'command','diagnostics','exitCode','file','inputLine','status'}
-EXCLUDED = {Path('docs/examples') / f: (1, 'expected a process or flow')
-            for f in ('dispatch/types.fox', 'rates/upgrade.fox', 'upgrade/map.fox')}
-EXCLUDED[Path('docs/examples/credit.fox')] = (1,'incomplete step contracts')
+PARTIAL = Path('docs/examples/credit.fox')
 
 def vary(step):
     q = step['request']
@@ -50,9 +49,10 @@ def contract(row):
 
 def compare(cli, file, path, reference=None):
     pack = subprocess.run([cli,'pack',file], capture_output=True, timeout=120)
-    if file in EXCLUDED:
-        code, message = EXCLUDED[file]
-        assert pack.returncode == code and message.encode() in pack.stderr, (file,pack)
+    source = re.sub(r'//[^\n]*', '', file.read_text()).lstrip()
+    if file == PARTIAL or re.match(r'(library|migrate)\b', source):
+        message = 'incomplete step contracts' if file == PARTIAL else 'expected a process or flow'
+        assert pack.returncode == 1 and message.encode() in pack.stderr, (file,pack)
         assert not pack.stdout, ('unexpected plan',file)
         reason = (pack.stderr or pack.stdout).decode().splitlines()
         print('EXCLUDED',file,' '.join(reason[:2])[:155])
@@ -60,8 +60,8 @@ def compare(cli, file, path, reference=None):
     pack.check_returncode()
     path.write_bytes(pack.stdout)
     plan = json.loads(pack.stdout)
-    assert plan['format'] == 'vowfox.turn/2' and plan['source'] == file.read_text()
-    if 'flow ' in plan['source'].split('{')[0] or file.name == 'printing.fox':
+    assert plan['format'] == 'vowfox.turn/3' and plan['source'] == file.read_text()
+    if re.match(r'flow\b', source) or re.search(r'(?m)^\s*journal\s', source):
         subprocess.run([cli, 'run', path], input=b'', check=True, timeout=30)
         print('HISTORY',file)
         return 1,0,0,0,0
@@ -137,9 +137,12 @@ def withdrawal(cli, path):
 
 
 def main(cli,reference=None):
-    files = sorted(Path('docs/examples').rglob('*.fox')) + sorted(Path('tests/cases').glob('*.fox'))
-    files += sorted(Path('runtime/examples').glob('*.fox'))
-    assert set(files) >= EXCLUDED.keys() and len(files) >= 60
+    files = []
+    for folder in ('docs/examples', 'tests/cases', 'runtime/examples'):
+        found = sorted(Path(folder).rglob('*.fox'))
+        assert found, f'no fixtures in {folder}'
+        files.extend(found)
+    assert PARTIAL in files
     with tempfile.TemporaryDirectory() as tmp:
         withdrawal(cli,Path(tmp)/'votes.turn')
         rows = [compare(cli,f,Path(tmp)/'test.turn',reference) for f in files]

@@ -1,0 +1,11 @@
+flow Join {
+  use Test.Join as Start finish Opened
+  use Help.Handoff as A finish Done | Queued
+  use Help.Handoff as B finish Done | Queued
+  link Start.Queue.First -> A.Desk.Ask
+  link Start.Queue.Second -> B.Desk.Ask
+  accept Start.Desk.Open
+  accept A.AI.Answer
+  accept B.AI.Answer
+  check possible(finished)
+}

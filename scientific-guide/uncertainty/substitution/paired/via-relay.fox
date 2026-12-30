@@ -1,0 +1,14 @@
+flow ViaRelay {
+  use Shipping.Sale as Sale finish Confirmed
+  use Shipping.Relay as Relay finish Sent
+  use Shipping.Pack as Pack finish Ready
+
+  link Sale.Packing.Prepare -> Pack.Warehouse.Prepare
+  link Sale.Packing.Packed -> Relay.Store.Receive
+  link Relay.Packing.Packed -> Pack.Warehouse.Packed
+  offer Sale.Store.Purchase(parcel = "X", label = "X")
+  offer Sale.Store.Purchase(parcel = "Y", label = "Y")
+  check possible(finished)
+  check 2 cases possible(Pack.Ready[2])
+  check 32 cases possible(Pack.Ready[32])
+}

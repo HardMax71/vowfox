@@ -5,8 +5,9 @@ import Fox.Application.Original
 import Fox.Flow.Review
 import Fox.Migration
 import Fox.CLI.Cases
+import Fox.CLI.Ask
 import Fox.CLI.Pack
-import Fox.CLI.Diff
+import Fox.CLI.LiveReview
 import Fox.CLI.FlowReplay
 
 open Fox Fox.CLI
@@ -20,6 +21,7 @@ private def usage := "./vowfox parse FILE.fox ...
 ./vowfox verify [--allow-partial | --strict] FILE.fox CERTIFICATE.lean
 ./vowfox recertify --out DIR FILE.fox OLD.lean
 ./vowfox migrate BEFORE.fox MAP.fox AFTER.fox
+./vowfox migrate --review SNAPSHOT.json|- [--entitlements RIGHTS.fox] BEFORE.fox AFTER.fox
 ./vowfox replay [--strict | --exact] [--coverage] [--out DIR | --repro DIR [--redact]] FILE.fox MAP.json LOG.jsonl
 ./vowfox generate [--allow-partial | --strict] --out DIR FILE.fox
 ./vowfox extract [--against FILE.fox] FILE.lean
@@ -27,7 +29,9 @@ private def usage := "./vowfox parse FILE.fox ...
 ./vowfox decide [--explain] [--batch] FILE.fox --input REQUEST|-
 ./vowfox pack FILE.fox [--proof CERTIFICATE.lean] [--against FILE.turn]
 ./vowfox run [--ready] FILE.turn
-./vowfox diff BEFORE.fox AFTER.fox
+./vowfox ask --input PANEL.jsonl|- FIRST.fox SECOND.fox ...
+./vowfox ask --auto [--input PANEL.jsonl|-] FIRST.fox SECOND.fox ...
+./vowfox diff [--exact] BEFORE.fox AFTER.fox
 ./vowfox cases FILE.fox
 
 Add --json for one JSON object per input file. Read a process or flow
@@ -101,6 +105,8 @@ private def runFile (mode file source : String) (out : Option System.FilePath)
       lines := lines.push s!"  Not carried over from {path}: {String.intercalate ", " checks}"
     if verbose then
       lines := lines.push s!"  {String.intercalate ", " v.inlets}"
+      for (name,checks) in v.inheritedChecks do
+        for claim in checks do lines := lines.push s!"  Carried from {name}: {claim}"
       let queries := Flow.queries v.model v.checks
       let reductions := (v.checks.zip queries).filterMap fun ((n,a),(k,_)) =>
         if k == n then none else some (Flow.cutoffSummary a n k)
@@ -139,8 +145,9 @@ private def help (mode : String) : String :=
   let detail := match mode with
     | "check" => "Directories include processes and flows recursively. Use --strict for complete coverage.\nExample: ./vowfox check --strict --json examples/dispatch"
     | "replay" => "Use --strict to reject exclusions. --exact also requires a concrete outcome and requests on every event. --coverage lists untested branches per process or flow participant.\n--repro writes failing cases, mapping and source to a new directory. --redact replaces log identifiers only.\nExample: ./vowfox replay --exact examples/limit.fox examples/replay/limit.json examples/replay/limit.jsonl"
-    | "decide" => "Supply state, fields, event and ageMs for timed states. For journals and flows supply committed history. Use wake to poll a timer. --explain identifies rules for ordinary processes. --batch reads independent JSON lines and returns one result per line.\nExample: echo '{\"state\":\"Waiting\",\"ageMs\":300001,\"event\":\"AI.Answer\"}' | ./vowfox decide examples/handoff.fox --input -"
-    | "diff" => "Compare one-step decisions, contracts and deadlines. Exit 1 for a change, 3 if inconclusive. No certificate is generated."
+    | "decide" => "Supply state, fields, event and ageMs for timed states. For bounded elapsed time use ageRangeMs with min and max. For journals and flows use history or checkpoint. Supply scope with edition and caseId (journal) or populationId (flow) to receive or resume a checkpoint. Use wake to poll a timer. --explain identifies rules for ordinary processes. --batch reads independent JSON lines and returns one result per line.\nExample: echo '{\"state\":\"Waiting\",\"ageMs\":300001,\"event\":\"AI.Answer\"}' | ./vowfox decide examples/handoff.fox --input -"
+    | "ask" => "Compare 2 to 8 checked policies on at most 128 independent JSON lines. Use --auto to generate questions. Supply request with optional observed (complete reply) or confirmed facts and provenance. Choose the next question to minimise the worst-case count on this panel. Exit 1 for conflicting evidence, 3 if remaining candidates cannot be distinguished."
+    | "diff" => "Compare process decisions, contracts and deadlines, or search for a distinguishing execution of two checked flows. Exit 1 for a change, 3 if inconclusive. A bounded search never certifies equivalence. With --exact check typed executions from fresh by finite closure, symbolic guards with integer bounds, child substitution, case closure, linked or journal decision agreement or bound model equality. Requires full coverage. Review contracts and migrations separately."
     | "cases" => "Print test cases for a service you wrote yourself.\nExample: ./vowfox cases examples/refund.fox > refund.cases.json"
     | "pack" => "Bundle the source and dependencies after a strict check. Use --proof to recheck a source certificate and --against to compare a saved plan byte for byte.\nExample: ./vowfox pack examples/refund.fox > refund.turn"
     | "run" => "Load an approved bundle once. Read one JSON request per line on stdin and flush one reply per line. --ready adds a startup acknowledgement."
@@ -150,7 +157,7 @@ private def help (mode : String) : String :=
     | "prove" => "Have Lean check all obligations. Use --out to keep the certificate."
     | "generate" => "Generate a Lean application and check its proof. Use pack and run for calls from other languages."
     | "extract" => "Recover rules from a generated Lean application. Add --against to compare with the current source. Use --original [--out DIR] APP.proof.lean for exact input files."
-    | "migrate" => "Check a state and field rename against the two processes."
+    | "migrate" => "Check a rename or review the full live population for an edition change."
     | _ => ""
   synopsis ++ "\n" ++ detail ++ (if mode == "run" then "" else "\nAdd --json for structured results.")
 
@@ -173,6 +180,26 @@ private def sameInputs (path : System.FilePath) (source : String) (deps : List S
   unless stored.source == source && stored.libraries == deps do
     throw <| IO.userError s!"saved inputs in {path} differ from the current source or dependencies"
 
+private def checkedFlow (dir : System.FilePath) (src file : String) (sink : Diagnostic.Sink)
+    (proof : Option System.FilePath := none) : IO Flow.Verification := do
+  let v ← Flow.analyzeFile dir src file (proof.map fun path => path.parent.getD ".") sink
+  let issues := flowIssues v
+  requireCoverage sink (flowInfo v issues) file issues false
+  return v
+
+private def comparisonInput (file : String) (sink : Diagnostic.Sink) :
+    IO (Report ⊕ (String × List String × Portable.Linked.Policy)) := do
+  let src ← inputText file
+  let dir := (System.FilePath.mk file).parent.getD "."
+  Diagnostic.withSource file src (sink := sink) do
+    let doc ← IO.ofExcept (Parser.parse src)
+    if doc.kind == "flow" then
+      let v ← checkedFlow dir src file sink
+      let .flow p ← IO.ofExcept (Portable.prepare src v.files) | throw <| IO.userError "expected flow"
+      return .inr (src,v.files,p)
+    let snap ← loadSnapshot dir src
+    return .inl (← analyzeSnapshot snap file (sink := sink))
+
 private def checkedInputs (file : String) (proof : Option System.FilePath) (sink : Diagnostic.Sink)
     (recertifyTo : Option System.FilePath := none) :
     IO (String × List String × String) := do
@@ -181,9 +208,7 @@ private def checkedInputs (file : String) (proof : Option System.FilePath) (sink
   Diagnostic.withSource file src (sink := sink) do
     let doc ← IO.ofExcept (Parser.parse src)
     if doc.kind == "flow" then
-      let v ← Flow.analyzeFile dir src file (proof.map fun path => path.parent.getD ".") sink
-      let issues := flowIssues v
-      requireCoverage sink (flowInfo v issues) file issues false
+      let v ← checkedFlow dir src file sink proof
       if let some path := proof then
         if let some dest := recertifyTo then
           sameInputs path src v.files
@@ -251,7 +276,7 @@ private def badArgs (json : Bool) (mode := "") : IO UInt32 := do
   else IO.eprintln msg
   return 2
 
-private def commands := ["parse","check","prove","generate","verify","extract","migrate","replay","diff","decide","cases","pack","run","recertify"]
+private def commands := ["parse","check","prove","generate","verify","extract","migrate","replay","diff","ask","decide","cases","pack","run","recertify"]
 
 private def execute (args : List String) (json : Bool) : IO UInt32 := do
   let mode :: rest := args | return ← badArgs json
@@ -266,6 +291,21 @@ private def execute (args : List String) (json : Bool) : IO UInt32 := do
       return 2
   let output := emit mode
   if mode == "migrate" then
+    if let "--review" :: path :: args := rest then
+      let (rights,files) := match args with
+        | "--entitlements" :: file :: more => (some file,more)
+        | _ => (none,args)
+      let [oldFile,newFile] := files | return ← usageError
+      if (path :: files ++ rights.toList).any (·.startsWith "--") || rest.count "-" > 1 then return ← usageError
+      return ← output path json fun sink => do
+        let checked := fun file => do
+          let data ← comparisonInput file sink
+          if let .inl r := data then
+            requireCoverage sink (processInfo r) file r.coverageIssues false
+          pure data
+        let a ← checked oldFile
+        let b ← checked newFile
+        LiveReview.run a b (← IO.ofExcept (Json.parse (← inputText path))) (← rights.mapM inputText)
     let [oldFile,mapFile,newFile] := rest | return ← usageError
     return ← output mapFile json fun sink => do
       let text ← Migration.run oldFile mapFile newFile sink
@@ -294,17 +334,57 @@ private def execute (args : List String) (json : Bool) : IO UInt32 := do
     return ← output file json fun _ => do
       let text ← Application.extractFile (← readSource file) against
       return {text, details := Json.mkObj [("source",toJson text)]}
+  if mode == "ask" then
+    let auto := rest.head? == some "--auto"
+    let args := if auto then rest.drop 1 else rest
+    let (path,files) := match args with
+      | "--input" :: path :: files => (path,files)
+      | files => ("",files)
+    if path.isEmpty && (!auto || args.head? == some "--input") then return ← usageError
+    if files.length < 2 || files.eraseDups.length != files.length || path.startsWith "--" ||
+        files.any (fun f => f == "-" || f.startsWith "--") then return ← usageError
+    let label := if path.isEmpty then "<generated>" else path
+    return ← output label json fun sink => do
+      if files.length > 8 then throw <| IO.userError "inconclusive: ask supports at most 8 candidates"
+      let candidates ← files.mapM fun file => do
+        match ← comparisonInput file sink with
+        | .inr (_,_,p) => return Ask.Candidate.mk file (.flow p) none
+        | .inl r =>
+          requireCoverage sink (processInfo r) file r.coverageIssues false
+          let p ← IO.ofExcept (Portable.prepare r.snapshot.source r.snapshot.libraries)
+          return Ask.Candidate.mk file p (some r)
+      let panel ← if path.isEmpty then pure "" else inputText path
+      Diagnostic.withSource label panel (sink := sink) do
+        Ask.run candidates.toArray panel auto
   if mode == "diff" then
+    let exact := rest.head? == some "--exact"
+    let rest := if exact then rest.drop 1 else rest
     let [oldFile,newFile] := rest | return ← usageError
     if rest.any (·.startsWith "--") || rest.count "-" > 1 then return ← usageError
     return ← output newFile json fun sink => do
-      let before ← checkedProcess oldFile sink
-      let after ← checkedProcess newFile sink
+      let a ← comparisonInput oldFile sink
+      let b ← comparisonInput newFile sink
+      if exact then
+        match a,b with
+        | .inr (_,_,left),.inr (_,_,right) =>
+          return Diff.Exact.report oldFile (Diff.Exact.compare (.flow left) (.flow right))
+        | .inl left,.inl right =>
+          requireCoverage sink (processInfo left) oldFile left.coverageIssues false
+          requireCoverage sink (processInfo right) newFile right.coverageIssues false
+          return Diff.Exact.report oldFile (Diff.exactProcesses left right)
+            (Recorded.journaled left.program && Recorded.journaled right.program)
+        | _,_ => return Diff.Exact.report oldFile (.error "A process and a flow have different input protocols.")
+      if let (.inr (src,deps,left),.inr (other,files,right)) := (a,b) then
+        return ← IO.ofExcept (Diff.Execution.flows oldFile left right (src == other && deps == files))
+      let (.inl before,.inl after) := (a,b)
+        | throw <| IO.userError "inconclusive: a process and a flow have different input protocols"
       let changes ← Diff.compareReports before after
       let changed := !changes.isEmpty
       let decisions := if changes.any (·.kind == "schema") then "not_compared"
         else if changes.any (·.kind == "decision") then "different" else "same"
-      let summary := if changed && decisions == "same" then
+      let summary := if changes.any (·.kind == "journal_trace") && decisions == "same" then
+          ["The ordinary handlers agree. The journal protocol distinguishes these editions."]
+        else if changed && decisions == "same" then
           ["The two handlers give the same answers on all shared typed routes."] else []
       let text := if changed then String.intercalate "\n" (changes.toList.map (·.text) ++ summary)
         else "No changes in typed decisions, timers, undo eligibility or declared requirements."

@@ -1,0 +1,36 @@
+module Directory.Card
+key User
+key Contact
+source Desk = Start(contact: Contact) | Change(contact: Contact) | Publish
+sink Queue = Send(contact: Contact)
+
+process Card by User {
+  state Draft(contact: Contact) | Editing(contact: Contact) | Done
+  start Desk.Start(contact) -> Draft(contact)
+  in Draft(contact) {
+    on Desk.Change -> Editing(contact = event.contact)
+    on Desk.Publish -> Done emit Queue.Send(contact)
+  }
+  in Editing(contact) {
+    on Desk.Publish -> Done emit Queue.Send(contact)
+  }
+  otherwise reject Closed
+}
+
+contracts complete otherwise reject Closed
+contract Open {
+  in fresh on Desk.Start must commit Draft(contact = event.contact) requests exactly []
+}
+contract Edit {
+  in Draft on Desk.Change must commit Editing(contact = event.contact) requests exactly []
+}
+contract Original {
+  in Draft on Desk.Publish must commit Done requests exactly [Queue.Send(contact = state.contact)]
+}
+contract Changed {
+  in Editing on Desk.Publish must commit Done requests exactly [Queue.Send(contact = state.contact)]
+}
+
+undo {
+  reversible in Draft on Desk.Change
+}

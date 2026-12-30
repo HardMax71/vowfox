@@ -89,12 +89,63 @@ def decide(files: dict[str, str], entry: str, request: Object, explain: bool = F
 
 
 @server.tool()
-def diff(before: dict[str, str], after: dict[str, str], entry: str) -> Object:
-    """Compares two versions of a business rule and shows where decisions or requirements differ.
-    Both versions use the same entry name.
+def diff(before: dict[str, str], after: dict[str, str], entry: str,
+         exact: bool = False) -> Object:
+    """Compare processes or linked flows using the same entry name and each version's dependencies.
+    Read execution_trace for differences from fresh, wakeOrder for a disputed wake and
+    afterScheduling for a displaced arrival. With exact=true check typed executions from fresh, excluding written
+    requirements and migration. For child substitution, read checks[].offers, deliveryBlocks,
+    children[].inputBlocks and capacities together. Keep each block in order, including repeats.
+    Case closure compares all participants of one case before applying shared capacity.
+    For journal decision agreement, report the progress event and authorities.
+    For a journal_trace, try retryChecks immediately before the final post in probe.request.
+    Preserve the IDs, revisions and actors. Only commits enter history.
+    For symbolic guards, linked and journal decision agreement,
+    cells counts the combinations checked after excluding impossible ones from booleanCells.
+    When present, outputCells counts checked combinations with different expressions
+    proved to give the same fields and ordered requests for every input in the combination.
+    An inconclusive search does not establish equivalence.
     """
-    return run("diff", project(before, entry, "before"), project(after, entry, "after"),
+    return run("diff", *(["--exact"] if exact else []), project(before, entry, "before"), project(after, entry, "after"),
                projects={"before": before, "after": after})
+
+
+@server.tool()
+def ask(candidates: list[dict[str, str]], entry: str, panel: list[Object] | None = None,
+        auto: bool = False) -> Object:
+    """Choose a question for 2 to 8 alternative file sets. Set auto to discover examples.
+    Each panel row has a request and optionally an observed reply or confirmed facts
+    with provenance (kind client or log and a ref). Generated replies are hypotheses.
+    A requirement with provenance is carried separately for human review.
+    """
+    panel = panel or []
+    if not 2 <= len(candidates) <= 8 or len(panel) > 128 or (not auto and not panel):
+        raise ToolError("Supply 2 to 8 candidates and up to 128 lines. Use auto for an empty panel.")
+    projects = {f"candidate{i}": files for i, files in enumerate(candidates, 1)}
+    paths = [project(files, entry, folder) for folder, files in projects.items()]
+    return run("ask", *(["--auto"] if auto else []), "--input", "panel.jsonl", *paths, projects=projects,
+               data={"panel.jsonl": "\n".join(map(json.dumps, panel))})
+
+
+@server.tool()
+def review_migration(before: dict[str, str], after: dict[str, str], entry: str, snapshot: Object,
+                     entitlements: str | None = None) -> Object:
+    """Check a full roster and reviewed/current snapshots against a targetEdition.
+    Supply independently approved Fox migration contract text in entitlements
+    to permit specific quantity changes. Omit it for exact agreement.
+    For a journal witness, start at rootCaseId and run steps in order, inserting
+    retryChecks before the last step. incompatiblePost identifies an accepted edit
+    the target can no longer represent. For a linked witness, rerun with the original snapshot. A failed
+    review omits the candidate checkpoint from the trace.
+    Read only. The caller authenticates the data and handles atomic publication.
+    """
+    data = {"snapshot.json": json.dumps(snapshot)}
+    args = []
+    if entitlements is not None:
+        data["rights.fox"] = entitlements
+        args = ["--entitlements", "rights.fox"]
+    return run("migrate", "--review", "snapshot.json", *args, project(before, entry, "before"),
+               project(after, entry, "after"), projects={"before": before, "after": after}, data=data)
 
 
 @server.tool()

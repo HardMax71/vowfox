@@ -1,4 +1,4 @@
-import CLITests.Harness
+import TestSupport.CLI
 
 open Lean
 
@@ -59,7 +59,7 @@ private def recorded (name : String) : IO Json := do
 private def listTools : IO Unit := withServer fun session => do
   let tools ← items (← session.request "tools/list" (json% {})) "tools"
   let names ← tools.mapM (string · "name")
-  require (names.toList.mergeSort == ["check", "decide", "diff", "prove", "replay"])
+  require (names.toList.mergeSort == ["ask", "check", "decide", "diff", "prove", "replay", "review_migration"])
     s!"unexpected tools {names}"
 
 private def checkAndProve (tool status : String) : IO Unit := withServer fun session => do
@@ -69,6 +69,156 @@ private def identicalProcesses : IO Unit := withServer fun session => do
   let files ← get (← limitProject) "files"
   let reply ← session.call "diff" <| json% {before: $files, after: $files, entry: "limit.fox"}
   expect reply <| json% {status: "unchanged"}
+
+private def exactLoop : IO Unit := withServer fun session => do
+  let old ← IO.FS.readFile "docs/examples/heartbeat.fox"
+  let edit := old.replace "OneNotice" "SingleNotice"
+  let reply ← session.call "diff" <| json% {
+    before: {"loop.fox": $old}, after: {"loop.fox": $edit}, entry: "loop.fox", exact: true}
+  expect reply <| json% {status: "equivalent", certified: false, contractsCompared: false}
+  same (← get reply "checks.0.states") (toJson 3)
+
+private def integerCells : IO Unit := withServer fun session => do
+  let old ← IO.FS.readFile limit
+  let edit := old.replace "when amount < 5000" "when amount < 4999 or amount == 4999"
+  let reply ← session.call "diff" <| json% {
+    before: {"limit.fox": $old}, after: {"limit.fox": $edit}, entry: "limit.fox", exact: true}
+  expect reply <| json% {status: "equivalent", method: "symbolic guards", contractsCompared: false}
+  same (← get reply "checks.0.cells") (toJson 3)
+  same (← get reply "checks.0.excludedCells") (toJson 5)
+
+private def checkoutChange : IO Unit := withServer fun session => do
+  let flow ← IO.FS.readFile "docs/examples/advanced/checkout.fox"
+  let old ← IO.FS.readFile "docs/examples/advanced/stripe.fox"
+  let edit := (old.replace "30min" "31min").replace "1800001ms" "1860001ms"
+  let project := fun (src : String) => json% {"checkout.fox": $flow, "stripe.fox": $src}
+  let reply ← session.call "diff" <| json% {
+    before: $(project old), after: $(project edit), entry: "checkout.fox"}
+  expect reply <| json% {status: "changed", certified: false}
+  let trace ← get reply "changes.0"
+  expect trace <| json% {kind: "execution_trace", difference: "availability"}
+  same (← get trace "afterScheduling.beforeWork.1.port") "Cart.Desk.Reconcile"
+  same (← get trace "afterScheduling.afterWork.0.port") "Cart.Stock.Ship"
+
+private def timedGuards : IO Unit := withServer fun session => do
+  let dir : System.FilePath := "scientific-guide/uncertainty/cold-chain"
+  let flow ← IO.FS.readFile (dir / "flow.fox")
+  let old ← IO.FS.readFile (dir / "inspection.fox")
+  let edit := (old.replace "5min" "300000ms").replace "when celsius < 8" "when not (celsius >= 8)"
+  let project := fun (src : String) => json% {"flow.fox": $flow, "inspection.fox": $src}
+  let result ← session.call "diff" <| json% {
+    before: $(project old), after: $(project edit), entry: "flow.fox", exact: true}
+  expect result <| json% {status: "equivalent", method: "linked decision agreement", contractsCompared: false}
+  same (← get result "checks.0.cells") (Lean.toJson 2)
+
+private def substitution : IO Unit := withServer fun session => do
+  let overlay : System.FilePath := "scientific-guide/uncertainty/substitution"
+  let sales : System.FilePath := "docs/examples/dispatch"
+  let common ← ["sale.fox","types.fox"].mapM fun (file : String) => do
+    pure (file,toJson (← IO.FS.readFile (sales / file)))
+  let flow ← IO.FS.readFile (overlay / "flow.fox")
+  let project := fun dir => do
+    let pack ← IO.FS.readFile (dir / "pack.fox")
+    pure (Json.mkObj (("pack.fox",toJson pack) :: ("flow.fox",toJson flow) :: common))
+  let result ← session.call "diff" <| json% {
+    before: $(← project sales), after: $(← project overlay), entry: "flow.fox", exact: true}
+  expect result <| json% {status: "equivalent", method: "child substitution"}
+  same (← get result "checks.0.localTransitions") (Lean.toJson 8)
+  same (← get result "checks.0.deliveries.0.event.fields.parcel") "X"
+  let paired := overlay / "paired"
+  let inputs ← ["types.fox","sale.fox","relay.fox"].mapM fun (file : String) => do
+    pure (file,toJson (← IO.FS.readFile (paired / file)))
+  for (entry,method) in [("flow.fox","child substitution"),("via-relay.fox","case closure")] do
+    let flow ← IO.FS.readFile (paired / entry)
+    let bundle := fun dir => do
+      let pack ← IO.FS.readFile (dir / "pack.fox")
+      pure (Json.mkObj (("pack.fox",toJson pack) :: ("flow.fox",toJson flow) :: inputs))
+    let pairedResult ← session.call "diff" <| json% {
+      before: $(← bundle paired), after: $(← bundle overlay), entry: "flow.fox", exact: true}
+    expect pairedResult <| json% {status: "equivalent", method: $(toJson method)}
+    if entry == "flow.fox" then
+      same (← get pairedResult "checks.0.maxInputBlock") (toJson 2)
+      same (← get pairedResult "checks.0.children.1.inputBlocks.0.0.fields.parcel")
+        (← get pairedResult "checks.0.children.1.inputBlocks.0.1.fields.parcel")
+    else
+      same (← get pairedResult "checks.0.caseTransitions") (toJson 6)
+
+private def journal : IO Unit := withServer fun session => do
+  let core ← before (← IO.FS.readFile "docs/examples/printing.fox") "history Recount"
+  let files := fun (src : String) => Json.mkObj [("orders.fox",toJson src)]
+  let old := files core
+  let rewrite := files (core.replace "left = event.left)" "left = event.left + 0)")
+  let changed := files (core.replace "correct by Press" "correct by Desk")
+  let exact ← session.call "diff" <| json% {
+    before: $old, after: $rewrite, entry: "orders.fox", exact: true}
+  expect exact <| json% {status: "equivalent", method: "journal decision agreement"}
+  same (← get exact "checks.0.authorities.correct") (toJson "Press")
+  same (← get exact "checks.0.outputCells") (toJson 1)
+  let saved ← session.call "decide" <| json% {files: $old, entry: "orders.fox", request: {
+    scope: {caseId: "A", edition: "1"},
+    history: [{id: "open", revision: 0, event: {port: "Desk.Start", fields: {job: "J", total: 12}}}],
+    id: "count", revision: 1, event: {port: "Press.Count", fields: {job: "J", left: 8}}}}
+  let batch := json% {edition: 1, rows: [{caseId: "A", revision: 2, saved: $(← get saved "checkpoint")}]}
+  let review := fun (target : Json) => session.call "review_migration" <| json% {
+    before: $old, after: $target, entry: "orders.fox",
+    snapshot: {roster: ["A"], reviewed: $batch, current: $batch, targetEdition: 2}}
+  expect (← review rewrite) <| json% {status: "eligible", installed: false}
+  let loss ← review changed
+  expect loss <| json% {status: "retained", rootCaseId: "A", installed: false}
+  same (← get loss "witness.steps.0.event.fields.receipt") (toJson "count")
+  same (← get loss "witness.retryChecks.0.reason") (toJson "Duplicate")
+  same (← get loss "witness.after.reason") (toJson "Unauthorized")
+  require (field? loss "replacement" == none) "exposed a partial migration"
+
+private def askAtLimit : IO Unit := withServer fun session => do
+  let old ← IO.FS.readFile limit
+  let edit := (old.replace "< 5000" "<= 5000").replace ">= 5000" "> 5000"
+  let files := fun src => Json.mkObj [("limit.fox",Json.str src)]
+  let args := json% {candidates: [$(files old),$(files edit)], entry: "limit.fox",
+    panel: [{request: {state: "fresh", event: {port: "Desk.Request", fields: {amount: 5000}}}}]}
+  let reply ← session.call "ask" args
+  expect reply <| json% {status: "ask", inputLine: 1, worstCaseQuestions: 1}
+  same (← get reply "possibleReplies.0.files") <| json% ["candidate1/limit.fox"]
+
+  let generated ← session.call "ask" <| json% {
+    candidates: [$(files old),$(files edit)], entry: "limit.fox", auto: true}
+  expect generated <| json% {status: "ask", suggestedFact: "state"}
+  same (← get generated "request.event.fields.amount") (Lean.toJson 5000)
+  let answer := json% {request: $(← get generated "request"), confirmed: {state: "Review"},
+    provenance: {kind: "client", ref: "meeting 2"}}
+  let done ← session.call "ask" <| json% {
+    candidates: [$(files old),$(files edit)], entry: "limit.fox", auto: true, panel: [$answer]}
+  expect done <| json% {status: "one_remaining", survivors: ["candidate1/limit.fox"]}
+
+private def reviewLive : IO Unit := withServer fun session => do
+  let src ← IO.FS.readFile "docs/examples/heartbeat.fox"
+  let files := Json.mkObj [("heartbeat.fox",Json.str src)]
+  let batch := json% {edition: 1, rows: [
+    {caseId: "A", revision: 3, saved: {state: "Waiting", fields: {}, ageMs: 42, stack: []}}]}
+  let reply ← session.call "review_migration" <| json% {
+    before: $files, after: $files, entry: "heartbeat.fox",
+    snapshot: {roster: ["A"], reviewed: $batch, current: $batch, targetEdition: 2}}
+  expect reply <| json% {status: "eligible", installed: false}
+  same (← get reply "replacement.edition") (Lean.toJson 2)
+
+private def reviewEntitlements : IO Unit := withServer fun session => do
+  let dir : System.FilePath := "scientific-guide/uncertainty/entitlements"
+  let project := fun name => do
+    let text ← IO.FS.readFile (dir / name)
+    pure (Json.mkObj [("club.fox",Json.str text)])
+  let old ← project "before.fox"
+  let rights ← IO.FS.readFile (dir / "promise.fox")
+  let snapshot ← IO.ofExcept (Json.parse (← IO.FS.readFile (dir / "holders.json")))
+  let review := fun name => do
+    let proposal ← project name
+    session.call "review_migration" <| json% {
+      before: $old, after: $proposal, entry: "club.fox", snapshot: $snapshot, entitlements: $rights}
+  let ok ← review "approved.fox"
+  expect ok <| json% {status: "eligible", installed: false}
+  same (← get ok "replacement.edition") (Lean.toJson 2)
+  let loss ← review "loss.fox"
+  expect loss <| json% {status: "retained", rootCaseId: "member-3", installed: false}
+  same (← get loss "witness.violation.contract") (Json.str "Bonus")
 
 private def decisionAtLimit : IO Unit := withServer fun session => do
   let request := (← limitProject).mergeObj <| json% {
@@ -105,6 +255,15 @@ def mcp : List Case := [
   ("check", checkAndProve "check" "ok"),
   ("prove", checkAndProve "prove" "proved"),
   ("identical processes", identicalProcesses),
+  ("exact loop comparison", exactLoop),
+  ("integer guard cells", integerCells),
+  ("compare checkout dependencies", checkoutChange),
+  ("timed participant decisions", timedGuards),
+  ("child substitution", substitution),
+  ("journal comparison and live retry", journal),
+  ("ask at the limit", askAtLimit),
+  ("review a live edition", reviewLive),
+  ("review a promised bonus", reviewEntitlements),
   ("decision at the limit", decisionAtLimit),
   ("replay a process", replayProcess),
   ("replay a flow", replayFlow)
@@ -112,3 +271,5 @@ def mcp : List Case := [
   (s!"invalid filename {name}", invalidFilename name)
 
 end CLITests
+
+def main : IO UInt32 := CLITests.runCases (pure CLITests.mcp)

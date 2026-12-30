@@ -1,4 +1,4 @@
-import CLITests.Harness
+import TestSupport.CLI
 
 open Lean
 
@@ -42,11 +42,19 @@ private def threeLevels : IO Unit := withReview fun dir => do
 /-- An inner check is checked again, and a failure points at the `use` that brought it. -/
 private def failedInnerCheck : IO Unit := withReview fun dir => do
   let inner := dir / "flow.fox"
-  IO.FS.writeFile inner (← swap (← IO.FS.readFile inner) "  check possible(finished)"
-    "  check always(not Legal.Signed)")
-  let text ← vowfox #["check", s!"{dir}/release.fox"] 1
-  contains text "release.fox:2:3"
-  contains text "Text.Legal.Reviewer.Sign"
+  let src ← IO.FS.readFile inner
+  for claim in ["always(not Legal.Signed)","((always(not Legal.Signed)))","(AG(not Legal.Signed))"] do
+    IO.FS.writeFile inner (← swap src "check possible(finished)" ("check " ++ claim))
+    let text ← vowfox #["check", s!"{dir}/release.fox"] 1
+    contains text "release.fox:2:3"
+    contains text "Text.Legal.Reviewer.Sign"
+  for claim in ["(always(not Legal.Signed) or Editorial.Pending)", "((always(not deadlock)))",
+      "(always(Legal.Signed implies AX(Editorial.Signed)))", "(always(not finished))"] do
+    IO.FS.writeFile inner (← swap src "check possible(finished)" ("check " ++ claim))
+    let result ← one #["check", s!"{dir}/release.fox"]
+    require ((← items result "notCarriedOver.0.checks").size == 2) "global or compound child assertion moved"
+    require ((← items result "innerFlows.0.carriedChecks").size == 1) "missing local check"
+    contains (← string result "innerFlows.1.carriedChecks.0") "Images.Legal.Signed"
 
 /-- A proof depends on the inner flow, not only on the processes. -/
 private def staleInnerFlow : IO Unit := withReview fun dir => do
@@ -103,3 +111,5 @@ def nested : List Case := [
 ]
 
 end CLITests
+
+def main : IO UInt32 := CLITests.runCases (pure CLITests.nested)

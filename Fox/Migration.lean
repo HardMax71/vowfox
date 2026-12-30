@@ -113,6 +113,8 @@ private def copies (source target : Node) (fs : Fields) : Check (Table String) :
 def plan (before mapping after : Node) : Check Layout := do
   ensure mapping (before.kind == "unit" && after.kind == "unit" && mapping.kind == "migration")
     "expected two processes and a migration"
+  ensure mapping (!mapping.has "entitlement")
+    "use migrate --review with --entitlements for a business contract"
   let process := before.one "process"
   ensure mapping ((mapping.arg 1).text == (before.arg 1).text && mapping.word 3 == process.word 1)
     "migration does not name this process"

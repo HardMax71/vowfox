@@ -532,6 +532,14 @@ def Verification.openInputs (v : Verification) : List (String × String × List 
     if use.has "tags" then none
     else some (name,(use.one "path").text,(brought.filter (·.kind == "inlet")).map inletText)
 
+/-- All assertions actually copied under each direct alias, including
+    qualified assertions from deeper children. Preserve population bounds. -/
+def Verification.inheritedChecks (v : Verification) : Table (List String) :=
+  v.nested.uses.filterMap fun (name,use,brought) =>
+    if use.has "tags" then none else
+    some (name,(brought.filter (·.kind == "assertion")).map fun n =>
+      (if n.has "cases" then n.word 1 ++ " cases " else "") ++ assertionText n)
+
 /-- The checks that stay behind in each inner flow. -/
 def Verification.leftOut (v : Verification) : Table (List String) :=
   v.flows.filterMap fun (name,tree,_) =>

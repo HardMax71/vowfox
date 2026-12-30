@@ -1,0 +1,60 @@
+# Decisions with uncertain clocks, limited memory and incomplete rules
+
+Max Azatian, 30 December 2026
+
+[Read the paper](uncertainty.pdf) · [LaTeX source](uncertainty.tex) · [Engineering assessment](assessment.md) · [Migration experiments](editions/) · [Behavioural equivalence and new case studies](frontiers.md) · [Reusable Lean results](lean-reuse.md)
+
+This companion to [Information and Decisions in Business Processes](../monograph/monograph.pdf) takes up the three questions in the [conclusion](../monograph/conclusion.tex). It uses Vowfox v0.4.0. The published monograph, archive and historical proof dependencies have their own versions.
+
+## Findings
+
+* **Clock disagreement.** At a single observation, if a reading can lag by up to `a` ticks and lead by up to `b` ticks, the smallest guaranteed slack is `a + b`. This assumes every error in the interval can occur. A bound on simultaneous skew suffices when one office's clock defines elapsed time. It cannot establish the rate of that clock relative to physical time.
+* **Memory.** When a question arrives after storage, each message selects a table of answers to possible questions. Equation (2) gives the best one-shot error from the joint weights. A running summary may need more memory. The paper gives a three-bit counterexample.
+* **Missing policy choices.** For a finite family of possible rules, every class of policies giving identical replies must admit a common acceptable deployment. If one class fails, no sequence of those questions suffices. The CLI handles the special case of identifying distinct full reply vectors on the supplied panel. A requirement that affects no current answer needs a different kind of question.
+* **Joint bound.** Theorem 5.1 considers a permit office where early release is forbidden. When there are four possible deadlines and an upward clock error of zero or one tick, the best worst-case miss counts among ten equally weighted samples are 7, 3 and 1 with zero, one and two questions respectively. This assumes two messages per case. With only one message, eight misses are unavoidable at the worst deadline. This is a calculation for an explicit distribution and loss, with no change to the evaluator’s deterministic rules.
+
+## What was proved or tested?
+
+| Result | Evidence | Scope |
+| --- | --- | --- |
+| Alarm threshold, necessity for every single-reading predicate, constant turn and exact wake range | [ClockWindow.lean](../../Fox/Application/ClockWindow.lean) | The caller supplies trustworthy bounds. The machine tests expiry once before the input. |
+| Memory optimisation | [Budget.lean](Budget.lean) | Lean checks the pointwise encoder argument with integer weights and the distinct-answer capacity bound. Section 3 gives the full finite optimisation argument. |
+| Interview | [Questions.lean](../../Fox/Inquiry/Questions.lean) and [Tables.lean](Tables.lean) | Lean checks indistinguishability and constructs a tree from a selector. The recurrence is proved on paper. The dynamic programming code is cross-checked by enumeration. |
+| Joint result | [Joint.lean](Joint.lean) | Lean proves the forbidden readings, missed interval, doubled sum and exact interview capacity. The distribution and minimax reduction are justified in Section 5. |
+| Withdrawal by name | [Retention.lean](Retention.lean) | Exact answers about remaining support distinguish every labelled report assignment under arbitrary harmless withdrawals. See the [application](assessment.md#what-must-survive-a-correction). |
+| Journal editions | [Argument](frontiers.md#when-can-two-journal-editions-share-a-history), [proof](../../Fox/Equivalence/Journals.lean), [tests](../../runtime/tests/journals.py) | A common post preserves the entire book under equivalent rules. A revoked actor makes the original retry impossible in any consistent replacement. |
+| Journal checkpoints | [Continuation](../../Fox/Portable/Checkpoint.lean), [wire check](../../Fox/Portable/CheckpointJson.lean), [experiment](history.py) | Every typed continuation agrees after compaction. Each emitted checkpoint reloads exactly. The [measurements](assessment.md#resuming-without-re-execution) include an additional commit at five history lengths. |
+| Changing journal representations | [Batch reissue](../../Fox/Migration/Reissue.lean), [CSLib experiment](cslib/) | After approval, every successful batch preserves the supplied roster and each scoped book. The two representations agree after every finite sequence of posts from a restored history. Revoking a past correction breaks agreement on retry. |
+| Linked checkpoints | [Continuation](../../Fox/Portable/FlowCheckpoint.lean), [wire check](../../Fox/Portable/FlowCheckpointJson.lean), [experiments](../../runtime/tests/flow_checkpoints.py) | A saved population preserves future observations. [Repeated undo](assessment.md#what-can-a-linked-process-forget) shows when the saved value can stay small. |
+| Comparing executions | [Replay and admission proofs](../../Fox/CLI/Diff/Execution.lean), [independent bundle replay](../../runtime/tests/comparison.py) | A reported trace ends in unequal evaluator results. The [nine-step control](assessment.md#when-do-two-versions-first-disagree) demonstrates a real difference outside the search bound. |
+| Finite agreement | [Ordinary](../../Fox/Equivalence/Ordinary.lean), [linked](../../Fox/Equivalence/Linked.lean), [input coverage](../../Fox/Equivalence/Alphabet.lean), [controls](ClosureTests.lean) | A checked closed set covers unbounded continuations on its typed interface. The [case studies](frontiers.py) separate fresh agreement from release decisions. |
+| Actual replies and finite searches | [study.py](study.py), [questions.py](../../runtime/tests/questions.py), [migration experiments](editions/) | Finite checks, including negative controls and complete searches on small instances. |
+| Symbolic and structural agreement | [Guards](../../Fox/Equivalence/Guards.lean), [outputs](../../Fox/Equivalence/Outputs.lean), [machines](../../Fox/Equivalence/Symbolic.lean), [bound models](../../Fox/Equivalence/Bound.lean) | Joint guard partitions cover ordinary inputs. Equal bound models support arbitrary future delays or retries. |
+| Integer comparison | [Argument](frontiers.md#when-can-we-avoid-enumerating-inputs), [partitions](../../Fox/Equivalence/Arithmetic.lean), [joint bounds](../../Fox/Equivalence/Relations.lean), [controls](ArithmeticTests.lean), [replay](../../runtime/tests/arithmetic.py) | Every admissible valuation survives. A single exceptional claim remains observable after an earlier limit change. |
+| Child substitution | [Caller assumptions](frontiers.md#when-can-a-parent-reuse-a-child-proof), [proof](../../Fox/Equivalence/Composition.lean), [dispatch](substitution/flow.fox), [tests](../../runtime/tests/composition.py) | Ordered blocks preserve paired deliveries. [Case closure](frontiers.md#what-if-two-messages-carry-the-same-parcel) handles a relay before shared admission. |
+| Timed participants | [Clock experiment](frontiers.md#what-can-change-while-a-clock-is-running), [proof](../../Fox/Equivalence/Timed.lean), [tests](../../runtime/tests/timed.py) | A change of guard and contract spelling preserves every delay. Swapping the priority of tied timers changes the order of work. |
+| Interview evidence | [Questions](../../Fox/CLI/Ask.lean), [tests](../../runtime/tests/interviews.py) | Partial confirmations filter candidates independently of proposed probes. |
+| Live continuations | [Review](../../Fox/Migration/Review.lean), [tests](../../runtime/tests/review.py) | Approval requires evidence at every supplied root, including the complete population for linked flows. |
+| Approved changes | [Promises](frontiers.md#when-equality-breaks-a-promise), [proof](../../Fox/Migration/Entitlement.lean), [tests](../../runtime/tests/entitlements.py) | A change can be required on every future credit. A single missed increase withholds the entire proposal. |
+| Full release | [Rows.lean](../../Fox/Migration/Rows.lean) and [Extensions.lean](../../tests/ProofTests/Extensions.lean) | A supplied batch must match an independent roster, the reviewed batch and the single whole-population proposal. |
+
+## Reproduce from the repository root
+
+Use the repository's Lean toolchain, Z3 and Python 3.11 or later. The experiments use the Python standard library. Run with assertions enabled.
+
+```sh
+lake build vowfox
+lake test -- extensions
+bash scientific-guide/uncertainty/check.sh
+python3 runtime/tests .lake/build/bin/vowfox
+```
+
+The first experiment checks 8,320 alarm thresholds. The encoder and decoder enumerations agree on 6,560 nonempty weight tables at each of two memory budgets. The tree search counts 8, 392, 3,504 and 192 binary panels at depths 0 through 3. The joint search checks 180 combinations of candidate count, uncertainty, memory and interview depth. These checks do not estimate the frequency of any event in production.
+
+To typeset the paper with pdfLaTeX, run the following command twice from this directory.
+
+```sh
+pdflatex -halt-on-error uncertainty.tex
+```
+
+The paper and explanatory text are licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The [repository licence](../../LICENSE) covers the code, proofs and examples.

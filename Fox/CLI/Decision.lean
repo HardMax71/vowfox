@@ -1,5 +1,6 @@
 import Fox.Recorded
 import Fox.Application.Interpret
+import Fox.Application.ClockWindow
 
 /- The request describes one turn. Reuse the replay codec and the same
    timer/undo semantics that generated Lean applications call. -/
@@ -33,7 +34,7 @@ def decodeFields (m : Program) (types : Table Node) (schema : Schema)
           raw := raw.setObjVal! field (.num price)
   messageAt types m keys schema tag raw (some path)
 
-def encodeFields (m : Program) (types : Table Node) (schema : Schema) (keys : Keys)
+def encodeFieldsBy (m : Program) (types : Table Node) (schema : Schema) (key : Int → Option String)
     (r : Record) : Check Json := do
   let some fields := schema.lookup r.tag | throw s!"unknown output {r.tag}"
   let fmt := Diagnostic.displayFields schema types
@@ -42,7 +43,7 @@ def encodeFields (m : Program) (types : Table Node) (schema : Schema) (keys : Ke
     let some ty := fields.lookup name | throw s!"unknown field {name}"
     let v := expr.val []
     let value ← if m.types.lookup ty == some .key then do
-        let some quoted := keys.lookup v | throw s!"missing key for {name}"
+        let some quoted := key v | throw s!"missing key for {name}"
         pure (toJson ((quoted.drop 1).dropEnd 1).toString)
       else if ty == Boolean.storage then pure (toJson (v == 1))
       else if (types.lookup ty).isSome then pure (toJson (fmt.field r.tag name v))
@@ -50,11 +51,14 @@ def encodeFields (m : Program) (types : Table Node) (schema : Schema) (keys : Ke
     obj := obj.setObjVal! name value
   return obj
 
+def encodeFields (m : Program) (types : Table Node) (schema : Schema) (keys : Keys) :=
+  encodeFieldsBy m types schema (fun v => keys.lookup v)
+
 def recordOf (m : Program) (types : Table Node) (keys : Keys) (schema : Schema)
     (kind : String) (r : Record) : Check Json := do
   return Json.mkObj [(kind,toJson r.tag),("fields",← encodeFields m types schema keys r)]
 
-private def stateOf (m : Program) (types : Table Node) (keys : Keys) (tag : String)
+def stateOf (m : Program) (types : Table Node) (keys : Keys) (tag : String)
     (fields : Json) (path := "$") : Check (Record × Keys) := do
   unless (m.states.lookup tag).isSome do throw s!"{path}.state names an unknown state {tag}"
   let pair ← decodeFields m types m.states tag fields keys (path ++ ".fields")
@@ -74,8 +78,28 @@ def prepareDecision (r : Report) : Check DecisionPolicy := do
   let root ← r.snapshot.surface
   return ⟨m,root,Scalar.literalTypes root,m.runtime⟩
 
+private def rangeJson (r : ClockWindow.Range) :=
+  Json.mkObj [("min",toJson r.low),("max",toJson r.high)]
+
+private def window (raw : Json) (m : Runtime.Machine Record Record Record)
+    (s : Record) : Check (Option ClockWindow.Range) := do
+  let obj ← raw.getObj?
+  unless obj.contains "ageRangeMs" do return none
+  if obj.contains "ageMs" then throw "supply either $.ageMs or $.ageRangeMs"
+  let some d := m.delay s | throw "$.ageRangeMs requires a timed state"
+  let value ← raw.getObjVal? "ageRangeMs"
+  fieldsOnly value ["min","max"]
+  let low : Nat ← (readAs value "min").mapError fun _ => "$.ageRangeMs.min expects nonnegative integer milliseconds"
+  let high : Nat ← (readAs value "max").mapError fun _ => "$.ageRangeMs.max expects nonnegative integer milliseconds"
+  if h : low ≤ high then
+    let r : ClockWindow.Range := ⟨low,high,h⟩
+    if r.crosses d then
+      throw s!"inconclusive: $.ageRangeMs covers both {d} ms (on time) and {d+1} ms (expired). Supply a tighter clock reading."
+    return some r
+  else throw "$.ageRangeMs.min exceeds $.ageRangeMs.max"
+
 private def explainTurn (policy : DecisionPolicy) (s e : Record) (age : Nat)
-    (answers : List Answer) : Check Json := do
+    (answers : List Answer) (bounds : Option ClockWindow.Range) : Check Json := do
   let mut prior := s
   let mut details := #[]
   for a in answers, i in [:answers.length] do
@@ -86,14 +110,18 @@ private def explainTurn (policy : DecisionPolicy) (s e : Record) (age : Nat)
           ("event",toJson "undo"),("contracts",.arr #[])]
       else Branch.explain policy.program policy.root prior cause a
     let why := match i, policy.machine.delay s with
-      | 0, some d => reason.mergeObj (Json.mkObj [("ageMs",toJson age),("deadlineMs",toJson d)])
+      | 0, some d =>
+        let elapsed := match bounds with
+          | none => ("ageMs",toJson age)
+          | some r => ("ageRangeMs",rangeJson r)
+        reason.mergeObj (Json.mkObj [elapsed,("deadlineMs",toJson d)])
       | _, _ => reason
     details := details.push why
     if let .commit next _ := a then prior := next
   return .arr details
 
 def replyJson (policy : DecisionPolicy) (keys : Keys) (answers : List Answer)
-    (frame : Frame Record) (elapsed : Nat) : Check Json := do
+    (frame : Frame Record) (elapsed : Nat) (bounds : Option ClockWindow.Range := none) : Check Json := do
   let ⟨m,_,types,machine⟩ := policy
   let stored := recordOf m types keys m.states "state"
   let request := recordOf m types keys m.sinks "port"
@@ -103,10 +131,13 @@ def replyJson (policy : DecisionPolicy) (keys : Keys) (answers : List Answer)
       pure <| (← stored next).mergeObj (Json.mkObj [("decision",toJson "commit"),
         ("requests",toJson (← ws.mapM request))])
   let last := rows.getLast?.getD (Json.mkObj [("decision",toJson "idle")])
-  return (last.mergeObj (← stored frame.current)).mergeObj (Json.mkObj [
-    ("ageMs",toJson elapsed),("wakeInMs",toJson ((machine.delay frame.current).map (fun d => d + 1 - elapsed))),
+  let delay := machine.delay frame.current
+  let time := match bounds with
+    | none => [("ageMs",toJson elapsed),("wakeInMs",toJson (delay.map (fun d => d + 1 - elapsed)))]
+    | some r => [("ageRangeMs",rangeJson r),("wakeInRangeMs",toJson (delay.map (fun d => rangeJson (r.remaining d))))]
+  return (last.mergeObj (← stored frame.current)).mergeObj (Json.mkObj (time ++ [
     ("stack",toJson (← frame.stack.mapM stored)),("answers",toJson rows),
-    ("requests",toJson (← (answers.flatMap Result.work).mapM request))])
+    ("requests",toJson (← (answers.flatMap Result.work).mapM request))]))
 
 def eventFields (raw : Json) : Check (String × Json) := do
   let event ← (raw.getObjVal? "event").mapError fun _ => "missing $.event"
@@ -117,16 +148,10 @@ def eventFields (raw : Json) : Check (String × Json) := do
       let port ← (readAs event "port").mapError fun _ => "$.event.port expects a port name"
       pure (port,← fallback event "fields" (Json.mkObj []))
 
-def decide (policy : DecisionPolicy) (explain : Bool) (raw : Json) : Check Json := do
+def decodeFrame (policy : DecisionPolicy) (raw : Json) : Check (Frame Record × Keys) := do
   let ⟨m,_,types,machine⟩ := policy
-  fieldsOnly raw ["state","fields","ageMs","event","stack"]
   let state ← (readAs raw "state").mapError fun _ => "$.state expects a state name"
   let (s,seen) ← stateOf m types [] state (← fallback raw "fields" (Json.mkObj []))
-  let age ← if let some d := m.timers.lookup state then
-      (readAs raw "ageMs").mapError fun _ =>
-        s!"{state} needs $.ageMs, the nonnegative integer milliseconds since entering {state}. " ++
-        s!"The timer first expires at {d+1} ms."
-    else (fallback raw "ageMs" 0).mapError fun _ => "$.ageMs expects nonnegative integer milliseconds"
   let mut keys := seen
   let mut stack := #[]
   for saved in (← fallback raw "stack" (#[] : Array Json)) do
@@ -137,6 +162,16 @@ def decide (policy : DecisionPolicy) (explain : Bool) (raw : Json) : Check Json 
     let (previous,more) ← stateOf m types keys name (← fallback saved "fields" (Json.mkObj [])) path
     keys := more
     stack := stack.push previous
+  return (⟨s,stack.toList⟩,keys)
+
+-- Migration replay needs the answer boundaries that the wire reply flattens.
+def decideTurn (policy : DecisionPolicy) (explain : Bool) (raw : Json) :
+    Check (Json × Runtime.Turn Record Record) := do
+  let ⟨m,_,types,machine⟩ := policy
+  fieldsOnly raw ["state","fields","ageMs","ageRangeMs","event","stack"]
+  let (frame,keys) ← decodeFrame policy raw
+  let s := frame.current
+  let state := s.tag
   let (tag,fields) ← eventFields raw
   let ports := ("wake",[]) :: ("undo",[]) :: m.events
   unless (ports.lookup tag).isSome do throw s!"$.event names an unknown port {tag}"
@@ -145,9 +180,22 @@ def decide (policy : DecisionPolicy) (explain : Bool) (raw : Json) : Check Json 
     | "wake" => Runtime.Input.wake
     | "undo" => Runtime.Input.undo
     | _ => Runtime.Input.event e
-  let some t := Runtime.turn machine {frame := ⟨s,stack.toList⟩} age input | throw "invalid decision input"
-  let result ← replyJson policy allKeys t.answers t.frame (age - t.entered)
-  if explain then return result.setObjVal! "explanations" (← explainTurn policy s e age t.answers)
-  return result
+  let bounds ← window raw machine s
+  let age ← if let some r := bounds then pure r.high
+    else if let some d := m.timers.lookup state then
+      (readAs raw "ageMs").mapError fun _ =>
+        s!"{state} needs $.ageMs, the nonnegative integer milliseconds since entering {state}. " ++
+        s!"The timer first expires at {d+1} ms."
+    else (fallback raw "ageMs" 0).mapError fun _ => "$.ageMs expects nonnegative integer milliseconds"
+  let some t := Runtime.turn machine {frame := frame} age input | throw "invalid decision input"
+  -- ClockWindow.uniform proves the same frame and full answer list at every
+  -- admitted age. Never pass the high endpoint off as an exact clock reading.
+  let saved := bounds.map (fun r => r.after t.entered)
+  let result ← replyJson policy allKeys t.answers t.frame (age - t.entered) saved
+  if explain then return (result.setObjVal! "explanations" (← explainTurn policy s e age t.answers bounds),t)
+  return (result,t)
+
+def decide (policy : DecisionPolicy) (explain : Bool) (raw : Json) : Check Json :=
+  (decideTurn policy explain raw).map Prod.fst
 
 end Fox.CLI

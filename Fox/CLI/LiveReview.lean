@@ -1,0 +1,353 @@
+import Fox.CLI.Entitlements
+import Fox.Migration.Reissue
+
+namespace Fox.CLI.LiveReview
+open Lean (toJson Json)
+open Recorded Fox.Migration Fox.Migration.Cohort Fox.Migration.Review Fox.Equivalence
+
+private def held (reason : String) (pending := false) (facts := Json.mkObj []) : Result :=
+  {text := "Keep the whole current edition. " ++ reason,
+   status := if pending then "inconclusive" else "retained", code := if pending then 3 else 1,
+   details := facts.setObjVal! "reason" (toJson reason)}
+
+private def required (raw : Json) (keys : List String) : Check Unit := do
+  fieldsOnly raw keys
+  for k in keys do
+    unless (← raw.getObj?).contains k do throw s!"Missing {k}."
+
+-- The ordering of the rows is irrelevant for independent cases. In a linked
+-- checkpoint the external roster also binds each array position to its key.
+private def batch {S : Type} (process source : String) (ids : List String) (raw : Json)
+    (decode : Json → Check (String × S)) (linked := false) : Check (Rows.Batch (Row S)) := do
+  fieldsOnly raw (if linked then ["edition","rows","checkpoint"] else ["edition","rows"])
+  let number ← readAs raw "edition"
+  let rows : List Json ← readAs raw "rows"
+  let pairs ← rows.mapM fun row => do
+    fieldsOnly row (if linked then ["caseId","revision"] else ["caseId","revision","saved"])
+    let id : String ← readAs row "caseId"
+    let revision ← readAs row "revision"
+    let (wire,root) ← (decode row).mapError fun e => s!"Case {id}. {e}"
+    return (id,Row.mk revision wire root)
+  if linked && pairs.map Prod.fst != ids then throw "Linked rows must follow the roster exactly."
+  return ⟨⟨process,number,source⟩,pairs⟩
+
+private abbrev Inspect {S : Type} (P : S → Prop) :=
+  String → (row : Row S) → Result ⊕ {_summary : Json // P row.root}
+
+private def closure {S I : Type} [DecidableEq S] (graph : Graph S I)
+    (replay : Row S → List I → Check Json) (populationId : Option String := none)
+    (reason := "A future execution differs.") :
+    Inspect (Closed graph) := fun id row => Id.run do
+  match explore (graph.rooted row.root) with
+  | .unresolved why => return .inl (held why true)
+  | .mismatch path _ _ =>
+    let .ok witness := replay row path |
+      return .inl (held "No replayable difference. The saved roots did not pass the closure check." true)
+    let owner := match populationId with
+      | none => ("rootCaseId",toJson id)
+      | some name => ("populationId",toJson name)
+    return .inl (held reason false (Json.mkObj [("witness",witness),owner]))
+  | .checked states edges ok =>
+    let summary := Json.mkObj [("states",toJson states.length),("transitions",toJson edges)]
+    return .inr ⟨summary,states,ok⟩
+
+private def gate {S : Type} [DecidableEq S] {P : S → Prop}
+    (ids : List String) (target : Edition) (reviewed current : Rows.Batch (Row S))
+    (inspect : Inspect P) (replace : Unit → Check Json)
+    (unused : Unit → Check (List String) := fun _ => .ok []) : Check Result := do
+  if ids.isEmpty || ids.any (·.trimAscii.isEmpty) then throw "Supply a nonempty roster of case IDs."
+  if distinct : ids.Nodup then
+    let roster := Rows.roster ids distinct
+    let some a := Rows.read roster Subtype.val reviewed | throw "Reviewed rows do not match the roster."
+    let some b := Rows.read roster Subtype.val current | throw "Current rows do not match the roster."
+    unless a.edition == b.edition && roster.keys.all (fun k => Decidable.decide (a.records k = b.records k)) do
+      throw "The reviewed edition, revisions or saved values are stale."
+    unless target.number > a.edition.number do throw "The target edition must increase."
+    let mut checks : List (Evidence P) := []
+    let mut counts := #[]
+    for (id,row) in current.rows do
+      if row.root ∈ checks.map Evidence.root then continue
+      match inspect id row with
+      | .inl stop => return stop
+      | .inr proof =>
+        checks := ⟨row.root,proof.property⟩ :: checks
+        counts := counts.push proof.val
+    let missing ← unused ()
+    unless missing.isEmpty do
+      return held ("No live application found within the search limit for " ++
+        String.intercalate ", " missing ++ ".") true
+        (Json.mkObj [("unexercised",toJson missing)])
+    let .installed out := Rows.install roster Subtype.val reviewed current
+        (proposal reviewed.edition target checks) | throw "The complete population failed review."
+    let replacement ← replace ()
+    return {
+      status := "eligible"
+      text := s!"All {ids.length} cases passed. Review edition {out.edition.number} for atomic publication."
+      details := Json.mkObj [("roster",toJson ids),("checks",.arr counts),
+        ("expectedEdition",toJson a.edition.number),("replacement",replacement)]}
+  else throw "Duplicate roster key."
+
+-- A bounded search can explain a refusal. Its type prevents it from
+-- authorising any replacement, even when the sampled replies all match.
+private def sampled (a b : DecisionPolicy) : Inspect (fun _ : Ordinary.State => False) :=
+  fun id row => .inl <| Id.run do
+    let pending := held "Symbolic equality was unresolved and this input cannot be enumerated." true
+    if a.program.toSchemaSet != b.program.toSchemaSet then return pending
+    let .ok saved := Json.parse row.wire | return pending
+    let .ok elapsed := (saved.getObjValD "ageMs").getNat? | return pending
+    let initial := fun (d : DecisionPolicy) =>
+      let remaining := (d.machine.delay row.root.current).map (fun n => n+1-elapsed)
+      ({saved,pending := toJson remaining} : Diff.Execution.Frame)
+    let extra := [a,b].flatMap fun d => Diff.Execution.savedEvents d row.root.current
+    let .ok c := Diff.Execution.compare (.ordinary a) (.ordinary b) [0] extra (some (initial a,initial b))
+      | return pending
+    if c.kind != "execution_trace" then return pending
+    return held "A future execution differs." false (Json.mkObj [
+      ("witness",c.details),("rootCaseId",toJson id)])
+
+private def ordinary (a b : DecisionPolicy) (old new : String) (contract : Option Entitlements.Contract)
+    (ids : List String) (target : Nat) (left right : Json) : Check Result := do
+  let decode := fun (row : Json) => do
+    let saved ← row.getObjVal? "saved"
+    required saved ["state","fields","ageMs","stack"]
+    let _ : Nat ← readAs saved "ageMs"
+    let (s,k) ← decodeFrame a saved
+    let (t,l) ← decodeFrame b saved
+    unless Decidable.decide (s = t) && k == l do throw "The saved frame changed interpretation."
+    pure (saved.compress,s)
+  let before ← batch a.program.name old ids left decode
+  let current ← batch a.program.name old ids right decode
+  let replay := fun (row : Row Ordinary.State) path => do
+    let saved ← Json.parse row.wire
+    let n ← readAs saved "ageMs"
+    let some (last :: prior) := (Diff.Exact.ordinaryWord a path row.root n).map List.reverse |
+      throw "No live input"
+    let f : Diff.Execution.Frame := {saved}
+    let c ← Diff.Execution.evidence ⟨.ordinary a,.ordinary b,0⟩ prior.reverse last (Json.mkObj [])
+      none (some (f,f))
+    pure c.details
+  let edition : Edition := ⟨b.program.name,target,new⟩
+  let replace := fun (_ : Unit) => Except.ok (right.setObjVal! "edition" (toJson target))
+  if let some c := contract then
+    let es ← match Diff.Exact.processEvents a b with
+      | .error why => return held why true
+      | .ok events => pure events
+    let g := Entitlement.graph c.rules a.machine b.machine es
+    let check := closure g (Entitlements.replay a b c.rules)
+      (reason := "A future execution violates the migration contract.")
+    return ← gate ids edition before current check replace
+      (fun _ => Entitlements.unused a.machine es c.rules current.rows)
+  if h : Diff.Exact.sameMachine a.program b.program then
+    let summary := Diff.Exact.symbolicSummary a.program b.program
+    let inspect : Inspect (fun _ : Ordinary.State => Symbolic.check a.program b.program = true) :=
+      fun _ _ => .inr ⟨summary,(Bool.and_eq_true_iff.mp h).2⟩
+    gate ids edition before current inspect replace
+  else
+    let .ok graph := Diff.Exact.processGraph a b |
+      return ← gate ids edition before current (sampled a b) replace
+    gate ids edition before current (closure graph replay) replace
+
+private def linkedWitness (a b : Portable.Linked.Policy) (row : Row Flow.Population)
+    (path : List Linked.Action) : Check Json := do
+  let mut x := row.root
+  let mut y := row.root
+  let mut steps := #[]
+  for (i,e) in path do
+    let some event := Diff.Exact.flowEvent a e | throw "Unrepresentable input."
+    let input := Json.mkObj [("case",toJson (i+1)),("afterMs",toJson 0),("event",event)]
+    let l ← Portable.Linked.turn a x.size (.ok x) input
+    let r ← Portable.Linked.turn b y.size (.ok y) input
+    steps := steps.push input
+    if l.reply != r.reply then
+      return Json.mkObj [("steps",.arr steps),("before",l.reply),("after",r.reply)]
+    x := l.population
+    y := r.population
+  throw "No difference on replay."
+
+-- Start each side with its own checked encoding of the same population.
+-- An existing lock must drain at zero delay before any other case can run.
+private def frame (p : Portable.Linked.Policy) (populationId : String) (edition : Nat)
+    (pop : Flow.Population) : Check Diff.Execution.Frame := do
+  let scope := Json.mkObj [("populationId",toJson populationId),("edition",toJson (toString edition))]
+  let cp ← Portable.Linked.save p ⟨populationId,toString edition,pop.size⟩ pop
+  let saved := Json.mkObj [("scope",scope),("cases",toJson pop.size),("checkpoint",cp)]
+  let records ← pop.mapM (Portable.Linked.recordsJson p)
+  let mut pending := none
+  if let some i := Flow.Host.lock p.model pop then
+    let some who := Flow.firstDue p.model pop[i]! | throw "Missing pending wake."
+    pending := some (i,who)
+  return ⟨saved,records,Portable.Linked.pendingJson pending⟩
+
+private def withReplay {P : Flow.Population → Prop} (inspect : Inspect P)
+    (a b : Portable.Linked.Policy) (populationId : String) (old target : Nat) :
+    Inspect P := fun id row => Id.run do
+  let result := inspect id row
+  let .inl stop := result | return result
+  if stop.code != 3 then return .inl stop
+  let .ok x := frame a populationId old row.root | return .inl stop
+  let .ok y := frame b populationId target row.root | return .inl stop
+  let extra := [a,b].flatMap fun p => Diff.Execution.savedDeliveries p row.root
+  let .ok c := Diff.Execution.compare (.flow a) (.flow b) [row.root.size] extra (some (x,y))
+    | return .inl stop
+  if c.kind != "execution_trace" then return .inl stop
+  return .inl (held "A future linked execution differs." false (Json.mkObj [
+    ("populationId",toJson populationId),("witness",c.details)]))
+
+private def linked (a b : Portable.Linked.Policy) (process populationId : String)
+    (ids : List String) (target : Nat) (left right : Json) : Check Result := do
+  if populationId.trimAscii.isEmpty then throw "Supply a populationId."
+  let .ok sizes := Diff.Exact.flowSizes a b | return held "Linked interfaces or sizes differ." true
+  unless sizes.contains ids.length do throw "Unchecked population size."
+  let load := fun (raw : Json) => do
+    let edition : Nat ← readAs raw "edition"
+    let saved ← raw.getObjVal? "checkpoint"
+    let pop ← Portable.Linked.load a ⟨populationId,toString edition,ids.length⟩ saved
+    let rows ← batch process a.source ids raw (fun _ => .ok (saved.compress,pop)) true
+    pure (rows,pop)
+  let (before,_) ← load left
+  let (current,pop) ← load right
+  let replacement := fun (_ : Unit) => do
+    let cp ← Portable.Linked.save b ⟨populationId,toString target,ids.length⟩ pop
+    pure ((right.setObjVal! "edition" (toJson target)).setObjVal! "checkpoint" cp)
+  let edition : Edition := ⟨process,target,b.source⟩
+  if ok : Equivalence.Timed.check a.model b.model then
+    let inspect : Inspect (fun _ : Flow.Population => Equivalence.Timed.check a.model b.model = true) :=
+      fun _ _ => .inr ⟨Diff.Exact.timedSummary a.model b.model [ids.length],ok⟩
+    gate ids edition before current inspect replacement
+  else
+    if let some (proof,summary) := Diff.Exact.substitution a b [ids.length] then
+      if Composition.covered proof.val pop then
+        let inspect : Inspect (Substitution a.model b.model) := fun _ row =>
+          if covered : Composition.covered proof.val row.root then
+            .inr ⟨summary,proof.val,proof.property,covered⟩
+          else .inl (held "The saved population falls outside the checked cases." true)
+        return ← gate ids edition before current inspect replacement
+    let .ok events := Diff.Exact.flowEvents a b |
+      let unknown : Inspect (fun _ : Flow.Population => False) :=
+        fun _ _ => .inl (held "The input cannot be enumerated." true)
+      return ← gate ids edition before current
+        (withReplay unknown a b populationId before.edition.number target) replacement
+    let inspect := closure (Linked.graph a.model b.model ids.length events)
+      (linkedWitness a b) (some populationId)
+    gate ids edition before current
+      (withReplay inspect a b populationId before.edition.number target) replacement
+
+-- Never decode the original checkpoint under the new authorities.
+-- Re-encode the exact accepted commands privately and require a lossless
+-- round trip before trying any continuation on the candidate edition.
+private def journalRefusal (a b : DecisionPolicy) (j k : Journal.Spec) (old new : String)
+    (current : Rows.Batch (Row SavedBook)) (target : Nat) : Result := Id.run do
+  let frame := fun (id : String) (edition : Nat) (saved : Json) =>
+    let scope := Json.mkObj [("caseId",toJson id),("edition",toJson (toString edition))]
+    Json.mkObj [("scope",scope),("checkpoint",saved)]
+  let edition := current.edition.number
+  let limit := max 1 (Diff.Receipts.attempts / current.rows.length)
+  let mut remaining := Diff.Receipts.attempts
+  for (id,row) in current.rows do
+    let owner := ("rootCaseId",toJson id)
+    if let some (name,rev,.adjust kind actor _ _) := Journals.revoked k row.root.1 then
+      let next := (k.roles.lookup kind).getD ""
+      let lost := Json.mkObj [("id",toJson ((name.drop 1).dropEnd 1).toString),
+        ("revision",toJson rev),("kind",toJson kind),("actor",toJson actor),("targetActor",toJson next)]
+      return held s!"Case {id} already accepted {kind} by {actor} at revision {rev}. The new authority cannot recover that post."
+        false (Json.mkObj [owner,("incompatiblePost",lost)])
+    let .ok saved := Json.parse row.wire | return held "Invalid journal checkpoint."
+    match Portable.Receipts.save b k ⟨id,toString target,new⟩ row.root.1 row.root.2 with
+    | .error why =>
+      return held s!"Case {id} cannot retain the exact journal. {why}" false (Json.mkObj [owner])
+    | .ok cp =>
+      if remaining == 0 then continue
+      let problem := Diff.Receipts.live (.journal a j old) (.journal b k new) row.root
+        (frame id edition saved) (frame id target cp) (min remaining limit)
+      if let some trace := problem then
+        return held s!"A future journal post differs for case {id}." false
+          (Json.mkObj [owner,("witness",trace)])
+      remaining := remaining-limit
+  return held "Journal agreement is unresolved. The bounded search found no live witness." true
+
+private def journals (a b : DecisionPolicy) (j k : Journal.Spec) (old new : String)
+    (ids : List String) (target : Nat) (left right : Json) : Check Result := do
+  let load := fun (raw : Json) => do
+    let edition : Nat ← readAs raw "edition"
+    batch a.program.name old ids raw fun row => do
+      let id ← readAs row "caseId"
+      let saved ← row.getObjVal? "saved"
+      let book ← Portable.Receipts.load a j ⟨id,toString edition,old⟩ saved
+      unless book.1.accepted.length == (← readAs row "revision") do
+        throw "The revision does not match the journal."
+      pure (saved.compress,book)
+  let before ← load left
+  let current ← load right
+  let edition : Edition := ⟨b.program.name,target,new⟩
+  if ok : Journals.check a.program b.program j k then
+    let summary := Diff.Exact.journalSummary a.program b.program j k
+    let inspect : Inspect (fun _ : SavedBook => Journals.check a.program b.program j k = true) :=
+      fun _ _ => .inr ⟨summary,ok⟩
+    gate ids edition before current inspect fun _ => do
+      let issued ← Reissue.batch b k edition current
+      let replacements := issued.map fun (id,row) =>
+        Json.mkObj [("caseId",toJson id),("revision",toJson row.revision),("saved",row.saved)]
+      return Json.mkObj [("edition",toJson target),("rows",toJson replacements)]
+  else
+    -- Check the roster and freshness first. A search result cannot supply
+    -- evidence for approval, including when every tried reply matches.
+    let reject : Inspect (fun _ : SavedBook => False) :=
+      fun _ _ => .inl (journalRefusal a b j k old new current target)
+    gate ids edition before current reject (fun _ => .error "No journal agreement.")
+
+abbrev Input := Report ⊕ (String × List String × Portable.Linked.Policy)
+
+private def review (before after : Input) (raw : Json) (contract : Option Entitlements.Contract) :
+    Check Result := do
+  let names := ["roster","targetEdition","reviewed","current"]
+  let ids ← readAs raw "roster"
+  let target ← readAs raw "targetEdition"
+  let l ← raw.getObjVal? "reviewed"
+  let r ← raw.getObjVal? "current"
+  match before,after with
+  | .inl a,.inl b =>
+    fieldsOnly raw names
+    unless (← Diff.shape a) == (← Diff.shape b) do return held "Process or type declarations differ." true
+    let prepare := fun (s : Snapshot) => Portable.prepare s.source s.libraries
+    match ← prepare a.snapshot, ← prepare b.snapshot with
+    | .ordinary x,.ordinary y =>
+      let key := fun (s : Snapshot) => toString (hash (s.source,s.libraries))
+      ordinary x y (key a.snapshot) (key b.snapshot) contract ids target l r
+    | .journal x j old,.journal y k new =>
+      if contract.isSome then return held "Entitlements require ordinary processes." true
+      journals x y j k old new ids target l r
+    | _,_ => return held "Incompatible journal protocols." true
+  | .inr (s,_,a),.inr (t,_,b) =>
+    fieldsOnly raw ("populationId" :: names)
+    let name := (← Parser.parse s).word 1
+    unless name == (← Parser.parse t).word 1 do throw "Flow names differ."
+    linked a b name (← readAs raw "populationId") ids target l r
+  | _,_ => return held "Incompatible input protocols." true
+
+private def evaluate (before after : Input) (raw : Json) (source : Option String) : IO Result := do
+  let runCheck := fun contract => match review before after raw contract with
+    | .ok result => result
+    | .error why => held why
+  let some text := source | return runCheck none
+  let (.inl a,.inl b) := (before,after) | return held "Entitlements require ordinary processes." true
+  let contract ← match Entitlements.bind a b raw text with
+    | .ok c => pure c
+    | .error why => return held why
+  let results ← solve contract.queries
+  if let some bad := results.find? (!·.matches) then return held bad.query.label
+  let r := runCheck (some contract)
+  let details := r.details.setObjVal! "entitlements" contract.identity
+  let v := (details.getObjValD "witness").getObjValD "violation"
+  let .ok name := (v.getObjValD "contract").getStr? | return {r with details}
+  let holder := (details.getObjValD "rootCaseId").compress
+  let field := (v.getObjValD "field").getStr?.toOption.getD ""
+  let text := r.text ++ s!" Case {holder} fails {name} on {field}" ++
+    s!" ({(v.getObjValD "before").compress} to {(v.getObjValD "after").compress})."
+  return {r with details,text}
+
+def run (before after : Input) (raw : Json) (source : Option String := none) : IO Result := do
+  let r ← evaluate before after raw source
+  return {r with details := r.details.mergeObj (Json.mkObj [("scope",toJson "supplied live population"),
+    ("installed",toJson false),("certified",toJson false),("contractsCompared",toJson false)])}
+
+end Fox.CLI.LiveReview

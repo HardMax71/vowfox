@@ -1,0 +1,38 @@
+module Review.Correction
+key Filing
+type Band = Small | Middle | Large
+source Reviewer = Classify(band: Band, withinLimit: Bool, deliberate: Bool)
+source Owner = Adjust | Notify
+sink Return = Append
+sink Office = Report
+
+process Correction by Filing {
+  state Choice | Separate | Filed
+  start Reviewer.Classify(band, withinLimit, deliberate) {
+    when not deliberate and (band == Small or (band == Middle and withinLimit)) -> Choice
+    else -> Separate
+  }
+  in Choice {
+    on Owner.Adjust -> Filed emit Return.Append
+  }
+  in Choice | Separate {
+    on Owner.Notify -> Filed emit Office.Report
+  }
+  otherwise reject Unavailable
+}
+
+contracts complete otherwise reject Unavailable
+contract Eligible {
+  in fresh on Reviewer.Classify
+  when not event.deliberate and (event.band == Small or (event.band == Middle and event.withinLimit))
+  must commit Choice requests exactly []
+}
+contract Restricted {
+  in fresh on Reviewer.Classify
+  when event.deliberate or event.band == Large or (event.band == Middle and not event.withinLimit)
+  must commit Separate requests exactly []
+}
+contract Adjust { in Choice on Owner.Adjust must commit Filed requests exactly [Return.Append] }
+contract Report {
+  in Choice | Separate on Owner.Notify must commit Filed requests exactly [Office.Report]
+}

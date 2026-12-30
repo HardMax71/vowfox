@@ -53,25 +53,28 @@ jobs:
               - '**'
               - '!{LICENSE,README.md,fly.toml}'
               - '!{docs,integrations,skills}/**'
-              - '!tests/{CLITests,cases}/**'
+              - '!tests/{CLITests,PackageTests,ProofTests,cases}/**'
               - '!tests/*.lean'
               - '!.github/workflows/{checks,docs,proofs,security,title}.yml'
             proofs: &proofs
               - 'docs/examples/**'
               - 'tests/*.lean'
+              - 'tests/ProofTests/**'
               - 'tests/cases/**'
               - '.github/workflows/proofs.yml'
             checks: &checks
               - 'docs/examples/**'
               - 'integrations/**'
               - 'tests/CLITests/**'
+              - 'tests/CLI.lean'
               - '.github/workflows/checks.yml'
             packages: &packages
               - 'tests/cases/**'
               - 'docs/examples/**'
               - 'LICENSE'
               - '{integrations,skills}/**'
-              - 'tests/CLITests/{Harness,Main,Package}.lean'
+              - 'tests/PackageTests/**'
+              - 'tests/CLI.lean'
             build: [*proofs, *checks, *packages]
             docs:
               - '{README.md,fly.toml}'
@@ -85,6 +88,7 @@ jobs:
     timeout-minutes: 30
     outputs:
       suites: ${{ steps.suites.outputs.names }}
+      checks: ${{ steps.suites.outputs.checks }}
     steps:
       - *checkout
       - uses: ./.github/actions/lake-build
@@ -92,7 +96,11 @@ jobs:
           targets: vowfox playground tests cli-tests
           version: ${{ needs.changes.outputs.version }}
       - id: suites
-        run: echo "names=$(.lake/build/bin/tests --list)" >> "$GITHUB_OUTPUT"
+        run: |
+          proofs=$(.lake/build/bin/tests --list)
+          checks=$(.lake/build/bin/cli-tests --list)
+          echo "names=$proofs" >> "$GITHUB_OUTPUT"
+          echo "checks=$checks" >> "$GITHUB_OUTPUT"
       - run: tar --zstd -cf linux.tar.zst .lake/build/bin/{vowfox,tests,cli-tests} .lake/build/lib/lean -C /usr/local/bin z3
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -120,6 +128,8 @@ jobs:
     needs: [changes, build]
     if: contains(needs.changes.outputs.areas, 'checks')
     uses: ./.github/workflows/checks.yml
+    with:
+      suites: ${{ needs.build.outputs.checks }}
 
   # Runs on main too, since a pull request can restore only its own caches and those of main.
   packages:
@@ -150,16 +160,13 @@ jobs:
           rustc --version
           cargo test --locked --manifest-path runtime/Cargo.toml
           cargo build --release --locked --manifest-path runtime/Cargo.toml
-          cc -Wall -Werror -Iruntime/include runtime/tests/disconnect.c \
-            -Lruntime/target/release -lvowfox -Wl,-rpath,"$PWD/runtime/target/release" \
-            -o runtime/target/disconnect
-          runtime/target/disconnect
-          python3 runtime/tests/client.py .lake/build/bin/vowfox runtime/target/release
+          python3 runtime/tests .lake/build/bin/vowfox --native runtime/target/release
       - name: Compare entry points and replay the integration
         if: matrix.package == 'vowfox-linux-x86_64'
-        run: |
-          python3 runtime/tests/compare.py .lake/build/bin/vowfox
-          python3 runtime/tests/execution.py .lake/build/bin/vowfox
+        run: python3 runtime/tests .lake/build/bin/vowfox
+      - name: Check the uncertainty proofs and migration experiments
+        if: matrix.package == 'vowfox-linux-x86_64'
+        run: bash scientific-guide/uncertainty/check.sh
       - name: Pack the archives
         shell: bash
         run: |
@@ -173,6 +180,10 @@ jobs:
           cp "$(rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html" "$app/licenses/vowfox"
           if [[ "$RUNNER_OS" == macOS ]]; then cp runtime/libc-LICENSE-MIT "$app/licenses/vowfox"; fi
           cp -R LICENSE docs/examples "$app"
+          cp -R scientific-guide/uncertainty/entitlements "$app/examples/"
+          cp -R scientific-guide/uncertainty/cold-chain "$app/examples/"
+          cp -R scientific-guide/uncertainty/substitution "$app/examples/"
+          cp -R scientific-guide/uncertainty/guards "$app/examples/"
           cp -R skills/vowfox "$app/.agents/skills"
           cp integrations/vowfox_mcp.py "$app/integrations"
           cp -R "$(lean --print-prefix)"/LICENSE* "$app/licenses"
@@ -187,7 +198,7 @@ jobs:
           git ls-files 'Fox/*.lean' ':!Fox/CLI/Playground.lean' | sed 's/lean$/olean/' |
             tar -cf - -C .lake/build/lib/lean -T - | tar -xf - -C "$app-proofs/runtime/lib/lean"
           tar -czf "$app-proofs.tar.gz" -C target "$VOWFOX_PACKAGE-proofs"
-      - run: .lake/build/bin/cli-tests package
+      - run: lake env .lake/build/bin/cli-tests --package
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: ${{ matrix.package }}
