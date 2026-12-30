@@ -64,8 +64,8 @@ private def wide : Arms := (List.range (atomLimit+1)).map fun i =>
 
 section
 open Fox.Migration.Entitlement
-private def bonus : Rules := [("Credit",⟨"Bonus","points",
-  .op ">" (.var "newValue") (.var "oldValue")⟩)]
+private def bonus : Rules :=
+  [("Credit",{name := "Bonus", field := "points", test := .op ">" (.var "newValue") (.var "oldValue")})]
 private def credit (n : Int) : Fox.Record :=
   ⟨"Credit",[("points",.num n),("tier",.num 2)]⟩
 private def issue (n : Int) : Fox.Answer := .commit ⟨"Done",[]⟩ [credit n]

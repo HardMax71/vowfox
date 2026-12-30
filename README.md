@@ -44,3 +44,7 @@ If you're a coding agent, [llms.txt](https://vowfox-site.fly.dev/llms.txt) has a
 [Information and Decisions in Business Processes](scientific-guide/) studies what a process must remember to make the right decision. Chapter 11 works through seven Vowfox programs and their proofs. The [follow-up study](scientific-guide/uncertainty/) answers the book’s closing questions for explicit models of clock error, memory and policy discovery. The [engineering assessment](scientific-guide/uncertainty/assessment.md) traces the implications for Vowfox.
 
 For verification work, start with the [theorem reuse guide](CONTRIBUTING.md). Use `lake test` for the proofs and `lake test -- --list` to see the discovered suites. The [testing guide](tests/README.md) covers the CLI, runtime, native library and package checks.
+
+## In development after v0.4.0
+
+The source checkout adds [live renames](docs/content/docs/verification/generated-code/migrate.md#apply-a-map-to-a-live-roster), [offline journal review](docs/content/docs/verification/checks/commands.md#recheck-a-journal-replacement-offline) and [promises about two successive credits](scientific-guide/uncertainty/paired-credits.md). It can prove more cases involving overdue timers, rounded halves and [shared limits](scientific-guide/uncertainty/admission.md). `ask` also reports which confirmed facts each candidate gains or loses relative to the first file.

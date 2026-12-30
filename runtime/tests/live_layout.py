@@ -1,0 +1,97 @@
+"""State and field renames at an actual live cut, including undo and expiry."""
+import json
+from pathlib import Path
+import tempfile
+
+from checkpoints import call, run
+from journals import pack
+from review import case, population
+
+examples = Path("docs/examples")
+
+
+def mapped(before, mapping, after, data, code=0):
+    out = json.loads(call("migrate", "--json", "--review", "-", "--map", mapping,
+                          before, after, rows=[data], code=code))
+    assert out["status"] == {0: "eligible", 1: "retained", 3: "inconclusive"}[code], out
+    assert out["installed"] is out["certified"] is False
+    assert ("replacement" in out) == (code == 0)
+    return out
+
+
+def jobs():
+    folder = examples / "upgrade"
+    paths = [folder / f"{n}.fox" for n in ("before", "map", "after")]
+    x = case("A", "Waiting", 300000, job="key-A")
+    y = case("B", "Waiting", 90000, job="key-B")
+    data = population([x, y])
+    raw = dict(data, current=dict(edition=1, rows=[y, x]))
+    out = mapped(*paths, raw)
+    assert out["replacement"] == dict(edition=2, rows=[
+        case("B", "Submitted", 90000, job="key-B"), case("A", "Submitted", 300000, job="key-A")])
+    assert out["checks"][0]["method"] == "state rename"
+    for wrong in ([x], [y, y], [x, dict(y, revision=6)],
+                  [y, case("A", "Waiting", 300001, job="key-A")]):
+        mapped(*paths, dict(data, current=dict(edition=1, rows=wrong)), 1)
+    mapped(*paths, dict(data, targetEdition=1), 1)
+
+
+def field(folder):
+    old, mapping, new = (folder / f"{name}.fox" for name in ("source", "rename", "target"))
+    # Spell the test explicitly because the external field keeps its old name.
+    source = (examples / "deadline.fox").read_text().replace(
+        "matching attempt else", "require event.attempt == state.attempt else")
+    target = (source.replace("Waiting", "Submitted").replace("StopSubmitted", "StopWaiting")
+              .replace("Submitted(attempt:", "Submitted(number:")
+              .replace("Submitted(attempt =", "Submitted(number =")
+              .replace("Submitted(attempt)", "Submitted(number as attempt)")
+              .replace("state.attempt", "state.number"))
+    old.write_text(source)
+    new.write_text(target)
+    mapping.write_text("migrate Support.Deadline process Reply { "
+                       "state Waiting(attempt) -> Submitted(number = attempt) }")
+    initial = case("T", "Waiting", 300000, attempt=1)
+    batch = population([initial, case("U", "Answered")])
+    out = mapped(old, mapping, new, batch)
+    assert out["checks"][0]["method"] == "layout closure"
+    replacement, unchanged = out["replacement"]["rows"]
+    assert replacement == case("T", "Submitted", 300000, number=1)
+    assert unchanged == case("U", "Answered")
+    before, after = pack(old), pack(new)
+    for age in (299999, 300000, 300001):
+        replies = [run(plan, dict(row["saved"], event="Desk.Retry", ageMs=age))[0]
+                   for plan, row in ((before, initial), (after, replacement))]
+        assert replies[0]["requests"] == replies[1]["requests"]
+        assert [r["port"] for r in replies[1]["requests"]] == [
+            "AI.Cancel", "AI.Draft" if age <= 300000 else "People.Assign"]
+        if age <= 300000:
+            assert replies[1]["fields"] == {"number": 2}
+    new.write_text(target.replace("5min", "6min").replace("300001ms", "360001ms"))
+    mapped(old, mapping, new, batch, 1)
+
+
+def undo(folder):
+    old = examples / "budget.fox"
+    mapping = folder / "rename.fox"
+    mapping.write_text("migrate Project.Allocation process Budget { state Draft -> Plan }")
+    new = folder / "plan.fox"
+    new.write_text(old.read_text().replace("Draft", "Plan").replace("RestorePlan", "RestoreDraft"))
+    saved = case("P", "Draft", 23, limit=20, used=9)
+    saved["saved"]["stack"] = [dict(state="Draft", fields=dict(limit=20, used=k)) for k in (4, 1)]
+    moved, = mapped(old, mapping, new, population([saved]))["replacement"]["rows"]
+    frame = moved["saved"]
+    assert frame["state"] == "Plan" and frame["ageMs"] == 23
+    assert frame["stack"] == [dict(state="Plan", fields=dict(limit=20, used=k)) for k in (4, 1)]
+    reply, = run(pack(new), dict(frame, event="undo"))
+    assert reply["state"] == "Plan" and reply["fields"]["used"] == 4
+
+
+if __name__ == "__main__":
+    jobs()
+    with tempfile.TemporaryDirectory() as d:
+        field(Path(d))
+        undo(Path(d))
+    rates = examples / "rates"
+    mapped(rates / "before.fox", rates / "upgrade.fox", rates / "after.fox",
+           population([case("Z", "Priced", lane="Priority", price="100.00")]), 3)
+    print("Renames preserve jobs, signed-off snapshots, deadline work and undo. Large layouts stay open.")

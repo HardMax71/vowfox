@@ -213,6 +213,23 @@ private def reviewLive : IO Unit := withServer fun session => do
   expect reply <| json% {status: "eligible", installed: false}
   same (← get reply "replacement.edition") (Lean.toJson 2)
 
+private def reviewLayout : IO Unit := withServer fun session => do
+  let dir : System.FilePath := "docs/examples/upgrade"
+  let before ← IO.FS.readFile (dir / "before.fox")
+  let after ← IO.FS.readFile (dir / "after.fox")
+  let layout ← IO.FS.readFile (dir / "map.fox")
+  let batch := json% {edition: 1, rows: [
+    {caseId: "A", revision: 3, saved: {state: "Waiting", fields: {job: "J"}, ageMs: 300000, stack: []}}]}
+  let args := json% {
+    before: {"job.fox": $before}, after: {"job.fox": $after}, entry: "job.fox", layout: $layout,
+    snapshot: {roster: ["A"], reviewed: $batch, current: $batch, targetEdition: 2}}
+  let reply ← session.call "review_migration" args
+  same (← get reply "replacement.rows.0.saved") <| json% {
+    state: "Submitted", fields: {job: "J"}, ageMs: 300000, stack: []}
+  let both := args.setObjVal! "entitlements" (.str layout)
+  let refused ← session.request "tools/call" <| json% {name: "review_migration", arguments: $both}
+  expect refused <| json% {isError: true}
+
 private def reviewEntitlements : IO Unit := withServer fun session => do
   let dir : System.FilePath := "scientific-guide/uncertainty/entitlements"
   let project := fun name => do
@@ -281,6 +298,7 @@ def mcp : List Case := [
   ("journal comparison and live retry", journal),
   ("ask at the limit", askAtLimit),
   ("review a live edition", reviewLive),
+  ("review a live layout", reviewLayout),
   ("review a promised bonus", reviewEntitlements),
   ("decision at the limit", decisionAtLimit),
   ("replay a process", replayProcess),

@@ -131,10 +131,11 @@ def ask(candidates: list[dict[str, str]], entry: str, panel: list[Object] | None
 
 @server.tool()
 def review_migration(before: dict[str, str], after: dict[str, str], entry: str, snapshot: Object,
-                     entitlements: str | None = None) -> Object:
+                     entitlements: str | None = None, layout: str | None = None) -> Object:
     """Check a full roster and reviewed/current snapshots against a targetEdition.
     Supply independently approved Fox migration contract text in entitlements
-    to permit specific quantity changes. Omit it for exact agreement.
+    to permit specific quantity changes. For ordinary state or field renames,
+    supply Fox migration text in layout. Omit both for exact agreement.
     For a journal witness, start at rootCaseId and run steps in order, inserting
     retryChecks before the last step. incompatiblePost identifies an accepted edit
     the target can no longer represent. For a linked witness, rerun with the original snapshot. A failed
@@ -143,7 +144,12 @@ def review_migration(before: dict[str, str], after: dict[str, str], entry: str, 
     """
     data = {"snapshot.json": json.dumps(snapshot)}
     args = []
-    if entitlements is not None:
+    if layout is not None and entitlements is not None:
+        raise ToolError("A layout change and a payment promise require separate reviews.")
+    if layout is not None:
+        data["layout.fox"] = layout
+        args = ["--map", "layout.fox"]
+    elif entitlements is not None:
         data["rights.fox"] = entitlements
         args = ["--entitlements", "rights.fox"]
     return run("migrate", "--review", "snapshot.json", *args, project(before, entry, "before"),
