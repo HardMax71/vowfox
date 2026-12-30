@@ -38,7 +38,7 @@ def verify (before after raw artefact : Json) : Check Result := do
   let prior ← LiveReview.readJournal a j old ids (← raw.getObjVal? "reviewed")
   let current ← LiveReview.readJournal a j old ids (← raw.getObjVal? "current")
   let issued ← JournalCheck.check ids a.program j b l ⟨b.program.name,number,new⟩ prior current
-  let replacement := LiveReview.journalReplacement number issued.val
+  let replacement := LiveReview.replacementRows number issued.val
   let expected := certificate before after raw replacement
   -- The original input filename is informational. Never open it.
   let label : String ← readAs artefact "file"

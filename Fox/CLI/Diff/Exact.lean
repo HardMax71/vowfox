@@ -72,13 +72,16 @@ def flowEvent (p : Portable.Linked.Policy) (e : Flow.Delivery) : Option Json := 
   let r ← p.model.roles.lookup e.1
   Execution.message r.program (← p.types.lookup e.1) e.1 e.2
 
+def alphabet (p : Program) : Check (List Ordinary.Event) := do
+  let ds := p.events.filterMap fun (name,fs) =>
+    if name == "after" then none else some (Ordinary.schema p fs)
+  checkAlphabet ds
+  return Ordinary.events p
+
 def processEvents (a b : DecisionPolicy) : Check (List Ordinary.Event) := do
   unless a.program.toSchemaSet = b.program.toSchemaSet && a.machine.canUndo == b.machine.canUndo do
     throw "Process schemas or undo interfaces differ."
-  let ds := a.program.events.filterMap fun (name,fs) =>
-    if name == "after" then none else some (Ordinary.schema a.program fs)
-  checkAlphabet ds
-  return Ordinary.events a.program
+  alphabet a.program
 
 def processGraph (a b : DecisionPolicy) : Check (Graph Ordinary.State (Nat × Ordinary.Event)) := do
   return Ordinary.graph a.machine b.machine (← processEvents a b)

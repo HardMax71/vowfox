@@ -6,19 +6,19 @@ namespace Fox.CLI.LiveReview
 open Lean (toJson Json)
 open Recorded Fox.Migration Fox.Migration.Cohort Fox.Migration.Review Fox.Equivalence
 
-private def held (reason : String) (pending := false) (facts := Json.mkObj []) : Result :=
+def held (reason : String) (pending := false) (facts := Json.mkObj []) : Result :=
   {text := "Keep the whole current edition. " ++ reason,
    status := if pending then "inconclusive" else "retained", code := if pending then 3 else 1,
    details := facts.setObjVal! "reason" (toJson reason)}
 
-private def required (raw : Json) (keys : List String) : Check Unit := do
+def required (raw : Json) (keys : List String) : Check Unit := do
   fieldsOnly raw keys
   for k in keys do
     unless (← raw.getObj?).contains k do throw s!"Missing {k}."
 
 -- The ordering of the rows is irrelevant for independent cases. In a linked
 -- checkpoint the external roster also binds each array position to its key.
-private def batch {S : Type} (process source : String) (ids : List String) (raw : Json)
+def batch {S : Type} (process source : String) (ids : List String) (raw : Json)
     (decode : Json → Check (String × S)) (linked := false) : Check (Rows.Batch (Row S)) := do
   fieldsOnly raw (if linked then ["edition","rows","checkpoint"] else ["edition","rows"])
   let number ← readAs raw "edition"
@@ -32,7 +32,7 @@ private def batch {S : Type} (process source : String) (ids : List String) (raw 
   if linked && pairs.map Prod.fst != ids then throw "Linked rows must follow the roster exactly."
   return ⟨⟨process,number,source⟩,pairs⟩
 
-private abbrev Inspect {S : Type} (P : S → Prop) :=
+abbrev Inspect {S : Type} (P : S → Prop) :=
   String → (row : Row S) → Result ⊕ {_summary : Json // P row.root}
 
 private def closure {S I : Type} [DecidableEq S] (graph : Graph S I)
@@ -52,7 +52,7 @@ private def closure {S I : Type} [DecidableEq S] (graph : Graph S I)
     let summary := Json.mkObj [("states",toJson states.length),("transitions",toJson edges)]
     return .inr ⟨summary,states,ok⟩
 
-private def gate {S : Type} [DecidableEq S] {P : S → Prop}
+def gate {S : Type} [DecidableEq S] {P : S → Prop}
     (ids : List String) (target : Edition) (reviewed current : Rows.Batch (Row S))
     (inspect : Inspect P) (replace : Unit → Check Json)
     (unused : Unit → Check (List String) := fun _ => .ok []) : Check Result := do
@@ -289,7 +289,7 @@ def readJournal (a : DecisionPolicy) (j : Journal.Spec) (old : String)
       throw "The revision does not match the journal."
     pure (saved.compress,book)
 
-def journalReplacement (target : Nat) (issued : Table Reissue.Snapshot) : Json :=
+def replacementRows (target : Nat) (issued : Table Reissue.Snapshot) : Json :=
   let replacements := issued.map fun (id,row) =>
     Json.mkObj [("caseId",toJson id),("revision",toJson row.revision),("saved",row.saved)]
   Json.mkObj [("edition",toJson target),("rows",toJson replacements)]
@@ -306,7 +306,7 @@ private def journals (a b : DecisionPolicy) (j k : Journal.Spec) (old new : Stri
       fun _ _ => .inr ⟨summary,ok⟩
     gate ids edition before current inspect fun _ => do
       let issued ← Reissue.batch b k edition current
-      return journalReplacement target issued
+      return replacementRows target issued
   else
     -- Check the roster and freshness first. A search result cannot supply
     -- evidence for approval, including when every tried reply matches.
