@@ -1,0 +1,90 @@
+{
+  "roster": [
+    "member-1",
+    "member-2",
+    "member-3"
+  ],
+  "targetEdition": 2,
+  "reviewed": {
+    "edition": 1,
+    "rows": [
+      {
+        "caseId": "member-1",
+        "revision": 1,
+        "saved": {
+          "state": "Pending",
+          "fields": {
+            "tier": 1
+          },
+          "ageMs": 1000,
+          "stack": []
+        }
+      },
+      {
+        "caseId": "member-2",
+        "revision": 1,
+        "saved": {
+          "state": "Pending",
+          "fields": {
+            "tier": 2
+          },
+          "ageMs": 2000,
+          "stack": []
+        }
+      },
+      {
+        "caseId": "member-3",
+        "revision": 1,
+        "saved": {
+          "state": "Pending",
+          "fields": {
+            "tier": 3
+          },
+          "ageMs": 3000,
+          "stack": []
+        }
+      }
+    ]
+  },
+  "current": {
+    "edition": 1,
+    "rows": [
+      {
+        "caseId": "member-1",
+        "revision": 1,
+        "saved": {
+          "state": "Pending",
+          "fields": {
+            "tier": 1
+          },
+          "ageMs": 1000,
+          "stack": []
+        }
+      },
+      {
+        "caseId": "member-2",
+        "revision": 1,
+        "saved": {
+          "state": "Pending",
+          "fields": {
+            "tier": 2
+          },
+          "ageMs": 2000,
+          "stack": []
+        }
+      },
+      {
+        "caseId": "member-3",
+        "revision": 1,
+        "saved": {
+          "state": "Pending",
+          "fields": {
+            "tier": 3
+          },
+          "ageMs": 3000,
+          "stack": []
+        }
+      }
+    ]
+  }
+}

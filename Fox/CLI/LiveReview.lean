@@ -1,5 +1,4 @@
-import Fox.Migration.Review
-import Fox.CLI.Diff
+import Fox.CLI.Entitlements
 
 namespace Fox.CLI.LiveReview
 open Lean (toJson Json)
@@ -35,7 +34,8 @@ private abbrev Inspect {S : Type} (P : S → Prop) :=
   String → (row : Row S) → Result ⊕ {_summary : Json // P row.root}
 
 private def closure {S I : Type} [DecidableEq S] (graph : Graph S I)
-    (replay : Row S → List I → Check Json) (populationId : Option String := none) :
+    (replay : Row S → List I → Check Json) (populationId : Option String := none)
+    (reason := "A future execution differs.") :
     Inspect (Closed graph) := fun id row => Id.run do
   match explore (graph.rooted row.root) with
   | .unresolved why => return .inl (held why true)
@@ -45,14 +45,15 @@ private def closure {S I : Type} [DecidableEq S] (graph : Graph S I)
     let owner := match populationId with
       | none => ("rootCaseId",toJson id)
       | some name => ("populationId",toJson name)
-    return .inl (held "A future execution differs." false (Json.mkObj [("witness",witness),owner]))
+    return .inl (held reason false (Json.mkObj [("witness",witness),owner]))
   | .checked states edges ok =>
     let summary := Json.mkObj [("states",toJson states.length),("transitions",toJson edges)]
     return .inr ⟨summary,states,ok⟩
 
 private def gate {S : Type} [DecidableEq S] {P : S → Prop}
     (ids : List String) (target : Edition) (reviewed current : Rows.Batch (Row S))
-    (inspect : Inspect P) (replace : Unit → Check Json) : Check Result := do
+    (inspect : Inspect P) (replace : Unit → Check Json)
+    (unused : Unit → Check (List String) := fun _ => .ok []) : Check Result := do
   if ids.isEmpty || ids.any (·.trimAscii.isEmpty) then throw "Supply a nonempty roster of case IDs."
   if distinct : ids.Nodup then
     let roster := Rows.roster ids distinct
@@ -70,6 +71,11 @@ private def gate {S : Type} [DecidableEq S] {P : S → Prop}
       | .inr proof =>
         checks := ⟨row.root,proof.property⟩ :: checks
         counts := counts.push proof.val
+    let missing ← unused ()
+    unless missing.isEmpty do
+      return held ("No live application found within the search limit for " ++
+        String.intercalate ", " missing ++ ".") true
+        (Json.mkObj [("unexercised",toJson missing)])
     let .installed out := Rows.install roster Subtype.val reviewed current
         (proposal reviewed.edition target checks) | throw "The complete population failed review."
     let replacement ← replace ()
@@ -97,7 +103,7 @@ private def sampled (a b : DecisionPolicy) : Inspect (fun _ : Ordinary.State => 
     return held "A future execution differs." false (Json.mkObj [
       ("witness",c.details),("rootCaseId",toJson id)])
 
-private def ordinary (a b : DecisionPolicy) (old new : String)
+private def ordinary (a b : DecisionPolicy) (old new : String) (contract : Option Entitlements.Contract)
     (ids : List String) (target : Nat) (left right : Json) : Check Result := do
   let decode := fun (row : Json) => do
     let saved ← row.getObjVal? "saved"
@@ -120,6 +126,15 @@ private def ordinary (a b : DecisionPolicy) (old new : String)
     pure c.details
   let edition : Edition := ⟨b.program.name,target,new⟩
   let replace := fun (_ : Unit) => Except.ok (right.setObjVal! "edition" (toJson target))
+  if let some c := contract then
+    let es ← match Diff.Exact.processEvents a b with
+      | .error why => return held why true
+      | .ok events => pure events
+    let g := Entitlement.graph c.rules a.machine b.machine es
+    let check := closure g (Entitlements.replay a b c.rules)
+      (reason := "A future execution violates the migration contract.")
+    return ← gate ids edition before current check replace
+      (fun _ => Entitlements.unused a.machine es c.rules current.rows)
   if h : Diff.Exact.sameMachine a.program b.program then
     let summary := Diff.Exact.symbolicSummary a.program b.program
     let inspect : Inspect (fun _ : Ordinary.State => Symbolic.check a.program b.program = true) :=
@@ -198,7 +213,8 @@ private def journals (a b : DecisionPolicy) (j k : Journal.Spec) (old new : Stri
 
 abbrev Input := Report ⊕ (String × List String × Portable.Linked.Policy)
 
-private def review (before after : Input) (raw : Json) : Check Result := do
+private def review (before after : Input) (raw : Json) (contract : Option Entitlements.Contract) :
+    Check Result := do
   let names := ["roster","targetEdition","reviewed","current"]
   let ids ← readAs raw "roster"
   let target ← readAs raw "targetEdition"
@@ -212,8 +228,10 @@ private def review (before after : Input) (raw : Json) : Check Result := do
     match ← prepare a.snapshot, ← prepare b.snapshot with
     | .ordinary x,.ordinary y =>
       let key := fun (s : Snapshot) => toString (hash (s.source,s.libraries))
-      ordinary x y (key a.snapshot) (key b.snapshot) ids target l r
-    | .journal x j old,.journal y k new => journals x y j k old new ids target l r
+      ordinary x y (key a.snapshot) (key b.snapshot) contract ids target l r
+    | .journal x j old,.journal y k new =>
+      if contract.isSome then return held "Entitlements require ordinary processes." true
+      journals x y j k old new ids target l r
     | _,_ => return held "Incompatible journal protocols." true
   | .inr (s,_,a),.inr (t,_,b) =>
     fieldsOnly raw ("populationId" :: names)
@@ -222,11 +240,30 @@ private def review (before after : Input) (raw : Json) : Check Result := do
     linked a b name (← readAs raw "populationId") ids target l r
   | _,_ => return held "Incompatible input protocols." true
 
-def run (before after : Input) (raw : Json) : Result :=
-  let r := match review before after raw with
+private def evaluate (before after : Input) (raw : Json) (source : Option String) : IO Result := do
+  let runCheck := fun contract => match review before after raw contract with
     | .ok result => result
     | .error why => held why
-  {r with details := r.details.mergeObj (Json.mkObj [("scope",toJson "supplied live population"),
+  let some text := source | return runCheck none
+  let (.inl a,.inl b) := (before,after) | return held "Entitlements require ordinary processes." true
+  let contract ← match Entitlements.bind a b raw text with
+    | .ok c => pure c
+    | .error why => return held why
+  let results ← solve contract.queries
+  if let some bad := results.find? (!·.matches) then return held bad.query.label
+  let r := runCheck (some contract)
+  let details := r.details.setObjVal! "entitlements" contract.identity
+  let v := (details.getObjValD "witness").getObjValD "violation"
+  let .ok name := (v.getObjValD "contract").getStr? | return {r with details}
+  let holder := (details.getObjValD "rootCaseId").compress
+  let field := (v.getObjValD "field").getStr?.toOption.getD ""
+  let text := r.text ++ s!" Case {holder} fails {name} on {field}" ++
+    s!" ({(v.getObjValD "before").compress} to {(v.getObjValD "after").compress})."
+  return {r with details,text}
+
+def run (before after : Input) (raw : Json) (source : Option String := none) : IO Result := do
+  let r ← evaluate before after raw source
+  return {r with details := r.details.mergeObj (Json.mkObj [("scope",toJson "supplied live population"),
     ("installed",toJson false),("certified",toJson false),("contractsCompared",toJson false)])}
 
 end Fox.CLI.LiveReview

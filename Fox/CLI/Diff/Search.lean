@@ -126,7 +126,7 @@ private def answer (side : String) (out : Check Json) : String × Json :=
   | .ok value => (side ++ "Reply",value)
   | .error msg => (side ++ "Error",toJson msg)
 
-private def stepJson (p : Pair) (r : Row) : Json :=
+def stepJson (p : Pair) (r : Row) : Json :=
   Json.mkObj ([("afterMs",toJson r.input.delay),("event",r.input.event),
     ("beforeRequest",r.left),("afterRequest",r.right),answer "before" r.a,answer "after" r.b,
     ("difference",toJson (difference p r))] ++

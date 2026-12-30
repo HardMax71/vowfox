@@ -54,6 +54,13 @@ private def portable (archive : System.FilePath) : IO Unit := do
 private def checks (archive : System.FilePath) : IO Unit := do
   discard <| packed archive (path := empty) #["check", bundled, "examples/handoff.fox",
     "examples/refund.fox", "examples/shared.fox"]
+  let d := "examples/entitlements/"
+  let review := fun name code => do
+    let report ← packed archive #["migrate", "--json", "--review", d ++ "holders.json",
+      "--entitlements", d ++ "promise.fox", d ++ "before.fox", d ++ name] code (path := empty)
+    parse report
+  expect (← review "approved.fox" 0) <| json% {status: "eligible", installed: false}
+  expect (← review "loss.fox" 1) <| json% {status: "retained", rootCaseId: "member-3"}
 
 private def standardInput (archive : System.FilePath) : IO Unit := do
   let source ← IO.FS.readFile (archive / bundled)

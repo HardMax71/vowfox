@@ -21,7 +21,7 @@ private def usage := "./vowfox parse FILE.fox ...
 ./vowfox verify [--allow-partial | --strict] FILE.fox CERTIFICATE.lean
 ./vowfox recertify --out DIR FILE.fox OLD.lean
 ./vowfox migrate BEFORE.fox MAP.fox AFTER.fox
-./vowfox migrate --review SNAPSHOT.json|- BEFORE.fox AFTER.fox
+./vowfox migrate --review SNAPSHOT.json|- [--entitlements RIGHTS.fox] BEFORE.fox AFTER.fox
 ./vowfox replay [--strict | --exact] [--coverage] [--out DIR | --repro DIR [--redact]] FILE.fox MAP.json LOG.jsonl
 ./vowfox generate [--allow-partial | --strict] --out DIR FILE.fox
 ./vowfox extract [--against FILE.fox] FILE.lean
@@ -291,8 +291,12 @@ private def execute (args : List String) (json : Bool) : IO UInt32 := do
       return 2
   let output := emit mode
   if mode == "migrate" then
-    if let ["--review",path,oldFile,newFile] := rest then
-      if [path,oldFile,newFile].any (·.startsWith "--") || rest.count "-" > 1 then return ← usageError
+    if let "--review" :: path :: args := rest then
+      let (rights,files) := match args with
+        | "--entitlements" :: file :: more => (some file,more)
+        | _ => (none,args)
+      let [oldFile,newFile] := files | return ← usageError
+      if (path :: files ++ rights.toList).any (·.startsWith "--") || rest.count "-" > 1 then return ← usageError
       return ← output path json fun sink => do
         let checked := fun file => do
           let data ← comparisonInput file sink
@@ -301,7 +305,7 @@ private def execute (args : List String) (json : Bool) : IO UInt32 := do
           pure data
         let a ← checked oldFile
         let b ← checked newFile
-        return LiveReview.run a b (← IO.ofExcept (Json.parse (← inputText path)))
+        LiveReview.run a b (← IO.ofExcept (Json.parse (← inputText path))) (← rights.mapM inputText)
     let [oldFile,mapFile,newFile] := rest | return ← usageError
     return ← output mapFile json fun sink => do
       let text ← Migration.run oldFile mapFile newFile sink

@@ -164,7 +164,9 @@ def decodeFrame (policy : DecisionPolicy) (raw : Json) : Check (Frame Record × 
     stack := stack.push previous
   return (⟨s,stack.toList⟩,keys)
 
-def decide (policy : DecisionPolicy) (explain : Bool) (raw : Json) : Check Json := do
+-- Migration replay needs the answer boundaries that the wire reply flattens.
+def decideTurn (policy : DecisionPolicy) (explain : Bool) (raw : Json) :
+    Check (Json × Runtime.Turn Record Record) := do
   let ⟨m,_,types,machine⟩ := policy
   fieldsOnly raw ["state","fields","ageMs","ageRangeMs","event","stack"]
   let (frame,keys) ← decodeFrame policy raw
@@ -190,7 +192,10 @@ def decide (policy : DecisionPolicy) (explain : Bool) (raw : Json) : Check Json 
   -- admitted age. Never pass the high endpoint off as an exact clock reading.
   let saved := bounds.map (fun r => r.after t.entered)
   let result ← replyJson policy allKeys t.answers t.frame (age - t.entered) saved
-  if explain then return result.setObjVal! "explanations" (← explainTurn policy s e age t.answers bounds)
-  return result
+  if explain then return (result.setObjVal! "explanations" (← explainTurn policy s e age t.answers bounds),t)
+  return (result,t)
+
+def decide (policy : DecisionPolicy) (explain : Bool) (raw : Json) : Check Json :=
+  (decideTurn policy explain raw).map Prod.fst
 
 end Fox.CLI

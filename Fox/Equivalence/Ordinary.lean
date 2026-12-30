@@ -47,10 +47,10 @@ theorem representative (d : Option Nat) (n : Nat) :
       · exact ⟨d+2,by simp [ages],Or.inr ⟨by omega,by simp [h]⟩⟩
       · exact ⟨1,by simp [ages],Or.inr ⟨by decide,by simp [h]⟩⟩
 
-private def shift (n : Nat) (o : Reply) : Reply :=
+def shift (n : Nat) (o : Reply) : Reply :=
   (o.1,if o.2 = 0 then 0 else n)
 
-private theorem transport {m : Model} {s : State} {e : Event} {k n} {o t}
+theorem transport {m : Model} {s : State} {e : Event} {k n} {o t}
     (ok : call m s (k,e) = some (o,t)) (pos : 0 < k)
     (same : Timed.due m.delay s.current n = Timed.due m.delay s.current k) :
     call m s (n,e) = some (shift n o,t) := by

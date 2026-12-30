@@ -56,6 +56,30 @@ private def wide : Arms := (List.range (atomLimit+1)).map fun i =>
 
 #check Fox.Equivalence.Symbolic.sound
 #check Fox.Migration.Review.ordinary
+#check Fox.Migration.Review.entitlements
+#check Fox.Migration.Entitlement.selected
+#check Fox.Migration.Entitlement.untouched
+
+section
+open Fox.Migration.Entitlement
+private def bonus : Rules := [("Credit",⟨"Bonus","points",
+  .op ">" (.var "newValue") (.var "oldValue")⟩)]
+private def credit (n : Int) : Fox.Record :=
+  ⟨"Credit",[("points",.num n),("tier",.num 2)]⟩
+private def issue (n : Int) : Fox.Answer := .commit ⟨"Done",[]⟩ [credit n]
+example : work bonus (credit 10) (credit 11) = true := by decide
+example : work bonus (credit 10) (credit 10) = false := by decide
+example : work [] (credit 10) (credit 11) = false := by decide
+example : work bonus (credit 10) ⟨"Credit",[("tier",.num 2),("points",.num 11)]⟩ = false := by decide
+example : work bonus (credit 10) ⟨"Credit",[("points",.num 11),("points",.num 11)]⟩ = false := by decide
+example : answer bonus (issue 10) (.commit ⟨"Done",[]⟩ []) = false := by decide
+example : answer bonus (.reject "Late") (.reject "Denied") = false := by decide
+-- Moving a credit across the timeout boundary preserves the flattened
+-- list of work, yet violates the per-answer obligation.
+private def empty : Fox.Answer := .commit ⟨"Done",[]⟩ []
+example : Fox.Migration.Entitlement.next bonus (some (([issue 10,empty],0),Ordinary.start))
+    (some (([empty,issue 11],0),Ordinary.start)) = none := by decide
+end
 #check Fox.Migration.Review.linked
 #check Fox.Migration.Review.symbolic
 #check Fox.CLI.Diff.Receipts.distinct

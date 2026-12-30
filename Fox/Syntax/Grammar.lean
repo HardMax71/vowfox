@@ -148,7 +148,7 @@ def TerminalTable (body : List String) : List String :=
     else none).reverse.eraseDups
 
 
--- Process and flow proofs share this grammar. syntaxTests checks that
+-- Processes, flows and both kinds of migration share this grammar. The syntax test checks that
 -- the embedded productions match the source after an incremental build.
 def source := include_str "Fox.g4"
 

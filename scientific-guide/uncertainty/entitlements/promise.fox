@@ -1,0 +1,6 @@
+migrate Club.Rewards process Grant at 1 -> 2 {
+  contract Bonus {
+    sink Ledger.Credit(points as prior)
+    ensuring next.points >= prior + 1 and next.points <= prior + 2
+  }
+}

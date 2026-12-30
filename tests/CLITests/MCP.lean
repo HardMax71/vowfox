@@ -122,6 +122,25 @@ private def reviewLive : IO Unit := withServer fun session => do
   expect reply <| json% {status: "eligible", installed: false}
   same (← get reply "replacement.edition") (Lean.toJson 2)
 
+private def reviewEntitlements : IO Unit := withServer fun session => do
+  let dir : System.FilePath := "scientific-guide/uncertainty/entitlements"
+  let project := fun name => do
+    let text ← IO.FS.readFile (dir / name)
+    pure (Json.mkObj [("club.fox",Json.str text)])
+  let old ← project "before.fox"
+  let rights ← IO.FS.readFile (dir / "promise.fox")
+  let snapshot ← IO.ofExcept (Json.parse (← IO.FS.readFile (dir / "holders.json")))
+  let review := fun name => do
+    let proposal ← project name
+    session.call "review_migration" <| json% {
+      before: $old, after: $proposal, entry: "club.fox", snapshot: $snapshot, entitlements: $rights}
+  let ok ← review "approved.fox"
+  expect ok <| json% {status: "eligible", installed: false}
+  same (← get ok "replacement.edition") (Lean.toJson 2)
+  let loss ← review "loss.fox"
+  expect loss <| json% {status: "retained", rootCaseId: "member-3", installed: false}
+  same (← get loss "witness.violation.contract") (Json.str "Bonus")
+
 private def decisionAtLimit : IO Unit := withServer fun session => do
   let request := (← limitProject).mergeObj <| json% {
     request: {state: "fresh", event: {port: "Desk.Request", fields: {amount: 5000}}}}
@@ -161,6 +180,7 @@ def mcp : List Case := [
   ("compare checkout dependencies", checkoutChange),
   ("ask at the limit", askAtLimit),
   ("review a live edition", reviewLive),
+  ("review a promised bonus", reviewEntitlements),
   ("decision at the limit", decisionAtLimit),
   ("replay a process", replayProcess),
   ("replay a flow", replayFlow)

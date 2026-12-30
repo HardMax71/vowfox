@@ -118,13 +118,20 @@ def ask(candidates: list[dict[str, str]], entry: str, panel: list[Object] | None
 
 
 @server.tool()
-def review_migration(before: dict[str, str], after: dict[str, str], entry: str, snapshot: Object) -> Object:
+def review_migration(before: dict[str, str], after: dict[str, str], entry: str, snapshot: Object,
+                     entitlements: str | None = None) -> Object:
     """Check a full roster and reviewed/current snapshots against a targetEdition.
+    Supply independently approved Fox migration contract text in entitlements
+    to permit specific quantity changes. Omit it for exact agreement.
     Read only. The caller authenticates the data and handles atomic publication.
     """
-    return run("migrate", "--review", "snapshot.json", project(before, entry, "before"),
-               project(after, entry, "after"), projects={"before": before, "after": after},
-               data={"snapshot.json": json.dumps(snapshot)})
+    data = {"snapshot.json": json.dumps(snapshot)}
+    args = []
+    if entitlements is not None:
+        data["rights.fox"] = entitlements
+        args = ["--entitlements", "rights.fox"]
+    return run("migrate", "--review", "snapshot.json", *args, project(before, entry, "before"),
+               project(after, entry, "after"), projects={"before": before, "after": after}, data=data)
 
 
 @server.tool()
