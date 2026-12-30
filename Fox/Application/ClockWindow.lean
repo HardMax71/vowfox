@@ -38,7 +38,7 @@ theorem remaining_exact (r : Range) (d k : Nat) :
 open Fox.Runtime
 variable {S E W : Type}
 
-private def retime (n : Nat) (t : Turn S W) : Turn S W :=
+def retime (n : Nat) (t : Turn S W) : Turn S W :=
   {t with entered := if t.entered = 0 then 0 else n}
 
 private theorem step_retime (m : Machine S E W) (t : Turn S W) (e : E)

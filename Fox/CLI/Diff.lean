@@ -1,4 +1,4 @@
-import Fox.CLI.Diff.Search
+import Fox.CLI.Diff.Exact
 
 /- Compare typed, one-step decisions. Check every positive witness again
    with the ordinary interpreter. This command produces no certificate. -/
@@ -31,6 +31,12 @@ private def shape (r : Report) : Check (String × String × Table String × List
   let defs := (unit.all "declaration").filter fun n => !n.has "variant"
   let origins := (← r.snapshot.resolve).2
   return (r.program.name,(unit.one "process").word 3,origins,defs.map wordsOf)
+
+def exactProcesses (a b : Report) : Check (Array Json ⊕ Change) := do
+  unless (← shape a) == (← shape b) do
+    throw "Process names, type declarations or nominal type origins differ."
+  Exact.compare (← Portable.prepare a.snapshot.source a.snapshot.libraries)
+    (← Portable.prepare b.snapshot.source b.snapshot.libraries)
 
 private inductive Test where
   | decision

@@ -89,12 +89,14 @@ def decide(files: dict[str, str], entry: str, request: Object, explain: bool = F
 
 
 @server.tool()
-def diff(before: dict[str, str], after: dict[str, str], entry: str) -> Object:
+def diff(before: dict[str, str], after: dict[str, str], entry: str,
+         exact: bool = False) -> Object:
     """Compare processes or linked flows using the same entry name and each version's dependencies.
     Read execution_trace for replayed differences from fresh and afterScheduling for priority
-    wakes. An inconclusive search does not establish equivalence.
+    wakes. With exact=true check finite typed executions from fresh, excluding written
+    requirements and migration. An inconclusive search does not establish equivalence.
     """
-    return run("diff", project(before, entry, "before"), project(after, entry, "after"),
+    return run("diff", *(["--exact"] if exact else []), project(before, entry, "before"), project(after, entry, "after"),
                projects={"before": before, "after": after})
 
 

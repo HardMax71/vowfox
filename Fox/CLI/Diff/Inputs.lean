@@ -63,7 +63,7 @@ private def samples (m : Program) (port : String) : List Record := Id.run do
       if rows.length == eventLimit then return rows.reverse
   return rows.reverse
 
-private def message (m : Program) (types : Table Node) (aliasName : String) (e : Record) :
+def message (m : Program) (types : Table Node) (aliasName : String) (e : Record) :
     Option Json := do
   let key := fun v : Int =>
     if v < 0 then some ("\"K" ++ toString v.natAbs ++ "\"") else Linked.keyName v

@@ -70,6 +70,14 @@ private def identicalProcesses : IO Unit := withServer fun session => do
   let reply ← session.call "diff" <| json% {before: $files, after: $files, entry: "limit.fox"}
   expect reply <| json% {status: "unchanged"}
 
+private def exactLoop : IO Unit := withServer fun session => do
+  let old ← IO.FS.readFile "docs/examples/heartbeat.fox"
+  let edit := old.replace "OneNotice" "SingleNotice"
+  let reply ← session.call "diff" <| json% {
+    before: {"loop.fox": $old}, after: {"loop.fox": $edit}, entry: "loop.fox", exact: true}
+  expect reply <| json% {status: "equivalent", certified: false, contractsCompared: false}
+  same (← get reply "checks.0.states") (toJson 3)
+
 private def checkoutChange : IO Unit := withServer fun session => do
   let flow ← IO.FS.readFile "docs/examples/advanced/checkout.fox"
   let old ← IO.FS.readFile "docs/examples/advanced/stripe.fox"
@@ -128,6 +136,7 @@ def mcp : List Case := [
   ("check", checkAndProve "check" "ok"),
   ("prove", checkAndProve "prove" "proved"),
   ("identical processes", identicalProcesses),
+  ("exact loop comparison", exactLoop),
   ("compare checkout dependencies", checkoutChange),
   ("ask at the limit", askAtLimit),
   ("decision at the limit", decisionAtLimit),

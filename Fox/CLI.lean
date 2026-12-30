@@ -29,7 +29,7 @@ private def usage := "./vowfox parse FILE.fox ...
 ./vowfox pack FILE.fox [--proof CERTIFICATE.lean] [--against FILE.turn]
 ./vowfox run [--ready] FILE.turn
 ./vowfox ask --input PANEL.jsonl|- FIRST.fox SECOND.fox ...
-./vowfox diff BEFORE.fox AFTER.fox
+./vowfox diff [--exact] BEFORE.fox AFTER.fox
 ./vowfox cases FILE.fox
 
 Add --json for one JSON object per input file. Read a process or flow
@@ -145,7 +145,7 @@ private def help (mode : String) : String :=
     | "replay" => "Use --strict to reject exclusions. --exact also requires a concrete outcome and requests on every event. --coverage lists untested branches per process or flow participant.\n--repro writes failing cases, mapping and source to a new directory. --redact replaces log identifiers only.\nExample: ./vowfox replay --exact examples/limit.fox examples/replay/limit.json examples/replay/limit.jsonl"
     | "decide" => "Supply state, fields, event and ageMs for timed states. For bounded elapsed time use ageRangeMs with min and max. For journals and flows use history or checkpoint. Supply scope with edition and caseId (journal) or populationId (flow) to receive or resume a checkpoint. Use wake to poll a timer. --explain identifies rules for ordinary processes. --batch reads independent JSON lines and returns one result per line.\nExample: echo '{\"state\":\"Waiting\",\"ageMs\":300001,\"event\":\"AI.Answer\"}' | ./vowfox decide examples/handoff.fox --input -"
     | "ask" => "Compare 2 to 8 checked policies on at most 128 independent JSON lines. Each has request and optionally observed (the complete raw run reply). Choose the next question to minimise the worst-case count on this panel. Exit 1 for conflicting evidence, 3 if remaining candidates cannot be distinguished."
-    | "diff" => "Compare process decisions, contracts and deadlines, or search for a distinguishing execution of two checked flows. Exit 1 for a change, 3 if inconclusive. A bounded search never certifies equivalence."
+    | "diff" => "Compare process decisions, contracts and deadlines, or search for a distinguishing execution of two checked flows. Exit 1 for a change, 3 if inconclusive. A bounded search never certifies equivalence. With --exact check agreement of typed executions from fresh by finite closure. Requires full coverage. Review contracts and migrations separately."
     | "cases" => "Print test cases for a service you wrote yourself.\nExample: ./vowfox cases examples/refund.fox > refund.cases.json"
     | "pack" => "Bundle the source and dependencies after a strict check. Use --proof to recheck a source certificate and --against to compare a saved plan byte for byte.\nExample: ./vowfox pack examples/refund.fox > refund.turn"
     | "run" => "Load an approved bundle once. Read one JSON request per line on stdin and flush one reply per line. --ready adds a startup acknowledgement."
@@ -330,11 +330,22 @@ private def execute (args : List String) (json : Bool) : IO UInt32 := do
       Diagnostic.withSource path panel (sink := sink) do
         IO.ofExcept (Ask.run candidates.toArray panel)
   if mode == "diff" then
+    let exact := rest.head? == some "--exact"
+    let rest := if exact then rest.drop 1 else rest
     let [oldFile,newFile] := rest | return ← usageError
     if rest.any (·.startsWith "--") || rest.count "-" > 1 then return ← usageError
     return ← output newFile json fun sink => do
       let a ← comparisonInput oldFile sink
       let b ← comparisonInput newFile sink
+      if exact then
+        match a,b with
+        | .inr (_,_,left),.inr (_,_,right) =>
+          return Diff.Exact.report oldFile (Diff.Exact.compare (.flow left) (.flow right))
+        | .inl left,.inl right =>
+          requireCoverage sink (processInfo left) oldFile left.coverageIssues false
+          requireCoverage sink (processInfo right) newFile right.coverageIssues false
+          return Diff.Exact.report oldFile (Diff.exactProcesses left right)
+        | _,_ => return Diff.Exact.report oldFile (.error "A process and a flow have different input protocols.")
       if let (.inr (src,deps,left),.inr (other,files,right)) := (a,b) then
         return ← IO.ofExcept (Diff.Execution.flows oldFile left right (src == other && deps == files))
       let (.inl before,.inl after) := (a,b)

@@ -166,18 +166,20 @@ private def explain (p : Pair) (rows : List Row) (kind : String) : String := Id.
 private def exchanges {policy} (xs : List (Exchange policy)) :=
   toJson (xs.map fun e => Json.mkObj [("request",e.request),("reply",e.reply)])
 
-private def evidence (p : Pair) (c : Candidate) (stats : Json) : Check Change := do
-  let some (steps,last) := replay p p.start c.path c.last
+def evidence (p : Pair) (path : List Input) (final : Input) (stats : Json)
+    (expected : Option String := none) : Check Change := do
+  let some (steps,last) := replay p p.start path final
     | throw "inconclusive: execution difference did not replay"
-  unless difference p last == some c.kind do throw "inconclusive: execution difference changed on replay"
+  let some kind := difference p last | throw "inconclusive: no observable difference on replay"
+  unless expected.all (· == kind) do throw "inconclusive: execution difference changed on replay"
   let rows := steps ++ [last]
-  let mut fields := [("start",toJson "fresh"),("difference",toJson c.kind),
+  let mut fields := [("start",toJson "fresh"),("difference",toJson kind),
     ("steps",toJson (rows.map (stepJson p))),("search",stats)]
   if p.size > 0 then fields := ("cases",toJson p.size) :: fields
   if last.left == last.right && last.a.isOk && last.b.isOk then
     fields := ("probe",Json.mkObj [("request",last.left)]) :: fields
-  let mut text := explain p rows c.kind
-  if c.kind == "availability" then
+  let mut text := explain p rows kind
+  if kind == "availability" then
     if let some (a,b) := scheduled p last then
       let left := toJson (work a)
       let right := toJson (work b)
@@ -208,7 +210,7 @@ def compare (a b : Policy) (sizes : List Nat) (extra : List Json := []) : Check 
         best := some (pair,c,stats)
         score := c.score
         if score == 4 then break
-  if let some (p,c,stats) := best then return ← evidence p c stats
+  if let some (p,c,stats) := best then return ← evidence p c.path c.last stats (some c.kind)
   return change "execution_search" "No distinguishing execution found in the bounded search. Behavioural equivalence is unresolved."
     [("status",toJson "inconclusive"),("searches",.arr searches)]
 

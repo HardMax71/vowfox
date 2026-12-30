@@ -9,9 +9,10 @@ from checkpoints import call, run
 examples = Path("docs/examples")
 
 
-def compare(before, after, code=1):
-    report = json.loads(call("diff", "--json", before, after, code=code))
-    assert report["status"] == {0: "unchanged", 1: "changed", 3: "inconclusive"}[code], report
+def compare(before, after, code=1, *, exact=False):
+    flags = ["--exact"] if exact else []
+    report = json.loads(call("diff", "--json", *flags, before, after, code=code))
+    assert report["status"] == {0: "equivalent" if exact else "unchanged", 1: "changed", 3: "inconclusive"}[code], report
     assert report["certified"] is False
     return report
 
@@ -59,11 +60,13 @@ def replay_side(plan, trace, side):
         assert work == turn[side+"Work"]
 
 
-def witness(before, after, kind):
-    result = compare(before, after)
+def witness(before, after, kind, *, exact=False):
+    result = compare(before, after, exact=exact)
     trace, = [c for c in result["changes"] if c["kind"] == "execution_trace"]
     assert trace["difference"] == trace["steps"][-1]["difference"] == kind, trace["message"]
-    assert trace["start"] == "fresh" and len(trace["steps"]) <= trace["search"]["maxSteps"]
+    assert trace["start"] == "fresh"
+    if not exact:
+        assert len(trace["steps"]) <= trace["search"]["maxSteps"]
     with tempfile.TemporaryDirectory() as d:
         for side, source in [("before", before), ("after", after)]:
             plan = Path(d) / (side+".turn")
@@ -87,6 +90,9 @@ def deadline(tmp):
     assert start["difference"] == "clock"
     assert wake["afterMs"] == 300001 and wake["beforeReply"]["requests"][0]["port"] == "Human.Assign"
     assert wake["afterReply"]["requests"] == [] and "probe" in trace
+    trace = witness(old, new, "clock", exact=True)
+    assert trace["steps"][0]["beforeReply"]["wakeInMs"] == 300001
+    assert trace["steps"][0]["afterReply"]["wakeInMs"] == 360001
 
 
 def rights(tmp):
@@ -194,7 +200,9 @@ def tied(tmp):
         shutil.copytree(base, folder)
         source = (examples / "handoff.fox").read_text().replace("5min", minutes)
         (folder / "handoff.fox").write_text(source)
-    trace = witness(old / "flow.fox", new / "flow.fox", "availability")
+    timed = old / "flow.fox"
+    assert "timers" in compare(timed, timed, 3, exact=True)["reason"]
+    trace = witness(timed, new / "flow.fox", "availability")
     scheduled = trace["afterScheduling"]
     first, second, arrival = scheduled["before"]
     assert first["request"]["event"] == "A.wake"
@@ -247,7 +255,102 @@ def beyond_limit(tmp):
     assert a[:-1] == b[:-1]
     assert a[-1]["requests"][0]["port"] == "X.Queue.Publish"
     assert b[-1]["requests"][0]["port"] == "X.Queue.Review"
+    assert len(witness(*versions, "work", exact=True)["steps"]) == 9
     print("Inconclusive at eight steps, distinct work reproduced at nine")
+
+
+def exact_controls(tmp):
+    old = examples / "heartbeat.fox"
+    new = tmp / "loop.fox"
+    new.write_text(old.read_text().replace("OneNotice", "SingleNotice"))
+    assert compare(old, new)["changes"]  # declared requirement renamed
+    result = compare(old, new, 0, exact=True)
+    assert result["checks"] == [dict(states=3, transitions=12)]
+    assert result["contractsCompared"] is False
+    # The unbounded retry loop and expiry are checked from every frame.
+    for name in ["deadline", "reservations", "recount"]:
+        source = examples / (name + ".fox")
+        edit = tmp / name / source.name
+        edit.parent.mkdir()
+        for child in ["printing", "budget"]:
+            shutil.copy(examples / (child + ".fox"), edit.parent)
+        text = source.read_text()
+        if name == "deadline":
+            text = text.replace("5min", "300000ms")
+        edit.write_text(text+"\n")
+        report = compare(source, edit, 0, exact=True)
+        print(name, report["checks"])
+        assert report["checks"][0]["states"] > 1
+
+    for name, why in [("printing", "journal"), ("limit", "payloads"), ("parallel", "key")]:
+        src = examples / (name+".fox")
+        assert why in compare(src, src, 3, exact=True)["reason"]
+
+
+def joint_fields(tmp):
+    # Both single-field samples have zero in one field. Only a joint input
+    # in the full Cartesian product reaches the modified branch.
+    sources = []
+    for action in ["Issue", "Hold"]:
+        folder = tmp / ("joint" + action)
+        folder.mkdir()
+        src = folder / "flow.fox"
+        src.write_text("""flow Joint {
+  use Test.Price as X finish Final
+  accept X.Desk.Open
+  check possible(finished)
+}
+""")
+        (folder / "price.fox").write_text(f"""module Test.Price
+key Job
+type Level = Int[0..2]
+source Desk = Open(rate: Level, units: Level)
+sink Queue = Issue | Hold
+process Price by Job {{
+  state Final
+  start Desk.Open(rate, units) {{
+    when rate == 2 and units == 1 -> Final emit Queue.{action}
+    else -> Final
+  }}
+  otherwise reject Closed
+}}
+contracts complete otherwise reject Closed
+contract Matched {{
+  in fresh on Desk.Open when event.rate == 2 and event.units == 1
+  must commit Final requests exactly [Queue.{action}]
+}}
+contract Other {{
+  in fresh on Desk.Open when event.rate != 2 or event.units != 1
+  must commit Final requests exactly []
+}}
+""")
+        sources.append(src)
+    compare(*sources, code=3)
+    trace = witness(*sources, "work", exact=True)
+    assert trace["steps"][0]["event"]["fields"] == {"rate": 2, "units": 1}
+
+
+def shared_capacity(tmp):
+    # A concrete offer keeps the public input finite. The second case
+    # distinguishes versions which agree for a single order.
+    versions = []
+    for count in (1, 2):
+        folder = tmp / f"shop{count}"
+        shutil.copytree(examples / "dispatch", folder)
+        flow = folder / "flow.fox"
+        text = flow.read_text().split("  check 2 cases")[0]
+        text = text.replace("capacity Bench 1", f"capacity Bench {count}")
+        for event in ["Sale.Store.Purchase", "Pack.Warehouse.Packed"]:
+            text = text.replace("accept " + event, f'offer {event}(parcel = "X")')
+        flow.write_text(text+"  check 2 cases possible(Pack.Waiting[1])\n}\n")
+        versions.append(flow)
+    first, second = versions
+    ok = compare(first, first, 0, exact=True)
+    assert [row["cases"] for row in ok["checks"]] == [1, 2]
+    print("capacity", ok["checks"])
+    assert witness(first, second, "decision", exact=True)["cases"] == 2
+    second.write_text(second.read_text().split("  check 2 cases")[0]+"}\n")
+    assert "population sizes" in compare(first, second, 3, exact=True)["reason"]
 
 
 if __name__ == "__main__":
@@ -260,3 +363,6 @@ if __name__ == "__main__":
         timed_flow(folder)
         tied(folder)
         beyond_limit(folder)
+        exact_controls(folder)
+        joint_fields(folder)
+        shared_capacity(folder)
