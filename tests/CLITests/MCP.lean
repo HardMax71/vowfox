@@ -70,6 +70,19 @@ private def identicalProcesses : IO Unit := withServer fun session => do
   let reply ← session.call "diff" <| json% {before: $files, after: $files, entry: "limit.fox"}
   expect reply <| json% {status: "unchanged"}
 
+private def checkoutChange : IO Unit := withServer fun session => do
+  let flow ← IO.FS.readFile "docs/examples/advanced/checkout.fox"
+  let old ← IO.FS.readFile "docs/examples/advanced/stripe.fox"
+  let edit := (old.replace "30min" "31min").replace "1800001ms" "1860001ms"
+  let project := fun (src : String) => json% {"checkout.fox": $flow, "stripe.fox": $src}
+  let reply ← session.call "diff" <| json% {
+    before: $(project old), after: $(project edit), entry: "checkout.fox"}
+  expect reply <| json% {status: "changed", certified: false}
+  let trace ← get reply "changes.0"
+  expect trace <| json% {kind: "execution_trace", difference: "availability"}
+  same (← get trace "afterScheduling.beforeWork.1.port") "Cart.Desk.Reconcile"
+  same (← get trace "afterScheduling.afterWork.0.port") "Cart.Stock.Ship"
+
 private def askAtLimit : IO Unit := withServer fun session => do
   let old ← IO.FS.readFile limit
   let edit := (old.replace "< 5000" "<= 5000").replace ">= 5000" "> 5000"
@@ -115,6 +128,7 @@ def mcp : List Case := [
   ("check", checkAndProve "check" "ok"),
   ("prove", checkAndProve "prove" "proved"),
   ("identical processes", identicalProcesses),
+  ("compare checkout dependencies", checkoutChange),
   ("ask at the limit", askAtLimit),
   ("decision at the limit", decisionAtLimit),
   ("replay a process", replayProcess),

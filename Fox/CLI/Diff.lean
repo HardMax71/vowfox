@@ -1,4 +1,4 @@
-import Fox.CLI.Diff.Trace
+import Fox.CLI.Diff.Search
 
 /- Compare typed, one-step decisions. Check every positive witness again
    with the ordinary interpreter. This command produces no certificate. -/
@@ -124,7 +124,19 @@ def compareReports (before after : Report) : IO (Array Change) := do
   for (route,test,_) in tests, f in findings do
     if f.sat then changes := changes.push (← IO.ofExcept (explain root fmt m n route test f.values))
     if f.sat && (test matches .decision) then seeds := seeds.push (witness m route f.values).2
-  if !seeds.isEmpty || !warnings.isEmpty then
+  let changed := !seeds.isEmpty || !warnings.isEmpty
+  let extended := changes.any (fun c => c.kind == "deadline" || c.kind == "reversible") ||
+    (changed && (!traceable m || !traceable n))
+  if extended && !Recorded.journaled m && !Recorded.journaled n &&
+      before.coverageIssues.isEmpty && after.coverageIssues.isEmpty then
+    let a ← IO.ofExcept (Portable.prepare before.snapshot.source before.snapshot.libraries)
+    let b ← IO.ofExcept (Portable.prepare after.snapshot.source after.snapshot.libraries)
+    let extra := changes.toList.filterMap fun c =>
+      (((c.details.getObjValD "probe").getObjValD "request").getObjVal? "event").toOption
+    let trace ← IO.ofExcept (Execution.compare a b [0] extra)
+    if trace.kind == "execution_trace" then changes := #[trace] ++ changes
+    else changes := changes.push trace
+  else if changed then
     let trace ← IO.ofExcept (workTrace m n root fmt (!warnings.isEmpty) seeds.toList)
     if trace.kind == "work_trace" then changes := #[trace] ++ changes
     else changes := changes.push trace

@@ -6,7 +6,7 @@ import Fox.CLI.Diff.Contracts
 namespace Fox.CLI.Diff
 open Lean (toJson Json)
 
-private def alphabet (m : Program) : Check (List Record) := do
+def alphabet (m : Program) : Check (List Record) := do
   let mut events := []
   for n in m.annotations.filter (·.kind == "example") do
     let (env,_) ← exampleStart m n
@@ -46,7 +46,7 @@ private def story (m : Program) (root : Node) (fmt : Display) (path : List Step)
   return change "work_trace" (String.intercalate "\n" lines.reverse)
     [("start",toJson "fresh"),("steps",.arr trace)]
 
-private def traceable (m : Program) : Bool :=
+def traceable (m : Program) : Bool :=
   m.timers.isEmpty && !Recorded.journaled m && !m.annotations.any (·.kind == "undo") &&
     !(m.events ++ m.states ++ m.sinks).any (fun (_,fs) =>
       fs.any fun (_,ty) => m.types.lookup ty == some .key)

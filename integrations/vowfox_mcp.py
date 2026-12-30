@@ -90,8 +90,9 @@ def decide(files: dict[str, str], entry: str, request: Object, explain: bool = F
 
 @server.tool()
 def diff(before: dict[str, str], after: dict[str, str], entry: str) -> Object:
-    """Compares two versions of a business rule and shows where decisions or requirements differ.
-    Both versions use the same entry name.
+    """Compare processes or linked flows using the same entry name and each version's dependencies.
+    Read execution_trace for replayed differences from fresh and afterScheduling for priority
+    wakes. An inconclusive search does not establish equivalence.
     """
     return run("diff", project(before, entry, "before"), project(after, entry, "after"),
                projects={"before": before, "after": after})

@@ -112,7 +112,7 @@ end Receipts
 namespace Linked
 open Flow
 
-private def decode (p : Policy) (n : Nat) (raw : Json) : Check Input := do
+def decode (p : Policy) (n : Nat) (raw : Json) : Check Input := do
   fieldsOnly raw ["case","afterMs","event"]
   let k : Nat ← readAs raw "case"
   if k == 0 || k > n then throw s!"$.case outside 1..{n}"
@@ -146,7 +146,7 @@ private def stateJson (p : Policy) (a : String) (slot : Slot) : Check Json := do
   return (← stored slot.state).mergeObj (Json.mkObj [("ageMs",toJson slot.age),("wakeInMs",toJson wake),
     ("stack",toJson (← slot.stack.mapM stored)),("credits",toJson slot.credits)])
 
-private def replay (p : Policy) (size : Nat) (rows : Array Json) : Check Population := do
+def replay (p : Policy) (size : Nat) (rows : Array Json) : Check Population := do
   let mut pop := initial p.model size
   for row in rows, i in [:rows.size] do
     let x ← (decode p size row).mapError fun msg => s!"$.history[{i}]: {msg}"

@@ -145,7 +145,7 @@ private def help (mode : String) : String :=
     | "replay" => "Use --strict to reject exclusions. --exact also requires a concrete outcome and requests on every event. --coverage lists untested branches per process or flow participant.\n--repro writes failing cases, mapping and source to a new directory. --redact replaces log identifiers only.\nExample: ./vowfox replay --exact examples/limit.fox examples/replay/limit.json examples/replay/limit.jsonl"
     | "decide" => "Supply state, fields, event and ageMs for timed states. For bounded elapsed time use ageRangeMs with min and max. For journals and flows use history or checkpoint. Supply scope with edition and caseId (journal) or populationId (flow) to receive or resume a checkpoint. Use wake to poll a timer. --explain identifies rules for ordinary processes. --batch reads independent JSON lines and returns one result per line.\nExample: echo '{\"state\":\"Waiting\",\"ageMs\":300001,\"event\":\"AI.Answer\"}' | ./vowfox decide examples/handoff.fox --input -"
     | "ask" => "Compare 2 to 8 checked policies on at most 128 independent JSON lines. Each has request and optionally observed (the complete raw run reply). Choose the next question to minimise the worst-case count on this panel. Exit 1 for conflicting evidence, 3 if remaining candidates cannot be distinguished."
-    | "diff" => "Compare one-step decisions, contracts and deadlines. Exit 1 for a change, 3 if inconclusive. No certificate is generated."
+    | "diff" => "Compare process decisions, contracts and deadlines, or search for a distinguishing execution of two checked flows. Exit 1 for a change, 3 if inconclusive. A bounded search never certifies equivalence."
     | "cases" => "Print test cases for a service you wrote yourself.\nExample: ./vowfox cases examples/refund.fox > refund.cases.json"
     | "pack" => "Bundle the source and dependencies after a strict check. Use --proof to recheck a source certificate and --against to compare a saved plan byte for byte.\nExample: ./vowfox pack examples/refund.fox > refund.turn"
     | "run" => "Load an approved bundle once. Read one JSON request per line on stdin and flush one reply per line. --ready adds a startup acknowledgement."
@@ -178,6 +178,26 @@ private def sameInputs (path : System.FilePath) (source : String) (deps : List S
   unless stored.source == source && stored.libraries == deps do
     throw <| IO.userError s!"saved inputs in {path} differ from the current source or dependencies"
 
+private def checkedFlow (dir : System.FilePath) (src file : String) (sink : Diagnostic.Sink)
+    (proof : Option System.FilePath := none) : IO Flow.Verification := do
+  let v ← Flow.analyzeFile dir src file (proof.map fun path => path.parent.getD ".") sink
+  let issues := flowIssues v
+  requireCoverage sink (flowInfo v issues) file issues false
+  return v
+
+private def comparisonInput (file : String) (sink : Diagnostic.Sink) :
+    IO (Report ⊕ (String × List String × Portable.Linked.Policy)) := do
+  let src ← inputText file
+  let dir := (System.FilePath.mk file).parent.getD "."
+  Diagnostic.withSource file src (sink := sink) do
+    let doc ← IO.ofExcept (Parser.parse src)
+    if doc.kind == "flow" then
+      let v ← checkedFlow dir src file sink
+      let .flow p ← IO.ofExcept (Portable.prepare src v.files) | throw <| IO.userError "expected flow"
+      return .inr (src,v.files,p)
+    let snap ← loadSnapshot dir src
+    return .inl (← analyzeSnapshot snap file (sink := sink))
+
 private def checkedInputs (file : String) (proof : Option System.FilePath) (sink : Diagnostic.Sink)
     (recertifyTo : Option System.FilePath := none) :
     IO (String × List String × String) := do
@@ -186,9 +206,7 @@ private def checkedInputs (file : String) (proof : Option System.FilePath) (sink
   Diagnostic.withSource file src (sink := sink) do
     let doc ← IO.ofExcept (Parser.parse src)
     if doc.kind == "flow" then
-      let v ← Flow.analyzeFile dir src file (proof.map fun path => path.parent.getD ".") sink
-      let issues := flowIssues v
-      requireCoverage sink (flowInfo v issues) file issues false
+      let v ← checkedFlow dir src file sink proof
       if let some path := proof then
         if let some dest := recertifyTo then
           sameInputs path src v.files
@@ -315,8 +333,12 @@ private def execute (args : List String) (json : Bool) : IO UInt32 := do
     let [oldFile,newFile] := rest | return ← usageError
     if rest.any (·.startsWith "--") || rest.count "-" > 1 then return ← usageError
     return ← output newFile json fun sink => do
-      let before ← checkedProcess oldFile sink
-      let after ← checkedProcess newFile sink
+      let a ← comparisonInput oldFile sink
+      let b ← comparisonInput newFile sink
+      if let (.inr (src,deps,left),.inr (other,files,right)) := (a,b) then
+        return ← IO.ofExcept (Diff.Execution.flows oldFile left right (src == other && deps == files))
+      let (.inl before,.inl after) := (a,b)
+        | throw <| IO.userError "inconclusive: a process and a flow have different input protocols"
       let changes ← Diff.compareReports before after
       let changed := !changes.isEmpty
       let decisions := if changes.any (·.kind == "schema") then "not_compared"
