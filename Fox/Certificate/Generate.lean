@@ -88,11 +88,16 @@ private def definitions (m : Program) (externalTypes : Bool) : String := Id.run 
   return code
 
 -- Expanding a conditional key update into all arithmetic cases is costly.
--- Let grind share equalities across branches and retain omega for linear goals.
-private def conditional : Expr → Bool
+-- A standalone VC may also carry all the guards as a disjunction, even
+-- without a conditional update. Let grind share those branches too.
+private def conditional (includeOr : Bool) : Expr → Bool
   | .choose .. => true
-  | .op o x y => roundings.contains o || conditional x || conditional y
+  | .op o x y => (includeOr && o == "or") || roundings.contains o ||
+      conditional includeOr x || conditional includeOr y
   | _ => false
+
+private def arithmetic (branches : Bool) :=
+  if branches then "(first | grind (branches := 65536) | omega)" else "omega"
 
 private def proof (tactic : String) := "
 def model : Model S E W where
@@ -128,9 +133,11 @@ theorem checked : Local model := by
   · exact True.intro
   · intro s e
     cases s <;> cases e <;>
-      simp only [model, admitted, rules, ↓checks_singleton] <;>
+      simp only [model, admitted, rules, required, ↓checks_singleton,
+        Proof.Normalize.guardTrue, Proof.Normalize.guardFalse] <;>
       simp [Checks, Missing, Conflict, Bad, Post, Result.after,
         Result.work, required, promises, reversible, valid, safe, typed, port,
+        Proof.Normalize.lowerBit, Proof.Normalize.upperBit, Proof.Normalize.idBit, Proof.Normalize.revBit,
         round_down, round_up, round_half_up] <;> " ++ tactic ++ "
 
 theorem allHistories {f : Frame S} (h : Reachable model f) : Valid model f :=
@@ -158,13 +165,23 @@ theorem undoSuffix {base final : Frame S} {n} (h : Edits model base final n) :
     undoN n final = base := restore h
 "
 
-private def obligation (tactic : String) (i : Nat) (f : Finding) : String :=
+-- Query.Valid ignores the source label. Preserve the labelled type of every
+-- occurrence and reuse a previous proof only for the same proposition and
+-- solver evidence. Replaying a different assignment still checks that witness.
+private abbrev Proved := Std.HashMap (Expr × Bool × Bool × Assignment) Nat
+
+private def obligation (seen : Proved) (i : Nat) (f : Finding) : String × Proved :=
   let q := f.query
+  let key := (q.formula, q.witness, f.sat, f.values)
   let head := s!"-- {q.label}\ntheorem vc{i} : Query.Valid ({(repr q).pretty 10000000} : Query) := by\n"
-  if q.witness then
-    head ++ s!"  exact Exists.intro ({(repr f.values).pretty 10000000} : Assignment) (by rfl)\n"
+  if let some previous := seen[key]? then
+    (head ++ s!"  exact vc{previous}\n", seen)
   else
-    head ++ "  intro ρ\n  simp [Expr.Holds, Expr.val, round_down, round_up, round_half_up] <;> " ++ tactic ++ "\n"
+    let body := if q.witness then
+      s!"  exact Exists.intro ({(repr f.values).pretty 10000000} : Assignment) (by rfl)\n"
+    else
+      "  intro ρ\n  fox_normalize <;> " ++ arithmetic (conditional true q.formula) ++ "\n"
+    (head ++ body, seen.insert key i)
 
 def sourceDerivation := "
 theorem sourceAccepted : Fox.Parser.acceptsFiles inputLines parsed = true := by
@@ -174,15 +191,18 @@ theorem sourceDerived : Fox.Parser.DerivedFiles inputLines parsed :=
   Fox.Parser.derives_files sourceAccepted
 "
 
-private def evidence (tactic : String) (fs : Array Finding) : String := Id.run do
+private def evidence (fs : Array Finding) : String × Proved := Id.run do
+  let mut seen : Proved := {}
   let mut out := ""
   let mut term := "AllSatisfied.nil"
   for f in fs, i in [:fs.size] do
-    out := out ++ obligation tactic i f
+    let (text, next) := obligation seen i f
+    seen := next
+    out := out ++ text
     term := s!"AllSatisfied.cons vc{fs.size-i-1} ({term})"
-  return out ++ sourceDerivation ++ "
+  return (out ++ sourceDerivation ++ "
 theorem bound : (Source.bindTrees parsed).toOption =
-    some (Source.core typedProgram,historyPolicy,localExtra) := by decide +kernel
+    some (Source.executionImage typedProgram,historyPolicy,localExtra) := by decide +kernel
 
 theorem listed : AllSatisfied expected :=
   " ++ term ++ "
@@ -213,7 +233,20 @@ theorem editsVerified : History.EditsCorrect typedProgram historyPolicy :=
 theorem execution (s e : Record) (a : Answer) :
     decideStep typedProgram s e = .ok a ↔ typedProgram.Answers s e a :=
   decideStep_correct typedProgram verified s e a
-"
+
+theorem storedExecution (b : Conformance.Book) (cs : List (Runtime.Command Record))
+    (answers : List (List Answer)) (last : Conformance.Book) :
+    Conformance.execute (Prepared.machine typedProgram) b cs = .ok (answers,last) ↔
+      Conformance.Trace typedProgram b cs answers last :=
+  Conformance.trace_iff verified b cs answers last
+
+theorem compiledExecution :
+    ∃ src, Source.exampleProgram parsed = .ok src ∧
+      Prepared.machine src = Prepared.machine typedProgram ∧
+      ∀ b cs answers last, Conformance.execute (Prepared.machine typedProgram) b cs =
+        .ok (answers,last) ↔ Conformance.Trace src b cs answers last :=
+  Plan.compiled_execution bound verified
+", seen)
 
 private def exampleProof (m : Program) :=
   if m.annotations.any (·.kind == "example") then "
@@ -388,8 +421,11 @@ def includeApplication (name text : String) : String :=
 def generate (snapshot : Snapshot) (m : Program) (findings : Array Finding)
     (application : Option (String × String) := none) (probes : Array Finding := #[]) : String :=
   let input := String.intercalate " " ((snapshot.source :: snapshot.libraries).map reprStr)
-  let tactic := if findings.any (fun f => conditional f.query.formula) then
-    "(first | grind (branches := 65536) | omega)" else "omega"
+  -- Discharge independent postconditions separately before splitting
+  -- conditional updates. Splitting unrelated conditionals together is costly.
+  let tactic := if findings.any (fun f => conditional false f.query.formula) then
+    "intros <;> (repeat' apply And.intro) <;> " ++ arithmetic true else arithmetic false
+  let (obligations, proved) := evidence findings
   let bits := String.ofList (findings.toList.map fun f => if f.sat then '1' else '0')
   -- Diagnostic answers can affect the coverage gate. Prove each distinct
   -- formula separately, keeping them out of the source obligation sequence.
@@ -400,8 +436,8 @@ def generate (snapshot : Snapshot) (m : Program) (findings : Array Finding)
       if seen.contains (f.query.formula,f.sat) then continue
       seen := seen.insert (f.query.formula,f.sat)
       let q := { f.query with witness := f.sat }
-      let method := if conditional q.formula then "(first | grind (branches := 65536) | omega)" else "omega"
-      out := out ++ obligation method (findings.size + seen.size - 1) {f with query := q}
+      let (text, _) := obligation proved (findings.size + seen.size - 1) {f with query := q}
+      out := out ++ text
     return out
   tape (findings ++ probes) ++
     "import Fox.ExtensionProof\n" ++ (application.map (fun x => includeApplication x.1 x.2)).getD "" ++
@@ -410,7 +446,7 @@ def generate (snapshot : Snapshot) (m : Program) (findings : Array Finding)
     "set_option maxHeartbeats 4000000\nset_option maxRecDepth 32768\nset_option synthInstance.maxSize 4096\n" ++
     definitions m application.isSome ++ "fox_source " ++ input ++ " using " ++ reprStr bits ++ "\n" ++
     Embedding.witness (snapshot.source :: snapshot.libraries) ++
-    proof tactic ++ evidence tactic findings ++ extra ++ exampleProof m ++ journalProof m ++
+    proof tactic ++ obligations ++ extra ++ exampleProof m ++ journalProof m ++
     (if application.isSome then applicationProof (!m.timers.isEmpty) ++ bridge m ++ runtimeProof m ++ (if m.timers.isEmpty then "" else timedProof) else "") ++ "end Generated\n"
 
 end Fox.Proof

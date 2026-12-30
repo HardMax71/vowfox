@@ -200,11 +200,34 @@ private def publicationTests : IO Unit := IO.FS.withTempDir fun dir => do
   for f in files do assertReview (!(← (dir / f).pathExists)) ("stale " ++ f)
   assertReview ((← IO.FS.readFile (dir / "Other.lean")) == "unrelated") "removed unrelated output"
 
+-- An extra diagnostic can reuse a local theorem even with a different label.
+-- The occurrence, polarity and supplied witness must all survive generation.
+private def reuseTests (r : Report) : IO Unit := IO.FS.withTempDir fun dir => do
+  let first := r.findings[0]!
+  let probe := {first with query := {first.query with label := "duplicate probe"}}
+  let cert := fun f => Proof.generate r.snapshot r.program r.findings none #[f]
+  let output := cert probe
+  let decl := s!"-- duplicate probe\ntheorem vc{r.findings.size} : Query.Valid "
+  containsAll output [decl]
+  containsAll (output.splitOn decl).getLast! ["  exact vc0\n"]
+  let path := dir / "Reuse.lean"
+  IO.FS.writeFile path output
+  kernelCheck path
+  let reject := fun f => do
+    IO.FS.writeFile path (cert f)
+    expectStatus (kernelCheck path) "inconclusive" ["Lean did not certify"]
+  reject {probe with sat := false}
+  let some f := r.findings.find? (fun f => f.sat && !f.values.isEmpty)
+    | throw <| IO.userError "missing bounded witness for reuse test"
+  -- Mixed has only one integer field with domain [0..3].
+  reject {f with values := f.values.map (fun v => (v.1, 4))}
+
 def reviewTests : IO Unit := IO.FS.withTempDir fun dir => do
   reachabilityTests
   publicationTests
   let r ← analyze mixed
   diagnosticTests r
+  reuseTests r
   assertReview (r.gaps.length == 3) "conditional gaps"
   assertReview (r.findings.map Finding.query == obligations r.program) "review probes leaked into evidence"
   containsAll r.reviewSummary ["0/2 routes fully exact", "1 with partial", "2 with missing", "counts overlap"]
