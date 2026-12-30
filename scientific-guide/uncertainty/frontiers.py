@@ -164,6 +164,73 @@ def journal(root):
     print("Journal: four identical replies, two authority differences, one question")
 
 
+def journal_rewrite(root):
+    # All rows have the same record, revision and complete credit list.
+    # Only the commands accepted under the five amendment IDs vary.
+    before = Path("docs/examples/printing.fox")
+    after = root / "rewrite.fox"
+    after.write_text(before.read_text().replace("Produce", "Fulfil").replace(
+        "when event.left < left", "when not (event.left >= left)"))
+    result = json.loads(call("diff", "--exact", "--json", before, after))
+    assert result["method"] == "journal decision agreement"
+    plans = [pack(src, root) for src in (before, after)]
+
+    def command(uid, rev, port, **fields):
+        return dict(id=uid, revision=rev, event=dict(port=port, fields=fields))
+
+    def adjustment(i, amount):
+        return command(f"a{i}", i, "amend", actor="Desk", amount=amount)
+
+    receipt = command("r", 1, "Press.Count", job="J", left=8)
+    histories = []
+    for choices in product((15, 16), repeat=5):
+        h = [command("open", 0, "Desk.Start", job="J", total=12), receipt]
+        for amount in choices:
+            h.extend([adjustment(len(h), amount), adjustment(len(h)+1, 12)])
+        histories.append(h)
+    names = [f"job-{i}" for i in range(len(histories))]
+    seeds = [dict(scope=dict(caseId=name, edition="1"), history=h[:-1], **h[-1])
+             for name, h in zip(names, histories, strict=True)]
+    saved = run(plans[0], seeds)
+    rows = [dict(caseId=name, revision=12, saved=r.pop("checkpoint"))
+            for name, r in zip(names, saved, strict=True)]
+    assert all(r == saved[0] for r in saved)
+    assert len({r["saved"]["data"] for r in rows}) == len(histories)
+    batch = dict(rows=rows, edition=1)
+    raw = dict(roster=names, reviewed=batch, current=batch, targetEdition=2)
+    approved = json.loads(call("migrate", "--json", "--review", "-", before, after, rows=[raw]))
+    assert approved["status"] == "eligible" and not approved["installed"]
+    replacement = approved["replacement"]["rows"]
+    assert [r["saved"]["data"] for r in replacement] == [r["saved"]["data"] for r in rows]
+    assert len(approved["checks"]) == len(rows)
+
+    probes = [adjustment(i, 15) for i in range(2, 12, 2)] + [
+        receipt, command("r", 1, "Press.Count", job="J", left=7),
+        command("fix", 12, "correct", actor="Press", receipt="r", amount=2)]
+    # The first seven calls are refusals. Only the correction moves the cut.
+    requests = [dict(history=h, **q) for h in histories for q in probes]
+    cold = run(plans[0], requests)
+    assert cold == run(plans[1], requests)
+    outcomes = [r.get("reason", r["decision"]) for r in cold]
+    assert outcomes.count("Duplicate") == outcomes.count("ConflictingId") == 112
+    assert outcomes.count("commit") == 32
+    for r in cold:
+        r.pop("history")
+    for plan, holds in zip(plans, [rows, replacement], strict=True):
+        calls = [dict(scope=dict(caseId=r["caseId"], edition=r["saved"]["edition"]),
+                      checkpoint=r["saved"], **q) for r in holds for q in probes]
+        replies = run(plan, calls)
+        for reply, request in zip(replies, calls, strict=True):
+            cp = reply.pop("checkpoint")
+            if reply["decision"] == "reject":
+                assert cp == request["checkpoint"]
+            else:
+                assert reply["credits"] == [dict(receipt="r", amount=2)] and reply["revision"] == 13
+        assert replies == cold
+    print("Journal rewrite: 32 equal balances, 112 duplicates, 112 conflicts and 32 corrections "
+          "agree under both replay and restart.")
+
+
 def refund_cells(root):
     original = Path("docs/examples/limit.fox")
     equivalent = root / "through.fox"
@@ -294,5 +361,5 @@ def legacy(root):
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as d:
-        for study in [correction, timers, legacy, interview, journal, substitution, paired, refund_cells]:
+        for study in [correction, timers, legacy, interview, journal, journal_rewrite, substitution, paired, refund_cells]:
             study(Path(d))

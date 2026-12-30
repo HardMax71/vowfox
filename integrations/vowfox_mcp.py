@@ -97,7 +97,10 @@ def diff(before: dict[str, str], after: dict[str, str], entry: str,
     requirements and migration. For child substitution, read checks[].offers, deliveryBlocks,
     children[].inputBlocks and capacities together. Keep each block in order, including repeats.
     Case closure compares all participants of one case before applying shared capacity.
-    For symbolic guards and linked decision agreement,
+    For journal decision agreement, report the progress event and authorities.
+    For a journal_trace, try retryChecks immediately before the final post in probe.request.
+    Preserve the IDs, revisions and actors. Only commits enter history.
+    For symbolic guards, linked and journal decision agreement,
     cells counts the combinations checked after excluding impossible ones from booleanCells.
     An inconclusive search does not establish equivalence.
     """
@@ -128,7 +131,9 @@ def review_migration(before: dict[str, str], after: dict[str, str], entry: str, 
     """Check a full roster and reviewed/current snapshots against a targetEdition.
     Supply independently approved Fox migration contract text in entitlements
     to permit specific quantity changes. Omit it for exact agreement.
-    For a linked witness, rerun with the original snapshot. A failed
+    For a journal witness, start at rootCaseId and run steps in order, inserting
+    retryChecks before the last step. incompatiblePost identifies an accepted edit
+    the target can no longer represent. For a linked witness, rerun with the original snapshot. A failed
     review omits the candidate checkpoint from the trace.
     Read only. The caller authenticates the data and handles atomic publication.
     """

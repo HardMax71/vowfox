@@ -85,7 +85,14 @@ end
 #check Fox.Migration.Review.linked
 #check Fox.Migration.Review.symbolic
 #check Fox.CLI.Diff.Receipts.distinct
+#check Journals.posted
+#check Journals.history
+#check Journals.sound
+#check Journals.resumed
+#check Journals.unreplayable
+#check Journals.lostRetry
 #check Fox.Migration.Review.journal
+#check Fox.Migration.Review.journalReload
 #check Fox.Migration.Review.timed
 #check Fox.Equivalence.Timed.erasure
 #check Fox.Equivalence.Timed.erase_sound
@@ -93,6 +100,33 @@ end
 #check Fox.Equivalence.Timed.wake
 #check Fox.Equivalence.Timed.fromFresh
 end EquivalenceTests
+
+namespace JournalCheck
+open Fox Fox.Equivalence
+
+#eval show IO Unit from do
+  let text ← IO.FS.readFile "docs/examples/printing.fox"
+  let .journal a j _ ← IO.ofExcept (Portable.prepare text []) | throw (IO.userError "printing")
+  let rewrite := (text.replace "Produce" "Fulfil").replace
+    "when event.left < left" "when not (event.left >= left)"
+  let .journal b k _ ← IO.ofExcept (Portable.prepare rewrite []) | throw (IO.userError "rewrite")
+  let accepts := Journals.check a.program b.program j
+  unless !Bound.journal a.program b.program j k && accepts k do
+    throw (IO.userError "expected equivalent decisions on distinct bound models")
+  let other := {k with roles := [("amend","Desk"),("correct","Desk"),("reverse","Press")]}
+  for bad in [other, {k with high := k.high + 1}, {k with duty := {k.duty with pending := []}},
+      {k with qty := {k.qty with progress := "Press.Complete"}},
+      {k with qty := {k.qty with left := k.qty.total}}] do
+    if accepts bad then throw (IO.userError "a changed journal rule passed")
+  for bad in [{b.program with routes := []}, {b.program with invs := []},
+      {b.program with events := []}] do
+    if Journals.check a.program bad j k then throw (IO.userError "a changed programme passed")
+  let correction := Journal.Command.adjust "correct" "Press" "r" 2
+  let old : Journal.Book := {accepted := [("fix",2,correction)]}
+  unless (Journals.revoked k old).isNone && (Journals.revoked other old).isSome do
+    throw (IO.userError "lost authority")
+
+end JournalCheck
 
 namespace DispatchCheck
 open Fox Fox.Flow Fox.Equivalence.Composition

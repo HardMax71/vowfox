@@ -114,9 +114,11 @@ def journal(tmp):
     exact = json.loads(call("diff", "--exact", "--json", bare, new, code=1))
     assert exact["changes"][0]["probe"] == trace["probe"] and exact["method"] == "bounded replay"
     new.write_text(core.replace("contract FinishJob", "contract FinalJob"))
-    assert "journal" in json.loads(call("diff", "--exact", "--json", bare, new, code=3))["reason"]
-    miss = json.loads(call("diff", "--json", bare, new, code=1))["changes"][-1]
-    assert miss["kind"] == "journal_search" and miss["status"] == "inconclusive"
+    proof = json.loads(call("diff", "--exact", "--json", bare, new))
+    assert proof["method"] == "journal decision agreement" and not proof["contractsCompared"]
+    changes = json.loads(call("diff", "--json", bare, new, code=1))["changes"]
+    assert any(c["kind"] == "requirement" for c in changes)
+    assert not any(c["kind"] == "journal_search" for c in changes)
     assert ask([bare, new], code=3)["generated"] == []
     print("Journal authority distinguished after a shared two-post history without written examples.")
 

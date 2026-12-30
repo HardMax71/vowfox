@@ -143,6 +143,32 @@ private def substitution : IO Unit := withServer fun session => do
     else
       same (← get pairedResult "checks.0.caseTransitions") (toJson 6)
 
+private def journal : IO Unit := withServer fun session => do
+  let core ← before (← IO.FS.readFile "docs/examples/printing.fox") "history Recount"
+  let files := fun (src : String) => Json.mkObj [("orders.fox",toJson src)]
+  let old := files core
+  let rewrite := files (core.replace "when event.left < left" "when not (event.left >= left)")
+  let changed := files (core.replace "correct by Press" "correct by Desk")
+  let exact ← session.call "diff" <| json% {
+    before: $old, after: $rewrite, entry: "orders.fox", exact: true}
+  expect exact <| json% {status: "equivalent", method: "journal decision agreement"}
+  same (← get exact "checks.0.authorities.correct") (toJson "Press")
+  let saved ← session.call "decide" <| json% {files: $old, entry: "orders.fox", request: {
+    scope: {caseId: "A", edition: "1"},
+    history: [{id: "open", revision: 0, event: {port: "Desk.Start", fields: {job: "J", total: 12}}}],
+    id: "count", revision: 1, event: {port: "Press.Count", fields: {job: "J", left: 8}}}}
+  let batch := json% {edition: 1, rows: [{caseId: "A", revision: 2, saved: $(← get saved "checkpoint")}]}
+  let review := fun (target : Json) => session.call "review_migration" <| json% {
+    before: $old, after: $target, entry: "orders.fox",
+    snapshot: {roster: ["A"], reviewed: $batch, current: $batch, targetEdition: 2}}
+  expect (← review rewrite) <| json% {status: "eligible", installed: false}
+  let loss ← review changed
+  expect loss <| json% {status: "retained", rootCaseId: "A", installed: false}
+  same (← get loss "witness.steps.0.event.fields.receipt") (toJson "count")
+  same (← get loss "witness.retryChecks.0.reason") (toJson "Duplicate")
+  same (← get loss "witness.after.reason") (toJson "Unauthorized")
+  require (field? loss "replacement" == none) "exposed a partial migration"
+
 private def askAtLimit : IO Unit := withServer fun session => do
   let old ← IO.FS.readFile limit
   let edit := (old.replace "< 5000" "<= 5000").replace ">= 5000" "> 5000"
@@ -233,6 +259,7 @@ def mcp : List Case := [
   ("compare checkout dependencies", checkoutChange),
   ("timed participant decisions", timedGuards),
   ("child substitution", substitution),
+  ("journal comparison and live retry", journal),
   ("ask at the limit", askAtLimit),
   ("review a live edition", reviewLive),
   ("review a promised bonus", reviewEntitlements),

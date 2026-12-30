@@ -44,7 +44,7 @@ def discover (a b : Candidate) : IO (List Probe) := do
     if probes.isEmpty then return trace a b [0]
     return probes
   | .journal x j _,.journal y k _ =>
-    if Fox.Equivalence.Bound.journal x.program y.program j k then return []
+    if Fox.Equivalence.Journals.check x.program y.program j k then return []
     let (some l,some r) := (a.report,b.report) | return []
     unless (← IO.ofExcept (Diff.shape l)) == (← IO.ofExcept (Diff.shape r)) &&
         x.program.toSchemaSet == y.program.toSchemaSet do return []

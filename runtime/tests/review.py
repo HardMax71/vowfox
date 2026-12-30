@@ -189,7 +189,8 @@ def receipts(tmp):
     for change in (dict(revision=1), dict(saved=rows[0]["saved"])):
         review(old, new, population([rows[0], dict(rows[1], **change)]), 1)
     new.write_text(core.replace("correct by Press", "correct by Desk"))
-    review(old, new, raw, 3)
+    retained = review(old, new, raw, 1)
+    assert retained["witness"]["after"]["reason"] == "Unauthorized"
     print("Journal replacement retains receipt targets, exact retries and conflicting reuse.")
 
 

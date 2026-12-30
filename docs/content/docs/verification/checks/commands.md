@@ -174,9 +174,9 @@ For fully covered ordinary processes, the same search can explain deadline and u
 
 ### Compare correction rights
 
-For fully covered standalone journals with a detected edit, `diff` also looks for a `journal_trace`. `ask --auto` can use the same search. Its `probe.request` contains a shared committed history and the final post. Replay it with `run` on each version. The ordinary handlers may agree even when a correction commits on one side and is refused on the other.
+For fully covered standalone journals, `diff` looks for a `journal_trace` when it detects an edit and cannot establish decision agreement. `ask --auto` can use the same search. Its `probe.request` contains a shared committed history and the final post. Replay it with `run` on each version. The ordinary handlers may agree even when a correction commits on one side and is refused on the other.
 
-The search samples up to 128 ordinary events, proposes adjustments to actual receipts, and tries duplicate, conflicting and stale posts. It keeps at most 128 histories, looks six steps ahead and makes at most 4,096 attempts. A `journal_search` miss leaves cross-edition journal behaviour unresolved. The host still needs to retain old IDs and their contents.
+The search samples up to 128 ordinary events per history, proposes adjustments to actual receipts, and tries duplicate, conflicting and stale posts. It considers the newest 16 receipts, the oldest and the most recent positive credit. For a trace with `retryChecks`, submit each listed `post` against the same history immediately before the final post. Both versions must refuse it with the stated reason. Keep the history unchanged. It keeps at most 128 histories, looks six steps ahead and makes at most 4,096 attempts. A `journal_search` miss leaves cross-edition journal behaviour unresolved. The host still needs to retain old IDs and their contents.
 
 ### Check agreement from fresh
 
@@ -215,7 +215,7 @@ A rewritten route may use up to 32 distinct predicates after normalisation. The 
 
 **Linked decision agreement.** A participant can rewrite a guard or rephrase a contract while a clock is running. Vowfox compares each participant's decisions, including errors and undo flags, using the same limits per rewritten route. It also checks the timer tables, the information used to choose clock samples, the order of roles, the links, the allowed inputs and edits, completion conditions and shared constraints. Together these checks cover every finite sequence of calls at arbitrary nonnegative delays. See the [timed example](#compare-timed-participants).
 
-**Bound model equality.** If the linked models are identical, the result reports this simpler reason. For a standalone journal, compare the executable programs and the complete journal rules, including who may adjust a receipt. Equal models preserve every future typed turn.
+**Bound model equality.** If the linked models are identical, the result reports this simpler reason. The same shortcut applies to identical executable programs and journal specifications. Different journal models can also pass the [decision check](#compare-receipt-journals).
 
 **Bounded replay.** When these arguments fail, the checker can still report a concrete difference. A shifted threshold can suggest an input. In a live review the checker can also try a claim equal to a saved ceiling. Both versions must replay the difference. Exhausting a search never establishes agreement.
 
@@ -293,6 +293,26 @@ The result reports `linked decision agreement`. Two truth assignments cover the 
 
 If two participants expire together, declaration order breaks the tie. For a disputed wake, `wakeOrder` gives the calls that actually ran on each side and their ordered work. For a displaced external input, `afterScheduling` includes the arrival following the mandatory wakes. The second wake at the same instant costs zero additional milliseconds. A missing trace leaves the question open.
 
+### Compare receipt journals
+
+A press reports how many copies remain. Changing `event.left < left` to `not (event.left >= left)` preserves the decision. Reassigning correction rights to the desk changes who can fix a count. Run this from a source checkout after `lake build vowfox`. The first command removes the written histories so the search has to construct the opening and count.
+
+```sh
+tmp=$(mktemp -d)
+sed '/^history Recount/,$d' docs/examples/printing.fox > "$tmp/before.fox"
+sed 's/Produce/Fulfil/g;s/when event.left < left/when not (event.left >= left)/' \
+  "$tmp/before.fox" > "$tmp/rewrite.fox"
+sed 's/correct by Press/correct by Desk/' "$tmp/before.fox" > "$tmp/desk.fox"
+.lake/build/bin/vowfox diff --exact --json "$tmp/before.fox" "$tmp/rewrite.fox"
+.lake/build/bin/vowfox diff --exact --json "$tmp/before.fox" "$tmp/desk.fox"
+```
+
+The first comparison reports `journal decision agreement`. The [Lean proof](../../../../../Fox/Equivalence/Journals.lean) pairs ordinary routes and checks the schemas, invariants, timers, pending states, progress event, balance fields, quantity limit and authorities. The same typed posts then give the same replies and preserve the whole book, including IDs, revisions, actors and zero credits from reversals. The number of receipts and retries is unbounded. A renamed commitment can pass. Ordinary `diff` still reports the changed obligation.
+
+The second comparison exits with code 1. Replay `changes[0].probe.request` on each edition. The press can correct the referenced count under the first policy. The desk policy returns `Unauthorized`. The two `retryChecks` show why reusing the count ID would hide this change. An exact retry is a duplicate. Using that ID for the edit is a conflict. The distinguishing correction needs a fresh ID.
+
+A search miss leaves agreement open. For example, the guard check compares selected result expressions structurally. It can leave `event.left + 0` versus `event.left` unresolved.
+
 ### Review a complete live population
 
 Suppose an earlier edition recorded both a quotation and a revision. Today every new case gives these fields the same value. Switching which field goes on the invoice passes a check from fresh. The switch can still change a live invoice.
@@ -323,7 +343,9 @@ If the proof cannot establish agreement, the reviewer can still search from the 
 
 For [child substitution](#replace-a-child-process) every participant in every saved case must fall within the checked boundary states. For [case closure](#keep-paired-deliveries-together) each complete case must belong to the checked set. One inherited record outside that set requires a separate comparison from the saved population. The reviewer withholds the whole proposal if agreement remains unresolved.
 
-For a standalone receipt journal use the ordinary row shape, with the entire checkpoint in `saved` and its number of accepted posts in `revision`. The scope must use the same case ID and decimal edition. On matching executable programs and journal rules, every replacement checkpoint must reload to the exact original book and key dictionary. Changing a correction authority or a saved layout needs a separate preservation argument.
+For a standalone receipt journal use the ordinary row shape, with the entire checkpoint in `saved` and its number of accepted posts in `revision`. The scope must use the same case ID and decimal edition. After [journal agreement](#compare-receipt-journals), each proposed checkpoint must reload to the exact original book and key dictionary. Keep the entire current edition unless every row passes.
+
+If `incompatiblePost` appears, `rootCaseId` identifies a case that already used an authority the proposal revokes. The checkpoint format recovers the actor from the policy. Reassigning an old edit would change the result of retrying it. If `witness` appears instead, it describes a future disagreement. At that case's checkpoint, submit `witness.steps` in order. Insert `witness.retryChecks` just before the last step. Only commits advance the revision. The reviewer replays each side privately and excludes the proposed checkpoint from the report. Rerun the same review to reproduce both sides. The live search shares a budget of 4,096 candidate posts across the roster. A miss cannot authorise a migration.
 
 Only `eligible` (exit 0) supplies a complete `replacement`. A stale snapshot, invalid row or replayed difference holds back the whole proposal (exit 1). Read `witness` if present. An unsupported or unfinished comparison gives `inconclusive` (exit 3). Every result is read-only. Check changes to written requirements separately.
 

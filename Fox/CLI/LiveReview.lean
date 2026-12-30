@@ -231,6 +231,39 @@ private def linked (a b : Portable.Linked.Policy) (process populationId : String
     gate ids edition before current
       (withReplay inspect a b populationId before.edition.number target) replacement
 
+-- Never decode the original checkpoint under the new authorities.
+-- Re-encode the exact accepted commands privately and require a lossless
+-- round trip before trying any continuation on the candidate edition.
+private def journalRefusal (a b : DecisionPolicy) (j k : Journal.Spec) (old new : String)
+    (current : Rows.Batch (Row SavedBook)) (target : Nat) : Result := Id.run do
+  let frame := fun (id : String) (edition : Nat) (saved : Json) =>
+    let scope := Json.mkObj [("caseId",toJson id),("edition",toJson (toString edition))]
+    Json.mkObj [("scope",scope),("checkpoint",saved)]
+  let edition := current.edition.number
+  let limit := max 1 (Diff.Receipts.attempts / current.rows.length)
+  let mut remaining := Diff.Receipts.attempts
+  for (id,row) in current.rows do
+    let owner := ("rootCaseId",toJson id)
+    if let some (name,rev,.adjust kind actor _ _) := Journals.revoked k row.root.1 then
+      let next := (k.roles.lookup kind).getD ""
+      let lost := Json.mkObj [("id",toJson ((name.drop 1).dropEnd 1).toString),
+        ("revision",toJson rev),("kind",toJson kind),("actor",toJson actor),("targetActor",toJson next)]
+      return held s!"Case {id} already accepted {kind} by {actor} at revision {rev}. The new authority cannot recover that post."
+        false (Json.mkObj [owner,("incompatiblePost",lost)])
+    let .ok saved := Json.parse row.wire | return held "Invalid journal checkpoint."
+    match Portable.Receipts.save b k ⟨id,toString target,new⟩ row.root.1 row.root.2 with
+    | .error why =>
+      return held s!"Case {id} cannot retain the exact journal. {why}" false (Json.mkObj [owner])
+    | .ok cp =>
+      if remaining == 0 then continue
+      let problem := Diff.Receipts.live (.journal a j old) (.journal b k new) row.root
+        (frame id edition saved) (frame id target cp) (min remaining limit)
+      if let some trace := problem then
+        return held s!"A future journal post differs for case {id}." false
+          (Json.mkObj [owner,("witness",trace)])
+      remaining := remaining-limit
+  return held "Journal agreement is unresolved. The bounded search found no live witness." true
+
 private def journals (a b : DecisionPolicy) (j k : Journal.Spec) (old new : String)
     (ids : List String) (target : Nat) (left right : Json) : Check Result := do
   let load := fun (raw : Json) => do
@@ -244,15 +277,22 @@ private def journals (a b : DecisionPolicy) (j k : Journal.Spec) (old new : Stri
       pure (saved.compress,book)
   let before ← load left
   let current ← load right
-  if ok : Bound.journal a.program b.program j k then
-    let inspect : Inspect (fun _ : SavedBook => Bound.journal a.program b.program j k = true) :=
-      fun _ _ => .inr ⟨Diff.Exact.boundSummary "journal",ok⟩
-    gate ids ⟨b.program.name,target,new⟩ before current inspect fun _ => do
+  let edition : Edition := ⟨b.program.name,target,new⟩
+  if ok : Journals.check a.program b.program j k then
+    let summary := Diff.Exact.journalSummary a.program b.program j k
+    let inspect : Inspect (fun _ : SavedBook => Journals.check a.program b.program j k = true) :=
+      fun _ _ => .inr ⟨summary,ok⟩
+    gate ids edition before current inspect fun _ => do
       let replacements ← current.rows.mapM fun (id,row) => do
         let saved ← Portable.Receipts.save b k ⟨id,toString target,new⟩ row.root.1 row.root.2
         return Json.mkObj [("caseId",toJson id),("revision",toJson row.revision),("saved",saved)]
       return Json.mkObj [("edition",toJson target),("rows",toJson replacements)]
-  else return held "The journal models differ. Retain the original receipt identities." true
+  else
+    -- Check the roster and freshness first. A search result cannot supply
+    -- evidence for approval, including when every tried reply matches.
+    let reject : Inspect (fun _ : SavedBook => False) :=
+      fun _ _ => .inl (journalRefusal a b j k old new current target)
+    gate ids edition before current reject (fun _ => .error "No journal agreement.")
 
 abbrev Input := Report ⊕ (String × List String × Portable.Linked.Policy)
 

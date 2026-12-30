@@ -1,5 +1,6 @@
 import Fox.Migration.Rows
 import Fox.Equivalence.Timed
+import Fox.Equivalence.Journals
 import Fox.Migration.Entitlement
 import Fox.Equivalence.Linked
 import Fox.Equivalence.Composition
@@ -132,12 +133,28 @@ abbrev SavedBook := Journal.Book × Recorded.Keys
 theorem journal {r : Roster K} {name : K → String}
     {a b : Rows.Batch (Row SavedBook)} {old target : Edition}
     {m n : Program} {j l : Journal.Spec}
-    {checks : List (Evidence (fun _ : SavedBook => Bound.journal m n j l = true))}
+    {checks : List (Evidence (fun _ : SavedBook => Journals.check m n j l = true))}
     {out : Live K (Row SavedBook)}
     (h : Rows.install r name a b (proposal old target checks) = .installed out)
     (k : K) (xs : List Portable.Receipts.Post) :
     Portable.Receipts.turns (Portable.Receipts.attempt m j) (out.records k).root.1 xs =
       Portable.Receipts.turns (Portable.Receipts.attempt n l) (out.records k).root.1 xs :=
-  Bound.journal_sound ((approved h).2.2.2.2 k) _ xs
+  Journals.sound ((approved h).2.2.2.2 k) _ xs
+
+-- The candidate checkpoint must recover the very book used in review,
+-- including the original actor of each accepted edit and the key dictionary.
+theorem journalReload {r : Roster K} {name : K → String}
+    {a b : Rows.Batch (Row SavedBook)} {old target : Edition}
+    {m : Program} {n : CLI.DecisionPolicy} {j l : Journal.Spec}
+    {checks : List (Evidence (fun _ : SavedBook => Journals.check m n.program j l = true))}
+    {out : Live K (Row SavedBook)} {scope cp}
+    (h : Rows.install r name a b (proposal old target checks) = .installed out)
+    (k : K) (made : Portable.Receipts.save n l scope (out.records k).root.1
+      (out.records k).root.2 = .ok cp) (xs : List Portable.Receipts.Post) :
+    ∃ value : SavedBook, Portable.Receipts.load n l scope cp = .ok value ∧
+      value.2 = (out.records k).root.2 ∧
+      Portable.Receipts.turns (Portable.Receipts.attempt m j) (out.records k).root.1 xs =
+        Portable.Receipts.turns (Portable.Receipts.attempt n.program l) value.1 xs :=
+  ⟨_,Portable.Receipts.load_save made,rfl,journal h k xs⟩
 
 end Fox.Migration.Review

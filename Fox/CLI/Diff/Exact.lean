@@ -2,6 +2,7 @@ import Fox.CLI.Diff.Search
 import Fox.Equivalence.Alphabet
 import Fox.Equivalence.Explore
 import Fox.Equivalence.Timed
+import Fox.Equivalence.Journals
 import Fox.Equivalence.Assumptions
 import Fox.Equivalence.CaseClosure
 import Fox.CLI.Diff.Journal
@@ -156,6 +157,14 @@ def boundSummary (kind : String) (sizes : List Nat := []) :=
   Json.mkObj ([("method",toJson "bound model equality"),("protocol",toJson kind)] ++
     if sizes.isEmpty then [] else [("sizes",toJson sizes)])
 
+def journalSummary (a b : Program) (j k : Journal.Spec) :=
+  if Bound.journal a b j k then boundSummary "journal" else
+  let counts := partitions a b
+  Json.mkObj ([("method",toJson "journal decision agreement"),("protocol",toJson "journal"),
+    ("routes",toJson counts.length),("pending",toJson j.duty.pending),
+    ("progress",toJson j.qty.progress),("amountLimit",toJson j.high),
+    ("authorities",Json.mkObj (j.roles.map fun (name,actor) => (name,toJson actor)))] ++ guardStats counts)
+
 def timedSummary (a b : Flow.Model) (sizes : List Nat) :=
   if Bound.linked a b then boundSummary "linked" sizes else
   let counts := a.roles.zipWith (fun (_,r) (_,t) => partitions r.program t.program) b.roles
@@ -226,18 +235,20 @@ def compare (a b : Portable.Policy) : Check (Array Json ⊕ Change) := do
   | .ordinary d,.ordinary f => process d f
   | .flow d,.flow f => flows d f
   | .journal x j _,.journal y k _ =>
-    if Bound.journal x.program y.program j k then return .inl #[boundSummary "journal"]
+    if Journals.check x.program y.program j k then
+      return .inl #[journalSummary x.program y.program j k]
     if let some c := Receipts.compare a b then
       if c.kind == "journal_trace" then return .inr c
     throw "The journal models differ. The shared-history search found no witness."
   | .journal ..,_ | _,.journal .. => throw "Incompatible journal protocols."
   | _,_ => throw "A process and a flow have different input protocols."
 
-def report (oldFile : String) (out : Check (Array Json ⊕ Change)) : CLI.Result :=
-  let info := Json.mkObj [("scope",toJson "typed executions from fresh"),("beforeFile",toJson oldFile),
-    ("certified",toJson false),("method",toJson "finite closure"),("contractsCompared",toJson false),
-    ("stateLimit",toJson stateLimit),("transitionLimit",toJson edgeLimit),
-    ("payloadLimit",toJson payloadLimit)]
+def report (oldFile : String) (out : Check (Array Json ⊕ Change)) (journal := false) : CLI.Result :=
+  let limits := if journal then [("method",toJson "journal comparison")] else
+    [("method",toJson "finite closure"),("stateLimit",toJson stateLimit),
+     ("transitionLimit",toJson edgeLimit),("payloadLimit",toJson payloadLimit)]
+  let info := Json.mkObj ([("scope",toJson "typed executions from fresh"),("beforeFile",toJson oldFile),
+    ("certified",toJson false),("contractsCompared",toJson false)] ++ limits)
   match out with
   | .error why =>
     {text := "Inconclusive. " ++ why,status := "inconclusive",code := 3,
@@ -268,6 +279,8 @@ def report (oldFile : String) (out : Check (Array Json ⊕ Change)) : CLI.Result
         "Checked " ++ (row.getObjValD "caseStates").compress ++ " states and " ++
           (row.getObjValD "caseTransitions").compress ++ " transitions of one complete case. " ++
           "The same proposals and shared limits apply across all sizes."
+      else if method == "journal decision agreement" then
+        "The same typed posts preserve every decision, receipt and retry from the same book." ++ guardLine row
       else if method == "linked decision agreement" then
         "Participant decisions and scheduling agree for all elapsed times and typed continuations." ++ guardLine row
       else if method == "symbolic guards" then

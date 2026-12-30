@@ -137,6 +137,8 @@ def compareReports (before after : Report) : IO (Array Change) := do
       before.coverageIssues.isEmpty && after.coverageIssues.isEmpty then
     let a ← IO.ofExcept (Portable.prepare before.snapshot.source before.snapshot.libraries)
     let b ← IO.ofExcept (Portable.prepare after.snapshot.source after.snapshot.libraries)
+    if let (.journal x j _,.journal y k _) := (a,b) then
+      if Equivalence.Journals.check x.program y.program j k then return changes
     if let some trace := Receipts.compare a b then
       if trace.kind == "journal_trace" then changes := #[trace] ++ changes
       else changes := changes.push trace
