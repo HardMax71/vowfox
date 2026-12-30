@@ -359,7 +359,7 @@ Only `eligible` (exit 0) supplies a complete `replacement`. A stale snapshot, in
 
 The host binds the source and roster to the edition, authenticates the snapshot and guards pending work, clock references and every revision. Recheck all of these at publication and install the whole proposal atomically or retain the old edition. The check covers future decisions. It cannot establish how the supplied records arose or discharge outstanding work.
 
-For an ordinary process with a [state or field rename](../generated-code/migrate.md#apply-a-map-to-a-live-roster), use `migrate --review snapshot.json --map rename.fox before.fox after.fox`. This checks the change at every saved case, including the undo stack and remaining time.
+For an ordinary process with a [state or field rename](../generated-code/migrate.md#apply-a-map-to-a-live-roster), use `migrate --review snapshot.json --map rename.fox before.fox after.fox`. This checks the change at every saved case, including the undo stack and remaining time. For a state split or a change of stored quantities, use a [versioned conversion](../generated-code/migrate.md#change-the-representation-of-a-live-case).
 
 ### Recheck a journal replacement offline
 

@@ -134,7 +134,7 @@ def review_migration(before: dict[str, str], after: dict[str, str], entry: str, 
                      entitlements: str | None = None, layout: str | None = None) -> Object:
     """Check a full roster and reviewed/current snapshots against a targetEdition.
     Supply independently approved Fox migration contract text in entitlements
-    to permit specific quantity changes. For ordinary state or field renames,
+    to permit specific quantity changes. For ordinary renames or reversible conversions,
     supply Fox migration text in layout. Omit both for exact agreement.
     For a journal witness, start at rootCaseId and run steps in order, inserting
     retryChecks before the last step. incompatiblePost identifies an accepted edit

@@ -23,7 +23,7 @@ private def count (ds : Table Domain) : Check Nat := do
     if total > payloadLimit then throw s!"A port exceeds {payloadLimit} payloads."
   return total
 
-private def checkAlphabet (schemas : List (Table Domain)) : Check Unit := do
+def checkAlphabet (schemas : List (Table Domain)) : Check Unit := do
   let mut total := 0
   for ds in schemas do
     total := total + (← count ds)

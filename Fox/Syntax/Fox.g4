@@ -204,9 +204,13 @@ migration
       ( 'state' pattern '->' record
       | ('source' | 'sink') input '->' request
       )+ '}'
-    | 'migrate' path 'process' NAME 'at' NAT '->' NAT '{' entitlement+ '}'
+    | 'migrate' path 'process' NAME 'at' NAT '->' NAT '{' (entitlement+ | conversion+) '}'
     ;
-entitlement : 'contract' NAME '{' 'sink' port '(' ID 'as' ID ')' ('per' NAT 'requests')? 'ensuring' expr '}' ;
+conversion : 'state' pattern ('when' expr)? '->' record ;
+entitlement
+    : 'contract' NAME '{' 'sink' port '(' ID 'as' ID ')'
+      (('per' NAT 'requests')? 'ensuring' expr | 'per' 'case' 'always' expr) '}'
+    ;
 
 DECIMAL : DIGITS '.' [0-9]+ ;
 TIME : DIGITS 'ms' ;

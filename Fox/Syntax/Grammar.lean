@@ -150,6 +150,8 @@ def TerminalTable (body : List String) : List String :=
 
 -- Processes, flows and both kinds of migration share this grammar. The syntax test checks that
 -- the embedded productions match the source after an incremental build.
+-- The same grammar parses versioned conversions and entitlement clauses.
+-- Rebuild this module after editing the included grammar.
 def source := include_str "Fox.g4"
 
 -- Changes to token classes must be reflected in the two lexers.

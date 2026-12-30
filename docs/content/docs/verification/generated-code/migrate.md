@@ -61,6 +61,30 @@ The [Lean comparison](../../../../../Fox/Migration/FrameMap.lean) checks a pure 
 
 The [deadline test](../../../../../runtime/tests/live_layout.py) renames `Waiting(attempt)` to `Submitted(number)`. The field comparison needs an enumerable input alphabet and a finite closure within the [comparison limits](../checks/commands.md#check-agreement-from-fresh). The pricing map above passes the source check, but its full price range exceeds the live enumeration limit. The result is `inconclusive`. Combining a layout change with a different payment promise, modifying a public message or merging two states falls outside this check.
 
+## Change the representation of a live case
+
+An initial filing and an appeal used to share a state. The saved round distinguishes them. This [conversion](../../../../../scientific-guide/uncertainty/permits/split.fox) makes that distinction explicit.
+
+```fox
+migrate Council.Permits process Review at 1 -> 2 {
+  state Waiting(round) when round == 1 -> Initial
+  state Waiting(round) when round == 2 -> Appeal
+}
+```
+
+Run from the repository root with the development build.
+
+```sh
+d=scientific-guide/uncertainty/permits
+.lake/build/bin/vowfox migrate --json --review "$d/roster.json" --map "$d/split.fox"   "$d/before.fox" "$d/after.fox"
+```
+
+A is still on time and B is one millisecond overdue. The proposal keeps both ages. Swap the two targets and the data can still be recovered. The next wake would send the wrong escalation. The [live comparison](../../../../../Fox/CLI/LiveLayout.lean) replays the difference from a saved case and withholds the entire proposal.
+
+The [allocation example](../../../../../scientific-guide/uncertainty/allocation/map.fox) converts `used` into `available = 4 - used`. The same calculation applies to every undo frame. The [inverse check](../../../../../Fox/Migration/Conversion.lean) requires exactly one result per valid source record and rules out any two distinct records with the same image. Omitted states keep their records. The target must decode every converted value and accept it under its invariants. The future check starts at the supplied cases, so both source policies still need their own checks.
+
+Use `at` with the reviewed and target editions for a conversion. Keep declarations, public messages, fixed fields, routing keys and undo capability unchanged. The current implementation requires declared `Int` state fields and at most 512 source records before filtering by invariants, including `fresh`. The finite public input and closure limits also apply. A conversion cannot reconstruct facts absent from the source records.
+
 ## Check future decisions and the full release in Lean
 
 Build the library with `lake build Fox`. Import `Fox.Migration.Declared` and `Fox.Migration.Population` for two separate arguments.

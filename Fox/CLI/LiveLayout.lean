@@ -1,4 +1,5 @@
 import Fox.CLI.LiveReview
+import Fox.CLI.Conversion
 import Fox.Migration.FrameMap
 import Fox.Migration
 
@@ -74,6 +75,63 @@ private def assess (a b : DecisionPolicy) (f : Map) (ids : List String) (target 
     let issued ← Reissue.traverse (issue b f) current.rows
     return LiveReview.replacementRows target.number issued
 
+-- Search uses representative ages. Replay from the supplied age, which
+-- may already be past one of those representatives. Never report a
+-- hypothetical earlier delivery as a breach at the cut.
+private def replay (a b : DecisionPolicy) (f : Map) (row : Row Stored)
+    (path : List (Nat × Ordinary.Event)) : Check Json := do
+  let root := row.root
+  let some inputs := Diff.Exact.ordinaryWord a path root.frame root.age | throw "No live input."
+  let start := root.frame.current
+  let leftDelay := a.machine.delay start
+  let rightDelay := b.machine.delay (f start)
+  if leftDelay != rightDelay then
+    return Json.mkObj [("steps",.arr #[]),("difference",toJson "deadline"),
+      ("beforeMs",toJson leftDelay),("afterMs",toJson rightDelay)]
+  let pair : Diff.Execution.Pair := ⟨.ordinary a,.ordinary b,0⟩
+  let mut pos : Diff.Execution.Position := (⟨← Json.parse row.wire,#[],.null⟩,
+    ⟨← encode b (move f root),#[],.null⟩)
+  let mut steps := #[]
+  for x in inputs do
+    let left := pos.1.request x
+    let right := pos.2.request x
+    let (before,l) ← decideTurn a false left
+    let (after,r) ← decideTurn b false right
+    let wire : Diff.Execution.Row := ⟨x,left,right,.ok before,.ok after⟩
+    let same := Decidable.decide (project f (Ordinary.observe l) = Ordinary.observe r)
+    let timed := a.machine.delay l.frame.current == b.machine.delay r.frame.current
+    let reason := if !same then "mapped turn" else if !timed then "deadline" else "none"
+    steps := steps.push ((Diff.Execution.stepJson pair wire).setObjVal! "difference" (toJson reason))
+    if !same || !timed then
+      return Json.mkObj [("steps",.arr steps),("difference",toJson reason)]
+    let some advanced := Diff.Execution.advance pos wire | throw "Cannot advance replay."
+    pos := advanced
+  throw "No breach on replay."
+
+private def compareFrames (a b : DecisionPolicy) (f : Map) (ids : List String) (target : Edition)
+    (prior current : Rows.Batch (Row Stored)) (plan : Option Conversion.Plan := none) :
+    Check Result := do
+  let .ok es := Diff.Exact.alphabet a.program |
+    return LiveReview.held "The layout needs a finite public input alphabet." true
+  assess a b f ids target prior current (· ∈ es) fun id row => Id.run do
+    match explore ((FrameMap.graph a.machine b.machine f es).rooted row.root.frame) with
+    | .checked states edges h =>
+      let mut method := [("method",toJson "layout closure")]
+      if let some p := plan then
+        let known := fun (r : Record) => p.domain.any fun old => Decidable.decide (old = r)
+        unless states.all (fun s => (s.current :: s.stack).all known) do
+          return .inl (LiveReview.held "A reachable frame is outside the conversion domain." true)
+        method := [("method",toJson "reversible conversion"),("records",toJson p.domain.length)]
+      let report := Json.mkObj (method ++
+        [("states",toJson states.length),("transitions",toJson edges)])
+      return .inr ⟨report,FrameMap.checked h⟩
+    | .unresolved why => return .inl (LiveReview.held why true)
+    | .mismatch path .. =>
+      let .ok witness := replay a b f row path |
+        return .inl (LiveReview.held "The mapped turns do not close at this saved case." true)
+      return .inl (LiveReview.held "Future turns differ after conversion." false
+        (Json.mkObj [("rootCaseId",toJson id),("witness",witness)]))
+
 private def evaluate (left right : Report) (raw : Json) (source : String) : Check Result := do
   LiveReview.required raw ["roster","targetEdition","reviewed","current"]
   let ids ← readAs raw "roster"
@@ -81,7 +139,7 @@ private def evaluate (left right : Report) (raw : Json) (source : String) : Chec
   let b := { (← prepareDecision right) with machine := right.program.runtime }
   unless (← left.snapshot.resolve).2 == (← right.snapshot.resolve).2 do
     throw "Migration changes nominal type origins."
-  let layout ← Migration.plan a.root (← Parser.parse source) b.root
+  let mapping ← Parser.parse source
   let key := fun (s : Snapshot) => toString (hash (s.source,s.libraries))
   let load := fun data => LiveReview.batch a.program.name (key left.snapshot) ids data fun row => do
     let saved ← row.getObjVal? "saved"
@@ -89,6 +147,12 @@ private def evaluate (left right : Report) (raw : Json) (source : String) : Chec
   let prior ← load (← raw.getObjVal? "reviewed")
   let current ← load (← raw.getObjVal? "current")
   let target : Edition := ⟨b.program.name,← readAs raw "targetEdition",key right.snapshot⟩
+  if mapping.has "conversion" then
+    Conversion.compatible a b mapping prior.edition.number target.number
+    if let .error why := Conversion.supported a b then return LiveReview.held why true
+    let plan ← Conversion.compile a b mapping
+    return ← compareFrames a b (Migration.Conversion.forward plan.rows) ids target prior current (some plan)
+  let layout ← Migration.plan a.root mapping b.root
   let rename := tags layout.states
   if layout.fields.all (fun (_,fs) => fs.all fun (u,v) => u == v) &&
       layout.states.all (fun (u,v) => rename u == v) then
@@ -98,17 +162,7 @@ private def evaluate (left right : Report) (raw : Json) (source : String) : Chec
       let summary := Json.mkObj [("method",toJson "state rename")]
       return ← assess a b f ids target prior current (fun _ => True) fun _ row =>
         .inr ⟨summary,structural law row.root.frame⟩
-  let .ok es := Diff.Exact.alphabet a.program |
-    return LiveReview.held "The layout needs a finite public input alphabet." true
-  let f := layout.record
-  assess a b f ids target prior current (· ∈ es) fun _ row =>
-    match explore ((FrameMap.graph a.machine b.machine f es).rooted row.root.frame) with
-    | .checked states edges h =>
-      let report := Json.mkObj [("method",toJson "layout closure"),
-        ("states",toJson states.length),("transitions",toJson edges)]
-      .inr ⟨report,FrameMap.checked h⟩
-    | .unresolved why => .inl (LiveReview.held why true)
-    | .mismatch .. => .inl (LiveReview.held "The mapped turns do not close at this saved case." true)
+  compareFrames a b layout.record ids target prior current
 
 def run (before after : LiveReview.Input) (raw : Json) (mapping : String) : Result :=
   let r := match before,after with

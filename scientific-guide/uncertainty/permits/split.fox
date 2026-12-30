@@ -1,0 +1,4 @@
+migrate Council.Permits process Review at 1 -> 2 {
+  state Waiting(round) when round == 1 -> Initial
+  state Waiting(round) when round == 2 -> Appeal
+}

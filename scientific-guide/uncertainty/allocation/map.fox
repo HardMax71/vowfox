@@ -1,0 +1,3 @@
+migrate Project.Allocation process Budget at 1 -> 2 {
+  state Draft(used) -> Draft(available = 4 - used)
+}

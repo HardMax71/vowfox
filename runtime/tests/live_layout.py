@@ -86,11 +86,70 @@ def undo(folder):
     assert reply["state"] == "Plan" and reply["fields"]["used"] == 4
 
 
+def conversion(folder):
+    guide = Path("scientific-guide/uncertainty")
+    d = guide / "permits"
+    old, mapping, new = (d / f"{n}.fox" for n in ("before", "split", "after"))
+    raw = json.loads((d / "roster.json").read_text())
+    moved = mapped(old, mapping, new, raw)
+    rows = moved["replacement"]["rows"]
+    assert rows == [case("A", "Initial", 300000), case("B", "Appeal", 300001)]
+    assert moved["checks"][0]["records"] == 4
+    # The reverse map reconstructs every stored field, without a new opening.
+    reverse = folder / "reverse.fox"
+    reverse.write_text("""migrate Council.Permits process Review at 2 -> 3 {
+      state Initial -> Waiting(round = 1)
+      state Appeal -> Waiting(round = 2)
+    }""")
+    back = mapped(new, reverse, old, dict(raw, current=moved["replacement"],
+                  reviewed=moved["replacement"], targetEdition=3))
+    assert back["replacement"]["rows"] == raw["current"]["rows"]
+    # A missing destination or collision matters even if only A is live.
+    source = mapping.read_text()
+    edited = folder / "edited.fox"
+    for bad, reason in [
+            (source.replace("== 2", "== 1"), "exactly one"),
+            (source.replace("== 2", "== 3"), "exactly one"),
+            (source.replace("-> Appeal", "-> Initial"), "merges"),
+            (source.replace("1 -> 2", "2 -> 3"), "editions")]:
+        edited.write_text(bad)
+        held = mapped(old, edited, new, population([raw["current"]["rows"][0]]), 1)
+        assert reason in held["reason"], held
+    # An invertible split can still switch the authority for an overdue file.
+    edited.write_text(source.replace("== 1", "== 3").replace("== 2", "== 1").replace("== 3", "== 2"))
+    held = mapped(old, edited, new, raw, 1)
+    step, = held["witness"]["steps"]
+    assert step["beforeReply"]["requests"] != step["afterReply"]["requests"]
+    assert step["beforeRequest"]["ageMs"] == 300001
+    later = folder / "later.fox"
+    later.write_text(new.read_text().replace("5min", "6min"))
+    assert mapped(old, mapping, later, raw, 1)["witness"]["difference"] == "deadline"
+    print("Round number recovered from either stage. A reversed split changes the overdue work.")
+
+    d = guide / "allocation"
+    old, mapping, new = (d / f"{n}.fox" for n in ("before", "map", "after"))
+    prior = case("A", "Draft", 71, used=3)
+    prior["saved"]["stack"] = [dict(state="Draft", fields=dict(used=k)) for k in (1, 0)]
+    batch = population([prior, case("B", "Draft", used=0)])
+    converted = mapped(old, mapping, new, batch)
+    frame = converted["replacement"]["rows"][0]["saved"]
+    assert frame["fields"] == {"available": 1} and frame["ageMs"] == 71
+    assert [r["fields"]["available"] for r in frame["stack"]] == [3, 4]
+    undone, = run(pack(new), dict(frame, event="undo"))
+    assert undone["fields"] == {"available": 3}
+    edited.write_text(mapping.read_text().replace("4 - used", "used"))
+    assert mapped(old, edited, new, batch, 1)["witness"]["steps"]
+    edited.write_text(mapping.read_text().replace("4 - used", "5 - used"))
+    mapped(old, edited, new, batch, 1)
+    print("Converting used to available preserves the entire undo stack and all future work.")
+
+
 if __name__ == "__main__":
     jobs()
     with tempfile.TemporaryDirectory() as d:
         field(Path(d))
         undo(Path(d))
+        conversion(Path(d))
     rates = examples / "rates"
     mapped(rates / "before.fox", rates / "upgrade.fox", rates / "after.fox",
            population([case("Z", "Priced", lane="Priority", price="100.00")]), 3)

@@ -1,0 +1,39 @@
+module Project.Allocation
+key Project
+type Units = Int[0..4]
+source Owner = Open | Reserve(units: Units) | Publish
+sink Planning = Apply(units: Units)
+
+process Budget by Project {
+  state Draft(available: Units) | Published
+  start Owner.Open -> Draft(available = 4)
+  in Draft(available) {
+    on Owner.Reserve {
+      require event.units > 0 else -> reject EmptyReservation
+      when event.units <= available -> Draft(available = available - event.units)
+      else -> reject OverLimit
+    }
+    on Owner.Publish -> Published emit Planning.Apply(units = 4 - available)
+  }
+  otherwise reject Closed
+}
+
+contracts complete otherwise reject Closed
+contract OpenBudget {
+  in fresh on Owner.Open must commit Draft(available = 4) requests exactly []
+}
+contract EmptyRequest { in Draft on Owner.Reserve when event.units == 0 must reject EmptyReservation }
+contract SaveReservation {
+  in Draft on Owner.Reserve when event.units > 0 and event.units <= state.available
+  must commit Draft(available = state.available - event.units) requests exactly []
+}
+contract RefuseExcess {
+  in Draft on Owner.Reserve when event.units > 0 and not (event.units <= state.available) must reject OverLimit
+}
+contract ApplyBudget {
+  in Draft on Owner.Publish must commit Published requests exactly [Planning.Apply(units = 4 - state.available)]
+}
+
+undo {
+  reversible in Draft on Owner.Reserve
+}
