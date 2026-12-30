@@ -78,6 +78,15 @@ private def exactLoop : IO Unit := withServer fun session => do
   expect reply <| json% {status: "equivalent", certified: false, contractsCompared: false}
   same (← get reply "checks.0.states") (toJson 3)
 
+private def integerCells : IO Unit := withServer fun session => do
+  let old ← IO.FS.readFile limit
+  let edit := old.replace "when amount < 5000" "when amount < 4999 or amount == 4999"
+  let reply ← session.call "diff" <| json% {
+    before: {"limit.fox": $old}, after: {"limit.fox": $edit}, entry: "limit.fox", exact: true}
+  expect reply <| json% {status: "equivalent", method: "symbolic guards", contractsCompared: false}
+  same (← get reply "checks.0.cells") (toJson 3)
+  same (← get reply "checks.0.excludedCells") (toJson 5)
+
 private def checkoutChange : IO Unit := withServer fun session => do
   let flow ← IO.FS.readFile "docs/examples/advanced/checkout.fox"
   let old ← IO.FS.readFile "docs/examples/advanced/stripe.fox"
@@ -203,6 +212,7 @@ def mcp : List Case := [
   ("prove", checkAndProve "prove" "proved"),
   ("identical processes", identicalProcesses),
   ("exact loop comparison", exactLoop),
+  ("integer guard cells", integerCells),
   ("compare checkout dependencies", checkoutChange),
   ("timed participant decisions", timedGuards),
   ("child substitution", substitution),

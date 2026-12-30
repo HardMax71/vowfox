@@ -54,6 +54,13 @@ private def portable (archive : System.FilePath) : IO Unit := do
 private def checks (archive : System.FilePath) : IO Unit := do
   discard <| packed archive (path := empty) #["check", bundled, "examples/handoff.fox",
     "examples/refund.fox", "examples/shared.fox"]
+  let refund ← IO.FS.readFile (archive / bundled)
+  let split := refund.replace "when amount < 5000" "when amount < 4999 or amount == 4999"
+  let arithmetic ← packed archive #["diff","--exact","--json",bundled,"-"] 0 split empty
+  let comparison ← parse arithmetic
+  expect comparison <| json% {status: "equivalent", method: "symbolic guards"}
+  same (← get comparison "checks.0.cells") (Lean.toJson 3)
+  same (← get comparison "checks.0.booleanCells") (Lean.toJson 8)
   let d := "examples/entitlements/"
   let review := fun name code => do
     let report ← packed archive #["migrate", "--json", "--review", d ++ "holders.json",

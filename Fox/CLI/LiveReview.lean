@@ -97,7 +97,8 @@ private def sampled (a b : DecisionPolicy) : Inspect (fun _ : Ordinary.State => 
     let initial := fun (d : DecisionPolicy) =>
       let remaining := (d.machine.delay row.root.current).map (fun n => n+1-elapsed)
       ({saved,pending := toJson remaining} : Diff.Execution.Frame)
-    let .ok c := Diff.Execution.compare (.ordinary a) (.ordinary b) [0] [] (some (initial a,initial b))
+    let extra := [a,b].flatMap fun d => Diff.Execution.savedEvents d row.root.current
+    let .ok c := Diff.Execution.compare (.ordinary a) (.ordinary b) [0] extra (some (initial a,initial b))
       | return pending
     if c.kind != "execution_trace" then return pending
     return held "A future execution differs." false (Json.mkObj [
@@ -184,7 +185,8 @@ private def withReplay {P : Flow.Population → Prop} (inspect : Inspect P)
   if stop.code != 3 then return .inl stop
   let .ok x := frame a populationId old row.root | return .inl stop
   let .ok y := frame b populationId target row.root | return .inl stop
-  let .ok c := Diff.Execution.compare (.flow a) (.flow b) [row.root.size] [] (some (x,y))
+  let extra := [a,b].flatMap fun p => Diff.Execution.savedDeliveries p row.root
+  let .ok c := Diff.Execution.compare (.flow a) (.flow b) [row.root.size] extra (some (x,y))
     | return .inl stop
   if c.kind != "execution_trace" then return .inl stop
   return .inl (held "A future linked execution differs." false (Json.mkObj [

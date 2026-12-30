@@ -1,4 +1,4 @@
-import Fox.Equivalence.Guards
+import Fox.Equivalence.Relations
 
 namespace Fox.Equivalence.Symbolic
 open Guards
@@ -13,17 +13,35 @@ def select (rules : Arms) (v : Valuation) :=
 
 def atoms (rules : Arms) := rules.flatMap fun x => (Guards.lower x.1).atoms
 
-def atomLimit := 10
+-- Cap the product before constructing it. Thirty-two ordered thresholds
+-- need only 33 rows, while eleven independent bits already need 2048.
+def atomLimit := 32
+def cellLimit := 1024
+
+def keys (a b : Arms) := (atoms a ++ atoms b).eraseDups
+
+private def retained (ks : List Expr) (domain : Test) (gs : Arithmetic.Groups) :=
+  (Arithmetic.product gs).filter (Relations.possible ks domain)
+
+def counts (a b : Arms) (domain : Expr := .yes) : Nat × Nat :=
+  if a = b then (0,0) else
+  let ks := keys a b
+  let gs := Arithmetic.groups ks (lower domain)
+  let n := Arithmetic.size gs
+  (2 ^ ks.length, if n > cellLimit || ks.length > atomLimit then n
+    else (retained ks (lower domain) gs).length)
 
 -- Retain the output expressions themselves. A copied quantity can vary
 -- within a cell, even when the branch never changes.
-def cells (a b : Arms) :=
-  if a = b then 0 else 2 ^ (atoms a ++ atoms b).eraseDups.length
-
-def compareArms (a b : Arms) : Bool :=
+def compareArms (a b : Arms) (domain : Expr := .yes) : Bool :=
   if a = b then true else
-    let keys := (atoms a ++ atoms b).eraseDups
-    keys.length ≤ atomLimit && (valuations keys).all fun v => decide (select a v = select b v)
+    let ks := keys a b
+    ks.length ≤ atomLimit &&
+      let gs := Arithmetic.groups ks (lower domain)
+      let n := Arithmetic.size gs
+      0 < n && n ≤ cellLimit &&
+        let rows := retained ks (lower domain) gs
+        !rows.isEmpty && rows.all fun v => decide (select a v = select b v)
 
 theorem congruent (xs : Arms) {u v : Valuation}
     (same : ∀ a ∈ atoms xs, u a = v a) : select xs u = select xs v := by
@@ -37,14 +55,18 @@ theorem congruent (xs : Arms) {u v : Valuation}
     simp only [select,List.filter_cons,test]
     split <;> first | exact tail | exact congrArg (x.2 :: ·) tail
 
-theorem selected {a b : Arms} (ok : compareArms a b) (ρ : Assignment) :
+theorem selected {a b : Arms} {domain : Expr} (ok : compareArms a b domain)
+    (ρ : Assignment) (valid : domain.holds ρ) :
     select a (truth ρ) = select b (truth ρ) := by
   unfold compareArms at ok
   split at ok
   · subst b; rfl
-  obtain ⟨v,hv,agree⟩ := covers (atoms a ++ atoms b).eraseDups (truth ρ)
-  have both := of_decide_eq_true (List.all_eq_true.mp (Bool.and_eq_true_iff.mp ok).2 v hv)
-  simp only [List.mem_eraseDups,List.mem_append] at agree
+  have dom : (lower domain).eval (truth ρ) := by rw [Guards.correct]; exact valid
+  obtain ⟨v,hv,agree⟩ := Arithmetic.covers (keys a b) (lower domain) ρ dom
+  simp only [Bool.and_eq_true] at ok
+  have both := of_decide_eq_true (List.all_eq_true.mp ok.2.2.2 v
+    (List.mem_filter.mpr ⟨hv,Relations.possible_of dom agree⟩))
+  simp only [keys,List.mem_eraseDups,List.mem_append] at agree
   exact (congruent a (fun x h => agree x (Or.inl h))).symm.trans
     (both.trans (congruent b (fun x h => agree x (Or.inr h))))
 
@@ -62,7 +84,7 @@ private theorem selected_rules (r : Route) (ρ : Assignment) :
 
 def compatible (a b : Route) : Bool :=
   decide (a.state = b.state ∧ a.event = b.event ∧ a.domain = b.domain ∧ a.reversible = b.reversible) &&
-    compareArms (arms a) (arms b)
+    compareArms (arms a) (arms b) a.domain
 
 def paired : List Route → List Route → Bool
   | [],[] => true
@@ -114,13 +136,13 @@ theorem decisions {a b : Program} (ok : paired a.routes b.routes) (s e : Record)
     simp only [decideStep,Program.route,x,y]
   obtain ⟨st,ev,dom,_⟩ := of_decide_eq_true (Bool.and_eq_true_iff.mp h).1
   have title : p.title = q.title := by simp [Route.title,st,ev]
-  have equal := selected (Bool.and_eq_true_iff.mp h).2
-    (s.assignment "state" ++ e.assignment "event")
-  rw [selected_rules,selected_rules] at equal
   unfold lookup at x y
-  simp only [decideStep,Program.route,x,y,Bind.bind,Except.bind,Pure.pure,Except.pure,dom,title]
+  simp only [decideStep,Program.route,x,y,Bind.bind,Except.bind,Pure.pure,Except.pure,← dom,title]
   split
-  · exact sameChecked equal _ _
+  · rename_i valid
+    have equal := selected (Bool.and_eq_true_iff.mp h).2 _ valid
+    rw [selected_rules,selected_rules] at equal
+    exact sameChecked equal _ _
   · rfl
 
 theorem undoFlag {a b : Program} (ok : paired a.routes b.routes) (s e : String) :

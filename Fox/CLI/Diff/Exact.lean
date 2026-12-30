@@ -91,10 +91,18 @@ private def finiteProcess (a b : DecisionPolicy) : Check (Array Json ⊕ Change)
 def sameMachine (a b : Program) :=
   Decidable.decide (a.toSchemaSet = b.toSchemaSet ∧ a.invs = b.invs) && Symbolic.check a b
 
+private def partitions (a b : Program) :=
+  a.routes.zipWith (fun x y => Symbolic.counts (Symbolic.arms x) (Symbolic.arms y) x.domain) b.routes
+
+private def guardStats (counts : List (Nat × Nat)) :=
+  let total := (counts.map Prod.fst).sum
+  let checked := (counts.map Prod.snd).sum
+  [("cells",toJson checked),("booleanCells",toJson total),("excludedCells",toJson (total-checked)),
+   ("atomLimit",toJson Symbolic.atomLimit),("cellLimit",toJson Symbolic.cellLimit)]
+
 def symbolicSummary (a b : Program) :=
-  let counts := a.routes.zipWith (fun x y => Symbolic.cells (Symbolic.arms x) (Symbolic.arms y)) b.routes
-  Json.mkObj [("method",toJson "symbolic guards"),("routes",toJson counts.length),
-    ("cells",toJson counts.sum),("atomLimit",toJson Symbolic.atomLimit)]
+  let counts := partitions a b
+  Json.mkObj ([("method",toJson "symbolic guards"),("routes",toJson counts.length)] ++ guardStats counts)
 
 private def process (a b : DecisionPolicy) : Check (Array Json ⊕ Change) := do
   match finiteProcess a b with
@@ -149,12 +157,9 @@ def boundSummary (kind : String) (sizes : List Nat := []) :=
 
 def timedSummary (a b : Flow.Model) (sizes : List Nat) :=
   if Bound.linked a b then boundSummary "linked" sizes else
-  let cells := a.roles.zipWith (fun (_,r) (_,t) =>
-    (r.program.routes.zipWith (fun x y => Symbolic.cells (Symbolic.arms x) (Symbolic.arms y))
-      t.program.routes).sum) b.roles
-  Json.mkObj [("method",toJson "linked decision agreement"),("protocol",toJson "linked"),
-    ("sizes",toJson sizes),("participants",toJson a.roles.length),("cells",toJson cells.sum),
-    ("atomLimit",toJson Symbolic.atomLimit)]
+  let counts := a.roles.zipWith (fun (_,r) (_,t) => partitions r.program t.program) b.roles
+  Json.mkObj ([("method",toJson "linked decision agreement"),("protocol",toJson "linked"),
+    ("sizes",toJson sizes),("participants",toJson a.roles.length)] ++ guardStats counts.flatten)
 
 -- Render the assumptions in the caller's vocabulary. A delivery is
 -- labelled with its source even if the same value is also public.
@@ -226,6 +231,11 @@ def report (oldFile : String) (out : Check (Array Json ⊕ Change)) : CLI.Result
   | .ok (.inl checks) =>
     let method := (checks[0]?.bind (fun r => (r.getObjValD "method").getStr?.toOption)).getD "finite closure"
     let info := info.setObjVal! "method" (toJson method)
+    let guardLine := fun (row : Json) =>
+      if row.getObjValD "booleanCells" == toJson 0 then " The route bodies are identical." else
+      " Checked " ++ (row.getObjValD "cells").compress ++ " of " ++
+        (row.getObjValD "booleanCells").compress ++ " guard combinations on rewritten routes. " ++
+        "Integer comparisons and declared bounds excluded " ++ (row.getObjValD "excludedCells").compress ++ "."
     let lines := checks.toList.map fun row =>
       if method == "bound model equality" then
         "The bound models agree for all typed continuations."
@@ -234,10 +244,9 @@ def report (oldFile : String) (out : Check (Array Json ⊕ Change)) : CLI.Result
           (row.getObjValD "localStates").compress ++ " local states and " ++
           (row.getObjValD "localTransitions").compress ++ " local transitions across all sizes."
       else if method == "linked decision agreement" then
-        "Participant decisions and scheduling agree for all elapsed times and typed continuations."
-      else if method == "symbolic guards" then "The typed machines agree for every saved frame. Checked " ++
-        (row.getObjValD "routes").compress ++ " routes and " ++
-        (row.getObjValD "cells").compress ++ " guard combinations on rewritten routes."
+        "Participant decisions and scheduling agree for all elapsed times and typed continuations." ++ guardLine row
+      else if method == "symbolic guards" then
+        "The typed machines agree for every saved frame." ++ guardLine row
       else
         let scope := match (row.getObjValD "cases").getNat? with
           | .ok n => s!"Population {n}"

@@ -311,7 +311,8 @@ def symbolic(tmp):
     new.write_text(original.replace("< 5000", "<= 4999").replace(">= 5000", "> 4999"))
     report = compare(old, new, 0, exact=True)
     assert report["method"] == "symbolic guards"
-    assert report["checks"] == [dict(method="symbolic guards", routes=3, cells=2, atomLimit=10)]
+    assert report["checks"] == [dict(method="symbolic guards", routes=3, cells=2, booleanCells=2,
+                                     excludedCells=0, atomLimit=32, cellLimit=1024)]
     new.write_text(original.replace("amount < 5000 -> Auto", "amount >= 5000 -> Review")
                    .replace("else -> Review", "else -> Auto"))
     assert compare(old, new, 0, exact=True)["method"] == "symbolic guards"

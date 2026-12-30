@@ -171,16 +171,27 @@ def refund_cells(root):
     for policy, upper in [(equivalent, 4999), (moved, 5000)]:
         policy.write_text(original.read_text().replace("< 5000", f"<= {upper}")
                           .replace(">= 5000", f"> {upper}"))
-    assert compare(original, equivalent, False)["checks"][0]["cells"] == 2
-    plans = [pack(src, root) for src in (original, equivalent, moved)]
+    split = root / "split.fox"
+    split.write_text(original.read_text().replace("when amount < 5000",
+                                                 "when amount < 4999 or amount == 4999"))
+    shifted = root / "shifted.fox"
+    shifted.write_text(original.read_text().replace("when amount < 5000", "when amount + 73 < 5073"))
+    shifted_move = root / "shifted_move.fox"
+    shifted_move.write_text(moved.read_text().replace("when amount <= 5000", "when amount + 73 < 5074"))
+    for src, total, kept in [(equivalent, 2, 2), (split, 8, 3), (shifted, 4, 2)]:
+        check, = compare(original, src, False)["checks"]
+        assert (check["booleanCells"], check["cells"]) == (total, kept)
+    compare(shifted, shifted_move, True)
+    plans = [pack(src, root) for src in (original, equivalent, split, shifted, moved, shifted_move)]
     changes = []
     for base in range(1, 50001, 2000):
         inputs = [request("Desk.Request", amount=n) for n in range(base, base+2000)]
-        old, same, other = (run(plan, inputs) for plan in plans)
-        assert old == same
+        old, same, by_case, offset, other, offset_other = (run(plan, inputs) for plan in plans)
+        assert old == same == by_case == offset
+        assert other == offset_other
         changes.extend(n for n, (a, b) in enumerate(zip(old, other, strict=True), base) if a != b)
     assert changes == [5000]
-    print("Refund: 150,000 complete replies. Equivalent cut agrees everywhere. Moved cut differs at 5,000.")
+    print("Refund: 300,000 complete replies. Three rewrites agree everywhere. Both moves differ only at 5,000.")
 
 
 def substitution(root):

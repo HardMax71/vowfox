@@ -1,8 +1,7 @@
 import Fox.Application.Prepared
 
-/- A joint partition for two handlers. Each leaf is an entire predicate.
-   Evaluating every Boolean combination also visits impossible cells. This
-   can lose precision but never justifies skipping a concrete assignment. -/
+/- Separate Boolean structure from integer predicates. Each leaf in
+   the lowered test keeps the truth value of the original expression. -/
 namespace Fox.Equivalence.Guards
 
 inductive Test where
@@ -76,23 +75,5 @@ theorem correct (ρ : Assignment) (e : Expr) :
     all_goals simp only [Test.eval,hx,hy,cut_eval]
     all_goals apply Bool.eq_iff_iff.mpr <;> simp [truth,Expr.holds,Expr.val] <;> try omega
   | _ => rfl
-
-def valuations : List Expr → List Valuation
-  | [] => [fun _ => false]
-  | x :: xs => (valuations xs).flatMap fun f =>
-    [fun z => if z = x then true else f z,fun z => if z = x then false else f z]
-
-theorem covers (xs : List Expr) (u : Valuation) :
-    ∃ v ∈ valuations xs, ∀ e ∈ xs, v e = u e := by
-  induction xs with
-  | nil => exact ⟨_,List.mem_cons_self,by simp⟩
-  | cons x xs ih =>
-    obtain ⟨f,hf,eq⟩ := ih
-    refine ⟨fun z => if z = x then u x else f z, List.mem_flatMap.mpr ⟨f,hf,?_⟩,?_⟩
-    · cases u x <;> simp
-    · intro e he
-      by_cases h : e = x
-      · simp [h]
-      · simp [h,eq e ((List.mem_cons.mp he).resolve_left h)]
 
 end Fox.Equivalence.Guards
