@@ -248,15 +248,33 @@ Read the single entry in `checks` when `method` is `child substitution`.
 | --- | --- |
 | `offers` | Both public inputs carry X. |
 | `deliveries` | `Sale.Packing.Prepare` sends X to `Pack.Warehouse.Prepare`. |
-| `children` | Every input to each participant is covered at each of its local states. |
+| `children` | Each boundary state is checked against every ordered input block for its participant. |
 | `capacities` | Both editions count `Pack.Waiting` against the same bench. |
 | `sizes` | Five local states and eight transitions cover 1, 2 and 32 orders. |
 
 Add `offer Sale.Store.Purchase(parcel = "Y")` to **both** flow files. Run the same command again. Buying Y now prepares Y internally. A completion for X is blocked in the original and requests collection of Y in the candidate. The command returns `changed` and exits with code 1.
 
-The checker infers the assumptions from fixed offers and follows links until no new local inputs or states appear. It checks the resulting tables independently. This method requires matching parent wiring and constraints, fixed offers, no timers or edits, and concrete local records that survive key normalisation unchanged. Discovery allows 512 local states, 512 inputs and 32,768 transitions in total. Overestimating the possible inputs can prevent this proof. Vowfox then tries the other comparisons. Only a replayed difference warrants `changed`.
+The checker starts from fixed offers and follows links. Both parents must agree on wiring and constraints. The method excludes timers, edits and open inlets. It checks up to 512 concrete boundary states, 512 input occurrences across distinct blocks, 32,768 potential delivery steps and 32,768 output occurrences.
 
-The result covers decisions, ordered work and saved state. Review the removal of the written parcel requirement separately. A different caller must establish the assumptions again.
+Review the removal of the written parcel requirement separately. A different caller must establish the assumptions again.
+
+### Keep paired deliveries together
+
+The [sale desk](../../../../../scientific-guide/uncertainty/substitution/paired/sale.fox) sends a parcel and its label. The [caller](../../../../../scientific-guide/uncertainty/substitution/paired/flow.fox) only offers X with X and Y with Y. The [warehouse](../../../../../scientific-guide/uncertainty/substitution/paired/pack.fox) checks the label before collection. Use the same candidate from the previous example.
+
+```sh
+cp -R "$example/paired" "$tmp/candidate"
+cp "$example/pack.fox" "$tmp/candidate/pack.fox"
+for entry in flow.fox via-relay.fox; do
+  .lake/build/bin/vowfox diff --exact --json "$example/paired/$entry" "$tmp/candidate/$entry"
+done
+```
+
+For the direct link, `deliveryBlocks` groups linked messages from one decision. Each participant's `inputBlocks` gives the ordered messages it receives from each such decision or public offer. Keep repeated messages. The flat `inputs` list loses this information. Six boundary states and twelve state and block pairs suffice for all three population sizes.
+
+With [a relay](../../../../../scientific-guide/uncertainty/substitution/paired/via-relay.fox), the label comes from a second decision. The result reports `case closure`. Vowfox checks every participant in one order together before testing shared capacity. Three states (`caseStates`) and six transitions (`caseTransitions`) cover this example. The limits are 512 offers, 512 case states and 32,768 transitions.
+
+Offer parcel X with label Y on both sides. The original withholds collection and the replacement issues `Collect(X)`. Vowfox must replay a difference on the public interface before reporting `changed`. A shared limit could block a proposal on both sides.
 
 ### Compare timed participants
 
@@ -303,7 +321,7 @@ For a linked flow add `populationId` at the top level. Give both snapshots a sin
 
 If the proof cannot establish agreement, the reviewer can still search from the saved clocks. A linked `witness` with `start` set to `saved state` records the case, delay and event for each call. The reviewer checks both encodings internally and omits checkpoint bodies from the trace. To reproduce it, run the same review with the original snapshot and both sources. A failed search cannot authorise publication.
 
-For [child substitution](#replace-a-child-process) every participant in every saved case must fall within the checked local states. One inherited record outside that set requires a separate comparison from the saved population. The reviewer withholds the whole proposal if agreement remains unresolved.
+For [child substitution](#replace-a-child-process) every participant in every saved case must fall within the checked boundary states. For [case closure](#keep-paired-deliveries-together) each complete case must belong to the checked set. One inherited record outside that set requires a separate comparison from the saved population. The reviewer withholds the whole proposal if agreement remains unresolved.
 
 For a standalone receipt journal use the ordinary row shape, with the entire checkpoint in `saved` and its number of accepted posts in `revision`. The scope must use the same case ID and decimal edition. On matching executable programs and journal rules, every replacement checkpoint must reload to the exact original book and key dictionary. Changing a correction authority or a saved layout needs a separate preservation argument.
 

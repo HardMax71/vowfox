@@ -87,6 +87,13 @@ private def checks (archive : System.FilePath) : IO Unit := do
   let dispatch ← packed archive #["diff", "--exact", "--json", "one/flow.fox", "two/flow.fox"]
     (path := empty)
   expect (← parse dispatch) <| json% {status: "equivalent", method: "child substitution"}
+  let paired := "examples/substitution/paired/"
+  for file in ["sale.fox","relay.fox","flow.fox","via-relay.fox"] do
+    IO.FS.writeFile (archive / "two" / file) (← IO.FS.readFile (archive / paired / file))
+  for (entry,method) in [("flow.fox","child substitution"),("via-relay.fox","case closure")] do
+    let raw ← packed archive #["diff","--exact","--json",paired ++ entry,"two/" ++ entry]
+      (path := empty)
+    expect (← parse raw) <| json% {status: "equivalent", method: $(Lean.toJson method)}
 
 private def standardInput (archive : System.FilePath) : IO Unit := do
   let source ← IO.FS.readFile (archive / bundled)

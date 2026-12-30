@@ -43,10 +43,11 @@ def plan(src):
     return target
 
 
-def snapshot(before, size, parcel):
-    sale_event = event(sale, case=size, parcel=parcel)
+def snapshot(before, size, parcel, **extra):
+    sale_event = event(sale, case=size, parcel=parcel, **extra)
     first, = run(before, dict(sale_event, scope=scope, cases=size, history=[]))
-    assert first["decision"] == "commit" and not first["requests"]
+    expected = [dict(port="Pack.Transport.Collect", fields=dict(parcel=parcel))] if extra else []
+    assert first["decision"] == "commit" and first["requests"] == expected
     rows = [dict(caseId=str(i), revision=int(i == size)) for i in range(1, size+1)]
     return dict(population(rows, checkpoint=first["checkpoint"]), populationId="orders")
 
@@ -119,32 +120,108 @@ def widened(tmp, port):
     print(f"{port} admits Y. Both a fresh and a saved disagreement replay.")
 
 
-def correlated(tmp):
-    # Each purchase queues two deliveries with the same parcel. The
-    # local product also tries Prepare(X), Packed(Y), which is impossible
-    # here. Only the full comparison can establish the correlation.
-    sources = pair(tmp / "paired")
-    for flow in sources:
-        sender = flow.with_name("sale.fox")
-        sender.write_text(sender.read_text()
-                          .replace("sink Packing = Prepare(parcel: Parcel)",
-                                   "sink Packing = Prepare(parcel: Parcel) | Packed(parcel: Parcel)")
-                          .replace("emit Packing.Prepare(parcel)",
-                                   "emit Packing.Prepare(parcel) emit Packing.Packed(parcel)")
-                          .replace("[Packing.Prepare(parcel = event.parcel)]",
-                                   "[Packing.Prepare(parcel = event.parcel), Packing.Packed(parcel = event.parcel)]"))
-        flow.write_text(flow.read_text().split("  capacity")[0] + """  link Sale.Packing.Packed -> Pack.Warehouse.Packed
-  offer Sale.Store.Purchase(parcel = "X")
-  offer Sale.Store.Purchase(parcel = "Y")
-  check possible(finished)
-  check 2 cases possible(Pack.Ready[2])
-}
-""")
+def route_pair(tmp, relay=False, mismatch=False):
+    """Both parents can send X and Y. Only the widened offer allows a mixed pair."""
+    paths = []
+    for side in ("original", "replacement"):
+        folder = tmp / side
+        shutil.copytree(overlay / "paired", folder)
+        if side == "replacement":
+            shutil.copyfile(overlay / "pack.fox", folder / "pack.fox")
+        flow = folder / ("via-relay.fox" if relay else "flow.fox")
+        if mismatch:
+            flow.write_text(flow.read_text().replace("  check possible(finished)",
+                '  offer Sale.Store.Purchase(parcel = "X", label = "Y")\n  check possible(finished)'))
         call("check", "--strict", flow)
-    result = compare(*sources, 0, exact=True)
-    assert result["method"] == "finite closure"
-    assert [row["states"] for row in result["checks"]] == [3, 9]
-    print("Paired internal deliveries agree. The unreachable mismatch requires whole-flow closure.")
+        paths.append(flow)
+    return paths
+
+
+def correlated(tmp, relay):
+    old, new = route_pair(tmp / "safe", relay)
+    check, = compare(old, new, 0, exact=True)["checks"]
+    assert check["sizes"] == [1, 2, 32]
+    if relay:
+        assert check["method"] == "case closure"
+        assert check["participants"] == ["Sale", "Relay", "Pack"]
+        assert (check["caseStates"], check["caseTransitions"]) == (3, 6)
+    else:
+        assert check["method"] == "child substitution"
+        assert (check["localStates"], check["localTransitions"], check["maxInputBlock"]) == (6, 12, 2)
+        sender, receiver = check["children"]
+        assert len(sender["inputBlocks"]) == len(receiver["inputBlocks"]) == 2
+        expected = [[event(port, parcel=k)["event"] for port in ("Pack.Warehouse.Prepare", packed)]
+                    for k in ("X", "Y")]
+        assert all(block in receiver["inputBlocks"] for block in expected)
+        assert [[d["event"] for d in batch] for batch in check["deliveryBlocks"]] == receiver["inputBlocks"]
+        assert check["deliveries"] == [d for batch in check["deliveryBlocks"] for d in batch]
+
+    before, after = plan(old), plan(new)
+    raw = snapshot(before, 32, "Y", label="Y")
+    migrated = review(old, new, raw)
+    assert migrated["checks"] == [dict(check, sizes=[32])]
+    probes = [event(sale, case=i, parcel=k, label=k) for i in range(1, 33) for k in ("X", "Y")]
+    left = continuations(before, raw["current"], 32, probes)
+    right = continuations(after, migrated["replacement"], 32, probes)
+    assert left == right
+    assert [r["decision"] for r in left] == ["commit"] * 62 + ["blocked"] * 2
+    assert [r["requests"][0]["fields"]["parcel"] for r in left[:-2]] == ["X", "Y"] * 31
+
+    # Compare identical versions via the independent population search.
+    # This path deliberately bypasses both compositional arguments.
+    for src in old, new:
+        src.write_text(src.read_text().split("  check 32 cases")[0] + "}\n")
+        graph = compare(src, src, 0, exact=True)
+        assert graph["method"] == "finite closure"
+        assert [(r["states"], r["transitions"]) for r in graph["checks"]] == [(3, 6), (9, 36)]
+
+    old, new = route_pair(tmp / "mixed", relay, mismatch=True)
+    mixed = event(sale, parcel="X", label="Y")
+    step, = witness(old, new, "work", exact=True)["steps"]
+    assert step["event"] == mixed["event"] and step["beforeReply"]["requests"] == []
+    assert step["afterReply"]["requests"] == [dict(port="Pack.Transport.Collect", fields=dict(parcel="X"))]
+    before, after = plan(old), plan(new)
+    raw = snapshot(before, 2, "X", label="X")
+    loss = review(old, new, raw, 1)
+    assert "checkpoint" not in json.dumps(loss)
+    trace = loss["witness"]
+    assert trace["steps"] == [mixed]
+    for side, bundle in [("before", before), ("after", after)]:
+        row = dict(mixed, cases=2, history=[event(sale, case=2, parcel="X", label="X")])
+        reply, = run(bundle, row)
+        reply.pop("history")
+        assert reply == trace[side]
+    print(check["method"], "covers 32 orders. A mixed pair replays from fresh and from a checkpoint.")
+
+
+def capacity(tmp):
+    # A local work difference is invisible if admission blocks the batch.
+    # The two intermediate roles use two units before either can finish.
+    for slots in (1, 2):
+        paths = route_pair(tmp / str(slots), relay=True, mismatch=True)
+        for flow in paths:
+            for file, state in [("sale.fox", "Confirmed"), ("relay.fox", "Sent")]:
+                p = flow.with_name(file)
+                text = p.read_text().replace("source Store = ", "source Store = Close | ")
+                text = text.replace("\n  start Store", " | Archived\n  start Store")
+                text = text.replace("  otherwise", f"  in {state} {{ on Store.Close -> Archived }}\n  otherwise")
+                text += f"contract Archive {{ in {state} on Store.Close must commit Archived requests exactly [] }}\n"
+                p.write_text(text)
+            flow.write_text(flow.read_text().split("  offer")[0]
+                .replace("finish Confirmed", "finish Archived").replace("finish Sent", "finish Archived")
+                + f"  capacity Gate {slots} when Sale.Confirmed | Relay.Sent\n"
+                + '  offer Sale.Store.Purchase(parcel = "X", label = "Y")\n'
+                + "  check always(not finished)\n  check 2 cases always(not Sale.Archived[2])\n}\n")
+        if slots == 1:
+            same = compare(*paths, 0, exact=True)
+            assert same["method"] == "finite closure"
+            assert [r["states"] for r in same["checks"]] == [1, 1]
+            for src in paths:
+                reply, = run(plan(src), dict(event(sale, parcel="X", label="Y"), cases=1, history=[]))
+                assert reply["decision"] == "blocked" and reply["requests"] == []
+        else:
+            assert witness(*paths, "work", exact=True)["steps"][0]["event"]["fields"]["label"] == "Y"
+    print("A one-unit gate masks the mismatch. A two-unit gate exposes it.")
 
 
 if __name__ == "__main__":
@@ -153,4 +230,6 @@ if __name__ == "__main__":
         preserved(root)
         for port in (sale, packed):
             widened(root, port)
-        correlated(root)
+        correlated(root / "direct", False)
+        correlated(root / "relay", True)
+        capacity(root / "capacity")

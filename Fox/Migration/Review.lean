@@ -114,7 +114,7 @@ theorem timed {r : Roster K} {name : K → String}
   Timed.sound ((approved h).2.2.2.2 k) _ xs
 
 def Substitution (m n : Flow.Model) (p : Flow.Population) : Prop :=
-  ∃ d, Composition.check m n d = true ∧ Composition.supports m d p = true
+  ∃ P, Composition.Local m n P ∧ Composition.covered P p = true
 
 theorem substitution {r : Roster K} {name : K → String}
     {a b : Rows.Batch (Row Flow.Population)} {old target : Edition}
@@ -125,7 +125,7 @@ theorem substitution {r : Roster K} {name : K → String}
     Portable.Linked.turns (Portable.Linked.attempt m) (out.records k).root xs =
       Portable.Linked.turns (Portable.Linked.attempt n) (out.records k).root xs := by
   obtain ⟨_,ok,covered⟩ := (approved h).2.2.2.2 k
-  exact Composition.sound ok covered xs
+  exact ok.sound covered xs
 
 abbrev SavedBook := Journal.Book × Recorded.Keys
 

@@ -125,6 +125,23 @@ private def substitution : IO Unit := withServer fun session => do
   expect result <| json% {status: "equivalent", method: "child substitution"}
   same (← get result "checks.0.localTransitions") (Lean.toJson 8)
   same (← get result "checks.0.deliveries.0.event.fields.parcel") "X"
+  let paired := overlay / "paired"
+  let inputs ← ["types.fox","sale.fox","relay.fox"].mapM fun (file : String) => do
+    pure (file,toJson (← IO.FS.readFile (paired / file)))
+  for (entry,method) in [("flow.fox","child substitution"),("via-relay.fox","case closure")] do
+    let flow ← IO.FS.readFile (paired / entry)
+    let bundle := fun dir => do
+      let pack ← IO.FS.readFile (dir / "pack.fox")
+      pure (Json.mkObj (("pack.fox",toJson pack) :: ("flow.fox",toJson flow) :: inputs))
+    let pairedResult ← session.call "diff" <| json% {
+      before: $(← bundle paired), after: $(← bundle overlay), entry: "flow.fox", exact: true}
+    expect pairedResult <| json% {status: "equivalent", method: $(toJson method)}
+    if entry == "flow.fox" then
+      same (← get pairedResult "checks.0.maxInputBlock") (toJson 2)
+      same (← get pairedResult "checks.0.children.1.inputBlocks.0.0.fields.parcel")
+        (← get pairedResult "checks.0.children.1.inputBlocks.0.1.fields.parcel")
+    else
+      same (← get pairedResult "checks.0.caseTransitions") (toJson 6)
 
 private def askAtLimit : IO Unit := withServer fun session => do
   let old ← IO.FS.readFile limit

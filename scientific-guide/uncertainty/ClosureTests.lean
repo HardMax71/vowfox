@@ -3,6 +3,7 @@ import Fox.CLI.Diff.Journal
 import Fox.Equivalence.Alphabet
 import Fox.Equivalence.Explore
 import Fox.Equivalence.Assumptions
+import Fox.Equivalence.CaseClosure
 
 /- Cross-check the rejecting cases of the checker itself. No search
    result, including one produced by explore, may bypass these checks. -/
@@ -97,6 +98,10 @@ namespace DispatchCheck
 open Fox Fox.Flow Fox.Equivalence.Composition
 
 #check guarantee
+#check Fox.Equivalence.Composition.append
+#check fifo
+#check Local.sound
+#check Fox.Equivalence.CaseClosure.locality
 #check assemble
 #check fromFresh
 #check Fox.Migration.Review.substitution
@@ -137,7 +142,8 @@ private def reuse (a b : Model) (proof : {d : Book // check a b d}) (n : Nat) :
   unless (!supports a d #[[("Sale",{}),("Pack",{state := ⟨"Waiting",[]⟩})]]) do
     throw (IO.userError "uncovered slot")
   -- Remove just the private Prepare input. The public offers still fit.
-  let sub := [("Sale",sale),("Pack",{pack with inputs := pack.inputs.filter (·.tag != "Warehouse.Prepare")})]
+  let offers := pack.inputs.filter (fun es => !es.any (·.tag == "Warehouse.Prepare"))
+  let sub := [("Sale",sale),("Pack",{pack with inputs := offers})]
   unless (children a b sub && a.offers.all (covers a sub) && !parent a b sub) do
     throw (IO.userError "missing private delivery")
   -- Omitting the sender's work hides the link from the parent check.
@@ -157,3 +163,40 @@ private def reuse (a b : Model) (proof : {d : Book // check a b d}) (n : Nat) :
   IO.println "Dispatch child proofs rebound at two and three benches. Incomplete evidence rejected."
 
 end DispatchCheck
+
+namespace PairedCheck
+open Fox Fox.Flow Fox.Equivalence Fox.Equivalence.Composition
+
+#eval show IO Unit from do
+  let base : System.FilePath := "scientific-guide/uncertainty/substitution"
+  let dir := base / "paired"
+  let common ← ["sale.fox","types.fox","relay.fox"].mapM fun (file : String) => IO.FS.readFile (dir / file)
+  let read := fun (entry : String) (folder : System.FilePath) => do
+    let flow ← IO.FS.readFile (dir / entry)
+    let pack ← IO.FS.readFile (folder / "pack.fox")
+    let .flow p ← IO.ofExcept (Portable.prepare flow (pack :: common))
+      | throw (IO.userError "expected paired dispatch")
+    pure p.model
+  let a ← read "flow.fox" dir
+  let b ← read "flow.fox" base
+  let some proof := prove a b | throw (IO.userError "missing block proof")
+  let d := proof.val
+  let pack := summary d "Pack"
+  let [[x,y],[u,v]] := pack.inputs | throw (IO.userError "two pairs expected")
+  let edited := fun blocks => ("Pack",{pack with inputs := blocks}) :: d
+  for bad in [[[x],[y],[u],[v]],[[y,x],[u,v]],[[x,v],[u,y]],[[x,x,y],[u,v]]] do
+    if parent a b (edited bad) then throw (IO.userError "lost order, pairing or multiplicity")
+  if children a b (edited [[x,v],[u,y]]) then throw (IO.userError "unchecked parcel mismatch")
+  let some transient := (pack.states.head?.map fun s => {s with state := {s.state with tag := "Waiting"}})
+    | throw (IO.userError "missing states")
+  if supports a d #[[("Sale",{}),("Pack",transient)]] then
+    throw (IO.userError "a transient slot escaped to a checkpoint")
+  let left ← read "via-relay.fox" dir
+  let right ← read "via-relay.fox" base
+  if (prove left right).isSome then throw (IO.userError "combined two independent commits")
+  let g := CaseClosure.graph left right
+  let .checked states _ _ := explore g | throw (IO.userError "missing case proof")
+  unless states.length == 3 && !g.check [g.start] do throw (IO.userError "case closure")
+  IO.println "Paired deliveries checked. Splits, permutations, extra and crossed messages rejected."
+
+end PairedCheck

@@ -3,6 +3,7 @@ import Fox.Equivalence.Alphabet
 import Fox.Equivalence.Explore
 import Fox.Equivalence.Timed
 import Fox.Equivalence.Assumptions
+import Fox.Equivalence.CaseClosure
 import Fox.CLI.Diff.Journal
 
 /- Exact agreement on the typed public interface from fresh. The output
@@ -164,31 +165,49 @@ def timedSummary (a b : Flow.Model) (sizes : List Nat) :=
 -- Render the assumptions in the caller's vocabulary. A delivery is
 -- labelled with its source even if the same value is also public.
 def substitution (a b : Portable.Linked.Policy) (sizes : List Nat) :
-    Option ({d : Composition.Book // Composition.check a.model b.model d} × Json) := do
-  let proof ← Composition.prove a.model b.model
-  let mut children := #[]
-  let mut links := #[]
-  let mut states := 0
-  let mut steps := 0
-  for k in Composition.names a.model do
-    let s := Composition.summary proof.val k
-    let inputs ← s.inputs.reverse.mapM fun i => flowEvent a (k,i)
-    let count := s.states.length * s.inputs.length
-    states := states + s.states.length
-    steps := steps + count
-    children := children.push (Json.mkObj [("participant",toJson k),("inputs",toJson inputs),
-      ("states",toJson s.states.length),("transitions",toJson count)])
-    for w in s.outputs.reverse do
-      if let some e := Flow.Cascade.forward a.model.links k w then
-        links := links.push (Json.mkObj [("from",toJson (k ++ "." ++ w.tag)),("event",← flowEvent a e)])
+    Option ({P : Flow.Case → Bool // Composition.Local a.model b.model P} × Json) := do
+  guard (Composition.context a.model b.model)
   let offers ← a.model.offers.mapM (flowEvent a)
   let resources := a.model.capacities.map fun (name,limit,slots) =>
     Json.mkObj [("name",toJson name),("limit",toJson limit),
       ("members",toJson (slots.map fun (k,tag) => k ++ "." ++ tag))]
-  return (proof,Json.mkObj [("method",toJson "child substitution"),("protocol",toJson "linked"),
-    ("sizes",toJson sizes),("localStates",toJson states),("localTransitions",toJson steps),
-    ("children",.arr children),("offers",toJson offers),("deliveries",.arr links),
-    ("capacities",toJson resources)])
+  let common := [("protocol",toJson "linked"),("sizes",toJson sizes),
+    ("offers",toJson offers),("capacities",toJson resources)]
+  let some proof := Composition.prove a.model b.model | do
+    guard (!a.model.links.isEmpty)
+    let (states,steps,proof) ← CaseClosure.prove a.model b.model
+    return (proof,Json.mkObj (common ++ [("method",toJson "case closure"),
+      ("participants",toJson (Composition.names a.model)),("caseStates",toJson states),
+      ("caseTransitions",toJson steps)]))
+  let mut children := #[]
+  let mut links := #[]
+  let mut batches := #[]
+  let mut longest := 0
+  let mut states := 0
+  let mut steps := 0
+  for k in Composition.names a.model do
+    let s := Composition.summary proof.val k
+    let blocks ← s.inputs.reverse.mapM fun es => es.mapM fun i => flowEvent a (k,i)
+    let inputs := blocks.flatten.eraseDups
+    for es in blocks do longest := max longest es.length
+    let count := s.states.length * s.inputs.length
+    states := states + s.states.length
+    steps := steps + count
+    children := children.push (Json.mkObj [("participant",toJson k),("inputs",toJson inputs),
+      ("inputBlocks",toJson blocks),("states",toJson s.states.length),("transitions",toJson count)])
+    for ws in s.outputs.reverse do
+      let mut batch := #[]
+      for w in ws do
+        if let some e := Flow.Cascade.forward a.model.links k w then
+          let link := Json.mkObj [("from",toJson (k ++ "." ++ w.tag)),("event",← flowEvent a e)]
+          batch := batch.push link
+          links := links.push link
+      if !batch.isEmpty then batches := batches.push (.arr batch)
+  return (⟨Composition.fits a.model proof.val,Composition.locality proof.property⟩,
+    Json.mkObj (common ++ [("method",toJson "child substitution"),
+      ("localStates",toJson states),("localTransitions",toJson steps),
+      ("children",.arr children),("deliveries",.arr links),
+      ("deliveryBlocks",.arr batches),("maxInputBlock",toJson longest)]))
 
 private def flows (a b : Portable.Linked.Policy) : Check (Array Json ⊕ Change) := do
   let sizes ← flowSizes a b
@@ -240,9 +259,15 @@ def report (oldFile : String) (out : Check (Array Json ⊕ Change)) : CLI.Result
       if method == "bound model equality" then
         "The bound models agree for all typed continuations."
       else if method == "child substitution" then
-        "Public offers and linked deliveries satisfy the child assumptions. Checked " ++
-          (row.getObjValD "localStates").compress ++ " local states and " ++
-          (row.getObjValD "localTransitions").compress ++ " local transitions across all sizes."
+        "Public offers and ordered deliveries satisfy the child assumptions. Checked " ++
+          (row.getObjValD "localStates").compress ++ " local boundary states and " ++
+          (row.getObjValD "localTransitions").compress ++ " state and block pairs across all sizes. " ++
+          "The longest input block contains " ++ (row.getObjValD "maxInputBlock").compress ++
+          (if row.getObjValD "maxInputBlock" == toJson 1 then " delivery." else " deliveries.")
+      else if method == "case closure" then
+        "Checked " ++ (row.getObjValD "caseStates").compress ++ " states and " ++
+          (row.getObjValD "caseTransitions").compress ++ " transitions of one complete case. " ++
+          "The same proposals and shared limits apply across all sizes."
       else if method == "linked decision agreement" then
         "Participant decisions and scheduling agree for all elapsed times and typed continuations." ++ guardLine row
       else if method == "symbolic guards" then

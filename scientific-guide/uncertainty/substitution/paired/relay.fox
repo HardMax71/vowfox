@@ -1,0 +1,16 @@
+module Shipping.Relay
+import Shipping.Types { Parcel }
+source Store = Receive(parcel: Parcel)
+sink Packing = Packed(parcel: Parcel)
+
+process Relay by Parcel {
+  state Sent
+  start Store.Receive(parcel) -> Sent emit Packing.Packed(parcel)
+  otherwise reject Duplicate
+}
+
+contracts complete otherwise reject Duplicate
+contract Forward {
+  in fresh on Store.Receive
+  must commit Sent requests exactly [Packing.Packed(parcel = event.parcel)]
+}

@@ -22,7 +22,7 @@ export const getStaticPaths = (async () => {
     "Fox/**/*.{g4,lean}",
     "scientific-guide/uncertainty/entitlements/*.{fox,json}",
     "scientific-guide/uncertainty/cold-chain/*.fox",
-    "scientific-guide/uncertainty/substitution/*.fox",
+    "scientific-guide/uncertainty/substitution/**/*.fox",
     "scientific-guide/uncertainty/guards/*.fox",
   ], { cwd: ".." })
   return [

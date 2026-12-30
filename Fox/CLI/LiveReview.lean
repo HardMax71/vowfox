@@ -215,11 +215,11 @@ private def linked (a b : Portable.Linked.Policy) (process populationId : String
     gate ids edition before current inspect replacement
   else
     if let some (proof,summary) := Diff.Exact.substitution a b [ids.length] then
-      if Composition.supports a.model proof.val pop then
+      if Composition.covered proof.val pop then
         let inspect : Inspect (Substitution a.model b.model) := fun _ row =>
-          if covered : Composition.supports a.model proof.val row.root then
+          if covered : Composition.covered proof.val row.root then
             .inr ⟨summary,proof.val,proof.property,covered⟩
-          else .inl (held "The saved population falls outside the child assumptions." true)
+          else .inl (held "The saved population falls outside the checked cases." true)
         return ← gate ids edition before current inspect replacement
     let .ok events := Diff.Exact.flowEvents a b |
       let unknown : Inspect (fun _ : Flow.Population => False) :=

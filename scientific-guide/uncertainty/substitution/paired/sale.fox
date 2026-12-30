@@ -1,0 +1,18 @@
+module Shipping.Sale
+import Shipping.Types { Parcel }
+source Store = Purchase(parcel: Parcel, label: Parcel)
+sink Packing = Prepare(parcel: Parcel) | Packed(parcel: Parcel)
+
+process Sale by Parcel {
+  state Confirmed(parcel: Parcel)
+  start Store.Purchase(parcel, label) -> Confirmed(parcel) emit Packing.Prepare(parcel) emit Packing.Packed(parcel = label)
+  otherwise reject AlreadyConfirmed
+}
+
+contracts complete otherwise reject AlreadyConfirmed
+
+contract RequestPacking {
+  in fresh on Store.Purchase
+  must commit Confirmed(parcel = event.parcel)
+  requests exactly [Packing.Prepare(parcel = event.parcel), Packing.Packed(parcel = event.label)]
+}

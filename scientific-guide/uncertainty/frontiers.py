@@ -233,6 +233,41 @@ def substitution(root):
     print("Substitution: five local states cover graphs of three and eight populations. Y separates in two calls.")
 
 
+def paired(root):
+    overlay = examples.parent / "substitution"
+    for entry, method in [("flow.fox", "child substitution"), ("via-relay.fox", "case closure")]:
+        policies = []
+        for side in ("original", "replacement"):
+            folder = root / entry / side
+            shutil.copytree(overlay / "paired", folder)
+            if side == "replacement":
+                shutil.copyfile(overlay / "pack.fox", folder / "pack.fox")
+            flow = folder / entry
+            flow.write_text(flow.read_text().replace("  check 32 cases",
+                "  check 3 cases possible(Pack.Ready[3])\n  check 4 cases possible(Pack.Ready[4])\n  check 32 cases"))
+            policies.append(flow)
+        assert compare(*policies, False)["method"] == method
+        plans = [pack(src, src.parent) for src in policies]
+        # A purchase finishes its order. One canonical history per
+        # labelled population suffices to exercise every outgoing edge.
+        def purchase(i, k):
+            return dict(case=i, afterMs=0, event=dict(port="Sale.Store.Purchase",
+                                                     fields=dict(parcel=k, label=k)))
+        count = 0
+        for n in range(1, 5):
+            rows = []
+            for slots in product((None, "X", "Y"), repeat=n):
+                history = [purchase(i, k) for i, k in enumerate(slots, 1) if k]
+                for i, k in product(range(1, n+1), ("X", "Y")):
+                    rows.append(dict(purchase(i, k), cases=n, history=history))
+            left, right = [run(plan, rows) for plan in plans]
+            assert left == right
+            assert sum(r["decision"] == "commit" for r in left) == 2*n*3**(n-1)
+            count += len(rows)
+        assert count == 852
+        print(f"{method} agrees on {count} public transitions across one to four orders.")
+
+
 def legacy(root):
     src = examples / "legacy.fox"
     revised = root / "revised.fox"
@@ -259,5 +294,5 @@ def legacy(root):
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as d:
-        for study in [correction, timers, legacy, interview, journal, substitution, refund_cells]:
+        for study in [correction, timers, legacy, interview, journal, substitution, paired, refund_cells]:
             study(Path(d))

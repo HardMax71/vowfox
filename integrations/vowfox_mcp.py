@@ -94,8 +94,10 @@ def diff(before: dict[str, str], after: dict[str, str], entry: str,
     """Compare processes or linked flows using the same entry name and each version's dependencies.
     Read execution_trace for differences from fresh, wakeOrder for a disputed wake and
     afterScheduling for a displaced arrival. With exact=true check typed executions from fresh, excluding written
-    requirements and migration. For child substitution, read checks[].offers, deliveries,
-    children and capacities together. For symbolic guards and linked decision agreement,
+    requirements and migration. For child substitution, read checks[].offers, deliveryBlocks,
+    children[].inputBlocks and capacities together. Keep each block in order, including repeats.
+    Case closure compares all participants of one case before applying shared capacity.
+    For symbolic guards and linked decision agreement,
     cells counts the combinations checked after excluding impossible ones from booleanCells.
     An inconclusive search does not establish equivalence.
     """
