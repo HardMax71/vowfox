@@ -15,12 +15,37 @@ pub struct Vowfox {
     reply: CString,
 }
 
+// Darwin can raise SIGPIPE on a disconnected socket pair despite the
+// per-write flag. Set the option on our endpoint before spawning a child.
+#[cfg(target_os = "macos")]
+fn suppress_sigpipe(socket: &UnixStream) -> io::Result<()> {
+    use std::os::fd::AsRawFd;
+    let enabled: libc::c_int = 1;
+    // SAFETY: socket remains live, and the option value is a C int with
+    // the correct byte length for SO_NOSIGPIPE.
+    let result = unsafe {
+        libc::setsockopt(
+            socket.as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::SO_NOSIGPIPE,
+            (&raw const enabled).cast(),
+            std::mem::size_of_val(&enabled) as libc::socklen_t,
+        )
+    };
+    if result != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
 impl Vowfox {
     /// Start a local worker and wait until it has loaded the bundle.
     pub fn open(executable: &Path, bundle: &Path) -> io::Result<Self> {
-        // An embedding C process may terminate on SIGPIPE. UnixStream
-        // suppresses it per write without changing host signal handlers.
+        // Keep the host's signal handlers intact. Linux UnixStream writes
+        // use MSG_NOSIGNAL. macOS also needs a socket option.
         let (input, reader) = UnixStream::pair()?;
+        #[cfg(target_os = "macos")]
+        suppress_sigpipe(&input)?;
         let mut child = Command::new(executable)
             .args(["run", "--ready"])
             .arg(bundle)

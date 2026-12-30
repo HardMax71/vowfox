@@ -47,7 +47,7 @@ The [bundle theorem](../Fox/CLI/Pack.lean) starts at JSON values. Loading an enc
 
 Every archive contains `vowfox`, `vowfox.h` and `libvowfox.so` on Linux or `libvowfox.dylib` on macOS. Pass trusted absolute paths to `vowfox_open`. One handle owns one local subprocess. A call blocks for its reply. Use one caller at a time per handle. A null result is a startup, framing or transport failure. Close the handle and investigate before retrying. No request is automatically retried.
 
-The library writes to the worker through a local [Unix socket pair](https://doc.rust-lang.org/std/os/unix/net/struct.UnixStream.html#sigpipe) so a disconnected worker cannot terminate the host with `SIGPIPE`. It opens no listening socket and leaves the host's signal handlers alone. In a sandbox that denies socket operations, use `vowfox run` directly over standard streams.
+The library writes to the worker through a local [Unix socket pair](https://doc.rust-lang.org/std/os/unix/net/struct.UnixStream.html#sigpipe) so a disconnected worker cannot terminate the host with `SIGPIPE`. On macOS it sets [`SO_NOSIGPIPE`](https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man2/setsockopt.2.html) on the writer. It opens no listening socket and leaves the host's signal handlers alone. In a sandbox that denies socket operations, use `vowfox run` directly over standard streams.
 
 ```c
 #include "vowfox.h"
@@ -150,4 +150,4 @@ python3 runtime/tests/compare.py .lake/build/bin/vowfox
 python3 runtime/tests/execution.py .lake/build/bin/vowfox
 ```
 
-For comparison against v0.3.0, pass its CLI as the second argument to `compare.py`. Distribute the [project licence](../LICENSE) and the standard library notices from `$(rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html` with the caller library.
+For comparison against v0.3.0, pass its CLI as the second argument to `compare.py`. Distribute the [project licence](../LICENSE) and the standard library notices from `$(rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html` with the caller library. Include the [libc notice](libc-LICENSE-MIT) on macOS.

@@ -171,6 +171,7 @@ jobs:
           cp runtime/target/release/libvowfox.$ext runtime/include/vowfox.h "$app"
           mkdir -p "$app/licenses/vowfox"
           cp "$(rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html" "$app/licenses/vowfox"
+          if [[ "$RUNNER_OS" == macOS ]]; then cp runtime/libc-LICENSE-MIT "$app/licenses/vowfox"; fi
           cp -R LICENSE docs/examples "$app"
           cp -R skills/vowfox "$app/.agents/skills"
           cp integrations/vowfox_mcp.py "$app/integrations"
