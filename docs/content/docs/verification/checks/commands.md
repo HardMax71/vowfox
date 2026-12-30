@@ -357,6 +357,19 @@ Only `eligible` (exit 0) supplies a complete `replacement`. A stale snapshot, in
 
 The host binds the source and roster to the edition, authenticates the snapshot and guards pending work, clock references and every revision. Recheck all of these at publication and install the whole proposal atomically or retain the old edition. The check covers future decisions. It cannot establish how the supplied records arose or discharge outstanding work.
 
+### Recheck a journal replacement offline
+
+For two standalone journals the source checkout can export a certificate of the proposed replacement. Keep the two approved `.turn` files and the independent review snapshot. Treat the certificate as sensitive. It contains the complete source bundles and both populations.
+
+```sh
+vowfox migrate --json --review snapshot.json --certificate before.fox after.fox > proposal.json
+vowfox migrate --json --verify-review snapshot.json proposal.json before.turn after.turn
+```
+
+Only an eligible proposal produces a certificate. On the second machine, supply trusted plans and the current snapshot independently. The verifier loads the plans, checks the schemas, reconstructs the agreement from every root and repeats the whole-roster check. It recomputes every scoped replacement and compares the parsed report, including both plans and the input snapshot. The original filename is informational. The verifier never opens paths from the proposal and needs neither Z3 nor the original source directory. Use only the replacement in a successful `verified` response.
+
+The [Lean checker](../../../../../Fox/Migration/JournalCheck.lean) returns a proof with each successful typed batch. It covers the roster, edition increase, exact reload and all subsequent typed posts. The [JSON interface](../../../../../Fox/CLI/JournalCertificate.lean) relies on the reader and writer, trusted approved plans and the host's roster and snapshot. This check provides no evidence of authorship, source contract coverage or publication. Use `verify` and `pack --against` for source proofs. Recheck freshness at publication.
+
 ### Check a promised change
 
 A club promises existing members one or two extra points **on every credit**. Each credit used to be worth ten points. Exact equality would reject an eleven-point credit and accept an unchanged ten-point credit. Have the business owner approve the promise separately from both editions.

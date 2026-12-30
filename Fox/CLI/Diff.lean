@@ -26,11 +26,13 @@ private def declarations (m : Program) :=
     let name := if n.parts.size > 1 then n.word 1 else ""
     (n.kind ++ " " ++ name,wordsOf n)
 
-def shape (r : Report) : Check (String × String × Table String × List (List String)) := do
-  let unit ← r.snapshot.surface
+def sourceShape (snapshot : Snapshot) (name : String) : Check (String × String × Table String × List (List String)) := do
+  let unit ← snapshot.surface
   let defs := (unit.all "declaration").filter fun n => !n.has "variant"
-  let origins := (← r.snapshot.resolve).2
-  return (r.program.name,(unit.one "process").word 3,origins,defs.map wordsOf)
+  let origins := (← snapshot.resolve).2
+  return (name,(unit.one "process").word 3,origins,defs.map wordsOf)
+
+def shape (r : Report) := sourceShape r.snapshot r.program.name
 
 def exactProcesses (a b : Report) : Check (Array Json ⊕ Change) := do
   unless (← shape a) == (← shape b) do

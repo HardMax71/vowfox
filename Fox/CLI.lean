@@ -8,6 +8,7 @@ import Fox.CLI.Cases
 import Fox.CLI.Ask
 import Fox.CLI.Pack
 import Fox.CLI.LiveReview
+import Fox.CLI.JournalCertificate
 import Fox.CLI.FlowReplay
 
 open Fox Fox.CLI
@@ -22,6 +23,8 @@ private def usage := "./vowfox parse FILE.fox ...
 ./vowfox recertify --out DIR FILE.fox OLD.lean
 ./vowfox migrate BEFORE.fox MAP.fox AFTER.fox
 ./vowfox migrate --review SNAPSHOT.json|- [--entitlements RIGHTS.fox] BEFORE.fox AFTER.fox
+./vowfox migrate --json --review SNAPSHOT.json|- --certificate BEFORE.fox AFTER.fox
+./vowfox migrate --verify-review SNAPSHOT.json CERTIFICATE.json BEFORE.turn AFTER.turn
 ./vowfox replay [--strict | --exact] [--coverage] [--out DIR | --repro DIR [--redact]] FILE.fox MAP.json LOG.jsonl
 ./vowfox generate [--allow-partial | --strict] --out DIR FILE.fox
 ./vowfox extract [--against FILE.fox] FILE.lean
@@ -157,7 +160,7 @@ private def help (mode : String) : String :=
     | "prove" => "Have Lean check all obligations. Use --out to keep the certificate."
     | "generate" => "Generate a Lean application and check its proof. Use pack and run for calls from other languages."
     | "extract" => "Recover rules from a generated Lean application. Add --against to compare with the current source. Use --original [--out DIR] APP.proof.lean for exact input files."
-    | "migrate" => "Check a rename or review the full live population for an edition change."
+    | "migrate" => "Check a rename or review the full live population for an edition change. For standalone journals, --certificate includes both source bundles and the snapshot. Protect its contents. Recheck with --verify-review and independent inputs."
     | _ => ""
   synopsis ++ "\n" ++ detail ++ (if mode == "run" then "" else "\nAdd --json for structured results.")
 
@@ -291,8 +294,17 @@ private def execute (args : List String) (json : Bool) : IO UInt32 := do
       return 2
   let output := emit mode
   if mode == "migrate" then
+    if let ["--verify-review",path,cert,oldPlan,newPlan] := rest then
+      if rest.tail.any (·.startsWith "--") || rest.count "-" > 1 then return ← usageError
+      return ← output path json fun _ => do
+        let read := fun (name : String) => do IO.ofExcept (Json.parse (← inputText name))
+        IO.ofExcept (JournalCertificate.verify (← read oldPlan) (← read newPlan)
+          (← read path) (← read cert))
     if let "--review" :: path :: args := rest then
+      let cert := args.head? == some "--certificate"
+      if cert && !json then return ← usageError
       let (rights,files) := match args with
+        | "--certificate" :: more => (none,more)
         | "--entitlements" :: file :: more => (some file,more)
         | _ => (none,args)
       let [oldFile,newFile] := files | return ← usageError
@@ -305,7 +317,9 @@ private def execute (args : List String) (json : Bool) : IO UInt32 := do
           pure data
         let a ← checked oldFile
         let b ← checked newFile
-        LiveReview.run a b (← IO.ofExcept (Json.parse (← inputText path))) (← rights.mapM inputText)
+        let raw ← IO.ofExcept (Json.parse (← inputText path))
+        let r ← LiveReview.run a b raw (← rights.mapM inputText)
+        if cert then IO.ofExcept (JournalCertificate.issue a b raw r) else pure r
     let [oldFile,mapFile,newFile] := rest | return ← usageError
     return ← output mapFile json fun sink => do
       let text ← Migration.run oldFile mapFile newFile sink

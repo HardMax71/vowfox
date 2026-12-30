@@ -265,17 +265,25 @@ private def journalRefusal (a b : DecisionPolicy) (j k : Journal.Spec) (old new 
       remaining := remaining-limit
   return held "Journal agreement is unresolved. The bounded search found no live witness." true
 
+def readJournal (a : DecisionPolicy) (j : Journal.Spec) (old : String)
+    (ids : List String) (raw : Json) : Check (Rows.Batch (Row SavedBook)) := do
+  let edition : Nat ← readAs raw "edition"
+  batch a.program.name old ids raw fun row => do
+    let id ← readAs row "caseId"
+    let saved ← row.getObjVal? "saved"
+    let book ← Portable.Receipts.load a j ⟨id,toString edition,old⟩ saved
+    unless book.1.accepted.length == (← readAs row "revision") do
+      throw "The revision does not match the journal."
+    pure (saved.compress,book)
+
+def journalReplacement (target : Nat) (issued : Table Reissue.Snapshot) : Json :=
+  let replacements := issued.map fun (id,row) =>
+    Json.mkObj [("caseId",toJson id),("revision",toJson row.revision),("saved",row.saved)]
+  Json.mkObj [("edition",toJson target),("rows",toJson replacements)]
+
 private def journals (a b : DecisionPolicy) (j k : Journal.Spec) (old new : String)
     (ids : List String) (target : Nat) (left right : Json) : Check Result := do
-  let load := fun (raw : Json) => do
-    let edition : Nat ← readAs raw "edition"
-    batch a.program.name old ids raw fun row => do
-      let id ← readAs row "caseId"
-      let saved ← row.getObjVal? "saved"
-      let book ← Portable.Receipts.load a j ⟨id,toString edition,old⟩ saved
-      unless book.1.accepted.length == (← readAs row "revision") do
-        throw "The revision does not match the journal."
-      pure (saved.compress,book)
+  let load := readJournal a j old ids
   let before ← load left
   let current ← load right
   let edition : Edition := ⟨b.program.name,target,new⟩
@@ -285,9 +293,7 @@ private def journals (a b : DecisionPolicy) (j k : Journal.Spec) (old new : Stri
       fun _ _ => .inr ⟨summary,ok⟩
     gate ids edition before current inspect fun _ => do
       let issued ← Reissue.batch b k edition current
-      let replacements := issued.map fun (id,row) =>
-        Json.mkObj [("caseId",toJson id),("revision",toJson row.revision),("saved",row.saved)]
-      return Json.mkObj [("edition",toJson target),("rows",toJson replacements)]
+      return journalReplacement target issued
   else
     -- Check the roster and freshness first. A search result cannot supply
     -- evidence for approval, including when every tried reply matches.
