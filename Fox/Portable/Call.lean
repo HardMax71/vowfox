@@ -138,11 +138,13 @@ private def workJson (p : Policy) (w : Delivery) : Check Json := do
   let fields ← encodeFieldsBy m (p.types.lookup w.1).get! m.sinks keyName w.2
   return Json.mkObj [("port",toJson (w.1 ++ "." ++ w.2.tag)),("fields",fields)]
 
+def wakeIn (m : Flow.Model) (a : String) (slot : Slot) :=
+  ((m.roles.lookup a).get!.program.timers.lookup slot.state.tag).map (fun d => d + 1 - slot.age)
+
 private def stateJson (p : Policy) (a : String) (slot : Slot) : Check Json := do
-  let m := (p.model.roles.lookup a).get!.program
   let stored := fun s : Record => do
     return Json.mkObj [("state",toJson s.tag),("fields",← stateFields p a s)]
-  let wake := (m.timers.lookup slot.state.tag).map (fun d => d + 1 - slot.age)
+  let wake := wakeIn p.model a slot
   return (← stored slot.state).mergeObj (Json.mkObj [("ageMs",toJson slot.age),("wakeInMs",toJson wake),
     ("stack",toJson (← slot.stack.mapM stored)),("credits",toJson slot.credits)])
 
@@ -152,6 +154,20 @@ def replay (p : Policy) (size : Nat) (rows : Array Json) : Check Population := d
     let x ← (decode p size row).mapError fun msg => s!"$.history[{i}]: {msg}"
     pop ← accept p.model pop x
   return pop
+
+private def priorPopulation (p : Policy) (size : Nat) : Prior Scope → Check Population
+  | .history rows _ => replay p size rows
+  | .checkpoint owner value => load p owner value
+
+def populationOf (p : Policy) (size : Nat) (req : Json) : Check Population := do
+  priorPopulation p size (← priorOf req (scopeOf size))
+
+def recordsJson (p : Policy) (c : Case) : Check Json := do
+  return Json.mkObj (← c.mapM fun (a,s) => do return (a,← stateJson p a s))
+
+def pendingJson : Option (Nat × String) → Json
+  | none => .null
+  | some (i,who) => Json.mkObj [("case",toJson (i+1)),("afterMs",toJson 0),("event",toJson (who ++ ".wake"))]
 
 structure Turn where
   reply : Json
@@ -164,13 +180,11 @@ def turn (p : Policy) (size : Nat) (before : Check Population) (row : Json) : Ch
   let (result,next) := attempt p.model pop x
   let o ← result
   let states := Json.mkObj (o.records.map fun (a,s) => (a,toJson s.state.tag))
-  let records ← o.records.mapM fun (a,s) => do return (a,← stateJson p a s)
+  let records ← recordsJson p o.records
   let work ← o.requests.mapM (workJson p)
-  let pending := match o.pending with
-    | none => Json.null
-    | some (i,who) => Json.mkObj [("case",toJson (i+1)),("afterMs",toJson 0),("event",toJson (who ++ ".wake"))]
+  let pending := pendingJson o.pending
   let reply := Json.mkObj [("decision",toJson (if o.committed then "commit" else "blocked")),
-    ("case",toJson (x.index+1)),("cases",toJson size),("states",states),("records",Json.mkObj records),
+    ("case",toJson (x.index+1)),("cases",toJson size),("states",states),("records",records),
     ("finished",toJson o.finished),("requests",toJson work),("pendingWake",pending)]
   return ⟨reply,next,o.committed⟩
 
@@ -186,10 +200,7 @@ def call (p : Policy) (raw : Json) : Check Json := do
   Flow.populationLimit p.model size
   let prior ← priorOf raw (scopeOf size)
   let row ← currentRow raw names
-  let before := match prior with
-    | .history rows _ => replay p size rows
-    | .checkpoint owner value => load p owner value
-  let t ← turn p size before row
+  let t ← turn p size (priorPopulation p size prior) row
   prior.attach row t.reply t.committed (fun owner => save p owner t.population)
 
 end Linked

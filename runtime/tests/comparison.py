@@ -38,8 +38,10 @@ def replay_side(plan, trace, side):
         else:
             prior = {k: reply[k] for k in ("state", "fields", "ageMs", "stack")}
 
-    if "afterScheduling" in trace:
-        turn = trace["afterScheduling"]
+    for key in ("afterScheduling", "wakeOrder"):
+        if key not in trace:
+            continue
+        turn = trace[key]
         exchanges = turn[side]
         root = rows[-1][side + "Request"]
         history, work = root["history"], []
@@ -47,7 +49,7 @@ def replay_side(plan, trace, side):
             req = exchange["request"]
             assert req["history"] == history and req["case"] == root["case"]
             assert req["afterMs"] == (0 if i else root["afterMs"])
-            if i + 1 == len(exchanges):
+            if key == "afterScheduling" and i + 1 == len(exchanges):
                 assert req["event"] == root["event"]
             else:
                 assert req["event"].endswith(".wake")
@@ -213,6 +215,17 @@ def tied(tmp):
     assert arrival["reply"]["decision"] == "blocked"
     assert [w["port"] for w in scheduled["beforeWork"]] == ["A.Human.Assign", "B.Human.Assign"]
     assert scheduled["afterWork"] == [] and scheduled["after"][0]["reply"]["decision"] == "commit"
+    # Exactly the same deadlines, but the second declaration now wins.
+    swapped = tmp / "swapped"
+    shutil.copytree(old, swapped)
+    path = swapped / "flow.fox"
+    lines = path.read_text().splitlines()
+    lines[2], lines[3] = lines[3], lines[2]
+    path.write_text("\n".join(lines) + "\n")
+    order = witness(timed, path, "availability", exact=True)["wakeOrder"]
+    for side, roles in [("before", "AB"), ("after", "BA")]:
+        assert [x["request"]["event"] for x in order[side]] == [a + ".wake" for a in roles]
+        assert [x["port"] for x in order[side + "Work"]] == [a + ".Human.Assign" for a in roles]
 
 
 def beyond_limit(tmp):

@@ -167,6 +167,7 @@ jobs:
           python3 runtime/tests/comparison.py .lake/build/bin/vowfox
           python3 runtime/tests/review.py .lake/build/bin/vowfox
           python3 runtime/tests/entitlements.py .lake/build/bin/vowfox
+          python3 runtime/tests/timed.py .lake/build/bin/vowfox
       - name: Check the uncertainty proofs and migration experiments
         if: matrix.package == 'vowfox-linux-x86_64'
         run: bash scientific-guide/uncertainty/check.sh
@@ -184,6 +185,7 @@ jobs:
           if [[ "$RUNNER_OS" == macOS ]]; then cp runtime/libc-LICENSE-MIT "$app/licenses/vowfox"; fi
           cp -R LICENSE docs/examples "$app"
           cp -R scientific-guide/uncertainty/entitlements "$app/examples/"
+          cp -R scientific-guide/uncertainty/cold-chain "$app/examples/"
           cp -R skills/vowfox "$app/.agents/skills"
           cp integrations/vowfox_mcp.py "$app/integrations"
           cp -R "$(lean --print-prefix)"/LICENSE* "$app/licenses"

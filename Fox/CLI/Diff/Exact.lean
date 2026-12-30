@@ -1,8 +1,7 @@
 import Fox.CLI.Diff.Search
 import Fox.Equivalence.Alphabet
 import Fox.Equivalence.Explore
-import Fox.Equivalence.Symbolic
-import Fox.Equivalence.Bound
+import Fox.Equivalence.Timed
 import Fox.CLI.Diff.Journal
 
 /- Exact agreement on the typed public interface from fresh. The output
@@ -147,14 +146,23 @@ def boundSummary (kind : String) (sizes : List Nat := []) :=
   Json.mkObj ([("method",toJson "bound model equality"),("protocol",toJson kind)] ++
     if sizes.isEmpty then [] else [("sizes",toJson sizes)])
 
+def timedSummary (a b : Flow.Model) (sizes : List Nat) :=
+  if Bound.linked a b then boundSummary "linked" sizes else
+  let cells := a.roles.zipWith (fun (_,r) (_,t) =>
+    (r.program.routes.zipWith (fun x y => Symbolic.cells (Symbolic.arms x) (Symbolic.arms y))
+      t.program.routes).sum) b.roles
+  Json.mkObj [("method",toJson "linked decision agreement"),("protocol",toJson "linked"),
+    ("sizes",toJson sizes),("participants",toJson a.roles.length),("cells",toJson cells.sum),
+    ("atomLimit",toJson Symbolic.atomLimit)]
+
 private def flows (a b : Portable.Linked.Policy) : Check (Array Json ⊕ Change) := do
   let sizes ← flowSizes a b
   match finiteFlows a b sizes with
   | .error why =>
-    if Bound.linked a.model b.model then return .inl #[boundSummary "linked" sizes]
+    if Equivalence.Timed.check a.model b.model then return .inl #[timedSummary a.model b.model sizes]
     if let .ok c := Execution.compare (.flow a) (.flow b) sizes then
       if c.kind == "execution_trace" then return .inr c
-    throw (why ++ " The bound flow models differ.")
+    throw (why ++ " Could not establish linked decision and scheduling agreement.")
   | result => result
 
 def compare (a b : Portable.Policy) : Check (Array Json ⊕ Change) := do
@@ -189,6 +197,8 @@ def report (oldFile : String) (out : Check (Array Json ⊕ Change)) : CLI.Result
     let lines := checks.toList.map fun row =>
       if method == "bound model equality" then
         "The bound models agree for all typed continuations."
+      else if method == "linked decision agreement" then
+        "Participant decisions and scheduling agree for all elapsed times and typed continuations."
       else if method == "symbolic guards" then "The typed machines agree for every saved frame. Checked " ++
         (row.getObjValD "routes").compress ++ " routes and " ++
         (row.getObjValD "cells").compress ++ " guard combinations on rewritten routes."

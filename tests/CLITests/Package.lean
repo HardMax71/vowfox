@@ -61,6 +61,16 @@ private def checks (archive : System.FilePath) : IO Unit := do
     parse report
   expect (← review "approved.fox" 0) <| json% {status: "eligible", installed: false}
   expect (← review "loss.fox" 1) <| json% {status: "retained", rootCaseId: "member-3"}
+  let src := "examples/cold-chain/"
+  let flow ← IO.FS.readFile (archive / src / "flow.fox")
+  let original ← IO.FS.readFile (archive / src / "inspection.fox")
+  IO.FS.createDirAll (archive / "rewrite")
+  IO.FS.writeFile (archive / "rewrite/flow.fox") flow
+  IO.FS.writeFile (archive / "rewrite/inspection.fox")
+    (original.replace "when celsius < 8" "when not (celsius >= 8)")
+  let check ← packed archive #["diff", "--exact", "--json", src ++ "flow.fox", "rewrite/flow.fox"]
+    (path := empty)
+  expect (← parse check) <| json% {status: "equivalent", method: "linked decision agreement"}
 
 private def standardInput (archive : System.FilePath) : IO Unit := do
   let source ← IO.FS.readFile (archive / bundled)

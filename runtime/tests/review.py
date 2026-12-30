@@ -129,15 +129,32 @@ def pending_wake(tmp):
         replies.append(answer)
     assert replies[0] == replies[1] and replies[1]["pendingWake"] is None
     assert replies[1]["requests"][0]["port"] == "B.Human.Assign"
-    # The conservative comparison retains annotation syntax. Even equivalent
-    # edits to the contract text can exhaust the current evidence.
+    # The handler and its independently checked contract can both use ms.
     child = new.parent / "handoff.fox"
     child.write_text(source.replace("5min", "300000ms"))
-    assert "timers" in json.loads(call("diff", "--exact", "--json", old, new, code=3))["reason"]
-    review(old, new, raw, 3)
+    same = json.loads(call("diff", "--exact", "--json", old, new))
+    assert same["method"] == "linked decision agreement" and not same["contractsCompared"]
+    result = review(old, new, raw)
+    assert result["checks"][0]["method"] == same["method"]
+    updated = result["replacement"]["checkpoint"]
+    plans[1].write_text(call("pack", new))
+    resumed, = run(plans[1], dict(first["pendingWake"], cases=1, scope=dict(scope, edition="2"),
+                                  checkpoint=updated))
+    resumed.pop("checkpoint")
+    assert resumed == replies[0]
     child.write_text(source.replace("5min", "6min"))
+    loss = review(old, new, raw, 1)
+    assert "checkpoint" not in json.dumps(loss)
+    trace = loss["witness"]
+    step, = trace["steps"]
+    assert step["event"] == "B.wake" and step["afterMs"] == 0
+    assert step["beforeReply"] == replies[0] and "not permitted" in step["afterError"]
+    assert trace["wakeOrder"]["after"] == [] and trace["wakeOrder"]["beforeWork"] == replies[0]["requests"]
+    # A shorter timer has already expired too. The available evidence
+    # establishes neither model agreement nor a loss from this checkpoint.
+    child.write_text(source.replace("5min", "4min"))
     review(old, new, raw, 3)
-    print("A pending second wake survives a change of time units. Unproved timer changes withheld.")
+    print("Unit and contract rewrites preserve the pending wake. A lost zero-delay wake blocks release.")
 
 
 def receipts(tmp):

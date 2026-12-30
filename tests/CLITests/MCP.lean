@@ -91,6 +91,17 @@ private def checkoutChange : IO Unit := withServer fun session => do
   same (← get trace "afterScheduling.beforeWork.1.port") "Cart.Desk.Reconcile"
   same (← get trace "afterScheduling.afterWork.0.port") "Cart.Stock.Ship"
 
+private def timedGuards : IO Unit := withServer fun session => do
+  let dir : System.FilePath := "scientific-guide/uncertainty/cold-chain"
+  let flow ← IO.FS.readFile (dir / "flow.fox")
+  let old ← IO.FS.readFile (dir / "inspection.fox")
+  let edit := (old.replace "5min" "300000ms").replace "when celsius < 8" "when not (celsius >= 8)"
+  let project := fun (src : String) => json% {"flow.fox": $flow, "inspection.fox": $src}
+  let result ← session.call "diff" <| json% {
+    before: $(project old), after: $(project edit), entry: "flow.fox", exact: true}
+  expect result <| json% {status: "equivalent", method: "linked decision agreement", contractsCompared: false}
+  same (← get result "checks.0.cells") (Lean.toJson 2)
+
 private def askAtLimit : IO Unit := withServer fun session => do
   let old ← IO.FS.readFile limit
   let edit := (old.replace "< 5000" "<= 5000").replace ">= 5000" "> 5000"
@@ -178,6 +189,7 @@ def mcp : List Case := [
   ("identical processes", identicalProcesses),
   ("exact loop comparison", exactLoop),
   ("compare checkout dependencies", checkoutChange),
+  ("timed participant decisions", timedGuards),
   ("ask at the limit", askAtLimit),
   ("review a live edition", reviewLive),
   ("review a promised bonus", reviewEntitlements),

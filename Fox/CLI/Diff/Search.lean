@@ -40,13 +40,14 @@ private def invoke (policy : Policy) (req : Json) : Option (Exchange policy) :=
   | .error _ => none
   | .ok reply => some ⟨req,reply,h⟩
 
-private def schedule (policy : Policy) (size : Nat) (req : Json) : Option (List (Exchange policy)) := do
+private def schedule (policy : Policy) (size : Nat) (req : Json) (wakeOnly := false) :
+    Option (List (Exchange policy)) := do
   let .flow p := policy | none
-  let history ← (req.getObjValD "history").getArr?.toOption
-  let pop ← (Linked.replay p size history).toOption
-  guard (Flow.Host.lock p.model pop).isNone
+  let pop ← (Linked.populationOf p size req).toOption
   let x ← (Linked.decode p size (inputRow req)).toOption
-  guard (x.event.2.tag != "after")
+  guard ((x.event.2.tag == "after") == wakeOnly)
+  if let some i := Flow.Host.lock p.model pop then
+    guard (wakeOnly && i == x.index && x.delay == 0)
   let c ← pop[x.index]?
   guard ((Flow.deadlines p.model c).all fun d => x.delay ≤ d)
   let mut calls := []
@@ -58,12 +59,15 @@ private def schedule (policy : Policy) (size : Nat) (req : Json) : Option (List 
       let reply := call.reply
       guard (reply.getObjValD "decision" == toJson "commit")
       calls := call :: calls
-      arrival := (arrival.setObjVal! "history" (reply.getObjValD "history")).setObjVal! "afterMs" (toJson 0)
+      arrival := (resumeFlow arrival reply).setObjVal! "afterMs" (toJson 0)
       let pending := reply.getObjValD "pendingWake"
       if pending == .null then break
       guard (pending.getObjValD "case" == req.getObjValD "case" &&
         pending.getObjValD "afterMs" == toJson 0)
       wake := arrival.mergeObj pending
+    let last ← calls.head?
+    guard (last.reply.getObjValD "pendingWake" == .null)
+  if wakeOnly then return calls.reverse
   return ((← invoke policy arrival) :: calls).reverse
 
 private def scheduled (p : Pair) (r : Row) :
@@ -121,14 +125,19 @@ private def search (p : Pair) (start : Position) (alphabet : List Json) : Search
       result := {result with visited := queue.size}
   return result
 
+-- A failed review can show the triggering requests and replies, but must
+-- keep the candidate checkpoint internal to the replay.
+private def visible (j : Json) : Json :=
+  if let .ok obj := j.getObj? then .obj (obj.erase "checkpoint") else j
+
 private def answer (side : String) (out : Check Json) : String × Json :=
   match out with
-  | .ok value => (side ++ "Reply",value)
+  | .ok value => (side ++ "Reply",visible value)
   | .error msg => (side ++ "Error",toJson msg)
 
 def stepJson (p : Pair) (r : Row) : Json :=
   Json.mkObj ([("afterMs",toJson r.input.delay),("event",r.input.event),
-    ("beforeRequest",r.left),("afterRequest",r.right),answer "before" r.a,answer "after" r.b,
+    ("beforeRequest",visible r.left),("afterRequest",visible r.right),answer "before" r.a,answer "after" r.b,
     ("difference",toJson (difference p r))] ++
     (if p.size == 0 then [] else [("case",toJson (r.input.index+1))]))
 
@@ -164,7 +173,14 @@ private def explain (p : Pair) (rows : List Row) (kind origin : String) : String
   return String.intercalate "\n" lines.reverse
 
 private def exchanges {policy} (xs : List (Exchange policy)) :=
-  toJson (xs.map fun e => Json.mkObj [("request",e.request),("reply",e.reply)])
+  toJson (xs.map fun e => Json.mkObj [("request",visible e.request),("reply",visible e.reply)])
+
+private def order (p : Pair) (r : Row) : Option Json := do
+  let a ← schedule p.before p.size r.left true
+  let b ← schedule p.after p.size r.right true
+  guard (!a.isEmpty || !b.isEmpty)
+  return Json.mkObj [("before",exchanges a),("after",exchanges b),
+    ("beforeWork",toJson (work a)),("afterWork",toJson (work b))]
 
 def evidence (p : Pair) (path : List Input) (final : Input) (stats : Json)
     (expected : Option String := none) (initial : Option Position := none) : Check Change := do
@@ -178,9 +194,11 @@ def evidence (p : Pair) (path : List Input) (final : Input) (stats : Json)
     ("steps",toJson (rows.map (stepJson p))),("search",stats)]
   if p.size > 0 then fields := ("cases",toJson p.size) :: fields
   if last.left == last.right && last.a.isOk && last.b.isOk then
-    fields := ("probe",Json.mkObj [("request",last.left)]) :: fields
+    fields := ("probe",Json.mkObj [("request",visible last.left)]) :: fields
   let mut text := explain p rows kind origin
   if kind == "availability" then
+    if let some wakes := order p last then
+      fields := ("wakeOrder",wakes) :: fields
     if let some (a,b) := scheduled p last then
       let left := toJson (work a)
       let right := toJson (work b)

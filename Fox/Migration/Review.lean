@@ -1,6 +1,5 @@
 import Fox.Migration.Rows
-import Fox.Equivalence.Bound
-import Fox.Equivalence.Symbolic
+import Fox.Equivalence.Timed
 import Fox.Migration.Entitlement
 import Fox.Equivalence.Linked
 
@@ -105,13 +104,13 @@ theorem symbolic {r : Roster K} {name : K → String}
 
 theorem timed {r : Roster K} {name : K → String}
     {a b : Rows.Batch (Row Flow.Population)} {old target : Edition}
-    {m n : Flow.Model} {checks : List (Evidence (fun _ : Flow.Population => Bound.linked m n = true))}
+    {m n : Flow.Model} {checks : List (Evidence (fun _ : Flow.Population => Timed.check m n = true))}
     {out : Live K (Row Flow.Population)}
     (h : Rows.install r name a b (proposal old target checks) = .installed out)
     (k : K) (xs : List Portable.Linked.Input) :
     Portable.Linked.turns (Portable.Linked.attempt m) (out.records k).root xs =
       Portable.Linked.turns (Portable.Linked.attempt n) (out.records k).root xs :=
-  Bound.linked_sound ((approved h).2.2.2.2 k) _ xs
+  Timed.sound ((approved h).2.2.2.2 k) _ xs
 
 abbrev SavedBook := Journal.Book × Recorded.Keys
 

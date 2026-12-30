@@ -91,58 +91,63 @@ private theorem matching {xs ys} (ok : paired xs ys) (s e : String) :
       · exact Or.inr ⟨a,b,rfl,rfl,both⟩
       · exact ih rest
 
-private def answer (ρ : Assignment) (rules : List Rule) : Option Answer :=
-  match rules with
-  | [arm] => some (evaluateAnswer ρ arm.result)
-  | _ => none
+-- Linked participants propagate diagnostic errors and track undo through
+-- the flow's edit ports. They need the full decision, not just its Option.
+private def checkedAnswer (title : String) (ρ : Assignment) (xs : List Rule) : Check Answer := do
+  let [arm] := xs | throw s!"no unique answer {title}"
+  return evaluateAnswer ρ arm.result
 
-private theorem sameAnswer {xs ys : List Rule}
-    (h : xs.map Rule.result = ys.map Rule.result) (ρ : Assignment) :
-    answer ρ xs = answer ρ ys := by
-  let f : List Answer → Option Answer := fun xs => match xs with
-    | [a] => some (evaluateAnswer ρ a)
-    | _ => none
-  have eq (rs : List Rule) : answer ρ rs = f (rs.map Rule.result) := by
+private theorem sameChecked {xs ys : List Rule} (h : xs.map Rule.result = ys.map Rule.result)
+    (title : String) (ρ : Assignment) : checkedAnswer title ρ xs = checkedAnswer title ρ ys := by
+  let f := fun vs : List Answer => match vs with
+    | [a] => Except.ok (evaluateAnswer ρ a)
+    | _ => Except.error s!"no unique answer {title}"
+  have eq (rs : List Rule) : checkedAnswer title ρ rs = f (rs.map Rule.result) := by
     match rs with
     | [] | [_] | _::_::_ => rfl
   rw [eq,eq,h]
 
-private theorem atRoute {m : Program} {s e : Record} {r : Route}
-    (h : lookup m.routes s.tag e.tag = some r) :
-    m.runtime.run s e =
-      let ρ := s.assignment "state" ++ e.assignment "event"
-      if r.domain.holds ρ then answer ρ (r.rules.filter (·.enabled.holds ρ)) else none := by
-  unfold lookup at h
-  simp only [Program.runtime,decideStep,Program.route,h]
-  split <;> simp_all [Bind.bind,Except.bind,Pure.pure,Except.pure] <;> try rfl
-  cases r.rules.filter (·.enabled.holds (s.assignment "state" ++ e.assignment "event")) with
-  | nil => rfl
-  | cons _ rest => cases rest <;> rfl
+theorem decisions {a b : Program} (ok : paired a.routes b.routes) (s e : Record) :
+    decideStep a s e = decideStep b s e := by
+  rcases matching ok s.tag e.tag with ⟨x,y⟩ | ⟨p,q,x,y,h⟩
+  · unfold lookup at x y
+    simp only [decideStep,Program.route,x,y]
+  obtain ⟨st,ev,dom,_⟩ := of_decide_eq_true (Bool.and_eq_true_iff.mp h).1
+  have title : p.title = q.title := by simp [Route.title,st,ev]
+  have equal := selected (Bool.and_eq_true_iff.mp h).2
+    (s.assignment "state" ++ e.assignment "event")
+  rw [selected_rules,selected_rules] at equal
+  unfold lookup at x y
+  simp only [decideStep,Program.route,x,y,Bind.bind,Except.bind,Pure.pure,Except.pure,dom,title]
+  split
+  · exact sameChecked equal _ _
+  · rfl
+
+theorem undoFlag {a b : Program} (ok : paired a.routes b.routes) (s e : String) :
+    (a.route s e).toOption.any (·.reversible) = (b.route s e).toOption.any (·.reversible) := by
+  rcases matching ok s e with ⟨x,y⟩ | ⟨p,q,x,y,h⟩
+  · unfold lookup at x y
+    simp only [Program.route,x,y]
+  unfold lookup at x y
+  simp only [Program.route,x,y]
+  exact (of_decide_eq_true (Bool.and_eq_true_iff.mp h).1).2.2.2
+
+theorem paired_self (rs : List Route) : paired rs rs := by
+  induction rs <;> simp_all [paired,compatible,compareArms]
 
 theorem sound {a b : Program} (ok : check a b) : a.runtime = b.runtime := by
   obtain ⟨data,rs⟩ := Bool.and_eq_true_iff.mp ok
   obtain ⟨clocks,undo⟩ := of_decide_eq_true data
   have act : a.runtime.run = b.runtime.run := by
     funext s e
-    rcases matching rs s.tag e.tag with ⟨x,y⟩ | ⟨p,q,x,y,h⟩
-    · unfold lookup at x y
-      simp [Program.runtime,decideStep,Program.route,x,y]
-    obtain ⟨_,_,dom,_⟩ := of_decide_eq_true (Bool.and_eq_true_iff.mp h).1
-    have equal := selected (Bool.and_eq_true_iff.mp h).2
-      (s.assignment "state" ++ e.assignment "event")
-    rw [selected_rules,selected_rules] at equal
-    rw [atRoute x,atRoute y,dom]
-    dsimp only
-    rw [sameAnswer equal]
+    exact congrArg Except.toOption (decisions rs s e)
   have rev : a.runtime.reversible = b.runtime.reversible := by
     funext s e
-    rcases matching rs s.tag e.tag with ⟨x,y⟩ | ⟨p,q,x,y,h⟩
-    · unfold lookup at x y
-      simp [Program.runtime,Program.route,x,y]
-    unfold lookup at x y
-    have same := (of_decide_eq_true (Bool.and_eq_true_iff.mp h).1).2.2.2
-    simp only [Program.runtime,Program.route,x,y]
-    exact same
+    have eq (m : Program) : m.runtime.reversible s e =
+        (m.route s.tag e.tag).toOption.any (·.reversible) := by
+      simp only [Program.runtime]
+      cases (m.route s.tag e.tag).toOption <;> rfl
+    rw [eq,eq,undoFlag rs]
   have de : a.runtime.delay = b.runtime.delay := by simp [Program.runtime,clocks]
   have eq {p q : Runtime.Machine Record Record Record} (run : p.run = q.run) (rev : p.reversible = q.reversible)
       (undo : p.canUndo = q.canUndo) (delay : p.delay = q.delay)

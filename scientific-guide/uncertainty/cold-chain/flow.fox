@@ -1,0 +1,8 @@
+flow ColdChain {
+  use Freight.Inspection as Gate finish Released | Held
+  accept Gate.Dock.Register
+  accept Gate.Dock.Note
+  accept Gate.Probe.Read
+  check possible(finished)
+  check 2 cases possible(finished)
+}

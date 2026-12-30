@@ -162,6 +162,34 @@ private def linkedWitness (a b : Portable.Linked.Policy) (row : Row Flow.Populat
     y := r.population
   throw "No difference on replay."
 
+-- Start each side with its own checked encoding of the same population.
+-- An existing lock must drain at zero delay before any other case can run.
+private def frame (p : Portable.Linked.Policy) (populationId : String) (edition : Nat)
+    (pop : Flow.Population) : Check Diff.Execution.Frame := do
+  let scope := Json.mkObj [("populationId",toJson populationId),("edition",toJson (toString edition))]
+  let cp ← Portable.Linked.save p ⟨populationId,toString edition,pop.size⟩ pop
+  let saved := Json.mkObj [("scope",scope),("cases",toJson pop.size),("checkpoint",cp)]
+  let records ← pop.mapM (Portable.Linked.recordsJson p)
+  let mut pending := none
+  if let some i := Flow.Host.lock p.model pop then
+    let some who := Flow.firstDue p.model pop[i]! | throw "Missing pending wake."
+    pending := some (i,who)
+  return ⟨saved,records,Portable.Linked.pendingJson pending⟩
+
+private def withReplay {P : Flow.Population → Prop} (inspect : Inspect P)
+    (a b : Portable.Linked.Policy) (populationId : String) (old target : Nat) :
+    Inspect P := fun id row => Id.run do
+  let result := inspect id row
+  let .inl stop := result | return result
+  if stop.code != 3 then return .inl stop
+  let .ok x := frame a populationId old row.root | return .inl stop
+  let .ok y := frame b populationId target row.root | return .inl stop
+  let .ok c := Diff.Execution.compare (.flow a) (.flow b) [row.root.size] [] (some (x,y))
+    | return .inl stop
+  if c.kind != "execution_trace" then return .inl stop
+  return .inl (held "A future linked execution differs." false (Json.mkObj [
+    ("populationId",toJson populationId),("witness",c.details)]))
+
 private def linked (a b : Portable.Linked.Policy) (process populationId : String)
     (ids : List String) (target : Nat) (left right : Json) : Check Result := do
   if populationId.trimAscii.isEmpty then throw "Supply a populationId."
@@ -179,14 +207,20 @@ private def linked (a b : Portable.Linked.Policy) (process populationId : String
     let cp ← Portable.Linked.save b ⟨populationId,toString target,ids.length⟩ pop
     pure ((right.setObjVal! "edition" (toJson target)).setObjVal! "checkpoint" cp)
   let edition : Edition := ⟨process,target,b.source⟩
-  if ok : Bound.linked a.model b.model then
-    let inspect : Inspect (fun _ : Flow.Population => Bound.linked a.model b.model = true) :=
-      fun _ _ => .inr ⟨Diff.Exact.boundSummary "linked" [ids.length],ok⟩
+  if ok : Equivalence.Timed.check a.model b.model then
+    let inspect : Inspect (fun _ : Flow.Population => Equivalence.Timed.check a.model b.model = true) :=
+      fun _ _ => .inr ⟨Diff.Exact.timedSummary a.model b.model [ids.length],ok⟩
     gate ids edition before current inspect replacement
   else
-    let .ok events := Diff.Exact.flowEvents a b | return held "The input cannot be enumerated." true
+    let .ok events := Diff.Exact.flowEvents a b |
+      let unknown : Inspect (fun _ : Flow.Population => False) :=
+        fun _ _ => .inl (held "The input cannot be enumerated." true)
+      return ← gate ids edition before current
+        (withReplay unknown a b populationId before.edition.number target) replacement
+    let inspect := closure (Linked.graph a.model b.model ids.length events)
+      (linkedWitness a b) (some populationId)
     gate ids edition before current
-      (closure (Linked.graph a.model b.model ids.length events) (linkedWitness a b) (some populationId)) replacement
+      (withReplay inspect a b populationId before.edition.number target) replacement
 
 private def journals (a b : DecisionPolicy) (j k : Journal.Spec) (old new : String)
     (ids : List String) (target : Nat) (left right : Json) : Check Result := do

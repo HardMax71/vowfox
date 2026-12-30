@@ -39,12 +39,16 @@ def Frame.request (f : Frame) (x : Input) : Json :=
   else
     (row.setObjVal! "case" (toJson (x.index+1))).setObjVal! "afterMs" (toJson x.delay)
 
+def resumeFlow (req reply : Json) : Json :=
+  let name := if (req.getObjVal? "checkpoint").isOk then "checkpoint" else "history"
+  req.setObjVal! name (reply.getObjValD name)
+
 private def Frame.advance (f : Frame) (x : Input) (reply : Json) : Frame :=
   if f.records.isEmpty then
     {saved := Json.mkObj (["state","fields","ageMs","stack"].map fun k => (k,reply.getObjValD k)),
      pending := reply.getObjValD "wakeInMs"}
   else
-    {saved := f.saved.setObjVal! "history" (reply.getObjValD "history")
+    {saved := resumeFlow f.saved reply
      records := f.records.set! x.index (reply.getObjValD "records")
      pending := reply.getObjValD "pendingWake"}
 
@@ -79,23 +83,19 @@ def inputRow (req : Json) :=
 private def excluded (policy : Policy) (size : Nat) (req : Json) : Bool :=
   match policy with
   | .flow p =>
-    match (req.getObjValD "history").getArr? with
-    | .error _ => false
-    | .ok rows =>
-      match Linked.replay p size rows, Linked.decode p size (inputRow req) with
-      | .ok pop, .ok x =>
-        if x.index ≥ pop.size then false else
-        let lock := Flow.Host.lock p.model pop
-        (lock.isSome && x.delay != 0) ||
-          !Flow.Host.permits p.model pop lock (Linked.representative p.model pop x)
-      | _,_ => false
+    match Linked.populationOf p size req, Linked.decode p size (inputRow req) with
+    | .ok pop, .ok x =>
+      if x.index ≥ pop.size then false else
+      let lock := Flow.Host.lock p.model pop
+      (lock.isSome && x.delay != 0) ||
+        !Flow.Host.permits p.model pop lock (Linked.representative p.model pop x)
+    | _,_ => false
   | _ => false
 
 -- Even a blocked attempt counts as a successful submission. An excluded
 -- input has a valid prefix and payload but cannot give either outcome.
 def Unavailable (policy : Policy) (size : Nat) (req : Json) : Prop :=
-  ∃ p rows pop x, policy = .flow p ∧ (req.getObjValD "history").getArr? = .ok rows ∧
-    Linked.replay p size rows = .ok pop ∧ Linked.decode p size (inputRow req) = .ok x ∧
+  ∃ p pop x, policy = .flow p ∧ Linked.populationOf p size req = .ok pop ∧ Linked.decode p size (inputRow req) = .ok x ∧
     x.index < pop.size ∧ ∀ b, Linked.submit p.model pop x ≠ .ok b
 
 private theorem excluded_sound {policy size req} (h : excluded policy size req) :
@@ -104,12 +104,10 @@ private theorem excluded_sound {policy size req} (h : excluded policy size req) 
   split at h <;> try contradiction
   rename_i p
   split at h <;> try contradiction
-  rename_i rows hr
-  split at h <;> try contradiction
   rename_i pop x hs hx
   split at h <;> try contradiction
   rename_i bound
-  refine ⟨p,rows,pop,x,rfl,hr,hs,hx,Nat.lt_of_not_ge bound,?_⟩
+  refine ⟨p,pop,x,rfl,hs,hx,Nat.lt_of_not_ge bound,?_⟩
   intro b ok
   obtain ⟨_,timing,allowed,_⟩ := Linked.admitted ok
   have yes := Flow.Host.permits_iff.mpr allowed

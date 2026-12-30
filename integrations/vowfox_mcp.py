@@ -92,8 +92,8 @@ def decide(files: dict[str, str], entry: str, request: Object, explain: bool = F
 def diff(before: dict[str, str], after: dict[str, str], entry: str,
          exact: bool = False) -> Object:
     """Compare processes or linked flows using the same entry name and each version's dependencies.
-    Read execution_trace for replayed differences from fresh and afterScheduling for priority
-    wakes. With exact=true check typed executions from fresh, excluding written
+    Read execution_trace for differences from fresh, wakeOrder for a disputed wake and
+    afterScheduling for a displaced arrival. With exact=true check typed executions from fresh, excluding written
     requirements and migration. An inconclusive search does not establish equivalence.
     """
     return run("diff", *(["--exact"] if exact else []), project(before, entry, "before"), project(after, entry, "after"),
@@ -123,6 +123,8 @@ def review_migration(before: dict[str, str], after: dict[str, str], entry: str, 
     """Check a full roster and reviewed/current snapshots against a targetEdition.
     Supply independently approved Fox migration contract text in entitlements
     to permit specific quantity changes. Omit it for exact agreement.
+    For a linked witness, rerun with the original snapshot. A failed
+    review omits the candidate checkpoint from the trace.
     Read only. The caller authenticates the data and handles atomic publication.
     """
     data = {"snapshot.json": json.dumps(snapshot)}

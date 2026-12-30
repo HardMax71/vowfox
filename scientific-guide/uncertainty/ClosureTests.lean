@@ -85,4 +85,9 @@ end
 #check Fox.CLI.Diff.Receipts.distinct
 #check Fox.Migration.Review.journal
 #check Fox.Migration.Review.timed
+#check Fox.Equivalence.Timed.erasure
+#check Fox.Equivalence.Timed.erase_sound
+#check Fox.Equivalence.Timed.scheduling
+#check Fox.Equivalence.Timed.wake
+#check Fox.Equivalence.Timed.fromFresh
 end EquivalenceTests
