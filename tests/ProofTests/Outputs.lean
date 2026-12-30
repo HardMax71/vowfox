@@ -33,6 +33,13 @@ private def nearest := Expr.op "round_half_up" x (.num 2)
 #guard !Affine.equal (plus up up) x
 #guard !Affine.equal (plus half (.op "round_up" y (.num 2))) x
 #guard !Affine.equal (plus half (.op "round_up" x (.num 3))) x
+private def fraction (mode : String) (k d : Int) := Expr.op mode (scale k) (.num d)
+#guard Affine.equal (plus (.op "round_up" x (.num 3)) (fraction "round_down" 4 6)) x
+#guard Affine.equal (plus (fraction "round_up" 7 3) (fraction "round_down" 2 3)) (scale 3)
+#guard Affine.equal (plus (fraction "round_half_up" 2 5) (fraction "round_half_up" 3 5)) x
+#guard Affine.equal (plus (fraction "round_up" (-2) 5) (fraction "round_down" (-3) 5)) (scale (-1))
+#guard !Affine.equal (plus (fraction "round_half_up" 1 4) (fraction "round_half_up" 3 4)) x
+#guard !Affine.equal (plus (fraction "round_up" 1 3) (fraction "round_down" 3 5)) x
 #guard !Affine.equal (.op "round_down" (scale 3) (.num 2)) x
 #guard !Affine.equal (.op "round_down" (scale 0) (.num 0)) x
 #guard !Affine.equal (.op "round_up" (scale 2) (.num (-2))) (scale (-1))
@@ -87,4 +94,18 @@ def main : IO Unit := do
         for i in [0:65] do
           let ρ := [("event_amount",(i : Int) - 32)]
           unless lhs.val ρ == rhs.val ρ do throw <| IO.userError "incorrect scaled output"
-  IO.println "Signed scaling, local equalities and ordered outputs agree"
+  for d in [2:18] do
+    for k in [1:d] do
+      let a := (k : Int)
+      let b := (d : Int) - a
+      let total := plus (fraction "round_up" a d) (fraction "round_down" (3*b) (3*d))
+      let near := plus (fraction "round_half_up" a d) (fraction "round_half_up" b d)
+      unless Affine.equal total x && (d % 2 == 0 || Affine.equal near x) do
+        throw <| IO.userError "missed complementary ratio"
+      for i in [0:65] do
+        let ρ := [("event_amount",(i : Int) - 32)]
+        unless total.val ρ == x.val ρ && (d % 2 == 0 || near.val ρ == x.val ρ) do
+          throw <| IO.userError "incorrect complementary ratio"
+  let ties := plus (fraction "round_half_up" 1 4) (fraction "round_half_up" 3 4)
+  unless ties.val [("event_amount",2)] == 3 do throw <| IO.userError "lost tie counterexample"
+  IO.println "Signed ratios, local equalities and ordered outputs agree"

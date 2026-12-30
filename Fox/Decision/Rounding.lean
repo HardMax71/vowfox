@@ -26,7 +26,7 @@ theorem round_exact (x : Int) {d : Int} (pos : 0 < d) :
     shift (d-1) (by omega) (by omega), shift (d/2) (by omega) (by omega),
     shift ((d-1)/2) (by omega) (by omega),and_self]
 
-private theorem mirror {d : Int} (pos : 0 < d) (y : Int) : (d - 1 - y) / d = -(y / d) := by
+theorem round_mirror {d : Int} (pos : 0 < d) (y : Int) : (d - 1 - y) / d = -(y / d) := by
   have left := split pos (d - 1 - y)
   have right := split pos y
   have above : ((d - 1 - y) / d + y / d) * d < 1 * d := by rw [Int.add_mul]; omega
@@ -56,7 +56,7 @@ theorem below_zero {x d : Int} (pos : 0 < d) (h : 0 < x) :
     round_half_up (-x) d = -round_half_up x d := by
   have neg : -x < 0 := by omega
   have not : ¬ x < 0 := by omega
-  simp only [round_down, round_up, round_half_up, neg, not, ite_true, ite_false, ← mirror pos]
+  simp only [round_down, round_up, round_half_up, neg, not, ite_true, ite_false, ← round_mirror pos]
   refine ⟨?_, ?_, ?_⟩ <;> congr 1 <;> omega
 
 end Fox
