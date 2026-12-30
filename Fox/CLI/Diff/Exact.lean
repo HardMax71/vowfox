@@ -40,13 +40,14 @@ private def witness (p : Execution.Pair) (xs : Option (List Execution.Input))
   | .ok change => return change
   | .error _ => stop "The typed check stopped without a distinguishing execution on the wire."
 
-private def ordinaryWord (d : DecisionPolicy) (path : List (Nat × Ordinary.Event)) :
+def ordinaryWord (d : DecisionPolicy) (path : List (Nat × Ordinary.Event))
+    (root := Ordinary.start) (elapsed := 0) :
     Option (List Execution.Input) := do
-  let mut saved := Ordinary.start
-  let mut prior := 0
+  let mut saved := root
+  let mut prior := elapsed
   let mut inputs := []
   for (age,x) in path do
-    guard (prior ≤ age)
+    let age := max prior age
     let e ← match x with
       | .wake => some (toJson "wake")
       | .undo => some (toJson "undo")
@@ -57,7 +58,7 @@ private def ordinaryWord (d : DecisionPolicy) (path : List (Nat × Ordinary.Even
       saved := t
   return inputs.reverse
 
-private def flowEvent (p : Portable.Linked.Policy) (e : Flow.Delivery) : Option Json := do
+def flowEvent (p : Portable.Linked.Policy) (e : Flow.Delivery) : Option Json := do
   let name := e.1 ++ "." ++ e.2.tag
   if e.2.tag == "undo" then return toJson name
   if ["amend","correct","reverse"].contains e.2.tag then
@@ -66,13 +67,16 @@ private def flowEvent (p : Portable.Linked.Policy) (e : Flow.Delivery) : Option 
   let r ← p.model.roles.lookup e.1
   Execution.message r.program (← p.types.lookup e.1) e.1 e.2
 
-private def process (a b : DecisionPolicy) : Check (Array Json ⊕ Change) := do
+def processGraph (a b : DecisionPolicy) : Check (Graph Ordinary.State (Nat × Ordinary.Event)) := do
   unless a.program.toSchemaSet = b.program.toSchemaSet && a.machine.canUndo == b.machine.canUndo do
     throw "Process schemas or undo interfaces differ."
   let ds := a.program.events.filterMap fun (name,fs) =>
     if name == "after" then none else some (Ordinary.schema a.program fs)
   checkAlphabet ds
-  match explore (Ordinary.graph a.machine b.machine (Ordinary.events a.program)) with
+  return Ordinary.graph a.machine b.machine (Ordinary.events a.program)
+
+private def process (a b : DecisionPolicy) : Check (Array Json ⊕ Change) := do
+  match explore (← processGraph a b) with
   | .unresolved why => throw why
   | .checked states edges _ => return .inl #[summary 0 states.length edges]
   | .mismatch path visited edges =>
@@ -83,7 +87,7 @@ private def process (a b : DecisionPolicy) : Check (Array Json ⊕ Change) := do
 private def literals (ts : Table Node) :=
   ts.map fun (k,n) => (k,n.fold fun kind _ cs => if cs.isEmpty then [kind] else cs.flatten)
 
-private def flows (a b : Portable.Linked.Policy) : Check (Array Json ⊕ Change) := do
+def flowInputs (a b : Portable.Linked.Policy) : Check (List Nat × List Flow.Delivery) := do
   Execution.compatible a b
   let sizes := a.sizes.eraseDups.mergeSort
   unless !sizes.isEmpty && sizes == b.sizes.eraseDups.mergeSort &&
@@ -96,7 +100,10 @@ private def flows (a b : Portable.Linked.Policy) : Check (Array Json ⊕ Change)
       throw s!"Participant {name} changed schema or nominal types."
   for m in [a.model,b.model] do
     checkAlphabet (m.accepts.map (Flow.Host.schema m))
-  let es := Linked.accepted a.model ++ Linked.accepted b.model
+  return (sizes,Linked.accepted a.model ++ Linked.accepted b.model)
+
+private def flows (a b : Portable.Linked.Policy) : Check (Array Json ⊕ Change) := do
+  let (sizes,es) ← flowInputs a b
   let mut checks := #[]
   for size in sizes do
     match explore (Linked.graph a.model b.model size es) with

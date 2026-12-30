@@ -26,7 +26,7 @@ private def declarations (m : Program) :=
     let name := if n.parts.size > 1 then n.word 1 else ""
     (n.kind ++ " " ++ name,wordsOf n)
 
-private def shape (r : Report) : Check (String × String × Table String × List (List String)) := do
+def shape (r : Report) : Check (String × String × Table String × List (List String)) := do
   let unit ← r.snapshot.surface
   let defs := (unit.all "declaration").filter fun n => !n.has "variant"
   let origins := (← r.snapshot.resolve).2

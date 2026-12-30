@@ -149,12 +149,12 @@ private def describe (kind : String) (out : Check Json) : String := Id.run do
     | _ => ""
   return label ++ (if reason.isEmpty then "" else " " ++ reason) ++ info
 
-private def explain (p : Pair) (rows : List Row) (kind : String) : String := Id.run do
+private def explain (p : Pair) (rows : List Row) (kind origin : String) : String := Id.run do
   let scope := match p.size with
     | 0 => ""
     | 1 => " (1 case)"
     | n => s!" ({n} cases)"
-  let mut lines := [s!"From fresh{scope}, the two versions differ in {kind}."]
+  let mut lines := [s!"From {origin}{scope}, the two versions differ in {kind}."]
   for (r,i) in rows.zipIdx 1 do
     let k := if p.size == 0 then "" else s!"case {r.input.index+1}, "
     let mut line := s!"  {i}. {k}+{r.input.delay} ms {r.input.event.compress}"
@@ -167,18 +167,19 @@ private def exchanges {policy} (xs : List (Exchange policy)) :=
   toJson (xs.map fun e => Json.mkObj [("request",e.request),("reply",e.reply)])
 
 def evidence (p : Pair) (path : List Input) (final : Input) (stats : Json)
-    (expected : Option String := none) : Check Change := do
-  let some (steps,last) := replay p p.start path final
+    (expected : Option String := none) (initial : Option Position := none) : Check Change := do
+  let some (steps,last) := replay p (initial.getD p.start) path final
     | throw "inconclusive: execution difference did not replay"
   let some kind := difference p last | throw "inconclusive: no observable difference on replay"
   unless expected.all (· == kind) do throw "inconclusive: execution difference changed on replay"
   let rows := steps ++ [last]
-  let mut fields := [("start",toJson "fresh"),("difference",toJson kind),
+  let origin := if initial.isSome then "saved state" else "fresh"
+  let mut fields := [("start",toJson origin),("difference",toJson kind),
     ("steps",toJson (rows.map (stepJson p))),("search",stats)]
   if p.size > 0 then fields := ("cases",toJson p.size) :: fields
   if last.left == last.right && last.a.isOk && last.b.isOk then
     fields := ("probe",Json.mkObj [("request",last.left)]) :: fields
-  let mut text := explain p rows kind
+  let mut text := explain p rows kind origin
   if kind == "availability" then
     if let some (a,b) := scheduled p last then
       let left := toJson (work a)

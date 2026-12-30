@@ -30,6 +30,7 @@ Run these commands from the [release directory](index.md#install-vowfox). In a [
 | `cases` | The process passed its checks with complete contracts. The output is a list of test cases for [a service you wrote yourself](cases.md). |
 | `ask` (source build) | A next question is available, or just one candidate remains. See [the panel limits](#choose-the-next-question). |
 | `diff` | The processes agree within the comparison below, or the two checked flows have identical source and dependencies. |
+| `migrate --review` (source build) | Every supplied live root passed the [whole-population review](#review-a-complete-live-population). |
 | `diff --exact` (source build) | All typed executions from fresh agree within the [supported interface](#check-agreement-from-fresh). |
 | `migrate` | Two checked processes differ only by the specified state renames. |
 | `pack` | Vowfox checked full coverage and bundled the source and dependencies. Add `--proof` to check a certificate. |
@@ -194,6 +195,36 @@ Both sources need full coverage. Keep the same typed interface, including nomina
 Public numeric fields are enumerated together, up to 512 payloads across the open ports of each policy. Fixed flow offers may include concrete keys. Open key or instant inputs and standalone receipt journals are outside this comparison. Each search can visit 512 states and try 32,768 transitions. Truncation never establishes agreement.
 
 The result concerns the typed evaluator. `certified` is false because this command emits no independent source certificate. `contractsCompared` is false. Use ordinary `diff` to check for changed obligations. A record created under an earlier edition can contain values that neither current version can reach from fresh. Review the entire migration separately.
+
+### Review a complete live population
+
+Suppose an earlier edition recorded both a quotation and a revision. Today every new case gives these fields the same value. Switching which field goes on the invoice passes a check from fresh. The switch can still change a live invoice.
+
+Use `migrate --review` on two fully checked sources with the same layout. This example keeps one case at the expiry boundary. Run it from the documentation directory.
+
+```sh
+./vowfox migrate --review - examples/deadline.fox examples/deadline.fox --json <<'JSON'
+{
+  "roster": ["T7"], "targetEdition": 2,
+  "reviewed": {"edition": 1, "rows": [
+    {"caseId": "T7", "revision": 4,
+     "saved": {"state": "Waiting", "fields": {"attempt": 1}, "ageMs": 300000, "stack": []}}
+  ]},
+  "current": {"edition": 1, "rows": [
+    {"caseId": "T7", "revision": 4,
+     "saved": {"state": "Waiting", "fields": {"attempt": 1}, "ageMs": 300000, "stack": []}}
+  ]}
+}
+JSON
+```
+
+Supply the complete independent `roster`, the snapshot you reviewed and a fresh read of the population. Compare both at the same clock reference. Use nonnegative integer revisions and editions. Increase the edition and keep every saved field, exact age and undo frame. The checker groups equal frames and covers every exact age. This can withhold a proposal even when a particular clock has already passed the disagreement.
+
+For a linked flow add `populationId` at the top level. Give both snapshots a single `checkpoint` and ordered `rows` with just `caseId` and `revision`. Position one corresponds to case one. Save the original checkpoint with the decimal spelling of the edition in its scope. The checker explores the whole population together and reconstructs a target checkpoint that loads to the same population. The limits for `diff --exact` apply. Standalone journals and changes of layout require separate treatment.
+
+Only `eligible` (exit 0) supplies a complete `replacement`. A stale snapshot, invalid row or replayed difference holds back the whole proposal (exit 1). Read `witness` if present. An unsupported or unfinished comparison gives `inconclusive` (exit 3). Every result is read-only. Check changes to written requirements separately.
+
+The host binds the source and roster to the edition, authenticates the snapshot and guards pending work, clock references and every revision. Recheck all of these at publication and install the whole proposal atomically or retain the old edition. The check covers future decisions. It cannot establish how the supplied records arose or discharge outstanding work.
 
 ## Choose the next question
 

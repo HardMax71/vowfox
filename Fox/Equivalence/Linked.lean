@@ -71,16 +71,15 @@ def onMoves (a b : Flow.Model) (es : List Delivery) (m : Flow.Model) :
     Step Population Input Observation :=
   fun s x => if (moves a b es s).any (fun i => decide (i = (x.index,x.event))) then call m s x else none
 
-theorem sound {a b : Flow.Model} {n es states} (ok : (graph a b n es).check states)
+theorem soundFrom {a b : Flow.Model} {n es states root}
+    (ok : ((graph a b n es).rooted root).check states)
     (xs : List Input) :
-    run (onMoves a b es a) (initial a n) xs = run (onMoves a b es b) (initial b n) xs := by
+    run (onMoves a b es a) root xs = run (onMoves a b es b) root xs := by
   obtain ⟨start,all⟩ := Graph.closed ok
-  have same := of_decide_eq_true (Bool.and_eq_true_iff.mp (all _ start).1).2
-  rw [← same]
   apply continuation (states := states) _ start
   intro s hs x
   obtain ⟨valid,closed⟩ := all s hs
-  simp only [graph,Bool.and_eq_true] at valid
+  simp only [Graph.rooted,graph,Bool.and_eq_true] at valid
   unfold onMoves
   split
   · rename_i h
@@ -91,5 +90,13 @@ theorem sound {a b : Flow.Model} {n es states} (ok : (graph a b n es).check stat
     rw [delay valid.1.1.1,delay valid.1.1.2,ha,hb]
     exact ⟨rfl,fun _ _ h => by cases h; exact ht⟩
   · exact ⟨rfl,by simp⟩
+
+theorem sound {a b : Flow.Model} {n es states} (ok : (graph a b n es).check states)
+    (xs : List Input) :
+    run (onMoves a b es a) (initial a n) xs = run (onMoves a b es b) (initial b n) xs := by
+  obtain ⟨start,all⟩ := Graph.closed ok
+  have same := of_decide_eq_true (Bool.and_eq_true_iff.mp (all _ start).1).2
+  rw [← same]
+  exact soundFrom (n := n) ok xs
 
 end Fox.Equivalence.Linked

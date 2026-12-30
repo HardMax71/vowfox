@@ -12,6 +12,8 @@ structure Graph (S I : Type) where
   moves : S → List I
   next : S → I → Option S
 
+def Graph.rooted (g : Graph S I) (s : S) : Graph S I := {g with start := s}
+
 def Graph.check [DecidableEq S] (g : Graph S I) (states : List S) : Bool :=
   decide (g.start ∈ states) && states.all fun s =>
     g.valid s && (g.moves s).all fun i => (g.next s i).any fun t => decide (t ∈ states)

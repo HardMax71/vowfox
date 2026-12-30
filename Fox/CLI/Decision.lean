@@ -148,9 +148,8 @@ def eventFields (raw : Json) : Check (String × Json) := do
       let port ← (readAs event "port").mapError fun _ => "$.event.port expects a port name"
       pure (port,← fallback event "fields" (Json.mkObj []))
 
-def decide (policy : DecisionPolicy) (explain : Bool) (raw : Json) : Check Json := do
+def decodeFrame (policy : DecisionPolicy) (raw : Json) : Check (Frame Record × Keys) := do
   let ⟨m,_,types,machine⟩ := policy
-  fieldsOnly raw ["state","fields","ageMs","ageRangeMs","event","stack"]
   let state ← (readAs raw "state").mapError fun _ => "$.state expects a state name"
   let (s,seen) ← stateOf m types [] state (← fallback raw "fields" (Json.mkObj []))
   let mut keys := seen
@@ -163,6 +162,14 @@ def decide (policy : DecisionPolicy) (explain : Bool) (raw : Json) : Check Json 
     let (previous,more) ← stateOf m types keys name (← fallback saved "fields" (Json.mkObj [])) path
     keys := more
     stack := stack.push previous
+  return (⟨s,stack.toList⟩,keys)
+
+def decide (policy : DecisionPolicy) (explain : Bool) (raw : Json) : Check Json := do
+  let ⟨m,_,types,machine⟩ := policy
+  fieldsOnly raw ["state","fields","ageMs","ageRangeMs","event","stack"]
+  let (frame,keys) ← decodeFrame policy raw
+  let s := frame.current
+  let state := s.tag
   let (tag,fields) ← eventFields raw
   let ports := ("wake",[]) :: ("undo",[]) :: m.events
   unless (ports.lookup tag).isSome do throw s!"$.event names an unknown port {tag}"
@@ -178,7 +185,7 @@ def decide (policy : DecisionPolicy) (explain : Bool) (raw : Json) : Check Json 
         s!"{state} needs $.ageMs, the nonnegative integer milliseconds since entering {state}. " ++
         s!"The timer first expires at {d+1} ms."
     else (fallback raw "ageMs" 0).mapError fun _ => "$.ageMs expects nonnegative integer milliseconds"
-  let some t := Runtime.turn machine {frame := ⟨s,stack.toList⟩} age input | throw "invalid decision input"
+  let some t := Runtime.turn machine {frame := frame} age input | throw "invalid decision input"
   -- ClockWindow.uniform proves the same frame and full answer list at every
   -- admitted age. Never pass the high endpoint off as an exact clock reading.
   let saved := bounds.map (fun r => r.after t.entered)

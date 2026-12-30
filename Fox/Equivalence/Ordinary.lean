@@ -64,7 +64,7 @@ private theorem transport {m : Model} {s : State} {e : Event} {k n} {o t}
 
 variable {a b : Model} {events : List Event} {states : List State}
 
-theorem allAges (ok : (graph a b events).check states)
+theorem allAgesFrom {root} (ok : ((graph a b events).rooted root).check states)
     {s} (hs : s ∈ states) {e} (he : e ∈ events) (n : Nat) :
     ∃ t ∈ states, ∃ o, call a s (n,e) = some (o,t) ∧ call b s (n,e) = some (o,t) := by
   obtain ⟨valid,closed⟩ := (Graph.closed ok).2 s hs
@@ -77,17 +77,26 @@ theorem allAges (ok : (graph a b events).check states)
   · exact ⟨o,ha,hb⟩
   · exact ⟨shift n o,transport ha pos same,transport hb pos (by unfold Timed.due; rw [← timer]; exact same)⟩
 
+theorem allAges (ok : (graph a b events).check states)
+    {s} (hs : s ∈ states) {e} (he : e ∈ events) (n : Nat) :
+    ∃ t ∈ states, ∃ o, call a s (n,e) = some (o,t) ∧ call b s (n,e) = some (o,t) :=
+  allAgesFrom (root := start) ok hs he n
+
 def onEvents (m : Model) (es : List Event) : Step State (Nat × {e // e ∈ es}) Reply :=
   fun s x => call m s (x.1,x.2.val)
 
 /-- At every step the caller may supply any exact nonnegative age.
     Equality includes stage re-entry, refusal reasons, work and the stack. -/
-theorem sound (ok : (graph a b events).check states) (xs : List (Nat × {e // e ∈ events})) :
-    run (onEvents a events) start xs = run (onEvents b events) start xs := by
+theorem soundFrom {root} (ok : ((graph a b events).rooted root).check states) (xs : List (Nat × {e // e ∈ events})) :
+    run (onEvents a events) root xs = run (onEvents b events) root xs := by
   apply continuation (states := states) _ (Graph.closed ok).1
   intro s hs x
-  obtain ⟨t,ht,o,ha,hb⟩ := allAges ok hs x.2.property x.1
+  obtain ⟨t,ht,o,ha,hb⟩ := allAgesFrom ok hs x.2.property x.1
   simp only [onEvents,ha,hb]
   exact ⟨trivial,fun _ _ h => by cases h; exact ht⟩
+
+theorem sound (ok : (graph a b events).check states) (xs : List (Nat × {e // e ∈ events})) :
+    run (onEvents a events) start xs = run (onEvents b events) start xs :=
+  soundFrom ok xs
 
 end Fox.Equivalence.Ordinary

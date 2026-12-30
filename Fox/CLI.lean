@@ -7,7 +7,7 @@ import Fox.Migration
 import Fox.CLI.Cases
 import Fox.CLI.Ask
 import Fox.CLI.Pack
-import Fox.CLI.Diff
+import Fox.CLI.LiveReview
 import Fox.CLI.FlowReplay
 
 open Fox Fox.CLI
@@ -21,6 +21,7 @@ private def usage := "./vowfox parse FILE.fox ...
 ./vowfox verify [--allow-partial | --strict] FILE.fox CERTIFICATE.lean
 ./vowfox recertify --out DIR FILE.fox OLD.lean
 ./vowfox migrate BEFORE.fox MAP.fox AFTER.fox
+./vowfox migrate --review SNAPSHOT.json|- BEFORE.fox AFTER.fox
 ./vowfox replay [--strict | --exact] [--coverage] [--out DIR | --repro DIR [--redact]] FILE.fox MAP.json LOG.jsonl
 ./vowfox generate [--allow-partial | --strict] --out DIR FILE.fox
 ./vowfox extract [--against FILE.fox] FILE.lean
@@ -155,7 +156,7 @@ private def help (mode : String) : String :=
     | "prove" => "Have Lean check all obligations. Use --out to keep the certificate."
     | "generate" => "Generate a Lean application and check its proof. Use pack and run for calls from other languages."
     | "extract" => "Recover rules from a generated Lean application. Add --against to compare with the current source. Use --original [--out DIR] APP.proof.lean for exact input files."
-    | "migrate" => "Check a state and field rename against the two processes."
+    | "migrate" => "Check a rename or review the full live population for an edition change."
     | _ => ""
   synopsis ++ "\n" ++ detail ++ (if mode == "run" then "" else "\nAdd --json for structured results.")
 
@@ -289,6 +290,17 @@ private def execute (args : List String) (json : Bool) : IO UInt32 := do
       return 2
   let output := emit mode
   if mode == "migrate" then
+    if let ["--review",path,oldFile,newFile] := rest then
+      if [path,oldFile,newFile].any (·.startsWith "--") || rest.count "-" > 1 then return ← usageError
+      return ← output path json fun sink => do
+        let checked := fun file => do
+          let data ← comparisonInput file sink
+          if let .inl r := data then
+            requireCoverage sink (processInfo r) file r.coverageIssues false
+          pure data
+        let a ← checked oldFile
+        let b ← checked newFile
+        return LiveReview.run a b (← IO.ofExcept (Json.parse (← inputText path)))
     let [oldFile,mapFile,newFile] := rest | return ← usageError
     return ← output mapFile json fun sink => do
       let text ← Migration.run oldFile mapFile newFile sink
