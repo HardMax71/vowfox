@@ -1,4 +1,5 @@
 import Fox.ExtensionProof
+import Fox.Migration.Rows
 import Fox.Migration.Population
 import Fox.Migration.Evidence
 
@@ -121,3 +122,39 @@ def extensionProofTests : IO Unit := do
     (some (("quantity",3) :: credits))
   exposed narrow "journal Produce Printing reverse" credits
   IO.println "Exchange, commitment and journal counterexamples reproduced"
+
+namespace SuppliedRows
+open Fox.Migration Fox.Migration.Cohort
+
+private def ids := ["desk","review"]
+private def scope := Rows.roster ids (by decide)
+private def old : Rows.Batch Nat := ⟨⟨"Desk",1,"before"⟩,[("desk",2),("review",5)]⟩
+private def offer : Proposal {k // k ∈ ids} Nat Nat :=
+  { expected := old.edition, target := ⟨"Desk",2,"after"⟩
+    convert := fun _ n => some (n+1)
+    localCheck := fun _ _ _ => .pass
+    globalCheck := fun _ _ => .pass }
+
+private def applyAll := Rows.install (B := Nat) scope Subtype.val old
+example : (match applyAll {old with rows := old.rows.reverse} offer with
+    | .installed s => (s.records ⟨"desk",by decide⟩,s.records ⟨"review",by decide⟩)
+    | .unchanged _ => (0,0)) = (3,6) := by decide
+
+private def keeps (rows : List (String × Nat)) :=
+  let now := {old with rows}
+  match applyAll now offer with
+  | .unchanged b => b.rows == rows
+  | .installed _ => false
+
+example : keeps [("desk",2)] := by decide
+example : keeps (("review",5)::old.rows) := by decide
+example : keeps [("desk",2),("desk",2)] := by decide
+example : keeps [("desk",2),("review",6)] := by decide
+example : keeps [("unknown",2),("review",5)] := by decide
+example : keeps (("extra",3)::old.rows) := by decide
+example : Rows.install scope (fun _ => "desk") old old offer = .unchanged old := by rfl
+example : applyAll old {offer with globalCheck := fun _ _ => .unknown} = .unchanged old := by rfl
+example : applyAll old {offer with localCheck := fun k _ _ =>
+    if k.val == "desk" then .pass else .fail} = .unchanged old := by rfl
+
+end SuppliedRows

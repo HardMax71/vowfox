@@ -39,6 +39,14 @@ Build the library with `lake build Fox`. Import `Fox.Migration.Declared` and `Fo
 
 The application must supply the complete set of affected cases, bind the actual definitions to their editions, protect the snapshot and publish atomically. Preserve the clock, processed command IDs and outbox along with the business record. A matching state name alone cannot identify the correct runtime store. The CLI does not infer a simulation proof for arbitrary upgrades.
 
+## Validate a supplied list of cases
+
+In a checkout after v0.3.1, import [Fox.Migration.Rows](../../../../../Fox/Migration/Rows.lean) when the host supplies named rows. Start with an independently established list of affected IDs. `Rows.roster` turns a duplicate-free list into a finite key type. Supply a reviewed batch, a current batch and one conversion proposal to `Rows.install`. Each batch carries its edition and a list of ID and record pairs.
+
+Order can change. IDs must match the roster exactly once and each reviewed value must still match its current value. An extra, duplicated, stale or absent row leaves the exact current batch unchanged. `Rows.installed_iff` connects that test to the version, conversion, local and joint obligations of `Cohort.Valid`. See the [executable examples](../../../../../tests/ExtensionTests.lean). This is a Lean interface. The `migrate` command does no I/O on live cases.
+
+Building the roster from the same possibly incomplete export would hide any omission. The host supplies the independent roster, the full business record and trustworthy edition identities. The business owner specifies the joint conditions. A joint check that always passes cannot establish a capacity limit.
+
 ## When the old record lost a fact
 
 Suppose one of three reviewers was recused. Any two possible histories leave someone eligible, but no assignment works for all three if the old record omitted the name. Recover the identity from an authorised source or define an explicit referral outcome before changing editions.
