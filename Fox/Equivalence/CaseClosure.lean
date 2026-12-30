@@ -2,8 +2,8 @@ import Fox.Equivalence.Locality
 import Fox.Equivalence.Explore
 
 /- A message relayed by a third participant can cross output blocks.
-   Close over one case with all its participants, before the admission
-   test. Capacity may reject a proposal but cannot change its contents. -/
+   Close over one case with all its participants after checking
+   whether its own load could ever fit. Admission still checks all cases. -/
 namespace Fox.Equivalence.CaseClosure
 open Flow Composition
 
@@ -16,7 +16,7 @@ local instance : DecidableEq Batch := by
   infer_instance
 
 private def call (m : Flow.Model) (c : Case) (e : Delivery) : Option (Option Batch × Case) :=
-  match localBatch m c e with
+  match candidate m c e with
   | .error _ => none
   | .ok none => some (none,c)
   | .ok (some z) => some (some z,z.population[0]!)
@@ -37,7 +37,7 @@ theorem locality {a b : Flow.Model} {states : List Case} (ctx : context a b)
   obtain ⟨t,mem,step⟩ := (closed c (of_decide_eq_true hc)).2 e he
   obtain ⟨z,l,r⟩ := agreed (a := call a c e) (b := call b c e) step
   have read (m : Flow.Model) (h : call m c e = some (z,t)) :
-      localBatch m c e = .ok z ∧ ∀ u, z = some u → u.population[0]! = t := by
+      candidate m c e = .ok z ∧ ∀ u, z = some u → u.population[0]! = t := by
     unfold call at h
     split at h <;> cases h
     · exact ⟨by assumption,by simp⟩
@@ -48,7 +48,7 @@ theorem locality {a b : Flow.Model} {states : List Case} (ctx : context a b)
   rw [next u (Except.ok.inj (left.symm.trans hu))]
   exact decide_eq_true mem
 
--- A mismatch in this search could be masked by capacity. Leave it to
+-- A mismatch could still be masked by other holders. Leave it to
 -- whole-population comparison or a replay with real public inputs.
 def prove (a b : Flow.Model) : Option (Nat × Nat × {P : Case → Bool // Composition.Local a b P}) := do
   if ctx : context a b then

@@ -284,7 +284,7 @@ def report (oldFile : String) (out : Check (Array Json ⊕ Change)) (journal := 
       else if method == "case closure" then
         "Checked " ++ (row.getObjValD "caseStates").compress ++ " states and " ++
           (row.getObjValD "caseTransitions").compress ++ " transitions of one complete case. " ++
-          "The same proposals and shared limits apply across all sizes."
+          "Potentially admissible proposals agree. Shared limits still apply across all sizes."
       else if method == "journal decision agreement" then
         "The same typed posts preserve every decision, receipt and retry from the same book." ++ guardLine row
       else if method == "linked decision agreement" then

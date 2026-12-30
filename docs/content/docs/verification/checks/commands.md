@@ -276,7 +276,7 @@ done
 
 For the direct link, `deliveryBlocks` groups linked messages from one decision. Each participant's `inputBlocks` gives the ordered messages it receives from each such decision or public offer. Keep repeated messages. The flat `inputs` list loses this information. Six boundary states and twelve state and block pairs suffice for all three population sizes.
 
-With [a relay](../../../../../scientific-guide/uncertainty/substitution/paired/via-relay.fox), the label comes from a second decision. The result reports `case closure`. Vowfox checks every participant in one order together before testing shared capacity. Three states (`caseStates`) and six transitions (`caseTransitions`) cover this example. The limits are 512 offers, 512 case states and 32,768 transitions.
+With [a relay](../../../../../scientific-guide/uncertainty/substitution/paired/via-relay.fox), the label comes from a second decision. The result reports `case closure`. Vowfox checks all participants in one order together. If the order alone would exceed a shared limit, its batch is blocked for every population. Otherwise both proposals must agree and the shared limit still applies across orders. Three states (`caseStates`) and six transitions (`caseTransitions`) cover this example. The limits are 512 offers, 512 case states and 32,768 transitions.
 
 Offer parcel X with label Y on both sides. The original withholds collection and the replacement issues `Collect(X)`. Vowfox must replay a difference on the public interface before reporting `changed`. A shared limit could block a proposal on both sides.
 

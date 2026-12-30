@@ -218,7 +218,7 @@ end Valid
 
 theorem locality (ok : check a b d) : Local a b (fits a d) := by
   have h := valid ok
-  refine ⟨h.toContext,?_,fun hc he => h.proposal hc (h.publicInput _ he)⟩
+  refine ⟨h.toContext,?_,fun hc he => ofRaw h.toContext (h.proposal hc (h.publicInput _ he))⟩
   simp only [blank,fits,names,List.map_map,Function.comp_def,decide_true,Bool.true_and,List.all_map,
     List.all_eq_true]
   intro r hr
