@@ -1,17 +1,10 @@
-import Fox.CLI.Decision
+import Fox.CLI.Diff.Trace
 
 /- Compare typed, one-step decisions. Check every positive witness again
    with the ordinary interpreter. This command produces no certificate. -/
 namespace Fox.CLI.Diff
 open Lean (toJson Json)
 open Expr
-
-structure Change where
-  details : Json
-  text : String
-
-private def change (kind text : String) (data : List (String × Json) := []) : Change :=
-  ⟨Json.mkObj ([("kind",toJson kind),("message",toJson text)] ++ data),text⟩
 
 private def same : Answer → Answer → Expr
   | .reject a, .reject b => .truth (a == b)
@@ -39,28 +32,23 @@ private def shape (r : Report) : Check (String × String × Table String × List
   let origins := (← r.snapshot.resolve).2
   return (r.program.name,(unit.one "process").word 3,origins,defs.map wordsOf)
 
-private def witness (m : Program) (route : Route) (env : Assignment) : Record × Record :=
-  let build (scope tag : String) (schema : Schema) :=
-    (Record.mk tag (variables scope ((schema.lookup tag).getD []))).evaluate env
-  (build "state" route.state m.states,build "event" route.event m.events)
-
 private inductive Test where
   | decision
   | protection
   | claim (c : Claim)
   deriving Inhabited
 
-private def explain (m n : Program) (route : Route) (test : Test) (env : Assignment) : Check Change := do
+private def explain (fmt : Display) (m n : Program) (route : Route) (test : Test) (env : Assignment) : Check Change := do
   let (s,e) := witness m route env
   let old ← decideStep m s e
   let new ← decideStep n s e
-  let whereAt := concreteRecord s ++ " + " ++ concreteRecord e
+  let whereAt := fmt.record s ++ " + " ++ fmt.record e
   let fields := [("input",Diagnostic.inputJson m route env),
     ("before",Diagnostic.answerJson old),("after",Diagnostic.answerJson new)]
   match test with
   | .decision =>
     if old == new then throw "inconclusive: decision difference did not replay"
-    return change "decision" (s!"{whereAt}: {concreteAnswer old} -> {concreteAnswer new}") fields
+    return change "decision" (s!"{whereAt}: {fmt.answer old} -> {fmt.answer new}") fields
   | .protection =>
     let other ← n.route s.tag e.tag
     unless route.coverage.holds env && !other.coverage.holds env do
@@ -75,7 +63,7 @@ private def explain (m n : Program) (route : Route) (test : Test) (env : Assignm
 def compareReports (before after : Report) : IO (Array Change) := do
   let m := before.program
   let n := after.program
-  let mut changes := #[]
+  let mut changes ← IO.ofExcept (limitChanges m n)
   let old := declarations m
   let new := declarations n
   for (key,tokens) in old do
@@ -89,6 +77,27 @@ def compareReports (before after : Report) : IO (Array Change) := do
         [("name",toJson key),("action",toJson "added")])
   if m.toSchemaSet != n.toSchemaSet || (← IO.ofExcept (shape before)) != (← IO.ofExcept (shape after)) then
     return changes.push (change "schema" "Different process names, types or layouts. Decisions were not compared.")
+  let root ← IO.ofExcept before.snapshot.surface
+  let next ← IO.ofExcept after.snapshot.surface
+  let fmt := Diagnostic.display m root
+  let mut warnings := #[]
+  for a in m.routes do
+    let .ok b := n.route a.state a.event | continue
+    if !a.explicit || b.explicit then continue
+    let l := (Review.stage root a a.rules.head! 0).2
+    let k := (Review.stage next b b.rules.head! 0).2
+    warnings := warnings.push (change "fallback"
+      s!"{a.title}: explicit handler at L{l} now falls through to the process default at L{k}."
+      [("state",toJson a.state),("event",toJson a.event),("beforeLine",toJson l),("afterLine",toJson k)])
+  if !warnings.isEmpty then
+    if let some trace ← IO.ofExcept (workTrace m n root fmt) then warnings := #[trace] ++ warnings
+  for p in root.all "policy" do
+    let name := p.word 1
+    let some q := (next.all "policy").find? (·.word 1 == name) | continue
+    if wordsOf p != wordsOf q then
+      changes := changes.push (change "policy" s!"Policy {name} changed (L{p.line} -> L{q.line})."
+        [("name",toJson name),("beforeLine",toJson p.line),("afterLine",toJson q.line)])
+  changes := warnings ++ (← contractChanges m n fmt) ++ changes
   for (state,_) in m.states do
     let x := m.timers.lookup state
     let y := n.timers.lookup state
@@ -110,6 +119,6 @@ def compareReports (before after : Report) : IO (Array Change) := do
       tests := tests.push (a,.protection,VC.exclude a "weaker coverage" (conj a.coverage (not' b.coverage)))
   let findings ← solve (tests.map (·.2.2))
   for (route,test,_) in tests, f in findings do
-    if f.sat then changes := changes.push (← IO.ofExcept (explain m n route test f.values))
+    if f.sat then changes := changes.push (← IO.ofExcept (explain fmt m n route test f.values))
   return changes
 end Fox.CLI.Diff
