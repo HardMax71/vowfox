@@ -256,9 +256,90 @@ private def diff : IO Unit := do
     fun change => field? change "afterMs" == some 600000)
     s!"no change at the new deadline in {later.compress}"
 
+private def changeOf (report : Json) (name : String) : IO Json := do
+  let some item := (← items report "changes").find? (fun row => field? row "kind" == some (toJson name))
+    | throw <| IO.userError s!"missing {name}: {report.compress}"
+  return item
+
+private def contracts : IO Unit := do
+  let file := "runtime/examples/expenses.fox"
+  let src ← IO.FS.readFile file
+  let adjust := fun threshold => compare file (src.replace ">= 10000" threshold)
+  let weaker ← adjust ">= 20000"
+  expect weaker <| json% {sharedRouteDecisions: "same", certified: false}
+  expect (← changeOf weaker "policy") <| json% {name: "authority", beforeLine: 8}
+  expect (← changeOf weaker "scope_lost") <| json% {
+    contract: "ProtectDirector", field: "event.amount", decisionChanged: false,
+    intervals: [{"from": 10000, through: 19999}], independentExact: ["Check"]}
+  expect (← changeOf (← adjust ">= 7500") "scope_gained") <| json% {
+    contract: "ProtectDirector", intervals: [{"from": 7500, through: 9999}]}
+  let eq ← adjust "> 9999"
+  hasChange eq "scope_equivalent"
+  require (!(← items eq "changes").any (fun c =>
+    (["scope_lost", "scope_gained", "decision"] : List Json).contains ((field? c "kind").getD .null))) "false semantic change"
+  let replies ← compare file (← swap src "must not emit Cashier.Pay" "must commit to Review requests any")
+  expect (← changeOf replies "permission_gained") <| json% {
+    decisionChanged: false, alsoBlockedBy: ["Check"], hypotheticalAnswer: {requests: [{tag: "Cashier.Pay"}]}}
+  hasChange replies "permission_lost"
+  -- A threshold on an expression is not necessarily a cut in the input.
+  let shifted ← adjust "+ 100 >= 10000"
+  let witness ← changeOf shifted "scope_gained"
+  require ((field? witness "intervals").isNone) "reported an unverified interval"
+  let payments := "runtime/examples/payment.fox"
+  let base ← IO.FS.readFile payments
+  let raised ← compare payments (← swap base "most 1" "most 2")
+  expect raised <| json% {sharedRouteDecisions: "same"}
+  expect (← changeOf raised "request_limit") <| json% {port: "Bank.Transfer",
+    beforeLimit: 1, afterLimit: 2, firstChangedCount: 2, weaker: true}
+  let extra ← compare payments (← swap base "stage: Stage)\n\nprocess"
+    "stage: Stage) | Deposit(amount: Cents)\n\nprocess")
+  expect extra <| json% {sharedRouteDecisions: "not_compared"}
+  expect (← changeOf extra "new_request") <| json% {port: "Bank.Deposit",limitedPorts: ["Bank.Transfer"]}
+  let gate := "docs/examples/advanced/github.fox"
+  let edit ← swap (← IO.FS.readFile gate) "Waiting | Approved | Tested | Ready" "Waiting | Approved | Ready"
+  let result ← compare gate edit
+  expect result <| json% {sharedRouteDecisions: "different"}
+  expect (← changeOf result "fallback") <| json% {state: "Tested", event: "Repo.Change"}
+  expect (← changeOf result "work_trace") <| json% {start: "fresh", steps: [
+    {event: {port: "Repo.Open", fields: {revision: 7}}}, {event: {port: "CI.Pass"}},
+    {fellThrough: true, event: {port: "Repo.Change", fields: {revision: 8}}, after: {reason: "Blocked"}},
+    {event: {port: "Review.Approve"}}, {before: {reason: "Blocked"},
+      after: {requests: [{tag: "GitHub.RequestMerge", fields: {revision: 7}}]}}]}
+
 private def turn (request : Json) (code : UInt32 := 0) : IO Json :=
   one #["decide", "docs/examples/handoff.fox", "--input", "-"] code
     (Json.mergeObj (json% {state: "Waiting"}) request).compress
+
+private def requestErrors : IO Unit := do
+  let check := fun (name : String) (data : Json) (parts : List String) => do
+    let row ← one #["decide","docs/examples/" ++ name ++ ".fox","--input","-"] 1 data.compress
+    expect row <| json% {status: "failed"}
+    require (field? row "answers").isNone "malformed request produced a decision"
+    let message ← string (← diagnostic row) "message"
+    for part in parts do contains message part
+  check "deadline" (json% {
+    state: "Waiting", fields: {attempt: "2"}, ageMs: 1, event: "Desk.Retry"})
+    ["$.fields.attempt", "Attempt", "1 through 2"]
+  check "deadline" (json% {
+    state: "Waiting", fields: {attempt: 2}, ageMs: 1,
+    event: {port: "Agent.Ready", fields: {attempt: "2"}}})
+    ["$.event.fields.attempt", "Attempt", "1 through 2"]
+  check "deadline" (json% {state: "Waiting", fields: {attempt: 2}, event: "wake"})
+    ["$.ageMs", "Waiting", "300001"]
+  check "budget" (json% {state: "fresh", event: "undo",
+    stack: [{state: "fresh"}, {state: "Draft", fields: {limit: 5, used: "1"}}]})
+    ["$.stack[1].fields.used", "Units", "0 through 1000"]
+  check "budget" (json% {state: "fresh", event: "undo", stack: [{state: "Oops"}]})
+    ["$.stack[0].state","unknown state"]
+  check "budget" (json% {state: "fresh", event: "undo",
+    stack: [{state: "Draft", fields: {limit: 4, used: 8}}]})
+    ["$.stack[0].fields","invariant","Draft"]
+  check "budget" (json% {state: "fresh", event: "Clerk.Start"})
+    ["$.event","unknown port"]
+  check "fees" (json% {state: "fresh", event: {port: "Checkout.Charge", fields: {amount: "9.0"}}})
+    ["$.event.fields.amount", "Money", "0.00 through 999.99", "2 fractional digits"]
+  check "fees" (json% {state: "fresh", event: "Checkout.Charge"})
+    ["missing $.event.fields.amount", "Money"]
 
 private def turns : IO Unit := do
   expect (← turn <| json% {event: "wake", ageMs: 300000}) <| json% {wakeInMs: 1}
@@ -727,6 +808,44 @@ private def certificate : IO Unit := IO.FS.withTempDir fun dir => do
   expect (← one #["prove", "--out", dir.toString, limit])
     <| json% {status: "proved", certified: true}
   expect (← one #["verify", limit, s!"{dir}/Shop_Limit.lean"]) <| json% {certified: true}
+  let packed ← one #["pack", limit, "--proof", s!"{dir}/Shop_Limit.lean"]
+  expect packed <| json% {sourceCertified: true, certified: false}
+  let simple ← one #["pack", limit]
+  same (← get packed "plan") (← get simple "plan")
+  let plan := dir / "test.turn"
+  let bytes ← vowfox #["pack",limit]
+  IO.FS.writeFile plan bytes
+  expect (← one #["pack",limit,"--against",plan.toString,"--proof",s!"{dir}/Shop_Limit.lean"])
+    <| json% {status: "matched", comparison: "bytes", sourceCertified: true, certified: false}
+  IO.FS.writeFile plan (" " ++ bytes)
+  let err ← diagnostic (← one #["pack",limit,"--against",plan.toString] 1)
+  contains err.compress "differs from the checked process"
+  IO.FS.writeFile (dir / "Shop_Limit.lean") "altered"
+  discard <| one #["pack",limit,"--proof",s!"{dir}/Shop_Limit.lean"] 1
+
+private def plans : IO Unit := do
+  expect (← one #["pack","docs/examples/handoff.fox"]) <| json% {
+    sourceCertified: false, certified: false,
+    plan: {format: "vowfox.turn/1", timers: {Waiting: "300000"}, undo: false}}
+  for file in ["credit.fox","printing.fox","dispatch/flow.fox","dispatch/types.fox"] do
+    let failed ← one #["pack","docs/examples/" ++ file] (if file == "printing.fox" then 3 else 1)
+    require (failed.getObjVal? "plan").toOption.isNone "an unsupported export returned a plan"
+  let nested := fun (n : Nat) => "module Test.Height
+key Ticket
+type Grade = Int[0..100]
+source Desk = Ask(amount: Grade)
+process One by Ticket {
+  state Open(amount: Grade)
+  start Desk.Ask(amount) -> Open(amount = amount" ++ String.join (List.replicate n " + 0") ++ ")
+  otherwise reject Closed
+}
+contracts complete otherwise reject Closed
+contract Accept {
+  in fresh on Desk.Ask must commit Open(amount = event.amount) requests exactly []
+}"
+  discard <| one #["pack","-"] 0 (nested 118)
+  let message ← diagnostic (← one #["pack","-"] 1 (nested 119))
+  contains message.compress "127 JSON containers"
 
 def agents : List Case := [
   ("errors", errors),
@@ -740,8 +859,11 @@ def agents : List Case := [
   ("assertion budget", assertionBudget),
   ("shared line", sharedLine),
   ("diff", diff),
+  ("contract comparison", contracts),
   ("turns", turns),
+  ("typed decision errors", requestErrors),
   ("batches and explanations", batches),
+  ("checked deployment plans", plans),
   ("exported refund cases", exported "docs/examples/refund.fox"),
   ("exported deadline cases", exported "docs/examples/deadline.fox"),
   ("exported undo cases", exported "docs/examples/budget.fox"),

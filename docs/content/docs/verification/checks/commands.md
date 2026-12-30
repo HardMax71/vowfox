@@ -80,6 +80,33 @@ JSON
 
 The first reply closes the case. The second queues human review. Each JSON result includes its one-based `inputLine`. A malformed request gets its own error and later requests still run. The exit code is the highest one in the batch. An invalid policy or an empty input produces one diagnostic without an input line. Use [replay](replay.md) for events that share state.
 
+## Run a checked process
+
+For a single process with full step coverage and no journal, export a plan once. Keep the runner open and send one turn per line. Each line supplies its own saved state. Processes that use journals and multi-process flows need the other interfaces.
+
+```sh
+./vowfox pack examples/deadline.fox > deadline.turn &&
+  ./vowfox-run deadline.turn <<'JSON'
+{"state":"Waiting","fields":{"attempt":1},"ageMs":300000,"event":"Desk.Retry"}
+{"state":"Waiting","fields":{"attempt":1},"ageMs":300001,"event":"Desk.Retry"}
+JSON
+```
+
+At 300,000 ms the retry requests a cancellation and another draft. One millisecond remains. At 300,001 ms the expiry requests cancellation and human assignment before the retry is refused. Save the returned state, fields, stack and age. Process the entire ordered `requests` list even if the last answer was a refusal. A line with `error` supplies no replacement state. The service supplies elapsed time, schedules a wake when `wakeInMs` is present and non-null, and performs the work.
+
+To check the exact file before deploying it, use the proofs archive and a fresh directory. Plain `pack` writes the plan. Adding `--json` wraps it in a diagnostic report which the runner cannot read.
+
+```sh
+set -eu
+stage=$(mktemp -d)
+src=examples/deadline.fox
+./vowfox prove --strict --out "$stage/proofs" "$src"
+./vowfox pack "$src" > "$stage/deadline.turn"
+./vowfox pack "$src" --proof "$stage/proofs/Support_Deadline.lean" --against "$stage/deadline.turn"
+```
+
+Deploy only the compared bytes from a successful run. Keep the file protected against replacement. Lean checks the source certificate and relates the prepared Lean evaluator to the rules. The exporter, JSON encoding, Rust runner, service inputs and actual effects are outside that proof. Use [the runner guide](https://github.com/HardMax71/vowfox/tree/main/runtime) to compare the Rust replies with `decide --batch` and to inspect the typed application example.
+
 ## Compare two policies
 
 Suppose an edit lets a $50 refund through and changes the contract to agree. Each file passes independently. Compare the proposal with the original.
@@ -92,6 +119,22 @@ sed 's/< 5000/<= 5000/g; s/>= 5000/> 5000/g' examples/limit.fox |
 The command exits with 1 and reports `changed`. At 5,000 cents the old decision was `Review`, the new one is `Auto`, and the old `AtLimitOrMore` contract fails. A change can also remove exact coverage without altering any decision.
 
 Vowfox compares typed steps, ordered requests, undo eligibility and deadlines. It checks Z3's examples with the interpreter. It also flags edits to requirement declarations, even equivalent rewrites. A schema change stops the decision comparison. An `unchanged` result covers individual typed inputs, including states that might never be reached. Use `prove` for a Lean certificate and replay the approved histories separately.
+
+### Read a change to a requirement
+
+A desk sends every receipt of 5,000 cents or more for review. A second rule forbids automatic payment from 10,000 cents. Raising that second threshold to 20,000 changes no decisions. It removes an independent protection for every amount from 10,000 through 19,999. A later change to the desk rule could now allow those payments. Compare each proposal with the last **approved** source. Keep the earlier expected examples separately.
+
+| JSON field or change | What to check |
+| --- | --- |
+| `sharedRouteDecisions` | `same` or `different` compares answers on common typed routes. Different schemas give `not_compared`. Check deadlines and undo changes separately. |
+| `scope_lost`, `scope_gained`, `scope_equivalent` | Which inputs does this named step contract cover in each version? A printed interval includes both ends. The solver checks the whole proposed range. Without an interval the example is just one witness. |
+| `permission_lost`, `permission_gained` | On a common input, one version of a clause permits the hypothetical reply and the other forbids it. Inspect `alsoBlockedBy`. The current handler may never give that reply. The search tries selected reply shapes and cannot establish equality by failing to find a difference. |
+| `request_limit`, `new_request` | The strongest declared per-case cap for one request changed, or a new request appeared alongside an existing limit. Ask which transfers count together. A permitted count may be unreachable. |
+| `fallback`, `work_trace` | An explicit route now uses the default. When available, follow the events from `fresh` to the first different work after that change. |
+
+The trace search uses up to 64 example or fieldless events per version, 512 pairs of states and eight steps. It skips timers, journals, undo and key fields. A missing trace settles nothing about reachability. Other inputs in the report are typed records. In JSON, diagnostic fields use the checker's integer representation, including scaled amounts and symbolic identities. The events in `work_trace.steps` use the turn format.
+
+The comparison matches step contracts by name and route. Renaming a contract can appear as a loss and a gain. Changes to other history requirements and examples appear as declaration edits. The comparison does not establish equivalence of whole histories. See the [expense and merge examples](https://github.com/HardMax71/vowfox/tree/main/runtime/examples) for reproducible edits.
 
 ## Choose what to save
 

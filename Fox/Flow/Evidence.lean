@@ -4,6 +4,7 @@ import Fox.Flow.Numeric.Generate
 import Fox.Flow.Runtime
 import Fox.Flow.Zone.Trace
 import Fox.Flow.Zone.Cutoff
+import Fox.Check
 
 namespace Fox.Flow
 

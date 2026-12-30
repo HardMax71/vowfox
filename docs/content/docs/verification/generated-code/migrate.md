@@ -26,4 +26,21 @@ The [pricing map](../../../../examples/rates/upgrade.fox) renames `Priced(lane, 
 
 ## Update saved records
 
-Apply the reported rename to the current record and saved records together. Preserve the entry time, attempt IDs, delivery IDs, pending work and journal receipts. Do not replay an opening request. The [Lean transport](../../../../../Fox/Migration.lean) proves that an inverse rename restores the saved data. The command checks compatibility and leaves storage untouched.
+Plan one change for all affected cases. Include each current record and its undo stack. Preserve the entry time, attempt IDs, delivery IDs, pending work and journal receipts. Do not replay an opening request. Check that the input still represents the complete active set. Publish the entire converted set together or keep the entire previous set active.
+
+The [Lean transport](../../../../../Fox/Migration.lean) proves that an inverse rename restores the saved data under its stated conditions. The command checks compatibility and leaves storage untouched. A change to a deadline can require a business decision about earlier entitlements even when the saved field types are identical.
+
+## Check future decisions and the full release in Lean
+
+Build the library with `lake build Fox`. Import `Fox.Migration.Declared` and `Fox.Migration.Population` for two separate arguments.
+
+* [RouteMap.agrees](../../../../../Fox/Migration/RouteMap.lean) gives sufficient conditions for preserving decisions under an injective change of state names. Compare ordered rules, domains, reversible flags, timers and undo. A literal one-way rename may collide with a name outside the old schema. Extend it to a permutation, prove agreement on declared tags, and use [Declared.continuation](../../../../../Fox/Migration/Declared.lean) for the actual rename. This theorem checks command sequences over decoded records, with the same errors, refusal reasons and ordered requests. It assumes closure and declared current and undo tags. Validate fields and invariants separately. A field rename or a change to rule line numbers may fall outside this structural check.
+* [Cohort.install](../../../../../Fox/Migration/Cohort.lean) accepts a finite roster, a reviewed population, a current population and a proposed edition. It retains the whole current value if the reviewed input has changed, identity or edition checks fail, any conversion is absent, or any individual or joint check fails or is unknown. [Population](../../../../../Fox/Migration/Population.lean) specializes the operation to saved cases and connects activated values with runtime simulations under their stated premises.
+
+The application must supply the complete set of affected cases, bind the actual definitions to their editions, protect the snapshot and publish atomically. Preserve the clock, processed command IDs and outbox along with the business record. A matching state name alone cannot identify the correct runtime store. The CLI does not infer a simulation proof for arbitrary upgrades.
+
+## When the old record lost a fact
+
+Suppose one of three reviewers was recused. Any two possible histories leave someone eligible, but no assignment works for all three if the old record omitted the name. Recover the identity from an authorised source or define an explicit referral outcome before changing editions.
+
+For finite, complete sets of histories and choices, [Evidence.menu](../../../../../Fox/Migration/Evidence.lean) lists choices permitted by every history with the same observation. Check only observations that can arise. `possible_iff_menus` proves that a deterministic selection exists precisely when each such menu has an entry. Granting the caller its own choice is a separate requirement. Preserve the alternatives that caller is entitled to select. [The Lean examples](../../../../../tests/ExtensionTests.lean) check the missing-name case and the effect of restoring the evidence.

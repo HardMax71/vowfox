@@ -796,9 +796,34 @@ private def flowTests : IO Unit := do
   discard <| Flow.analyze "docs/examples" timeout
   IO.println "Flows, alias isolation, capacity, offers, expiry and temporal assertions OK"
 
+-- Losing the annotation can silently disable undo while every local VC
+-- stays true. Exercise the concrete program reconstructed in the proof.
+private def undoProofCheck := "
+namespace Generated
+open Fox
+example : typedProgram.runtime.canUndo = true := by rfl
+example : (let draft := fun n => Record.mk \"Draft\" [(\"limit\",.num 50),(\"used\",.num n)]
+           let base : Conformance.Book := {frame := ⟨{tag := \"fresh\"},[]⟩}
+           let cmds : List (Runtime.Command Record) := [
+             ⟨\"1\",0,0,.event ⟨\"Owner.Open\",[(\"limit\",.num 50)]⟩⟩,
+             ⟨\"2\",1,1,.event ⟨\"Owner.Reserve\",[(\"units\",.num 20)]⟩⟩,
+             ⟨\"3\",2,2,.undo⟩]
+           match Conformance.execute typedProgram.runtime base cmds with
+           | .error _ => false
+           | .ok (batches,b) =>
+             batches == [[.commit (draft 0) []],[.commit (draft 20) []],[.commit (draft 0) []]] &&
+             b.frame.current == draft 0 && b.frame.stack.isEmpty && b.outbox.isEmpty &&
+             b.revision == 3) = true := by decide +kernel
+end Generated"
+
 private def exampleTest (name : String) : IO Unit := do
   let r ← analyze (← read name)
-  IO.FS.withTempDir fun dir => r.write dir true
+  IO.FS.withTempDir fun dir => do
+    if name == "budget" then
+      let path := dir / "Budget.lean"
+      IO.FS.writeFile path (r.certificate ++ undoProofCheck)
+      kernelCheck path
+    else r.write dir true
   if name == "refund" then disagree r
   IO.println s!"Lean checked {r.program.name} ({r.findings.size} formulas, {r.examples + r.histories} traces)"
 

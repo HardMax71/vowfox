@@ -16,10 +16,10 @@ If you already have `vowfox`, [check a refund claim](commands.md), [read a diagn
 
 Each [release](https://github.com/HardMax71/vowfox/releases/latest) has two archives per platform.
 
-| Archive | Size | What it runs |
-| --- | --- | --- |
-| `vowfox-linux-x86_64.tar.gz` | 20 MB | `check`, `replay`, `diff`, `decide`, `migrate` and `cases`, with nothing else to install |
-| `vowfox-linux-x86_64-proofs.tar.gz` | 55 MB | The same, and `prove`, `verify` and `generate` after you install Lean |
+| Archive | What it runs |
+| --- | --- |
+| `vowfox-linux-x86_64.tar.gz` | `check`, `replay`, `diff`, `decide`, `migrate`, `cases`, `pack` and the [turn runner](commands.md#run-a-checked-process), with nothing else to install |
+| `vowfox-linux-x86_64-proofs.tar.gz` | The same, and `prove`, `verify` and `generate` after you install Lean |
 
 On Linux ARM64 or Apple silicon, replace `linux-x86_64` with `linux-arm64` or `macos-arm64`. Every archive includes Z3 and the examples. Keep the extracted directory together and run its top-level `./vowfox`.
 
@@ -28,7 +28,7 @@ Use a recent [GitHub CLI](https://cli.github.com/) to download a specific versio
 ```sh
 set -e
 repo=HardMax71/vowfox
-tag=v0.2.0
+tag=v0.3.0
 file=vowfox-linux-x86_64.tar.gz
 gh release download "$tag" -R "$repo" -p "$file"
 gh release verify "$tag" -R "$repo"
@@ -39,7 +39,7 @@ cd "${file%.tar.gz}"
 ./vowfox check examples/limit.fox examples/handoff.fox
 ```
 
-For `prove`, `verify`, `generate` and `extract --original`, set `file` to the archive with `-proofs` in its name. Install [Elan](https://lean-lang.org/install/) and run `elan toolchain install "$(cat lean-toolchain)"` from the extracted directory. `./vowfox` selects that toolchain, and proofs then run offline.
+For `prove`, `verify`, `generate`, `pack --proof` and `extract --original`, set `file` to the archive with `-proofs` in its name. Install [Elan](https://lean-lang.org/install/) and run `elan toolchain install "$(cat lean-toolchain)"` from the extracted directory. `./vowfox` selects that toolchain, and proofs then run offline.
 
 The included Z3 needs macOS 13.3 or a Linux with libstdc++ and glibc 2.27, or glibc 2.38 on ARM64 (Ubuntu 24.04 or Debian 13). On an older system, delete `runtime/bin/z3` and put your own [Z3](https://github.com/Z3Prover/z3/releases) on your PATH.
 
@@ -61,6 +61,8 @@ The [build workflow](https://github.com/HardMax71/vowfox/blob/main/.github/workf
 Since v0.1.0 the command is called `vowfox` instead of `vow`, and rules live in `.fox` files instead of `.vow`. The language is the same, so renaming your files is enough. Rename all of them: when you check a folder, `vowfox` reads only the `.fox` files and skips the others without a message.
 
 Since v0.2.0 `round_down`, `round_up` and `round_half_up` are [reserved for rounding](../../language/values.md#can-a-rule-work-out-a-3-fee). If one of your fields has such a name, rename it.
+
+Version 0.3.0 adds a proof about execution to the certificate. Keep the approved source, dependencies, complete proof family and original verifier together for historical decisions. The runner reads a separate plan with format `vowfox.turn/1`. Its format identifies the reader it needs. It says nothing about which edition of the policy a customer approved.
 
 Proofs and generated code from older versions don't pass `verify` any more. Run `prove` or `generate` again in a fresh directory, or keep the old compiler for the old files. Run the `elan` command above again too, since v0.0.8 moved to a newer Lean.
 

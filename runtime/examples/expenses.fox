@@ -1,0 +1,46 @@
+module Desk.Expenses
+key Expense
+type Cents = Int[1..50000]
+type Authority = Local | Director
+source Staff = Submit(amount: Cents)
+sink Cashier = Pay(amount: Cents)
+
+policy authority(amount: Cents) -> Authority {
+  when amount >= 10000 -> Director
+  else -> Local
+}
+
+policy needs_director(amount: Cents) -> Bool {
+  when authority(amount) == Director -> true
+  else -> false
+}
+
+process Expenses by Expense {
+  state Paid | Review
+  start Staff.Submit(amount) {
+    when amount < 5000 -> Paid emit Cashier.Pay(amount)
+    else -> Review
+  }
+  otherwise reject AlreadyFiled
+}
+
+contracts complete otherwise reject AlreadyFiled
+contract Auto {
+  in fresh on Staff.Submit when event.amount < 5000
+  must commit Paid requests exactly [Cashier.Pay(amount = event.amount)]
+}
+contract Check {
+  in fresh on Staff.Submit when event.amount >= 5000
+  must commit Review requests exactly []
+}
+contract ProtectDirector {
+  in fresh on Staff.Submit when needs_director(event.amount)
+  must not emit Cashier.Pay
+}
+
+example SmallReceipt {
+  Staff.Submit(amount = 1200) -> Paid emit Cashier.Pay(amount = 1200)
+}
+example BigReceipt {
+  Staff.Submit(amount = 22000) -> Review
+}

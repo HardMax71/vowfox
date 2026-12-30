@@ -1,5 +1,7 @@
 import Fox.Application.Delivery
+import Fox.Application.Conformance
 import Fox.Certificate.Source
+import Fox.Certificate.Simplify
 import Fox.Extension.JournalProof
 import Lean.Elab.Command
 
@@ -43,10 +45,10 @@ private theorem Correct.same_core {m n p} (valid : Correct m p)
   exact valid
 
 /-- Recover the checked plan alongside the annotated source program, then use
-    the same obligations on the certificate model with annotations erased. -/
+    the same obligations on the certificate model with only undo annotations. -/
 theorem Verified.on_model {ts m h qs} (verified : Verified ts)
-    (bound : (Source.bindTrees ts).toOption = some (Source.core m,h,qs)) :
-    ∃ src p, Source.core src = Source.core m ∧ plan src = .ok p ∧
+    (bound : (Source.bindTrees ts).toOption = some (Source.executionImage m,h,qs)) :
+    ∃ src p, Source.executionImage src = Source.executionImage m ∧ plan src = .ok p ∧
       p.extra.toList = qs ∧ Correct m p := by
   rcases verified with ⟨unit,libs,decls,src,p,rfl,resolved,compiled,built,valid⟩
   cases history : historyPolicy src p.exchanges with
@@ -55,7 +57,52 @@ theorem Verified.on_model {ts m h qs} (verified : Verified ts)
   | ok policy =>
     simp [Source.bindTrees,Bind.bind,Except.bind,Pure.pure,Except.pure,
       resolved,compiled,built,history,Except.toOption] at bound
-    exact ⟨src,p,bound.1,built,bound.2.2,valid.same_core bound.1⟩
+    exact ⟨src,p,bound.1,built,bound.2.2,valid.same_core (Prod.mk.inj bound.1).1⟩
+
+private theorem image_eq {src m : Program} (same : Source.executionImage src = Source.executionImage m)
+    (checked : Fox.Correct m) : Prepared.machine src = Prepared.machine m ∧ Fox.Correct src := by
+  cases src
+  cases m
+  simp only [Source.executionImage,Source.core,Prod.mk.injEq] at same
+  rcases same with ⟨⟨rfl,rfl,rfl,rfl,rfl,rfl⟩,undo⟩
+  refine ⟨?_,?_⟩
+  · rw [Prepared.correct,Prepared.correct]
+    simp only [Program.runtime,undo]
+    rfl
+  · refine ⟨checked.inhabited,checked.opening,checked.applicable,?_⟩
+    intro r hr
+    have good := checked.routes r hr
+    exact ⟨good.feasible,good.reversible,good.coverage,good.safe,good.decision⟩
+
+theorem compiled_execution {ts m h qs}
+    (bound : (Source.bindTrees ts).toOption = some (Source.executionImage m,h,qs))
+    (checked : Fox.Correct m) :
+    ∃ src, Source.exampleProgram ts = .ok src ∧
+      Prepared.machine src = Prepared.machine m ∧
+      ∀ b cs answers last, Conformance.execute (Prepared.machine m) b cs =
+        .ok (answers,last) ↔ Conformance.Trace src b cs answers last := by
+  cases ts with
+  | nil => cases bound
+  | cons unit libs =>
+    simp only [Source.bindTrees,Bind.bind,Except.bind,Pure.pure,Except.pure] at bound
+    cases resolved : resolveTrees unit libs with
+    | error => simp [resolved,Except.toOption] at bound
+    | ok decls =>
+      cases compiled : compile decls.1 with
+      | error => simp [resolved,compiled,Except.toOption] at bound
+      | ok src =>
+        cases built : plan src with
+        | error => simp [resolved,compiled,built,Except.toOption] at bound
+        | ok p =>
+          cases hist : historyPolicy src p.exchanges with
+          | error => simp [resolved,compiled,built,hist,Except.toOption] at bound
+          | ok policy =>
+            simp [resolved,compiled,built,hist,Except.toOption] at bound
+            obtain ⟨eq,ok⟩ := image_eq bound.1 checked
+            refine ⟨src,?_,eq,?_⟩
+            · simp [Source.exampleProgram,Bind.bind,Except.bind,resolved,compiled]
+            · rw [← eq]
+              exact Conformance.trace_iff ok
 
 end Fox.Plan
 

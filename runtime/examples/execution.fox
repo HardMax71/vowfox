@@ -1,0 +1,86 @@
+module Integr8sCode.Execution
+key Run
+
+// The host supplies the run identity. Only the decision-relevant projection is here.
+source Store = Created
+source Api = Cancel
+source Pod = Scheduled | Running | Completed | Failed | TimedOut
+source Scheduler = ApplyCancel
+source Submission = Error
+sink Bus = RequestCancel | Completed | Failed | Timeout | ResultStored
+
+process Execution by Run {
+  state Queued | Scheduled | Running | Completed | Failed | Timeout | Cancelled | Error
+  start Store.Created -> Queued
+
+  // A read and a request. Never write these self-loops over a concurrent result.
+  in Queued {
+    on Api.Cancel -> Queued emit Bus.RequestCancel
+    on Pod.Scheduled -> Scheduled
+  }
+  in Scheduled { on Api.Cancel -> Scheduled emit Bus.RequestCancel }
+  in Running { on Api.Cancel -> Running emit Bus.RequestCancel }
+  in Queued | Scheduled { on Pod.Running -> Running }
+
+  // Each successful terminal proposal requires a conditional write.
+  in Queued | Scheduled | Running {
+    on Pod.Completed -> Completed emit Bus.Completed emit Bus.ResultStored
+    on Pod.Failed -> Failed emit Bus.Failed emit Bus.ResultStored
+    on Pod.TimedOut -> Timeout emit Bus.Timeout emit Bus.ResultStored
+    on Scheduler.ApplyCancel -> Cancelled emit Bus.ResultStored
+    on Submission.Error -> Error
+  }
+
+  in Cancelled { on Api.Cancel -> Cancelled }
+  in Completed | Failed | Timeout | Error { on Api.Cancel -> reject Terminal }
+  otherwise reject Ignored
+}
+
+contracts complete otherwise reject Ignored
+contract Start { in fresh on Store.Created must commit Queued requests exactly [] }
+contract RequestQueued { in Queued on Api.Cancel must commit Queued requests exactly [Bus.RequestCancel] }
+contract RequestScheduled { in Scheduled on Api.Cancel must commit Scheduled requests exactly [Bus.RequestCancel] }
+contract RequestRunning { in Running on Api.Cancel must commit Running requests exactly [Bus.RequestCancel] }
+contract Already { in Cancelled on Api.Cancel must commit Cancelled requests exactly [] }
+contract Closed { in Completed | Failed | Timeout | Error on Api.Cancel must reject Terminal }
+contract ScheduledForward { in Queued on Pod.Scheduled must commit Scheduled requests exactly [] }
+contract RunningForward { in Queued | Scheduled on Pod.Running must commit Running requests exactly [] }
+contract Finish {
+  in Queued | Scheduled | Running on Pod.Completed
+  must commit Completed requests exactly [Bus.Completed, Bus.ResultStored]
+}
+contract Fail {
+  in Queued | Scheduled | Running on Pod.Failed
+  must commit Failed requests exactly [Bus.Failed, Bus.ResultStored]
+}
+contract Expire {
+  in Queued | Scheduled | Running on Pod.TimedOut
+  must commit Timeout requests exactly [Bus.Timeout, Bus.ResultStored]
+}
+contract Cancel {
+  in Queued | Scheduled | Running on Scheduler.ApplyCancel
+  must commit Cancelled requests exactly [Bus.ResultStored]
+}
+contract SubmissionFailed {
+  in Queued | Scheduled | Running on Submission.Error
+  must commit Error requests exactly []
+}
+contract SingleStoredIntent { per case at most 1 Bus.ResultStored }
+
+example CompletionWins {
+  Store.Created -> Queued
+  Pod.Running -> Running
+  Api.Cancel -> Running emit Bus.RequestCancel
+  Pod.Completed -> Completed emit Bus.Completed emit Bus.ResultStored
+  Scheduler.ApplyCancel -> reject Ignored
+  Api.Cancel -> reject Terminal
+}
+example CancelWins {
+  Store.Created -> Queued
+  Pod.Running -> Running
+  Api.Cancel -> Running emit Bus.RequestCancel
+  Api.Cancel -> Running emit Bus.RequestCancel
+  Scheduler.ApplyCancel -> Cancelled emit Bus.ResultStored
+  Pod.Failed -> reject Ignored
+  Api.Cancel -> Cancelled
+}

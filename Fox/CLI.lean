@@ -1,9 +1,11 @@
 import Fox.Check.Artifacts
 import Fox.Application.Flow
+import Fox.Application.Prepared
 import Fox.Codegen.Original
 import Fox.Flow.Review
 import Fox.Migration
 import Fox.CLI.Cases
+import Fox.CLI.Pack
 import Fox.CLI.Diff
 import Fox.CLI.FlowReplay
 
@@ -22,6 +24,7 @@ private def usage := "./vowfox parse FILE.fox ...
 ./vowfox extract [--against FILE.fox] FILE.lean|APP.py|APP.scala|APP.rs
 ./vowfox extract --original [--out DIR] APP.proof.lean
 ./vowfox decide [--explain] [--batch] FILE.fox --input REQUEST|-
+./vowfox pack FILE.fox [--proof CERTIFICATE.lean] [--against FILE.turn]
 ./vowfox diff BEFORE.fox AFTER.fox
 ./vowfox cases FILE.fox
 
@@ -160,6 +163,7 @@ private def help (mode : String) : String :=
     | "decide" => "Supply state, fields, event and ageMs for timed states. Use wake to poll a timer. --explain identifies the rules and contracts for each answer. --batch reads independent JSON lines and returns one result per line.\nExample: echo '{\"state\":\"Waiting\",\"ageMs\":300001,\"event\":\"AI.Answer\"}' | ./vowfox decide examples/handoff.fox --input -"
     | "diff" => "Compare one-step decisions, contracts and deadlines. Exit 1 for a change, 3 if inconclusive. No certificate is generated."
     | "cases" => "Print test cases for a service you wrote yourself.\nExample: ./vowfox cases examples/refund.fox > refund.cases.json"
+    | "pack" => "Check full coverage and print a data artifact for vowfox-run. Use --proof to recheck a source certificate and --against to compare a saved plan byte for byte. Only single processes supported by decide can be packed.\nExample: ./vowfox pack examples/refund.fox > refund.turn"
     | "parse" => "Check syntax only. Use - for stdin."
     | "verify" => "Have Lean recheck saved evidence without Z3. Pass a native core to compare its bytes, the files next to it and the Lean pair."
     | "prove" => "Have Lean check all obligations. Use --out to keep the certificate."
@@ -186,7 +190,9 @@ private def decisions (file request : String) (batch explain json : Bool) : IO U
   let prepared ← attempt file fun sink => do
     let r ← checkedProcess file sink
     requireCoverage sink (processInfo r) file r.coverageIssues false
-    IO.ofExcept (prepareDecision r)
+    let policy ← IO.ofExcept (prepareDecision r)
+    if batch then return {policy with machine := Prepared.machine r.program}
+    return policy
   match prepared with
   | .error problem => print problem
   | .ok policy =>
@@ -226,7 +232,7 @@ private def badArgs (json : Bool) (mode := "") : IO UInt32 := do
   else IO.eprintln msg
   return 2
 
-private def commands := ["parse","check","prove","generate","verify","extract","migrate","replay","diff","decide","cases"]
+private def commands := ["parse","check","prove","generate","verify","extract","migrate","replay","diff","decide","cases","pack"]
 
 private def execute (args : List String) (json : Bool) : IO UInt32 := do
   let mode :: rest := args | return ← badArgs json
@@ -273,12 +279,46 @@ private def execute (args : List String) (json : Bool) : IO UInt32 := do
       let after ← checkedProcess newFile sink
       let changes ← Diff.compareReports before after
       let changed := !changes.isEmpty
-      let text := if changed then String.intercalate "\n" (changes.toList.map (·.text))
+      let decisions := if changes.any (·.kind == "schema") then "not_compared"
+        else if changes.any (·.kind == "decision") then "different" else "same"
+      let summary := if changed && decisions == "same" then
+          ["The two handlers give the same answers on all shared typed routes."] else []
+      let text := if changed then String.intercalate "\n" (changes.toList.map (·.text) ++ summary)
         else "No changes in typed decisions, timers, undo eligibility or declared requirements."
       return {text, code := if changed then 1 else 0
               status := if changed then "changed" else "unchanged"
               details := Json.mkObj [("beforeFile",toJson oldFile),("changes",.arr (changes.map (·.details))),
-                ("scope",toJson "typed steps"),("certified",toJson false)]}
+                ("scope",toJson "typed steps"),("sharedRouteDecisions",toJson decisions),("certified",toJson false)]}
+  if mode == "pack" then
+    let some (file, proof, against) := (match rest with
+      | [file] => some (file, none, none)
+      | [file,"--proof",path] => some (file, some path, none)
+      | [file,"--against",plan] => some (file, none, some plan)
+      | [file,"--proof",path,"--against",plan]
+      | [file,"--against",plan,"--proof",path] => some (file, some path, some plan)
+      | _ => none) | return ← usageError
+    if file.startsWith "--" || (proof.toList ++ against.toList).any (·.startsWith "--") then
+      return ← usageError
+    let proof := proof.map System.FilePath.mk
+    return ← output file json fun sink => do
+      let src ← inputText file
+      Diagnostic.withSource file src (sink := sink) do
+        let doc ← IO.ofExcept (Parser.parse src)
+        unless doc.kind == "unit" do throw <| IO.userError "pack requires a single process"
+        let snap ← loadSnapshot ((System.FilePath.mk file).parent.getD ".") src
+        let r ← analyzeSnapshot snap file proof sink
+        requireCoverage sink (processInfo r) file r.coverageIssues false
+        let policy ← IO.ofExcept (prepareDecision r)
+        if let some path := proof then Artifacts.verify path r.writeProof
+        let data ← IO.ofExcept (Pack.exportPolicy policy)
+        if let some plan := against then
+          unless (← IO.FS.readBinFile plan) == (data.compress ++ "\n").toUTF8 do
+            throw <| IO.userError s!"saved plan {plan} differs from the checked process"
+          let details := Json.mkObj [("artifact",toJson plan), ("sourceCertified",toJson proof.isSome),
+            ("certified",toJson false), ("comparison",toJson "bytes")]
+          return {text := s!"matched  {plan}  ({r.program.name})", status := "matched", details}
+        return {text := data.compress, details := Json.mkObj [
+          ("plan",data), ("sourceCertified",toJson proof.isSome), ("certified",toJson false)]}
   if mode == "cases" then
     let [file] := rest | return ← usageError
     if file.startsWith "--" then return ← usageError

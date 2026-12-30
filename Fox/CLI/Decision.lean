@@ -22,15 +22,16 @@ def checkedProcess (path : String) (sink : Diagnostic.Sink) : IO Report := do
 -- Keep decimal trailing zeroes through JSON clients that parse numbers
 -- as floats. The log reader retains its existing numeric-only format.
 private def decodeFields (m : Program) (types : Table Node) (schema : Schema)
-    (tag : String) (obj : Json) (keys : Keys) : Check (Record × Keys) := do
+    (tag : String) (obj : Json) (keys : Keys) (path : String) : Check (Record × Keys) := do
   let mut raw := obj
   for (field,ty) in (schema.lookup tag).getD [] do
     if let some dom := types.lookup ty then
       if dom.has "decimal" then
         if let .str text := raw.getObjValD field then
-          let some price := Decimal.literal text | throw s!"invalid decimal for {field}"
+          let some price := Decimal.literal text
+            | throw s!"{path}.{field} in {tag} expects {expectedField types m ty}"
           raw := raw.setObjVal! field (.num price)
-  message types m keys schema tag raw
+  messageAt types m keys schema tag raw (some path)
 
 def encodeFields (m : Program) (types : Table Node) (schema : Schema) (keys : Keys)
     (r : Record) : Check Json := do
@@ -54,9 +55,11 @@ def recordOf (m : Program) (types : Table Node) (keys : Keys) (schema : Schema)
   return Json.mkObj [(kind,toJson r.tag),("fields",← encodeFields m types schema keys r)]
 
 private def stateOf (m : Program) (types : Table Node) (keys : Keys) (tag : String)
-    (fields : Json) : Check (Record × Keys) := do
-  let pair ← decodeFields m types m.states tag fields keys
-  unless (m.inv tag).holds (pair.1.assignment "state") do throw s!"state violates an invariant of {tag}"
+    (fields : Json) (path := "$") : Check (Record × Keys) := do
+  unless (m.states.lookup tag).isSome do throw s!"{path}.state names an unknown state {tag}"
+  let pair ← decodeFields m types m.states tag fields keys (path ++ ".fields")
+  unless (m.inv tag).holds (pair.1.assignment "state") do
+    throw s!"{path}.fields violates an invariant of {tag}"
   return pair
 
 structure DecisionPolicy where
@@ -108,24 +111,33 @@ def replyJson (policy : DecisionPolicy) (keys : Keys) (answers : List Answer)
 def decide (policy : DecisionPolicy) (explain : Bool) (raw : Json) : Check Json := do
   let ⟨m,_,types,machine⟩ := policy
   fieldsOnly raw ["state","fields","ageMs","event","stack"]
-  let state ← readAs raw "state"
+  let state ← (readAs raw "state").mapError fun _ => "$.state expects a state name"
   let (s,seen) ← stateOf m types [] state (← fallback raw "fields" (Json.mkObj []))
-  let age ← if (m.timers.lookup state).isSome then readAs raw "ageMs" else fallback raw "ageMs" 0
+  let age ← if let some d := m.timers.lookup state then
+      (readAs raw "ageMs").mapError fun _ =>
+        s!"{state} needs $.ageMs, the nonnegative integer milliseconds since entering {state}. " ++
+        s!"The timer first expires at {d+1} ms."
+    else (fallback raw "ageMs" 0).mapError fun _ => "$.ageMs expects nonnegative integer milliseconds"
   let mut keys := seen
   let mut stack := #[]
   for saved in (← fallback raw "stack" (#[] : Array Json)) do
-    unless machine.canUndo do throw "unexpected undo stack"
-    fieldsOnly saved ["state","fields"]
-    let (previous,more) ← stateOf m types keys (← readAs saved "state") (← fallback saved "fields" (Json.mkObj []))
+    unless machine.canUndo do throw "unexpected undo stack at $.stack"
+    let path := s!"$.stack[{stack.size}]"
+    (fieldsOnly saved ["state","fields"]).mapError (fun e => s!"{path} {e}")
+    let name ← (readAs saved "state").mapError fun _ => s!"{path}.state expects a state name"
+    let (previous,more) ← stateOf m types keys name (← fallback saved "fields" (Json.mkObj [])) path
     keys := more
     stack := stack.push previous
-  let event ← raw.getObjVal? "event"
+  let event ← (raw.getObjVal? "event").mapError fun _ => "missing $.event"
   let (tag,fields) ← match event with
     | .str name => pure (name,Json.mkObj [])
     | _ => do
-      fieldsOnly event ["port","fields"]
-      pure (← readAs event "port",← fallback event "fields" (Json.mkObj []))
-  let (e,allKeys) ← decodeFields m types (("wake",[]) :: ("undo",[]) :: m.events) tag fields keys
+      (fieldsOnly event ["port","fields"]).mapError (fun e => s!"$.event {e}")
+      let port ← (readAs event "port").mapError fun _ => "$.event.port expects a port name"
+      pure (port,← fallback event "fields" (Json.mkObj []))
+  let ports := ("wake",[]) :: ("undo",[]) :: m.events
+  unless (ports.lookup tag).isSome do throw s!"$.event names an unknown port {tag}"
+  let (e,allKeys) ← decodeFields m types ports tag fields keys "$.event.fields"
   let input := match tag with
     | "wake" => Runtime.Input.wake
     | "undo" => Runtime.Input.undo

@@ -1,4 +1,4 @@
-import Fox.Check
+import Fox.Extension.Journal
 
 namespace Fox.Flow
 

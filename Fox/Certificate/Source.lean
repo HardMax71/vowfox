@@ -2,6 +2,8 @@ import Fox.Certificate.Generate
 import Fox.Syntax.Derivation
 import Fox.Extension.Commitment
 import Fox.Check.Plan
+import Fox.History.Paths
+import Fox.Decision.Resolve
 
 /- `fox_source` runs this to read a snapshot and emit the surface decisions
    without calling compile, lower, obligations, or the solver. It shares the
@@ -241,13 +243,17 @@ def core (m : Program) :=
 
 abbrev CoreImage := SchemaSet × String × Table (Table Expr) × Table Nat × List Route × Bool
 
-def bindTrees : List Node → Check (CoreImage × History.Policy × List Query)
+-- Two programs with the same core can still disagree on accepting undo.
+-- Retain and bind that observable policy alongside the compiled routes.
+def executionImage (m : Program) := (core m,m.annotations.any (·.kind == "undo"))
+
+def bindTrees : List Node → Check ((CoreImage × Bool) × History.Policy × List Query)
   | [] => .error "missing module"
   | unit :: libs => do
     let m ← compile (← resolveTrees unit libs).1
     let p ← plan m
     let pol ← historyPolicy m p.exchanges
-    return (core m,pol,p.extra.toList)
+    return (executionImage m,pol,p.extra.toList)
 
 def exampleProgram : List Node → Check Program
   | [] => .error "missing module"
@@ -320,7 +326,7 @@ def evidenceInputs (snapshot : Snapshot) (transcript : String) : Check (List Str
   if bits.length < count then throw "incomplete local evidence"
   unless bits.all (fun c => c == '0' || c == '1') do throw "invalid transcript"
   let (pol, history) ← replayPaths m p.exchanges ((bits.drop count).map (· == '1'))
-  let core := {m with annotations := []}
+  let core := {m with annotations := m.annotations.filter (·.kind == "undo")}
   let expected := generateVCs core ++ (p.extra.toList ++ History.certifiedQueries core pol history)
   return ["def typedProgram : Fox.Program := " ++ (repr core).pretty 10000000,
     "def expected : List Fox.Query := " ++ (repr expected).pretty 10000000,

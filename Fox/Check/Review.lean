@@ -1,4 +1,6 @@
 import Fox.Check.Plan
+import Fox.History.Paths
+import Fox.Decision.Resolve
 
 /- Decision tables are derived from bound rules and premises. They are
    diagnostic views. Their optional coverage probes are deliberately kept

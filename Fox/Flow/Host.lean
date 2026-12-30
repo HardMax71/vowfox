@@ -1,6 +1,7 @@
 import Fox.Flow.Batch
 import Fox.Flow.Dispatch
 import Fox.Flow.Graph
+import Lean.Data.Json
 
 namespace Fox.Flow
 namespace Host

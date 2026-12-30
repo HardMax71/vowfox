@@ -1,0 +1,19 @@
+[package]
+name = "vowfox-run"
+version = "0.3.0"
+license = "MIT"
+edition = "2024"
+publish = false
+
+[dependencies]
+num-bigint = "0.4"
+num-traits = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["arbitrary_precision", "raw_value"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = "symbols"
+panic = "abort"

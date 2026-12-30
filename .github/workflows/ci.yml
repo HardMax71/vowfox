@@ -153,12 +153,25 @@ jobs:
         with:
           targets: vowfox cli-tests
           version: ${{ needs.changes.outputs.version }}
+      - name: Build and test the turn runner
+        run: |
+          rustc --version
+          cargo test --locked --manifest-path runtime/Cargo.toml
+          cargo build --release --locked --manifest-path runtime/Cargo.toml
+      - name: Compare both evaluators and replay the integration
+        if: matrix.package == 'vowfox-linux-x86_64'
+        run: |
+          python3 runtime/tests/compare.py .lake/build/bin/vowfox runtime/target/release/vowfox-run
+          python3 runtime/tests/execution.py .lake/build/bin/vowfox runtime/target/release/vowfox-run
       - name: Pack the archives
         shell: bash
         run: |
           app="target/$VOWFOX_PACKAGE"
           mkdir -p "$app"/{.agents/skills,integrations,licenses,runtime/bin}
           strip -o "$app/vowfox" .lake/build/bin/vowfox
+          cp runtime/target/release/vowfox-run "$app"
+          mkdir -p "$app/licenses/vowfox-run"
+          cp runtime/THIRD_PARTY.txt "$(rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html" "$app/licenses/vowfox-run"
           cp -R LICENSE docs/examples "$app"
           cp -R skills/vowfox "$app/.agents/skills"
           cp integrations/vowfox_mcp.py "$app/integrations"

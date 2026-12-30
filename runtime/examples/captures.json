@@ -1,0 +1,265 @@
+{
+  "pin": "59a557d68788cee9c6051835df220fc6c14f7c7e",
+  "traces": {
+    "completion_first": [
+      {
+        "before": "running",
+        "op": "Api.Cancel",
+        "fox": "commit",
+        "state": "running",
+        "response": "cancellation_requested",
+        "requests": [
+          "Bus.RequestCancel"
+        ],
+        "calls": [
+          "Bus.RequestCancel"
+        ]
+      },
+      {
+        "before": "running",
+        "op": "Pod.Completed",
+        "fox": "commit",
+        "state": "completed",
+        "response": null,
+        "requests": [
+          "Bus.Completed",
+          "Bus.ResultStored"
+        ],
+        "calls": [
+          "stored completed",
+          "Bus.Completed",
+          "Bus.ResultStored"
+        ]
+      },
+      {
+        "before": "completed",
+        "op": "Scheduler.ApplyCancel",
+        "fox": "Ignored",
+        "state": "completed",
+        "response": null,
+        "requests": [],
+        "calls": [
+          "remove",
+          "no match",
+          "delete_pod",
+          "release",
+          "release_user",
+          "schedule_pending"
+        ]
+      },
+      {
+        "before": "completed",
+        "op": "Api.Cancel",
+        "fox": "Terminal",
+        "state": "completed",
+        "response": "terminal",
+        "requests": [],
+        "calls": []
+      }
+    ],
+    "cancel_first": [
+      {
+        "before": "running",
+        "op": "Api.Cancel",
+        "fox": "commit",
+        "state": "running",
+        "response": "cancellation_requested",
+        "requests": [
+          "Bus.RequestCancel"
+        ],
+        "calls": [
+          "Bus.RequestCancel"
+        ]
+      },
+      {
+        "before": "running",
+        "op": "Scheduler.ApplyCancel",
+        "fox": "commit",
+        "state": "cancelled",
+        "response": null,
+        "requests": [
+          "Bus.ResultStored"
+        ],
+        "calls": [
+          "remove",
+          "stored cancelled",
+          "Bus.ResultStored",
+          "delete_pod",
+          "release",
+          "release_user",
+          "schedule_pending"
+        ]
+      },
+      {
+        "before": "cancelled",
+        "op": "Pod.Completed",
+        "fox": "Ignored",
+        "state": "cancelled",
+        "response": null,
+        "requests": [],
+        "calls": [
+          "no match"
+        ]
+      },
+      {
+        "before": "cancelled",
+        "op": "Pod.Failed",
+        "fox": "Ignored",
+        "state": "cancelled",
+        "response": null,
+        "requests": [],
+        "calls": [
+          "no match"
+        ]
+      },
+      {
+        "before": "cancelled",
+        "op": "Api.Cancel",
+        "fox": "commit",
+        "state": "cancelled",
+        "response": "already_cancelled",
+        "requests": [],
+        "calls": []
+      }
+    ],
+    "two_clicks": [
+      {
+        "before": "queued",
+        "op": "Api.Cancel",
+        "fox": "commit",
+        "state": "queued",
+        "response": "cancellation_requested",
+        "requests": [
+          "Bus.RequestCancel"
+        ],
+        "calls": [
+          "Bus.RequestCancel"
+        ]
+      },
+      {
+        "before": "queued",
+        "op": "Api.Cancel",
+        "fox": "commit",
+        "state": "queued",
+        "response": "cancellation_requested",
+        "requests": [
+          "Bus.RequestCancel"
+        ],
+        "calls": [
+          "Bus.RequestCancel"
+        ]
+      },
+      {
+        "before": "queued",
+        "op": "Scheduler.ApplyCancel",
+        "fox": "commit",
+        "state": "cancelled",
+        "response": null,
+        "requests": [
+          "Bus.ResultStored"
+        ],
+        "calls": [
+          "remove",
+          "stored cancelled",
+          "Bus.ResultStored",
+          "delete_pod",
+          "release",
+          "release_user",
+          "schedule_pending"
+        ]
+      },
+      {
+        "before": "cancelled",
+        "op": "Scheduler.ApplyCancel",
+        "fox": "Ignored",
+        "state": "cancelled",
+        "response": null,
+        "requests": [],
+        "calls": [
+          "remove",
+          "no match",
+          "delete_pod",
+          "release",
+          "release_user",
+          "schedule_pending"
+        ]
+      }
+    ],
+    "timeout_first": [
+      {
+        "before": "running",
+        "op": "Api.Cancel",
+        "fox": "commit",
+        "state": "running",
+        "response": "cancellation_requested",
+        "requests": [
+          "Bus.RequestCancel"
+        ],
+        "calls": [
+          "Bus.RequestCancel"
+        ]
+      },
+      {
+        "before": "running",
+        "op": "Pod.TimedOut",
+        "fox": "commit",
+        "state": "timeout",
+        "response": null,
+        "requests": [
+          "Bus.Timeout",
+          "Bus.ResultStored"
+        ],
+        "calls": [
+          "stored timeout",
+          "Bus.Timeout",
+          "Bus.ResultStored"
+        ]
+      },
+      {
+        "before": "timeout",
+        "op": "Scheduler.ApplyCancel",
+        "fox": "Ignored",
+        "state": "timeout",
+        "response": null,
+        "requests": [],
+        "calls": [
+          "remove",
+          "no match",
+          "delete_pod",
+          "release",
+          "release_user",
+          "schedule_pending"
+        ]
+      }
+    ],
+    "submit_failed": [
+      {
+        "before": "queued",
+        "op": "Submission.Error",
+        "fox": "commit",
+        "state": "error",
+        "response": null,
+        "requests": [],
+        "calls": [
+          "stored error"
+        ]
+      },
+      {
+        "before": "error",
+        "op": "Scheduler.ApplyCancel",
+        "fox": "Ignored",
+        "state": "error",
+        "response": null,
+        "requests": [],
+        "calls": [
+          "remove",
+          "no match",
+          "delete_pod",
+          "release",
+          "release_user",
+          "schedule_pending"
+        ]
+      }
+    ]
+  }
+}

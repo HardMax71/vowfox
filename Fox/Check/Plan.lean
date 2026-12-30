@@ -1,6 +1,5 @@
-import Fox.History.Paths
+import Fox.Extension.Exchange
 import Fox.Extension.Journal
-import Fox.Decision.Resolve
 
 namespace Fox
 
