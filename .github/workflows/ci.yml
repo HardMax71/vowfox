@@ -161,6 +161,7 @@ jobs:
           python3 runtime/tests/compare.py .lake/build/bin/vowfox
           python3 runtime/tests/execution.py .lake/build/bin/vowfox
           python3 runtime/tests/questions.py .lake/build/bin/vowfox
+          python3 runtime/tests/interviews.py .lake/build/bin/vowfox
           python3 runtime/tests/checkpoints.py .lake/build/bin/vowfox
           python3 runtime/tests/flow_checkpoints.py .lake/build/bin/vowfox
           python3 runtime/tests/comparison.py .lake/build/bin/vowfox

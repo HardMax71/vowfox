@@ -56,8 +56,7 @@ def interview(root):
     assert len(questions) == 2
     table = [run(pack(source, root), [q["request"] for q in questions]) for source in candidates]
     assert len({tuple(r["decision"] for r in row) for row in table}) == 1
-    # The planner may ask for a complete observed answer. Here we separately
-    # test partial confirmation without adding any guessed fields to ask.
+    # Keep a separate filter as an oracle for partial confirmations.
     result = json.loads(call("ask", "--json", "--input", "-", *candidates, rows=questions))
     assert result["worstCaseQuestions"] == 2
     yes = next(i for i, q in enumerate(questions) if q["request"]["event"]["fields"]["cited"])
@@ -72,6 +71,21 @@ def interview(root):
     facts.append((yes, "requests", table[0][yes]["requests"]))
     assert survivors(facts) == [0]
     assert not survivors(facts + [(no, "reason", "Refer")])
+    auto = json.loads(call("ask", "--json", "--auto", *candidates))
+    assert len(auto["generated"]) == 2 and auto["worstCaseQuestions"] == 2
+    panel = []
+    for i, (q, field, value) in enumerate(facts + [(no, "reason", "Refer")], 1):
+        # The independent oracle also checks the payload. On this fixed
+        # input only the port varies between successful candidates.
+        if field == "requests":
+            field, value = "requestPorts", [req["port"] for req in value]
+        panel.append(dict(questions[q], confirmed={field: value},
+                          provenance=dict(kind="client", ref=f"synthetic-{i}")))
+        result = json.loads(call("ask", "--json", "--auto", "--input", "-", *candidates,
+                                 rows=panel, code=int(i == 4)))
+        expected = survivors((facts + [(no, "reason", "Refer")])[:i])
+        assert result["survivors"] == [str(candidates[j]) for j in expected]
+    assert result["conflictLines"] == [2, 4]
     print("Assessment: 6 pair comparisons, 2 distinct probes, survivors 4 -> 2 -> 1 -> 0")
 
 

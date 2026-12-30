@@ -246,15 +246,35 @@ The result selects `inputLine` 2. Ask the client whether exactly $50 should go t
 {"request":{"state":"fresh","event":{"port":"Desk.Request","fields":{"amount":5000}}},"observed":{"ageMs":0,"answers":[{"decision":"commit","fields":{},"requests":[],"state":"Review"}],"decision":"commit","fields":{},"requests":[],"stack":[],"state":"Review","wakeInMs":null}}
 ```
 
-Rerun with that line and the first request. Only `limit.fox` survives. Use a complete raw reply from `run` or `possibleReplies[].reply` after confirmation. A CLI envelope, a partial log, or a proposed answer copied without approval can mislead the comparison. If a client confirms only one fact, record it separately until the rest is known. A `diff` result’s `probe` is itself one unobserved panel line.
+Rerun with that line and the first request. Only `limit.fox` survives. Use a complete raw reply from `run` or `possibleReplies[].reply` after confirmation. A CLI envelope, a partial log, or a proposed answer copied without approval can mislead the comparison. A `diff` result’s `probe` is itself one unobserved panel line.
 
-Use 2 to 8 distinct file paths, each with full coverage, and 1 to 128 nonblank JSON lines. Each row describes a separate experiment in the ordinary, journal or flow format. For journals and flows include the full committed `history` and omit `scope` and `checkpoint`. Source fingerprints would distinguish even two policies with identical replies. Every candidate must accept every request as input. A business refusal is an answer. A malformed request or an ambiguous clock stops the comparison. Keep the candidate sources and log edition fixed across rounds.
+### Generate examples and record partial answers
+
+With the two files above you can start without a panel. The first call finds 5000 and asks which state to enter. The second records just the client's answer and a separate requirement that still needs a rule.
+
+```sh
+.lake/build/bin/vowfox ask --auto --json "$old" "$tmp/over.fox"
+.lake/build/bin/vowfox ask --auto --json --input - "$old" "$tmp/over.fox" <<'JSON'
+{"request":{"state":"fresh","event":{"port":"Desk.Request","fields":{"amount":5000}}},"confirmed":{"state":"Review"},"provenance":{"kind":"client","ref":"meeting 2, 14m"}}
+{"requirement":"Reviewers must disclose conflicts.","provenance":{"kind":"client","ref":"meeting 2, 18m"}}
+JSON
+```
+
+`confirmed` accepts `decision`, `reason`, `state`, `finished` and `wakeInMs` when applicable. `requestPorts` gives the exact ordered sequence of port names, including repetitions. An empty array confirms no requests. `hasRequest` names one required port and leaves all others open. Neither constrains payloads. Omit unknown facts. A partially answered request can come up again.
+
+Use `provenance.kind` of `client` for an intended rule or `log` for something observed, with a nonempty `ref` for each. Full `observed` replies can also carry provenance. Read `conflictLines` against `evidence` to locate a disagreement. A separate `requirement` stays in `unverifiedRequirements`, even when only one policy survives. It has no effect on candidate selection.
+
+`--auto` looks for a common request for each surviving pair still tied. It replays every suggestion on all supplied candidates. Inspect `generatedBy` for the pair and method. A hypothetical frame can be unreachable from fresh. `generated` contains proposals only. `unresolvedPairs` records missed searches and the panel limit. A missing question cannot establish equivalence. Retain the original requests and attributed answers between rounds. Keep sensitive records out of shared interview transcripts.
+
+If `suggestedFact` is set, that single fact separates the same groups as complete replies to this request. A client can still give an answer outside the choices. The depth bound assumes complete replies or equally informative facts and applies only to the assembled panel. Partial answers can require more rounds.
+
+Use 2 to 8 distinct file paths, each with full coverage, and at most 128 nonblank JSON lines including generated questions. Without `--auto` supply at least one request. Each request describes a separate experiment in the ordinary, journal or flow format. For journals and flows include the full committed `history` and omit `scope` and `checkpoint`. Source fingerprints would distinguish even two policies with identical replies. Every candidate must accept every request as input. A business refusal is an answer. A malformed request or an ambiguous clock stops the comparison. Keep the candidate sources and log edition fixed across rounds.
 
 | Status | Meaning |
 | --- | --- |
 | `ask` (0) | Ask the returned question. `worstCaseQuestions` counts it and minimises the worst remaining depth needed to distinguish the different answer vectors on this panel. Ties use the first input line. |
 | `one_remaining` (0) | One supplied policy matches the observations. It may still be wrong elsewhere. |
-| `indistinguishable` (3) | No supplied question can separate the survivors. Even an `ask` result can list inseparable groups in `indistinguishable`. Add a new case or ask about the obligation itself. |
+| `indistinguishable` (3) | No available question can separate the survivors. Even an `ask` result can list inseparable groups in `indistinguishable`. Add a new case or ask about the obligation itself. |
 | `contradiction` (1) | No supplied policy matches all observations. Removing any one of the returned `conflictLines` from that subset makes it consistent. Other conflicts may remain in the full file. |
 
 The comparison assumes truthful full replies and a correct alternative in the list. It never certifies a rule. Two versions can make identical decisions while giving different guarantees. Review `diff` and the independent requirements before choosing one. Use [replay](replay.md) for a chronological log.

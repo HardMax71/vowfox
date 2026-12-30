@@ -30,6 +30,7 @@ private def usage := "./vowfox parse FILE.fox ...
 ./vowfox pack FILE.fox [--proof CERTIFICATE.lean] [--against FILE.turn]
 ./vowfox run [--ready] FILE.turn
 ./vowfox ask --input PANEL.jsonl|- FIRST.fox SECOND.fox ...
+./vowfox ask --auto [--input PANEL.jsonl|-] FIRST.fox SECOND.fox ...
 ./vowfox diff [--exact] BEFORE.fox AFTER.fox
 ./vowfox cases FILE.fox
 
@@ -145,7 +146,7 @@ private def help (mode : String) : String :=
     | "check" => "Directories include processes and flows recursively. Use --strict for complete coverage.\nExample: ./vowfox check --strict --json examples/dispatch"
     | "replay" => "Use --strict to reject exclusions. --exact also requires a concrete outcome and requests on every event. --coverage lists untested branches per process or flow participant.\n--repro writes failing cases, mapping and source to a new directory. --redact replaces log identifiers only.\nExample: ./vowfox replay --exact examples/limit.fox examples/replay/limit.json examples/replay/limit.jsonl"
     | "decide" => "Supply state, fields, event and ageMs for timed states. For bounded elapsed time use ageRangeMs with min and max. For journals and flows use history or checkpoint. Supply scope with edition and caseId (journal) or populationId (flow) to receive or resume a checkpoint. Use wake to poll a timer. --explain identifies rules for ordinary processes. --batch reads independent JSON lines and returns one result per line.\nExample: echo '{\"state\":\"Waiting\",\"ageMs\":300001,\"event\":\"AI.Answer\"}' | ./vowfox decide examples/handoff.fox --input -"
-    | "ask" => "Compare 2 to 8 checked policies on at most 128 independent JSON lines. Each has request and optionally observed (the complete raw run reply). Choose the next question to minimise the worst-case count on this panel. Exit 1 for conflicting evidence, 3 if remaining candidates cannot be distinguished."
+    | "ask" => "Compare 2 to 8 checked policies on at most 128 independent JSON lines. Use --auto to generate questions. Supply request with optional observed (complete reply) or confirmed facts and provenance. Choose the next question to minimise the worst-case count on this panel. Exit 1 for conflicting evidence, 3 if remaining candidates cannot be distinguished."
     | "diff" => "Compare process decisions, contracts and deadlines, or search for a distinguishing execution of two checked flows. Exit 1 for a change, 3 if inconclusive. A bounded search never certifies equivalence. With --exact check agreement of typed executions from fresh by finite closure. Requires full coverage. Review contracts and migrations separately."
     | "cases" => "Print test cases for a service you wrote yourself.\nExample: ./vowfox cases examples/refund.fox > refund.cases.json"
     | "pack" => "Bundle the source and dependencies after a strict check. Use --proof to recheck a source certificate and --against to compare a saved plan byte for byte.\nExample: ./vowfox pack examples/refund.fox > refund.turn"
@@ -330,17 +331,27 @@ private def execute (args : List String) (json : Bool) : IO UInt32 := do
       let text ← Application.extractFile (← readSource file) against
       return {text, details := Json.mkObj [("source",toJson text)]}
   if mode == "ask" then
-    let "--input" :: path :: files := rest | return ← usageError
+    let auto := rest.head? == some "--auto"
+    let args := if auto then rest.drop 1 else rest
+    let (path,files) := match args with
+      | "--input" :: path :: files => (path,files)
+      | files => ("",files)
+    if path.isEmpty && (!auto || args.head? == some "--input") then return ← usageError
     if files.length < 2 || files.eraseDups.length != files.length || path.startsWith "--" ||
         files.any (fun f => f == "-" || f.startsWith "--") then return ← usageError
-    return ← output path json fun sink => do
+    let label := if path.isEmpty then "<generated>" else path
+    return ← output label json fun sink => do
       if files.length > 8 then throw <| IO.userError "inconclusive: ask supports at most 8 candidates"
       let candidates ← files.mapM fun file => do
-        let (src,deps,_) ← checkedInputs file none sink
-        return Ask.Candidate.mk file (← IO.ofExcept (Portable.prepare src deps))
-      let panel ← inputText path
-      Diagnostic.withSource path panel (sink := sink) do
-        IO.ofExcept (Ask.run candidates.toArray panel)
+        match ← comparisonInput file sink with
+        | .inr (_,_,p) => return Ask.Candidate.mk file (.flow p) none
+        | .inl r =>
+          requireCoverage sink (processInfo r) file r.coverageIssues false
+          let p ← IO.ofExcept (Portable.prepare r.snapshot.source r.snapshot.libraries)
+          return Ask.Candidate.mk file p (some r)
+      let panel ← if path.isEmpty then pure "" else inputText path
+      Diagnostic.withSource label panel (sink := sink) do
+        Ask.run candidates.toArray panel auto
   if mode == "diff" then
     let exact := rest.head? == some "--exact"
     let rest := if exact then rest.drop 1 else rest

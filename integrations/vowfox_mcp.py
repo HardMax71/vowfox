@@ -101,17 +101,30 @@ def diff(before: dict[str, str], after: dict[str, str], entry: str,
 
 
 @server.tool()
-def ask(candidates: list[dict[str, str]], entry: str, panel: list[Object]) -> Object:
-    """Choose a distinguishing question for 2 to 8 alternative file sets with the same entry name.
-    Each panel row has a request and optionally the observed raw reply. Paths use candidate1,
-    candidate2, etc. A match only concerns the supplied requests and alternatives.
+def ask(candidates: list[dict[str, str]], entry: str, panel: list[Object] | None = None,
+        auto: bool = False) -> Object:
+    """Choose a question for 2 to 8 alternative file sets. Set auto to discover examples.
+    Each panel row has a request and optionally an observed reply or confirmed facts
+    with provenance (kind client or log and a ref). Generated replies are hypotheses.
+    A requirement with provenance is carried separately for human review.
     """
-    if not 2 <= len(candidates) <= 8 or not 1 <= len(panel) <= 128:
-        raise ToolError("Supply 2 to 8 candidates and 1 to 128 requests.")
+    panel = panel or []
+    if not 2 <= len(candidates) <= 8 or len(panel) > 128 or (not auto and not panel):
+        raise ToolError("Supply 2 to 8 candidates and up to 128 lines. Use auto for an empty panel.")
     projects = {f"candidate{i}": files for i, files in enumerate(candidates, 1)}
     paths = [project(files, entry, folder) for folder, files in projects.items()]
-    return run("ask", "--input", "panel.jsonl", *paths, projects=projects,
+    return run("ask", *(["--auto"] if auto else []), "--input", "panel.jsonl", *paths, projects=projects,
                data={"panel.jsonl": "\n".join(map(json.dumps, panel))})
+
+
+@server.tool()
+def review_migration(before: dict[str, str], after: dict[str, str], entry: str, snapshot: Object) -> Object:
+    """Check a full roster and reviewed/current snapshots against a targetEdition.
+    Read only. The caller authenticates the data and handles atomic publication.
+    """
+    return run("migrate", "--review", "snapshot.json", project(before, entry, "before"),
+               project(after, entry, "after"), projects={"before": before, "after": after},
+               data={"snapshot.json": json.dumps(snapshot)})
 
 
 @server.tool()

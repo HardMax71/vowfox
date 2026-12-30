@@ -59,7 +59,7 @@ private def recorded (name : String) : IO Json := do
 private def listTools : IO Unit := withServer fun session => do
   let tools ← items (← session.request "tools/list" (json% {})) "tools"
   let names ← tools.mapM (string · "name")
-  require (names.toList.mergeSort == ["ask", "check", "decide", "diff", "prove", "replay"])
+  require (names.toList.mergeSort == ["ask", "check", "decide", "diff", "prove", "replay", "review_migration"])
     s!"unexpected tools {names}"
 
 private def checkAndProve (tool status : String) : IO Unit := withServer fun session => do
@@ -101,6 +101,27 @@ private def askAtLimit : IO Unit := withServer fun session => do
   expect reply <| json% {status: "ask", inputLine: 1, worstCaseQuestions: 1}
   same (← get reply "possibleReplies.0.files") <| json% ["candidate1/limit.fox"]
 
+  let generated ← session.call "ask" <| json% {
+    candidates: [$(files old),$(files edit)], entry: "limit.fox", auto: true}
+  expect generated <| json% {status: "ask", suggestedFact: "state"}
+  same (← get generated "request.event.fields.amount") (Lean.toJson 5000)
+  let answer := json% {request: $(← get generated "request"), confirmed: {state: "Review"},
+    provenance: {kind: "client", ref: "meeting 2"}}
+  let done ← session.call "ask" <| json% {
+    candidates: [$(files old),$(files edit)], entry: "limit.fox", auto: true, panel: [$answer]}
+  expect done <| json% {status: "one_remaining", survivors: ["candidate1/limit.fox"]}
+
+private def reviewLive : IO Unit := withServer fun session => do
+  let src ← IO.FS.readFile "docs/examples/heartbeat.fox"
+  let files := Json.mkObj [("heartbeat.fox",Json.str src)]
+  let batch := json% {edition: 1, rows: [
+    {caseId: "A", revision: 3, saved: {state: "Waiting", fields: {}, ageMs: 42, stack: []}}]}
+  let reply ← session.call "review_migration" <| json% {
+    before: $files, after: $files, entry: "heartbeat.fox",
+    snapshot: {roster: ["A"], reviewed: $batch, current: $batch, targetEdition: 2}}
+  expect reply <| json% {status: "eligible", installed: false}
+  same (← get reply "replacement.edition") (Lean.toJson 2)
+
 private def decisionAtLimit : IO Unit := withServer fun session => do
   let request := (← limitProject).mergeObj <| json% {
     request: {state: "fresh", event: {port: "Desk.Request", fields: {amount: 5000}}}}
@@ -139,6 +160,7 @@ def mcp : List Case := [
   ("exact loop comparison", exactLoop),
   ("compare checkout dependencies", checkoutChange),
   ("ask at the limit", askAtLimit),
+  ("review a live edition", reviewLive),
   ("decision at the limit", decisionAtLimit),
   ("replay a process", replayProcess),
   ("replay a flow", replayFlow)
