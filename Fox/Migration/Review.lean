@@ -1,4 +1,6 @@
 import Fox.Migration.Rows
+import Fox.Equivalence.Bound
+import Fox.Equivalence.Symbolic
 import Fox.Equivalence.Ordinary
 import Fox.Equivalence.Linked
 
@@ -13,13 +15,14 @@ structure Row (S : Type) where
 
 variable {S I K : Type} [DecidableEq S]
 
-structure Evidence (g : Graph S I) where
+def Closed (g : Graph S I) (s : S) := ∃ states, (g.rooted s).check states = true
+
+structure Evidence (P : S → Prop) where
   root : S
-  states : List S
-  ok : (g.rooted root).check states = true
+  ok : P root
 
 -- A linked root contains the entire population, including its shared limits.
-def proposal (old target : Edition) {g : Graph S I} (checks : List (Evidence g)) :
+def proposal (old target : Edition) {P : S → Prop} (checks : List (Evidence P)) :
     Proposal K (Row S) (Row S) where
   expected := old
   target := target
@@ -28,13 +31,13 @@ def proposal (old target : Edition) {g : Graph S I} (checks : List (Evidence g))
   globalCheck _ _ := .pass
 
 theorem approved {r : Roster K} {name : K → String}
-    {a b : Rows.Batch (Row S)} {old target : Edition} {g : Graph S I}
-    {checks : List (Evidence g)} {out : Live K (Row S)}
+    {a b : Rows.Batch (Row S)} {old target : Edition} {P : S → Prop}
+    {checks : List (Evidence P)} {out : Live K (Row S)}
     (h : Rows.install r name a b (proposal old target checks) = .installed out) :
     Rows.Matches r name a {out with edition := old} ∧
     Rows.Matches r name b {out with edition := old} ∧ out.edition = target ∧
     old.number < target.number ∧
-    ∀ k, ∃ states, (g.rooted (out.records k).root).check states = true := by
+    ∀ k, P (out.records k).root := by
   obtain ⟨s,ha,hb,ed,expect,_,later,ident,passed,_⟩ := (Rows.installed_iff ..).mp h
   have eq : s = {out with edition := old} := by
     cases s
@@ -51,12 +54,12 @@ theorem approved {r : Roster K} {name : K → String}
     exact List.mem_map.mpr ok
   obtain ⟨e,_,he⟩ := List.mem_map.mp mem
   rw [← he]
-  exact ⟨_,e.ok⟩
+  exact e.ok
 
 theorem ordinary {r : Roster K} {name : K → String}
     {a b : Rows.Batch (Row Ordinary.State)} {old target : Edition}
     {m n : Ordinary.Model} {es : List Ordinary.Event}
-    {checks : List (Evidence (Ordinary.graph m n es))} {out : Live K (Row Ordinary.State)}
+    {checks : List (Evidence (Closed (Ordinary.graph m n es)))} {out : Live K (Row Ordinary.State)}
     (h : Rows.install r name a b (proposal old target checks) = .installed out)
     (k : K) (xs : List (Nat × {e // e ∈ es})) :
     run (Ordinary.onEvents m es) (out.records k).root xs =
@@ -67,12 +70,46 @@ theorem ordinary {r : Roster K} {name : K → String}
 theorem linked {r : Roster K} {name : K → String}
     {a b : Rows.Batch (Row Flow.Population)} {old target : Edition}
     {m n : Flow.Model} {size es}
-    {checks : List (Evidence (Linked.graph m n size es))} {out : Live K (Row Flow.Population)}
+    {checks : List (Evidence (Closed (Linked.graph m n size es)))} {out : Live K (Row Flow.Population)}
     (h : Rows.install r name a b (proposal old target checks) = .installed out)
     (k : K) (xs : List Portable.Linked.Input) :
     run (Linked.onMoves m n es m) (out.records k).root xs =
       run (Linked.onMoves m n es n) (out.records k).root xs := by
   obtain ⟨_,closed⟩ := (approved h).2.2.2.2 k
   exact Linked.soundFrom closed xs
+
+theorem symbolic {r : Roster K} {name : K → String}
+    {a b : Rows.Batch (Row Ordinary.State)} {old target : Edition}
+    {m n : Program}
+    {checks : List (Evidence (fun _ : Ordinary.State => Symbolic.check m n = true))}
+    {out : Live K (Row Ordinary.State)}
+    (h : Rows.install r name a b (proposal old target checks) = .installed out)
+    (k : K) (xs : List (Nat × Ordinary.Event)) :
+    run (Ordinary.call (Prepared.machine m)) (out.records k).root xs =
+      run (Ordinary.call (Prepared.machine n)) (out.records k).root xs := by
+  rw [Symbolic.prepared ((approved h).2.2.2.2 k)]
+
+theorem timed {r : Roster K} {name : K → String}
+    {a b : Rows.Batch (Row Flow.Population)} {old target : Edition}
+    {m n : Flow.Model} {checks : List (Evidence (fun _ : Flow.Population => Bound.linked m n = true))}
+    {out : Live K (Row Flow.Population)}
+    (h : Rows.install r name a b (proposal old target checks) = .installed out)
+    (k : K) (xs : List Portable.Linked.Input) :
+    Portable.Linked.turns (Portable.Linked.attempt m) (out.records k).root xs =
+      Portable.Linked.turns (Portable.Linked.attempt n) (out.records k).root xs :=
+  Bound.linked_sound ((approved h).2.2.2.2 k) _ xs
+
+abbrev SavedBook := Journal.Book × Recorded.Keys
+
+theorem journal {r : Roster K} {name : K → String}
+    {a b : Rows.Batch (Row SavedBook)} {old target : Edition}
+    {m n : Program} {j l : Journal.Spec}
+    {checks : List (Evidence (fun _ : SavedBook => Bound.journal m n j l = true))}
+    {out : Live K (Row SavedBook)}
+    (h : Rows.install r name a b (proposal old target checks) = .installed out)
+    (k : K) (xs : List Portable.Receipts.Post) :
+    Portable.Receipts.turns (Portable.Receipts.attempt m j) (out.records k).root.1 xs =
+      Portable.Receipts.turns (Portable.Receipts.attempt n l) (out.records k).root.1 xs :=
+  Bound.journal_sound ((approved h).2.2.2.2 k) _ xs
 
 end Fox.Migration.Review

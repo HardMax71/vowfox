@@ -93,7 +93,7 @@ def diff(before: dict[str, str], after: dict[str, str], entry: str,
          exact: bool = False) -> Object:
     """Compare processes or linked flows using the same entry name and each version's dependencies.
     Read execution_trace for replayed differences from fresh and afterScheduling for priority
-    wakes. With exact=true check finite typed executions from fresh, excluding written
+    wakes. With exact=true check typed executions from fresh, excluding written
     requirements and migration. An inconclusive search does not establish equivalence.
     """
     return run("diff", *(["--exact"] if exact else []), project(before, entry, "before"), project(after, entry, "after"),

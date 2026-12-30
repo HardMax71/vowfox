@@ -11,6 +11,7 @@ structure Candidate where
 structure Probe where
   request : Json
   method : String
+  steps : Array Json
 
 private def probe (c : Diff.Change) : Option Probe := do
   let req ← ((c.details.getObjValD "probe").getObjVal? "request").toOption
@@ -18,7 +19,9 @@ private def probe (c : Diff.Change) : Option Probe := do
     | "execution_trace" => "execution from fresh"
     | "journal_trace" => "committed journal history"
     | k => "hypothetical " ++ k
-  return ⟨req,method⟩
+  let steps := ((c.details.getObjValD "steps").getArr?.toOption.getD #[]).map fun step =>
+    Json.mkObj (["case","afterMs","event"].filterMap fun k => (step.getObjVal? k).toOption.map (k,·))
+  return ⟨req,method,steps⟩
 
 private def trace (a b : Candidate) (sizes : List Nat) : List Probe := Id.run do
   let .ok c := Diff.Execution.compare a.policy b.policy sizes | return []
@@ -28,7 +31,8 @@ private def trace (a b : Candidate) (sizes : List Nat) : List Probe := Id.run do
 -- every candidate and requires a real split on the nominating pair.
 def discover (a b : Candidate) : IO (List Probe) := do
   match a.policy,b.policy with
-  | .ordinary _,.ordinary _ =>
+  | .ordinary x,.ordinary y =>
+    if Diff.Exact.sameMachine x.program y.program then return []
     let (some l,some r) := (a.report,b.report) | return []
     unless (← IO.ofExcept (Diff.shape l)) == (← IO.ofExcept (Diff.shape r)) &&
         l.program.toSchemaSet == r.program.toSchemaSet do return []
@@ -39,7 +43,8 @@ def discover (a b : Candidate) : IO (List Probe) := do
     let probes := changes.toList.filterMap probe
     if probes.isEmpty then return trace a b [0]
     return probes
-  | .journal x ..,.journal y .. =>
+  | .journal x j _,.journal y k _ =>
+    if Fox.Equivalence.Bound.journal x.program y.program j k then return []
     let (some l,some r) := (a.report,b.report) | return []
     unless (← IO.ofExcept (Diff.shape l)) == (← IO.ofExcept (Diff.shape r)) &&
         x.program.toSchemaSet == y.program.toSchemaSet do return []

@@ -1,3 +1,5 @@
+import Fox.Migration.Review
+import Fox.CLI.Diff.Journal
 import Fox.Equivalence.Alphabet
 import Fox.Equivalence.Explore
 
@@ -33,4 +35,30 @@ private def exhausted (g : Graph Nat Unit) :=
 #check Linked.sound
 #check tuples_iff
 #check Linked.moves_iff
+open Fox.Equivalence.Symbolic
+private def v := Fox.Expr.var "amount"
+private def below : Fox.Expr := .op "<" v (.num 5000)
+private def through : Fox.Expr := .op "<=" v (.num 4999)
+private def redirect (guard : Fox.Expr) : Arms :=
+  [(guard,.reject "Small"),(guard.not',.reject "Large")]
+
+#guard compareArms (redirect below) (redirect through)
+#guard !compareArms (redirect below) (redirect (.op "<=" v (.num 5000)))
+#guard !compareArms (redirect below) (redirect below ++ redirect below)
+#guard !compareArms (redirect below) [(below,.reject "Large"),(below.not',.reject "Small")]
+#guard compareArms [(.op "and" below through,.reject "Small")] [(below,.reject "Small")]
+
+-- Changing only a source line should not consume the truth-table budget.
+private def wide : Arms := (List.range (atomLimit+1)).map fun i =>
+  (.op "<" v (.num (Int.ofNat i)),.reject "Wide")
+#guard compareArms wide wide
+#guard !compareArms wide wide.reverse
+
+#check Fox.Equivalence.Symbolic.sound
+#check Fox.Migration.Review.ordinary
+#check Fox.Migration.Review.linked
+#check Fox.Migration.Review.symbolic
+#check Fox.CLI.Diff.Receipts.distinct
+#check Fox.Migration.Review.journal
+#check Fox.Migration.Review.timed
 end EquivalenceTests

@@ -201,7 +201,9 @@ def tied(tmp):
         source = (examples / "handoff.fox").read_text().replace("5min", minutes)
         (folder / "handoff.fox").write_text(source)
     timed = old / "flow.fox"
-    assert "timers" in compare(timed, timed, 3, exact=True)["reason"]
+    assert compare(timed, timed, 0, exact=True)["method"] == "bound model equality"
+    # The first wake hint changes as soon as the batch opens both roles.
+    assert len(witness(timed, new / "flow.fox", "clock", exact=True)["steps"]) == 1
     trace = witness(timed, new / "flow.fox", "availability")
     scheduled = trace["afterScheduling"]
     first, second, arrival = scheduled["before"]
@@ -282,9 +284,39 @@ def exact_controls(tmp):
         print(name, report["checks"])
         assert report["checks"][0]["states"] > 1
 
-    for name, why in [("printing", "journal"), ("limit", "payloads"), ("parallel", "key")]:
+    for name, protocol in [("printing", "journal"), ("parallel", "linked")]:
         src = examples / (name+".fox")
-        assert why in compare(src, src, 3, exact=True)["reason"]
+        result = compare(src, src, 0, exact=True)
+        assert result["checks"][0]["protocol"] == protocol
+        assert result["method"] == "bound model equality"
+
+
+def symbolic(tmp):
+    old = examples / "limit.fox"
+    new = tmp / "large.fox"
+    original = old.read_text()
+    new.write_text(original.replace("< 5000", "<= 4999").replace(">= 5000", "> 4999"))
+    report = compare(old, new, 0, exact=True)
+    assert report["method"] == "symbolic guards"
+    assert report["checks"] == [dict(method="symbolic guards", routes=3, cells=2, atomLimit=10)]
+    new.write_text(original.replace("amount < 5000 -> Auto", "amount >= 5000 -> Review")
+                   .replace("else -> Review", "else -> Auto"))
+    assert compare(old, new, 0, exact=True)["method"] == "symbolic guards"
+    new.write_text(original.replace("< 5000", "<= 5000").replace(">= 5000", "> 5000"))
+    trace = witness(old, new, "record", exact=True)
+    assert trace["probe"]["request"]["event"]["fields"] == {"amount": 5000}
+    # The first sampled quantity gives equal output. The expression must
+    # agree throughout the cell, including all other input amounts.
+    copied = tmp / "copied.fox"
+    body = Path("scientific-guide/uncertainty/cases/legacy.fox").read_text().replace("1..3", "1..50000")
+    copied.write_text(body)
+    new.write_text(body.replace("value = quoted", "value = 1").replace("value = state.quoted", "value = 1"))
+    witness(copied, new, "work", exact=True)
+    new.write_text(body.replace("value = quoted", "value = revised")
+                   .replace("value = state.quoted", "value = state.revised"))
+    # Unreachable off-diagonal inputs prevent a global equality proof.
+    assert "Symbolic" in compare(copied, new, 3, exact=True)["reason"]
+    print("50,000 amounts covered by two guard combinations. Copied amounts checked symbolically.")
 
 
 def joint_fields(tmp):
@@ -364,5 +396,6 @@ if __name__ == "__main__":
         tied(folder)
         beyond_limit(folder)
         exact_controls(folder)
+        symbolic(folder)
         joint_fields(folder)
         shared_capacity(folder)

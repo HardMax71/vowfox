@@ -1,6 +1,9 @@
 import Fox.CLI.Diff.Search
 import Fox.Equivalence.Alphabet
 import Fox.Equivalence.Explore
+import Fox.Equivalence.Symbolic
+import Fox.Equivalence.Bound
+import Fox.CLI.Diff.Journal
 
 /- Exact agreement on the typed public interface from fresh. The output
    distinguishes a checked finite closure from a source proof certificate. -/
@@ -75,19 +78,37 @@ def processGraph (a b : DecisionPolicy) : Check (Graph Ordinary.State (Nat × Or
   checkAlphabet ds
   return Ordinary.graph a.machine b.machine (Ordinary.events a.program)
 
-private def process (a b : DecisionPolicy) : Check (Array Json ⊕ Change) := do
+private def finiteProcess (a b : DecisionPolicy) : Check (Array Json ⊕ Change) := do
   match explore (← processGraph a b) with
   | .unresolved why => throw why
   | .checked states edges _ => return .inl #[summary 0 states.length edges]
   | .mismatch path visited edges =>
     return .inr (← witness ⟨.ordinary a,.ordinary b,0⟩ (ordinaryWord a path) visited edges)
 
+def sameMachine (a b : Program) :=
+  Decidable.decide (a.toSchemaSet = b.toSchemaSet ∧ a.invs = b.invs) && Symbolic.check a b
+
+def symbolicSummary (a b : Program) :=
+  let counts := a.routes.zipWith (fun x y => Symbolic.cells (Symbolic.arms x) (Symbolic.arms y)) b.routes
+  Json.mkObj [("method",toJson "symbolic guards"),("routes",toJson counts.length),
+    ("cells",toJson counts.sum),("atomLimit",toJson Symbolic.atomLimit)]
+
+private def process (a b : DecisionPolicy) : Check (Array Json ⊕ Change) := do
+  match finiteProcess a b with
+  | .error why =>
+    if sameMachine a.program b.program then return .inl #[symbolicSummary a.program b.program]
+    if a.program.toSchemaSet = b.program.toSchemaSet then
+      if let .ok c := Execution.compare (.ordinary a) (.ordinary b) [0] then
+        if c.kind == "execution_trace" then return .inr c
+    throw (why ++ " Symbolic checks did not establish machine equality.")
+  | result => result
+
 -- Compare scalar labels as tokens. Equal storage ranges alone can hide a
 -- change of currency scale or the reordering of an enumeration.
 private def literals (ts : Table Node) :=
   ts.map fun (k,n) => (k,n.fold fun kind _ cs => if cs.isEmpty then [kind] else cs.flatten)
 
-def flowInputs (a b : Portable.Linked.Policy) : Check (List Nat × List Flow.Delivery) := do
+def flowSizes (a b : Portable.Linked.Policy) : Check (List Nat) := do
   Execution.compatible a b
   let sizes := a.sizes.eraseDups.mergeSort
   unless !sizes.isEmpty && sizes == b.sizes.eraseDups.mergeSort &&
@@ -98,12 +119,15 @@ def flowInputs (a b : Portable.Linked.Policy) : Check (List Nat × List Flow.Del
     unless r.program.toSchemaSet = other.program.toSchemaSet && r.origins == other.origins &&
         literals (a.types.lookup name).get! == literals (b.types.lookup name).get! do
       throw s!"Participant {name} changed schema or nominal types."
+  return sizes
+
+def flowEvents (a b : Portable.Linked.Policy) : Check (List Flow.Delivery) := do
   for m in [a.model,b.model] do
     checkAlphabet (m.accepts.map (Flow.Host.schema m))
-  return (sizes,Linked.accepted a.model ++ Linked.accepted b.model)
+  return Linked.accepted a.model ++ Linked.accepted b.model
 
-private def flows (a b : Portable.Linked.Policy) : Check (Array Json ⊕ Change) := do
-  let (sizes,es) ← flowInputs a b
+private def finiteFlows (a b : Portable.Linked.Policy) (sizes : List Nat) : Check (Array Json ⊕ Change) := do
+  let es ← flowEvents a b
   let mut checks := #[]
   for size in sizes do
     match explore (Linked.graph a.model b.model size es) with
@@ -116,11 +140,30 @@ private def flows (a b : Portable.Linked.Policy) : Check (Array Json ⊕ Change)
       return .inr change
   return .inl checks
 
+def boundSummary (kind : String) (sizes : List Nat := []) :=
+  Json.mkObj ([("method",toJson "bound model equality"),("protocol",toJson kind)] ++
+    if sizes.isEmpty then [] else [("sizes",toJson sizes)])
+
+private def flows (a b : Portable.Linked.Policy) : Check (Array Json ⊕ Change) := do
+  let sizes ← flowSizes a b
+  match finiteFlows a b sizes with
+  | .error why =>
+    if Bound.linked a.model b.model then return .inl #[boundSummary "linked" sizes]
+    if let .ok c := Execution.compare (.flow a) (.flow b) sizes then
+      if c.kind == "execution_trace" then return .inr c
+    throw (why ++ " The bound flow models differ.")
+  | result => result
+
 def compare (a b : Portable.Policy) : Check (Array Json ⊕ Change) := do
   match a,b with
   | .ordinary d,.ordinary f => process d f
   | .flow d,.flow f => flows d f
-  | .journal ..,_ | _,.journal .. => throw "Standalone receipt journals have open identity histories."
+  | .journal x j _,.journal y k _ =>
+    if Bound.journal x.program y.program j k then return .inl #[boundSummary "journal"]
+    if let some c := Receipts.compare a b then
+      if c.kind == "journal_trace" then return .inr c
+    throw "The journal models differ. The shared-history search found no witness."
+  | .journal ..,_ | _,.journal .. => throw "Incompatible journal protocols."
   | _,_ => throw "A process and a flow have different input protocols."
 
 def report (oldFile : String) (out : Check (Array Json ⊕ Change)) : CLI.Result :=
@@ -133,14 +176,25 @@ def report (oldFile : String) (out : Check (Array Json ⊕ Change)) : CLI.Result
     {text := "Inconclusive. " ++ why,status := "inconclusive",code := 3,
      details := info.mergeObj (Json.mkObj [("reason",toJson why),("changes",.arr #[])])}
   | .ok (.inr c) =>
+    let info := if ((c.details.getObjValD "search").getObjVal? "maxSteps").isOk then
+        info.setObjVal! "method" (toJson "bounded replay")
+      else info
     {text := c.text,status := "changed",code := 1,details := info.setObjVal! "changes" (.arr #[c.details])}
   | .ok (.inl checks) =>
+    let method := (checks[0]?.bind (fun r => (r.getObjValD "method").getStr?.toOption)).getD "finite closure"
+    let info := info.setObjVal! "method" (toJson method)
     let lines := checks.toList.map fun row =>
-      let scope := match (row.getObjValD "cases").getNat? with
-        | .ok n => s!"Population {n}"
-        | _ => "Process"
-      scope ++ " checked " ++ (row.getObjValD "states").compress ++ " saved states and " ++
-        (row.getObjValD "transitions").compress ++ " transitions."
+      if method == "bound model equality" then
+        "The bound models agree for all typed continuations."
+      else if method == "symbolic guards" then "The typed machines agree for every saved frame. Checked " ++
+        (row.getObjValD "routes").compress ++ " routes and " ++
+        (row.getObjValD "cells").compress ++ " guard combinations on rewritten routes."
+      else
+        let scope := match (row.getObjValD "cases").getNat? with
+          | .ok n => s!"Population {n}"
+          | _ => "Process"
+        scope ++ " checked " ++ (row.getObjValD "states").compress ++ " saved states and " ++
+          (row.getObjValD "transitions").compress ++ " transitions."
     {status := "equivalent",details := info.mergeObj (Json.mkObj [("checks",.arr checks),("changes",.arr #[])]),
      text := String.intercalate "\n" (["Equivalent typed executions from fresh."] ++ lines ++
       ["Review written obligations and live migrations separately. No source certificate was produced."])}

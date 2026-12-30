@@ -96,10 +96,10 @@ private structure Search where
   visited : Nat := 1
   depth : Nat := 0
 
-private def search (p : Pair) (alphabet : List Json) : Search := Id.run do
+private def search (p : Pair) (start : Position) (alphabet : List Json) : Search := Id.run do
   let mut result : Search := {}
-  let mut seen : Std.HashSet String := {signature p.start}
-  let mut queue := #[(p.start,([] : List Input))]
+  let mut seen : Std.HashSet String := {signature start}
+  let mut queue := #[(start,([] : List Input))]
   for i in [:maxNodes] do
     let some (s,path) := queue[i]? | break
     if path.length ≥ maxSteps then break
@@ -193,7 +193,8 @@ def evidence (p : Pair) (path : List Input) (final : Input) (stats : Json)
         "\n     before " ++ summary a ++ "\n     after  " ++ summary b
   return change "execution_trace" text fields
 
-def compare (a b : Policy) (sizes : List Nat) (extra : List Json := []) : Check Change := do
+def compare (a b : Policy) (sizes : List Nat) (extra : List Json := [])
+    (initial : Option Position := none) : Check Change := do
   let candidates := (extra ++ events a ++ events b).eraseDups
   let alphabet := candidates.take eventLimit
   let mut searches := #[]
@@ -201,7 +202,7 @@ def compare (a b : Policy) (sizes : List Nat) (extra : List Json := []) : Check 
   let mut score := 0
   for size in sizes do
     let pair := Pair.mk a b size
-    let result := search pair alphabet
+    let result := search pair (initial.getD pair.start) alphabet
     let stats := (bounds alphabet result.tried result.visited).mergeObj (Json.mkObj [
       ("cases",toJson size),("depthTried",toJson result.depth),
       ("inputsTruncated",toJson (Decidable.decide (candidates.length > eventLimit)))])
@@ -211,7 +212,7 @@ def compare (a b : Policy) (sizes : List Nat) (extra : List Json := []) : Check 
         best := some (pair,c,stats)
         score := c.score
         if score == 4 then break
-  if let some (p,c,stats) := best then return ← evidence p c.path c.last stats (some c.kind)
+  if let some (p,c,stats) := best then return ← evidence p c.path c.last stats (some c.kind) initial
   return change "execution_search" "No distinguishing execution found in the bounded search. Behavioural equivalence is unresolved."
     [("status",toJson "inconclusive"),("searches",.arr searches)]
 

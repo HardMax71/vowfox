@@ -1,10 +1,11 @@
 """An edition proposal is whole, current, and checked from the actual saved roots."""
 from itertools import product
 import json
+import shutil
 from pathlib import Path
 import tempfile
 
-from checkpoints import call, run
+from checkpoints import call, run, start, count, edit
 
 guide = Path("scientific-guide/uncertainty")
 
@@ -17,7 +18,12 @@ def review(a, b, raw, code=0):
     if code == 0:
         assert out["roster"] == raw["roster"]
         assert out["replacement"]["edition"] == raw["targetEdition"]
-        assert out["replacement"]["rows"] == raw["current"]["rows"]
+        for arow, brow in zip(out["replacement"]["rows"], raw["current"]["rows"], strict=True):
+            if "format" in brow.get("saved", {}):
+                assert arow["saved"]["data"] == brow["saved"]["data"]
+                assert dict(arow, saved=brow["saved"]) == brow
+            else:
+                assert arow == brow
     return out
 
 
@@ -71,12 +77,103 @@ def inherited(tmp):
     print("Inherited frames disagree on 6/9. Duplicate, stale and incomplete batches withheld.")
 
 
+def amounts(tmp):
+    a = Path("docs/examples/limit.fox")
+    b = tmp / "limit.fox"
+    b.write_text(a.read_text().replace("< 5000", "<= 4999").replace(">= 5000", "> 4999"))
+    raw = population([case("A", "fresh"), case("B", "Review")])
+    result = review(a, b, raw)
+    assert all(c["method"] == "symbolic guards" for c in result["checks"])
+    b.write_text(a.read_text().replace("< 5000", "<= 5000").replace(">= 5000", "> 5000"))
+    trace = review(a, b, raw, 1)["witness"]
+    assert trace["probe"]["request"]["event"]["fields"] == {"amount": 5000}
+    # The sampled search cannot release even a terminal population.
+    review(a, b, population([case("B", "Review")]), 3)
+    print("Symbolic machine equality covers the roster. A sample alone cannot authorise release.")
+
+
 def timers():
     old = Path("docs/examples/deadline.fox")
     cases = [case(str(i), "Waiting", n, attempt=1) for i, n in enumerate((0, 300000, 300001))]
     out = review(old, old, population(cases))
     assert len(out["checks"]) == 1
     print("One closure covers three independent ages, preserving each exact reading.")
+
+
+def pending_wake(tmp):
+    source = Path("docs/examples/handoff.fox").read_text()
+    old, new = tmp / "early/flow.fox", tmp / "equal/flow.fox"
+    for policy, duration in [(old, "5min"), (new, "300000ms")]:
+        shutil.copytree("runtime/tests/tied", policy.parent)
+        (policy.parent / "handoff.fox").write_text(source.replace("5min ->", duration+" ->"))
+    assert json.loads(call("diff", "--exact", "--json", old, new))["method"] == "bound model equality"
+    plans = []
+    for path in (old, new):
+        plan = path.parent / "test.turn"
+        plan.write_text(call("pack", path))
+        plans.append(plan)
+    scope = dict(populationId="clock", edition="1")
+    initial = dict(cases=1, case=1, scope=scope)
+    opening = dict(initial, afterMs=0, history=[], event="Start.Desk.Open")
+    prior = run(plans[0], opening)[0]["checkpoint"]
+    first = run(plans[0], dict(initial, checkpoint=prior, afterMs=300001, event="A.wake"))[0]
+    assert first["pendingWake"]["event"] == "B.wake"
+    cp = first["checkpoint"]
+    raw = dict(population([dict(caseId="A", revision=2)], checkpoint=cp), populationId="clock")
+    updated = review(old, new, raw)["replacement"]["checkpoint"]
+    replies = []
+    for plan, checkpoint, edition in zip(plans, [cp, updated], ["1", "2"]):
+        query = dict(first["pendingWake"], cases=1, scope=dict(scope, edition=edition), checkpoint=checkpoint)
+        answer, = run(plan, query)
+        answer.pop("checkpoint")
+        replies.append(answer)
+    assert replies[0] == replies[1] and replies[1]["pendingWake"] is None
+    assert replies[1]["requests"][0]["port"] == "B.Human.Assign"
+    # The conservative comparison retains annotation syntax. Even equivalent
+    # edits to the contract text can exhaust the current evidence.
+    child = new.parent / "handoff.fox"
+    child.write_text(source.replace("5min", "300000ms"))
+    assert "timers" in json.loads(call("diff", "--exact", "--json", old, new, code=3))["reason"]
+    review(old, new, raw, 3)
+    child.write_text(source.replace("5min", "6min"))
+    review(old, new, raw, 3)
+    print("A pending second wake survives a change of time units. Unproved timer changes withheld.")
+
+
+def receipts(tmp):
+    old = Path("docs/examples/printing.fox")
+    new = tmp / "receipts.fox"
+    core = old.read_text().split("history Recount")[0]
+    new.write_text(core)
+    assert json.loads(call("diff", "--exact", "--json", old, new))["method"] == "bound model equality"
+    plans = []
+    for i, src in enumerate((old, new)):
+        plan = tmp / f"orders{i}.turn"
+        plan.write_text(call("pack", src))
+        plans.append(plan)
+    rows = []
+    for name in ("X", "Y"):
+        scope = dict(caseId=name, edition="1")
+        prior, = run(plans[0], dict(history=[start], **count, scope=scope))
+        rows.append(dict(caseId=name, revision=2, saved=prior["checkpoint"]))
+    raw = population(rows)
+    out = review(old, new, raw)
+    for oldrow, newrow in zip(rows, out["replacement"]["rows"]):
+        replies = []
+        for plan, row, edition in zip(plans, (oldrow, newrow), ("1", "2")):
+            scope = dict(caseId=row["caseId"], edition=edition)
+            answers = run(plan, *(dict(post, checkpoint=row["saved"], scope=scope)
+                                 for post in (count, dict(count, revision=2), dict(edit, revision=2))))
+            for answer in answers:
+                answer.pop("checkpoint")
+            replies.append(answers)
+        assert replies[0] == replies[1]
+        assert [a.get("reason", a["decision"]) for a in replies[1]] == ["Duplicate", "ConflictingId", "commit"]
+    for change in (dict(revision=1), dict(saved=rows[0]["saved"])):
+        review(old, new, population([rows[0], dict(rows[1], **change)]), 1)
+    new.write_text(core.replace("correct by Press", "correct by Desk"))
+    review(old, new, raw, 3)
+    print("Journal replacement retains receipt targets, exact retries and conflicting reuse.")
 
 
 def linked(tmp):
@@ -119,5 +216,8 @@ def linked(tmp):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as folder:
         inherited(Path(folder))
+        amounts(Path(folder))
         timers()
         linked(Path(folder))
+        pending_wake(Path(folder))
+        receipts(Path(folder))

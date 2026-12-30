@@ -111,8 +111,10 @@ def journal(tmp):
         assert actual == trace[side+"Reply"]
     yes = known(req, reason="Unauthorized")
     assert ask([bare, new], [yes])["survivors"] == [str(new)]
-    assert "journal" in json.loads(call("diff", "--exact", "--json", bare, new, code=3))["reason"]
+    exact = json.loads(call("diff", "--exact", "--json", bare, new, code=1))
+    assert exact["changes"][0]["probe"] == trace["probe"] and exact["method"] == "bounded replay"
     new.write_text(core.replace("contract FinishJob", "contract FinalJob"))
+    assert "journal" in json.loads(call("diff", "--exact", "--json", bare, new, code=3))["reason"]
     miss = json.loads(call("diff", "--json", bare, new, code=1))["changes"][-1]
     assert miss["kind"] == "journal_search" and miss["status"] == "inconclusive"
     assert ask([bare, new], code=3)["generated"] == []
@@ -137,6 +139,8 @@ def other(tmp):
     question = ask([a, b])
     q = question["request"]
     assert len(q["history"]) == 5 and q["cases"] == 3
+    assert question["generatedBy"]["steps"] == q["history"] + [
+        {k: q[k] for k in ("case", "afterMs", "event")}]
     assert ask([a, b], [known(q, decision="blocked")])["survivors"] == [str(b)]
     assert len(ask([a, b], [known(q, finished=False)])["survivors"]) == 2
     print("Numeric, timed, indistinguishable and linked cases checked.")

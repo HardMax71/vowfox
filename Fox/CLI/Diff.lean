@@ -1,5 +1,4 @@
 import Fox.CLI.Diff.Exact
-import Fox.CLI.Diff.Journal
 
 /- Compare typed, one-step decisions. Check every positive witness again
    with the ordinary interpreter. This command produces no certificate. -/

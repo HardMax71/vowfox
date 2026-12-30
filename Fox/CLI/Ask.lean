@@ -186,6 +186,7 @@ def run (candidates : Array Candidate) (panel : String) (auto := false) : IO Res
         let .ok r := evaluate candidates 0 question | continue
         if !split r then continue
         let origin := pair.mergeObj (question.setObjVal! "method" (toJson q.method))
+        let origin := if q.steps.isEmpty then origin else origin.setObjVal! "steps" (.arr q.steps)
         rows := rows.push {r with origin := some origin}
         break
       unless rows.any split do
