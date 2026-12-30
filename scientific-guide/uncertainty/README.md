@@ -2,7 +2,7 @@
 
 Max Azatian, 30 December 2026
 
-[Read the paper](uncertainty.pdf) · [LaTeX source](uncertainty.tex) · [Engineering assessment](assessment.md) · [Migration experiments](editions/)
+[Read the paper](uncertainty.pdf) · [LaTeX source](uncertainty.tex) · [Engineering assessment](assessment.md) · [Migration experiments](editions/) · [Behavioural equivalence and new case studies](frontiers.md)
 
 This companion to [Information and Decisions in Business Processes](../monograph/monograph.pdf) takes up the three questions in the [conclusion](../monograph/conclusion.tex). It uses the development sources after Vowfox v0.3.1. The published monograph, archive and historical proof dependencies have their own versions.
 
@@ -25,6 +25,7 @@ This companion to [Information and Decisions in Business Processes](../monograph
 | Journal checkpoints | [Continuation](../../Fox/Portable/Checkpoint.lean), [wire check](../../Fox/Portable/CheckpointJson.lean), [experiment](history.py) | Every typed continuation agrees after compaction. Each emitted checkpoint reloads exactly. The [measurements](assessment.md#resuming-without-re-execution) include an additional commit at five history lengths. |
 | Linked checkpoints | [Continuation](../../Fox/Portable/FlowCheckpoint.lean), [wire check](../../Fox/Portable/FlowCheckpointJson.lean), [experiments](../../runtime/tests/flow_checkpoints.py) | A saved population preserves future observations. [Repeated undo](assessment.md#what-can-a-linked-process-forget) shows when the saved value can stay small. |
 | Comparing executions | [Replay and admission proofs](../../Fox/CLI/Diff/Execution.lean), [independent bundle replay](../../runtime/tests/comparison.py) | A reported trace ends in unequal evaluator results. The [nine-step control](assessment.md#when-do-two-versions-first-disagree) demonstrates a real difference outside the search bound. |
+| Finite agreement | [Ordinary](../../Fox/Equivalence/Ordinary.lean), [linked](../../Fox/Equivalence/Linked.lean), [input coverage](../../Fox/Equivalence/Alphabet.lean), [controls](ClosureTests.lean) | A checked closed set covers unbounded continuations on its typed interface. The [case studies](frontiers.py) separate fresh agreement from release decisions. |
 | Actual replies and finite searches | [study.py](study.py), [questions.py](../../runtime/tests/questions.py), [migration experiments](editions/) | Finite checks, including negative controls and complete searches on small instances. |
 | Full release | [Rows.lean](../../Fox/Migration/Rows.lean) and [ExtensionTests.lean](../../tests/ExtensionTests.lean) | A supplied batch must match an independent roster, the reviewed batch and the single whole-population proposal. |
 

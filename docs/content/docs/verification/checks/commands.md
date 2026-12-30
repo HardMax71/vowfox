@@ -30,6 +30,7 @@ Run these commands from the [release directory](index.md#install-vowfox). In a [
 | `cases` | The process passed its checks with complete contracts. The output is a list of test cases for [a service you wrote yourself](cases.md). |
 | `ask` (source build) | A next question is available, or just one candidate remains. See [the panel limits](#choose-the-next-question). |
 | `diff` | The processes agree within the comparison below, or the two checked flows have identical source and dependencies. |
+| `diff --exact` (source build) | All typed executions from fresh agree within the [supported interface](#check-agreement-from-fresh). |
 | `migrate` | Two checked processes differ only by the specified state renames. |
 | `pack` | Vowfox checked full coverage and bundled the source and dependencies. Add `--proof` to check a certificate. |
 | `run` | A local worker answered each input without a protocol error. Review the decisions, including refusals. |
@@ -169,6 +170,30 @@ Suppose a checkout now allows 31 minutes. At 1,800,001 ms the previous version r
 The search matches participant aliases, public ports and their field types. It tries shared checked sizes up to 32 cases, with at most 128 distinct sampled events, eight steps, 512 paired positions and 4,096 attempts per size. Wakes are added from each version's live timers. Check `search` on a trace and `searches` on a search miss. The search samples examples and boundary values. It cannot certify equivalence, migration or the absence of a longer trace.
 
 For fully covered ordinary processes, the same search can explain deadline and undo changes, or changed decisions and defaults involving timers, undo or keys. Here `afterMs` is the increment applied to the previous `ageMs`. For a flow it is time since that case's last commit. An inconclusive `execution_search` leaves a reported one-step change in force.
+
+### Check agreement from fresh
+
+Use a source build after v0.3.1. Suppose someone renames a requirement in a process with a loop. The ordinary comparison reports the changed declaration. The exact comparison checks whether the running process will respond differently.
+
+```sh
+sed 's/OneNotice/SingleNotice/' examples/heartbeat.fox |
+  ./vowfox diff --exact --json examples/heartbeat.fox -
+```
+
+The result is `equivalent`. Three saved states and twelve transitions cover any number of ticks. The checker starts at `fresh` and requires the same answer and next saved state for every public input at each visited state. It then independently rechecks that every successor is in the set. A changed reply must replay through both evaluators before the command reports `changed`.
+
+| JSON status | Exit | How to use it |
+| --- | --- | --- |
+| `equivalent` | 0 | Check `checks` for the number of saved states and transitions, separately for every declared population size. |
+| `changed` | 1 | Review the `execution_trace`. A changed wake hint alone is observable. The ordinary comparison may show a later consequence for the customer. |
+| `failed` | 1 | Fix the failed input check before comparing policies. |
+| `inconclusive` | 3 | Read `reason` or `diagnostics`. Try ordinary `diff` to look for an example. |
+
+Both sources need full coverage. Keep the same typed interface, including nominal types and saved layouts. For a process the comparison covers refusals, ordered work, saved fields, undo, stage entry and all exact ages. Internally it checks representative readings on each side of a deadline. For flows it includes blocking, external work, completion, shared capacity, participant records and live receipt edits. Both versions must use the same participant order and checked population sizes, with at most 32 cases per size. A reachable active flow timer prevents an agreement result.
+
+Public numeric fields are enumerated together, up to 512 payloads across the open ports of each policy. Fixed flow offers may include concrete keys. Open key or instant inputs and standalone receipt journals are outside this comparison. Each search can visit 512 states and try 32,768 transitions. Truncation never establishes agreement.
+
+The result concerns the typed evaluator. `certified` is false because this command emits no independent source certificate. `contractsCompared` is false. Use ordinary `diff` to check for changed obligations. A record created under an earlier edition can contain values that neither current version can reach from fresh. Review the entire migration separately.
 
 ## Choose the next question
 
