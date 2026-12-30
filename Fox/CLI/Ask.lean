@@ -86,6 +86,23 @@ private def distinguishing (r : Row) (hs : Group) : Option String :=
     let values := hs.map fun i => project r.replies[i]! key
     values.all Option.isSome && values.eraseDups.length == (partition r.classes hs).length
 
+-- A ref only identifies an answer within its kind. Never merge two
+-- observations merely because both lack attribution.
+private def bySource (names : Array String) (rows : Array Row) : Json :=
+  let answers := rows.toList.filterMap fun row => do
+    let evidence ← row.evidence
+    let src := evidence.getObjValD "provenance"
+    let key := (src, if src == Json.null then row.line else 0)
+    return (key, (⟨row.line,row.claims,fun i => row.replies[i]!⟩ : Answer))
+  let groups := (answers.map Prod.fst).eraseDups
+  toJson <| groups.map fun key =>
+    let group := (answers.filter (·.1 == key)).map Prod.snd
+    let candidates := names.toList.zipIdx.map fun (name,i) =>
+      Json.mkObj [("candidate",toJson name),("unmatchedLines",toJson (unmatchedLines group i)),
+        ("lostLines",toJson (lostLines group 0 i)),("gainedLines",toJson (lostLines group i 0))]
+    Json.mkObj [("provenance",key.1),("lines",toJson (group.map Answer.line)),
+      ("candidates",toJson candidates)]
+
 -- Compare every supplied file with the first, including eliminated
 -- alternatives. A contradiction must not erase the evidence explaining it.
 private def compareEvidence (candidates : Array Candidate) (rows : Array Row)
@@ -114,7 +131,8 @@ private def compareEvidence (candidates : Array Candidate) (rows : Array Row)
         if keys.isEmpty then none else some (verb ++ " " ++ String.intercalate ", " keys)
       lines := lines.push s!"Line {row.line} ({origin}). {names[i]!} {String.intercalate " and " labels}."
   let comparison := Json.mkObj [("baseline",toJson baseline),
-    ("candidates",toJson (names.toList.drop 1)),("changes",.arr changes)]
+    ("candidates",toJson (names.toList.drop 1)),("changes",.arr changes),
+    ("bySource",bySource names rows)]
   let text := if lines.isEmpty then result.text else
     String.intercalate "\n" (result.text :: s!"Compared with {baseline}." :: lines.toList)
   return {result with text,details := result.details.setObjVal! "evidenceComparison" comparison}

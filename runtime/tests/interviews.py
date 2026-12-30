@@ -34,7 +34,7 @@ def assessment(tmp):
     names = list(map(str, files))
     question = ask(files)
     assert question["survivors"] == names and question["evidence"] == []
-    assert question["evidenceComparison"] == dict(baseline=names[0], candidates=names[1:], changes=[])
+    assert question["evidenceComparison"] == dict(baseline=names[0], candidates=names[1:], changes=[], bySource=[])
     assert question["worstCaseQuestions"] == 2 and len(question["generated"]) == 2
     assert question["suggestedFact"] in ("reason", "requestPorts")
     assert "inputLine" not in question and question["generatedBy"] in question["generated"]
@@ -110,7 +110,27 @@ def traceability(tmp):
     ]:
         expected.append(dict(candidate=str(new), line=line, provenance=panel[line-1].get("provenance"),
                              matchedBefore=before, matchedAfter=after, lost=lost, gained=gained))
-    assert out["evidenceComparison"] == dict(baseline=str(old), candidates=[str(new)], changes=expected)
+    comparison = out["evidenceComparison"]
+    assert comparison["changes"] == expected
+    assert (comparison["baseline"], comparison["candidates"]) == (str(old), [str(new)])
+    assert [g["lines"] for g in comparison["bySource"]] == [[3], [4], [5], [6]]
+    assert comparison["bySource"][2]["candidates"][1] == dict(
+        candidate=str(new), unmatchedLines=[5], lostLines=[5], gainedLines=[5])
+
+    # Same reference in a log and a meeting. Keep a remaining disagreement
+    # visible even if both candidates get it wrong. No unattributed grouping.
+    shared = [client, known(q, "meeting 2", state="Filed"), known(q, "meeting 2", state="Pending"),
+              dict(logged, provenance=dict(kind="log", ref="meeting 2")), whole, whole]
+    grouped = ask([old, new], shared, 1, auto=False)["evidenceComparison"]["bySource"]
+    meeting, log, first, second = grouped
+    assert meeting["provenance"] == client["provenance"] and meeting["lines"] == [1, 2, 3]
+    assert meeting["candidates"] == [
+        dict(candidate=str(old), unmatchedLines=[2, 3], lostLines=[], gainedLines=[]),
+        dict(candidate=str(new), unmatchedLines=[1, 3], lostLines=[1], gainedLines=[2])]
+    assert log["lines"] == [4] and log["provenance"] == shared[3]["provenance"]
+    assert log["candidates"][1]["unmatchedLines"] == [] and log["candidates"][1]["gainedLines"] == [4]
+    assert first["provenance"] is None and second["provenance"] is None
+    assert first["lines"] == [5] and second["lines"] == [6]
     swapped = ask([new, old], panel, 1, auto=False)["evidenceComparison"]["changes"]
     assert swapped == [dict(c, candidate=str(old), lost=c["gained"], gained=c["lost"],
                             matchedBefore=c["matchedAfter"], matchedAfter=c["matchedBefore"]) for c in expected]

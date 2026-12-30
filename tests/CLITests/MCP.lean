@@ -193,6 +193,11 @@ private def askAtLimit : IO Unit := withServer fun session => do
   same (← get done "evidenceComparison.changes.0") <| json% {
     candidate: "candidate2/limit.fox", line: 1, matchedBefore: true, matchedAfter: false,
     lost: ["state"], gained: [], provenance: {kind: "client", ref: "meeting 2"}}
+  same (← get done "evidenceComparison.bySource.0") <| json% {
+    provenance: {kind: "client", ref: "meeting 2"}, lines: [1],
+    candidates: [
+      {candidate: "candidate1/limit.fox", unmatchedLines: [], lostLines: [], gainedLines: []},
+      {candidate: "candidate2/limit.fox", unmatchedLines: [1], lostLines: [1], gainedLines: []}]}
   let log := json% {request: $(← get generated "request"), confirmed: {state: "Auto"},
     provenance: {kind: "log", ref: "trace 7"}}
   let conflict ← session.call "ask" <| json% {

@@ -101,4 +101,37 @@ theorem still_matches {claims : List Fact} {a b : Json}
   intro h
   simp [List.all_eq_true.mp before f h]
 
+-- Preserve line numbers even when several answers cite the same meeting.
+-- A gain on another line (or another field) cannot cancel a loss.
+structure Answer where
+  line : Nat
+  claims : List Fact
+  reply : Nat → Json
+
+def lostLines (answers : List Answer) (i j : Nat) : List Nat :=
+  (answers.filter fun a => !(lost a.claims (a.reply i) (a.reply j)).isEmpty).map Answer.line
+
+def unmatchedLines (answers : List Answer) (i : Nat) : List Nat :=
+  (answers.filter fun a => !a.claims.all (Fact.holds (a.reply i))).map Answer.line
+
+variable {answers : List Answer} {i j line : Nat}
+
+theorem lostLines_iff :
+    line ∈ lostLines answers i j ↔
+      ∃ a ∈ answers, a.line = line ∧ ∃ f ∈ a.claims,
+        f.holds (a.reply i) = true ∧ f.holds (a.reply j) = false := by
+  simp only [lostLines,List.mem_map,List.mem_filter,Bool.not_eq_true',List.isEmpty_eq_false_iff_exists_mem,
+    lost_iff]
+  constructor
+  · rintro ⟨a,⟨ha,_,f,hf,x,y,_⟩,hl⟩
+    exact ⟨a,ha,hl,f,hf,x,y⟩
+  · rintro ⟨a,ha,hl,f,hf,x,y⟩
+    exact ⟨a,⟨ha,f.name,f,hf,x,y,rfl⟩,hl⟩
+
+theorem unmatchedLines_iff :
+    line ∈ unmatchedLines answers i ↔
+      ∃ a ∈ answers, a.line = line ∧ ∃ f ∈ a.claims, f.holds (a.reply i) = false := by
+  simp only [unmatchedLines,List.mem_map,List.mem_filter,Bool.not_eq_true',List.all_eq_false]
+  grind
+
 end Fox.CLI.Ask

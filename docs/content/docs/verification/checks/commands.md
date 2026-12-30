@@ -477,6 +477,10 @@ The command exits with 1 because the observations conflict. Read `evidenceCompar
 
 Each entry names the candidate, input line and provenance. `lost` and `gained` list the facts that changed from true to false or vice versa. A complete raw reply counts as one fact called `observed`. Its provenance is `null` if omitted. `matchedBefore` and `matchedAfter` concern the whole observation on that line. Both can be false when one fact improves and another worsens. Look up the line in `evidence` to see the request and expected values.
 
+Read `evidenceComparison.bySource` to review all answers from one meeting or log. Each group lists its original input lines and every candidate, starting with the baseline. `unmatchedLines` includes any answer for which at least one fact fails. `lostLines` and `gainedLines` record changes relative to the baseline. A single answer can appear in both when a candidate gains one fact and loses another. Two candidates can also disagree with the same answer and show no change.
+
+The group key uses both `kind` and `ref`. A log and a client can use the same reference without becoming one source. Each unattributed observation stands on its own.
+
 All alternatives are compared, including those already eliminated. An empty change list means the supplied facts kept their truth values. They may still be false. Unanswered questions, generated hypotheses and unverified requirements contribute no facts. This comparison says nothing about changes outside the panel.
 
 ## Choose what to save
