@@ -72,7 +72,7 @@ theorem entitlements {r : Roster K} {name : K → String}
     {a b : Rows.Batch (Row Ordinary.State)} {old target : Edition}
     {rules : Entitlement.Rules} {m n : Ordinary.Model} {es : List Ordinary.Event}
     {checks : List (Evidence (fun s : Ordinary.State =>
-      Closed (Entitlement.graph rules m n es) (s,[])))}
+      ∃ summarize, Closed (Entitlement.graph rules m n es summarize) (s,[])))}
     {out : Live K (Row Ordinary.State)}
     (h : Rows.install r name a b (proposal old target checks) = .installed out)
     (k : K) (xs : List (Nat × {e // e ∈ es})) :
@@ -80,7 +80,7 @@ theorem entitlements {r : Roster K} {name : K → String}
       run (Ordinary.onEvents n es) (out.records k).root xs = some (v,t) ∧
       Entitlement.Honours rules l v ∧
       m.delay t.current = n.delay t.current := by
-  obtain ⟨_,closed⟩ := (approved h).2.2.2.2 k
+  obtain ⟨_,_,closed⟩ := (approved h).2.2.2.2 k
   exact Entitlement.soundFrom closed xs
 
 theorem linked {r : Roster K} {name : K → String}

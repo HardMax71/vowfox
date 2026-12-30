@@ -133,11 +133,26 @@ private def ordinary (a b : DecisionPolicy) (old new : String) (contract : Optio
     let es ← match Diff.Exact.processEvents a b with
       | .error why => return held why true
       | .ok events => pure events
-    let g := Entitlement.graph c.rules a.machine b.machine es
-    let audit := closure g (Entitlements.replay a b c.rules)
-      (reason := "A future execution violates the migration contract.")
-    let check : Inspect (fun s : Ordinary.State => Closed g (s,[])) :=
-      fun id row => audit id ⟨row.revision,row.wire,(row.root,[])⟩
+    let running := c.rules.any (·.2.window == .running)
+    let safe := fun s : Ordinary.State =>
+      ∃ mode, Closed (Entitlement.graph c.rules a.machine b.machine es mode) (s,[])
+    let audit (summarize : Bool) : Inspect safe := fun id row =>
+      let g := Entitlement.graph c.rules a.machine b.machine es summarize
+      let verify := closure g (Entitlements.replay a b c.rules)
+        (reason := "A future execution violates the migration contract.")
+      match verify id ⟨row.revision,row.wire,(row.root,[])⟩ with
+      | .inl result => .inl result
+      | .inr proof =>
+        let summary := if running then
+            proof.val.setObjVal! "surplusBound" (if summarize then toJson Entitlement.surplusLimit else .null)
+          else proof.val
+        .inr ⟨summary,summarize,proof.property⟩
+    -- A failed lower-bound proof may simply have discarded too much
+    -- surplus. Retry with exact sums before withholding this roster.
+    let check : Inspect safe := fun id row =>
+      match audit true id row with
+      | .inl result => if running && result.code == 3 then audit false id row else .inl result
+      | .inr proof => .inr proof
     return ← gate ids edition before current check replace
       (fun _ => Entitlements.unused a.machine es c.rules current.rows)
   if h : Diff.Exact.sameMachine a.program b.program then

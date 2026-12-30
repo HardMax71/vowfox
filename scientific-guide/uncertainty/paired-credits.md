@@ -37,10 +37,27 @@ Replace `rebalanced.fox` with `loss.fox`. The result withholds all three replace
 
 A clause must be exercised along a feasible future path for at least one member. Three members with one outstanding credit each cannot supply a pair. With no demonstrated pair the result is `inconclusive` and `unexercised` lists the clause. All cases still have to pass the safety check, including cases with no future work.
 
+## When is a shortfall allowed?
+
+An owner can specify `per 3 requests` or any group size of at least two. The group resets on each completion. An incomplete group at the end of a continuation has no obligation on its partial sum.
+
+A [running floor](entitlements/running.fox) protects the member after **each** credit from this migration onwards. In `per case always next.points >= prior` the variables stand for the two cumulative amounts. The first loss in nine plus thirteen breaks the floor, even when both credits arrive in one turn. Thirteen plus nine keeps the floor but still violates a promise of an increase on each credit. A ceiling uses `<=` and has the opposite direction.
+
+| Old and new amounts | At least two extra per pair | Running floor |
+| --- | --- | --- |
+| 10, 10 to 9, 13 | Pass | Fail at 9 |
+| 10, 10 to 13, 9 | Pass | Pass |
+| 50, 50 to 92, 10 | Pass | Pass at 92 and 102 |
+| 50, 50 to 89, 10 | Fail | Fail at 99 |
+
+[The prefix theorem](../../Fox/Migration/Entitlement/Balance.lean) uses ordinary integer sums. For simple floors and ceilings the checker also tries a finite summary. It keeps a lower bound on the favourable difference, retaining up to 32 units. Adding the same next difference preserves the bound. A proof using that bound covers the actual amounts even on an indefinitely repeating positive cycle. In the 92, 10 example the summary discards ten points of surplus and would report a shortfall. Replay with exact amounts prevents this false alarm. A second closure with exact sums establishes agreement. In the 89, 10 example replay establishes a genuine one-point loss.
+
+The limit of 32 bounds proof search only. It never rounds a payment or changes the agreement. More general running predicates use exact sums, so an unbounded loop can exhaust the graph limit. The current sensitivity test for a running predicate requires each argument to affect its truth within the first credit's declared range.
+
 ## What the proof covers
 
 For each contracted port, [`totals`](../../Fox/Migration/Entitlement/Amounts.lean) relates the executable update to the mathematical predicate `Totals`. The checker carries at most one pending entry per port, as shown by `bounded`. The graph state contains the ordinary frame and pending amounts. Two paths reaching the same frame can require separate checks when they differ on the first credit.
 
-[`soundFrom`](../../Fox/Migration/Entitlement.lean) extracts each edition's amounts independently and compares disjoint pairs over every finite continuation. It preserves answer boundaries, ordering, multiplicity, other fields, states, refusal reasons and deadlines. [`Review.entitlements`](../../Fox/Migration/Review.lean) applies that result at every reviewed root. The [Lean test](../../tests/ProofTests/Entitlements.lean) compares 625 four-credit sequences to two integer inequalities. The [CLI tests](../../runtime/tests/entitlements.py) replay both editions, including a self-loop where two low credits expose a violation.
+[`soundFrom`](../../Fox/Migration/Entitlement.lean) extracts each edition's amounts independently and checks the selected grouping over every finite continuation. It preserves answer boundaries, ordering, multiplicity, other fields, states, refusal reasons and deadlines. [`Review.entitlements`](../../Fox/Migration/Review.lean) applies that result at every reviewed root. The [Lean test](../../tests/ProofTests/Entitlements.lean) compares 625 four-credit sequences against the corresponding pair, triple, floor and ceiling inequalities. The [CLI tests](../../runtime/tests/entitlements.py) replay both editions, including a self-loop where two low credits expose a violation.
 
 The search covers ordinary cases over a finite event alphabet. Its existing state and transition limits include the additional memory. A successful review is read-only. Publishing the complete population remains the host's responsibility.

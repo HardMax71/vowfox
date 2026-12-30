@@ -56,21 +56,28 @@ def bind (a b : Report) (raw : Json) (source : String) : Check Contract := do
     let test ← predicate a.program.toSchemaSet env (c.one "expr")
     ensure c (test.names.contains "oldValue" && test.names.contains "newValue")
       s!"{label} must relate {prior} and next.{field}"
-    let perPair := c.has "per"
-    let range ← if perPair then do
-      ensure c (c.word 11 == "2") "expected per 2 requests"
-      let .number lo hi := d | throw "expected an Int quantity"
-      -- The condition is evaluated on sums, which can exceed one credit's limit.
-      pure (Domain.number (2*lo) (2*hi))
-    else pure d
-    let rule : Clause := ⟨label,field,test,perPair⟩
+    let window ← if c.has "case" then pure Window.running else if c.has "per" then do
+      let some size := numeral (c.word 11) | throw "expected a request count"
+      ensure c (size ≥ 2) "a request group needs at least two requests"
+      pure (Window.group size)
+    else pure Window.each
+    let range ← match window with
+      | .group size => do
+        let .number lo hi := d | throw "expected an Int quantity"
+        pure (Domain.number (size*lo) (size*hi))
+      -- A running clause must already be sensitive at the first credit.
+      | _ => pure d
+    let rule : Clause := ⟨label,field,test,window⟩
     rules ← insert c rules port rule
     queries := (queries.push (sensitive range rule "oldValue")).push (sensitive range rule "newValue")
     let tokens := (c.one "expr").fold fun k _ children => if children.isEmpty then [k] else children.flatten
     let condition := (String.intercalate " " tokens).replace "next . " "next."
     let clause := Json.mkObj [("name",toJson label),("port",toJson port),("field",toJson field),
       ("prior",toJson prior),("ensuring",toJson condition)]
-    clauses := clauses.push (if perPair then clause.setObjVal! "perRequests" (toJson 2) else clause)
+    clauses := clauses.push (match window with
+      | .group size => clause.setObjVal! "perRequests" (toJson size)
+      | .running => clause.setObjVal! "everyPrefix" (toJson true)
+      | .each => clause)
   return ⟨rules,queries,Json.mkObj [("module",toJson name),("process",toJson process),
     ("fromEdition",toJson fromEdition),("targetEdition",toJson target),("clauses",.arr clauses)]⟩
 
@@ -80,9 +87,9 @@ def bind (a b : Report) (raw : Json) (source : String) : Check Contract := do
 def unused (m : Ordinary.Model) (es : List Ordinary.Event) (rules : Rules)
     (rows : Table (Review.Row Ordinary.State)) : Check (List String) := do
   let mut missing := rules
-  -- A second request must follow the first on the same feasible path.
-  -- Values only matter for closure. Here we track which ports have occurred.
-  let mut todo : Array (Ordinary.State × Nat × List String) := #[]
+  -- A group must complete on one feasible path of one case. Count its
+  -- requests independently of the amounts used in the safety proof.
+  let mut todo : Array (Ordinary.State × Nat × Table Nat) := #[]
   for (_,row) in rows do
     let age : Nat ← readAs (← Json.parse row.wire) "ageMs"
     if !todo.any (fun (s,n,_) => Decidable.decide (s = row.root) && n ≤ age) then
@@ -99,10 +106,12 @@ def unused (m : Ordinary.Model) (es : List Ordinary.Event) (rules : Rules)
         let mut reached := seen
         for w in answers.flatMap Fox.Result.work do
           let some c := missing.lookup w.tag | continue
-          if c.perPair && !reached.contains w.tag then
-            reached := w.tag :: reached
-          else
+          let hits := (reached.lookup w.tag).getD 0 + 1
+          reached := reached.filter (·.1 != w.tag)
+          if dueNow c {count := hits} then
             missing := missing.filter (·.1 != w.tag)
+          else
+            reached := (w.tag,hits) :: reached
         if missing.isEmpty then return []
         let elapsed := age - entered
         if !todo.any (fun (u,k,ports) => Decidable.decide (u = t) && ports == reached && k ≤ elapsed) then
@@ -124,19 +133,24 @@ private def comparisons (rules : Rules) (due : Pending) (l r : List Answer) : Ar
         ("answerIndex",toJson i),("workIndex",toJson j)]
       let result := fun (old new : Int) => [("before",toJson old),("after",toJson new),
         ("satisfied",toJson (c.accepts old new))]
-      if !c.perPair then
-        checks := checks.push (Json.mkObj (atWork ++ result u v))
-        continue
-      let (rest,first) := visit pending (x.tag,u,v)
-      pending := rest
-      let some (firstOld,firstNew) := first | do
+      let prior := atPort pending x.tag
+      let total := prior.add (u,v)
+      pending := store pending x.tag (carry c total)
+      if !dueNow c total then
         checks := checks.push (Json.mkObj (atWork ++ [("pending",toJson true),
-          ("before",toJson u),("after",toJson v)]))
+          ("count",toJson total.count),("before",toJson u),("after",toJson v)]))
         continue
-      checks := checks.push (Json.mkObj (atWork ++ result (firstOld+u) (firstNew+v) ++
-        [("perRequests",toJson 2),("firstBefore",toJson firstOld),("firstAfter",toJson firstNew)]))
+      let detail := match c.window with
+        | .each => []
+        | .group 2 => [("perRequests",toJson 2),("firstBefore",toJson prior.prior),
+            ("firstAfter",toJson prior.proposed)]
+        | .group n => [("perRequests",toJson n)]
+        | .running => [("everyPrefix",toJson true),("requestBefore",toJson u),("requestAfter",toJson v)]
+      checks := checks.push (Json.mkObj (atWork ++ result total.prior total.proposed ++ detail))
   return checks
 
+-- Always use actual sums for counterexamples. A conservative surplus
+-- bound may withhold a proof but cannot create a replayable violation.
 def replay (a b : DecisionPolicy) (rules : Rules) (row : Review.Row Tracked)
     (path : List (Nat × Ordinary.Event)) : Check Json := do
   let saved ← Json.parse row.wire
@@ -155,7 +169,7 @@ def replay (a b : DecisionPolicy) (rules : Rules) (row : Review.Row Tracked)
     let checks := comparisons rules due l.answers r.answers
     let step := (Diff.Execution.stepJson pair wire).setObjVal! "comparisons" (.arr checks)
     steps := steps.push step
-    let nextState := Entitlement.advance rules due (some (Ordinary.observe l)) (some (Ordinary.observe r))
+    let nextState := Entitlement.advance rules due (some (Ordinary.observe l)) (some (Ordinary.observe r)) false
     let some (_,rest) := nextState.filter (fun _ =>
         a.machine.delay l.frame.current == b.machine.delay r.frame.current) | do
       let violation := (checks.find? (fun c => c.getObjValD "satisfied" == toJson false)).getD

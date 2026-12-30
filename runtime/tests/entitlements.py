@@ -236,10 +236,52 @@ def pairs(tmp):
     review(b, 0, rule=high, before=a)
     high.write_text(high.read_text().replace("150", "201"))
     review(b, 1, rule=high, before=a)
-    for size in (0, 1, 3):
+    for size in (0, 1):
         high.write_text(rule.read_text().replace("per 2", f"per {size}"))
-        assert "per 2 requests" in review(even, 1, rule=high)["reason"]
+        assert "at least two" in review(even, 1, rule=high)["reason"]
     print("Disjoint credit pairs cover two replies or two turns. Separate holders cannot form a pair.")
+
+
+def running(tmp):
+    rule = root / "running.fox"
+    even = root / "rebalanced.fox"
+    # Both owners can receive 22 over two credits. Only one avoids an
+    # interim loss. Exact replay must include the first failing prefix.
+    w = review(even, 1, rule=rule)["witness"]
+    replay(tmp, w, old, even)
+    v = w["violation"]
+    assert v["everyPrefix"] and (v["before"], v["after"]) == (10, 9)
+    paid = tmp / "early.fox"
+    def change(a, b):
+        paid.write_text(even.read_text().replace("points = 9)", "points = FIRST)")
+                        .replace("points = 13)", f"points = {b})").replace("FIRST",str(a)))
+    change(13, 9)
+    assert review(paid, 0, rule=rule)["entitlements"]["clauses"][0]["everyPrefix"]
+    review(paid, 1)
+    change(13, 6)
+    w = review(paid, 1, rule=rule)["witness"]
+    replay(tmp, w, old, paid)
+    v = w["violation"]
+    assert (v["before"], v["after"], v["requestAfter"]) == (20, 19, 6)
+    fee = tmp / "fees.fox"
+    fee.write_text(rule.read_text().replace(">=", "<="))
+    change(7, 13)
+    review(paid, 0, rule=fee)
+    review(paid, 1, rule=rule)
+    change(7, 14)
+    v = review(paid, 1, rule=fee)["witness"]["violation"]
+    assert (v["before"], v["after"]) == (20, 21)
+    # A lower bound of 32 cannot finance a subsequent loss of 40. Only
+    # the exact sums can show whether the deficit is real.
+    large = tmp / "large.fox"
+    large.write_text(old.read_text().replace("points = 10)", "points = 50)"))
+    change(92, 10)
+    exact = review(paid, 0, rule=rule, before=large)
+    assert all(c["surplusBound"] is None for c in exact["checks"])
+    change(89, 10)
+    v = review(paid, 1, rule=rule, before=large)["witness"]["violation"]
+    assert (v["before"], v["after"]) == (100, 99)
+    print("Every prefix counts. An approximate deficit alone cannot disprove the promise.")
 
 
 def converging(tmp):
@@ -288,10 +330,21 @@ contract Collect {{
     replay(tmp, w, before, bad)
     assert [s["event"]["port"] for s in w["steps"]] == ["Desk.Claim", "Desk.Claim"]
     assert w["violation"]["before"] == w["violation"]["after"] == 20
+    three = tmp / "three.fox"
+    three.write_text(rule.read_text().replace("per 2","per 3").replace("prior + 2","prior + 3"))
+    assert review(good, 0, rule=three, before=before)["entitlements"]["clauses"][0]["perRequests"] == 3
+    w = review(bad, 1, rule=three, before=before)["witness"]
+    replay(tmp, w, before, bad)
+    assert len(w["steps"]) == 3 and w["violation"]["before"] == 30
+    assert review(approved, 3, rule=three)["unexercised"] == ["TwoCredits"]
+    floor = root / "running.fox"
+    report = review(good, 0, rule=floor, before=before)
+    assert all(c["states"] == 33 for c in report["checks"])
+    print("Three-credit groups need one holder. A positive cycle closes with a surplus bound.")
     print("A repeated low credit fails even when both calls return to the same saved frame.")
 
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as path:
-        for test in (outcomes, adversarial, protections, coverage, pairs, converging):
+        for test in (outcomes, adversarial, protections, coverage, pairs, running, converging):
             test(Path(path))

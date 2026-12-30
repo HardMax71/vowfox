@@ -17,13 +17,13 @@ def work (rules : Rules) (a b : Record) : Bool :=
   | none => decide (a = b)
   | some c =>
     match split c.field a, split c.field b with
-    | some (x,l), some (y,r) => decide (a.tag = b.tag ∧ l = r) && (c.perPair || c.accepts x y)
+    | some (x,l), some (y,r) => decide (a.tag = b.tag ∧ l = r) && (c.grouped || c.accepts x y)
     | _,_ => false
 
 theorem selected {rules : Rules} {a b : Record} {c : Clause}
     (sel : rules.lookup a.tag = some c) (ok : work rules a b) :
     a.tag = b.tag ∧ ∃ x y rest, split c.field a = some (x,rest) ∧
-      split c.field b = some (y,rest) ∧ (c.perPair || c.accepts x y) := by
+      split c.field b = some (y,rest) ∧ (c.grouped || c.accepts x y) := by
   simp only [work,sel] at ok
   split at ok
   · rename_i x l y r hl hr
@@ -74,20 +74,20 @@ def next (rules : Rules) : Option (Reply × State) → Option (Reply × State) �
     if decide (s = t ∧ l.2 = r.2) && pairs (answer rules) l.1 r.1 then some s else none
   | _,_ => none
 
-/- The graph remembers one outstanding (old,new) pair of amounts per port.
+/- The graph remembers one balance per port.
    Request position, order and all non-quantity fields remain protected by
    Allowed. Only after matching those do we aggregate across turns. -/
 def entry (rules : Rules) (p : Record × Record) : Option (String × Amount) := do
   let c ← rules.lookup p.1.tag
-  if !c.perPair then none
+  if !c.grouped then none
   let (x,_) ← split c.field p.1
   let (y,_) ← split c.field p.2
   return (p.1.tag,x,y)
 
-def entries (rules : Rules) (l r : List Answer) : Pending :=
+def entries (rules : Rules) (l r : List Answer) : Items :=
   (l.zip r).flatMap fun (x,y) => (x.work.zip y.work).flatMap (fun p => (entry rules p).toList)
 
-def history (rules : Rules) (l r : List Reply) : Pending :=
+def history (rules : Rules) (l r : List Reply) : Items :=
   (l.zip r).flatMap fun (x,y) => entries rules x.1 y.1
 
 -- State the public claim by reading one edition's replies independently.
@@ -99,11 +99,11 @@ def valuesIn (port field : String) (a : Answer) := a.work.flatMap (valuesAt port
 def valuesOf (port field : String) (o : Reply) := o.1.flatMap (valuesIn port field)
 def amounts (port field : String) (trace : List Reply) := trace.flatMap (valuesOf port field)
 
-private def Reads (port : String) (items : Pending) (old new : List Int) : Prop :=
+private def Reads (port : String) (items : Items) (old new : List Int) : Prop :=
   (forPort port items).map Prod.fst = old ∧ (forPort port items).map Prod.snd = new
 
 private theorem readPairs {port : String} {rel : α → α → Prop}
-    (both : α × α → Pending) (one : α → List Int)
+    (both : α × α → Items) (one : α → List Int)
     (step : ∀ x y, rel x y → Reads port (both (x,y)) (one x) (one y))
     {l r : List α} (ok : Paired rel l r) :
     Reads port ((l.zip r).flatMap both) (l.flatMap one) (r.flatMap one) := by
@@ -118,7 +118,7 @@ private theorem readPairs {port : String} {rel : α → α → Prop}
     exact ⟨rfl,rfl⟩
 
 private theorem readWork {rules : Rules} {c : Clause} {port : String}
-    (sel : rules.lookup port = some c) (grouped : c.perPair)
+    (sel : rules.lookup port = some c) (grouped : c.grouped)
     (a b : Record) (ok : work rules a b) :
     Reads port (entry rules (a,b)).toList (valuesAt port c.field a) (valuesAt port c.field b) := by
   cases h : rules.lookup a.tag with
@@ -133,11 +133,11 @@ private theorem readWork {rules : Rules} {c : Clause} {port : String}
       rw [sel] at h
       cases h
       simp [Reads,forPort,entry,sel,grouped,hx,hy,valuesAt,← tags]
-    · cases active : rule.perPair <;>
+    · cases active : rule.grouped <;>
         simp [Reads,forPort,entry,h,active,hx,hy,valuesAt,← tags,same]
 
 private theorem readHistory {rules : Rules} {c : Clause} {port : String}
-    (sel : rules.lookup port = some c) (grouped : c.perPair) {l r}
+    (sel : rules.lookup port = some c) (grouped : c.grouped) {l r}
     (ok : Paired (Allowed rules) l r) :
     Reads port (history rules l r) (amounts port c.field l) (amounts port c.field r) := by
   apply readPairs (fun p : Reply × Reply => entries rules p.1.1 p.2.1) (valuesOf port c.field) _ ok
@@ -150,25 +150,26 @@ private theorem readHistory {rules : Rules} {c : Clause} {port : String}
   · exact readPairs (fun q => (entry rules q).toList) _ (readWork sel grouped) ans.2
 
 def Honours (rules : Rules) (l r : List Reply) : Prop :=
-  Paired (Allowed rules) l r ∧ ∀ port c, rules.lookup port = some c → c.perPair →
+  Paired (Allowed rules) l r ∧ ∀ port c, rules.lookup port = some c → c.grouped →
     ∃ qs : List Amount, qs.map Prod.fst = amounts port c.field l ∧
-      qs.map Prod.snd = amounts port c.field r ∧ Totals c none qs
+      qs.map Prod.snd = amounts port c.field r ∧ Totals c {} qs
 
 abbrev Tracked := State × Pending
 
-def advance (rules : Rules) (due : Pending) (x y : Option (Reply × State)) :
-    Option Tracked := do
+def advance (rules : Rules) (due : Pending) (x y : Option (Reply × State))
+    (summarize : Bool := true) : Option Tracked := do
   let s ← next rules x y
   let some (l,_) := x | none
   let some (r,_) := y | none
-  let rest ← (entries rules l.1 r.1).foldlM (accumulate rules) due
+  let rest ← (entries rules l.1 r.1).foldlM (collect summarize rules) due
   return (s,rest)
 
-def graph (rules : Rules) (a b : Ordinary.Model) (es : List Event) : Graph Tracked (Nat × Event) where
+def graph (rules : Rules) (a b : Ordinary.Model) (es : List Event)
+    (summarize : Bool := true) : Graph Tracked (Nat × Event) where
   start := (start,[])
   valid s := (Ordinary.graph a b es).valid s.1
   moves s := (Ordinary.graph a b es).moves s.1
-  next s x := advance rules s.2 (call a s.1 x) (call b s.1 x)
+  next s x := advance rules s.2 (call a s.1 x) (call b s.1 x) summarize
 
 variable {rules : Rules} {a b : Ordinary.Model} {es : List Event} {states : List Tracked} {root : Tracked}
 
@@ -186,29 +187,31 @@ private theorem admitted {x y t} (ok : next rules x y = some t) :
   | none,_ => contradiction
   | some _,none => contradiction
 
-private theorem advanced {due x y t} (ok : advance rules due x y = some t) :
+variable {summarize : Bool}
+
+private theorem advanced {due x y t} (ok : advance rules due x y summarize = some t) :
     ∃ l r, x = some (l,t.1) ∧ y = some (r,t.1) ∧ Allowed rules l r ∧
-      (entries rules l.1 r.1).foldlM (accumulate rules) due = some t.2 := by
+      (entries rules l.1 r.1).foldlM (collect summarize rules) due = some t.2 := by
   cases h : next rules x y with
   | none => simp [advance,h] at ok
   | some frame =>
     obtain ⟨l,r,hx,hy,hr⟩ := admitted h
     subst x y
-    cases fold : (entries rules l.1 r.1).foldlM (accumulate rules) due <;>
+    cases fold : (entries rules l.1 r.1).foldlM (collect summarize rules) due <;>
       simp [advance,h,fold] at ok
     subst t
     exact ⟨l,r,rfl,rfl,hr,fold⟩
 
-theorem allAges (ok : ((graph rules a b es).rooted root).check states)
+theorem allAges (ok : ((graph rules a b es summarize).rooted root).check states)
     {s} (hs : s ∈ states) {e} (he : e ∈ es) (n : Nat) :
     ∃ t ∈ states, ∃ l r, call a s.1 (n,e) = some (l,t.1) ∧ call b s.1 (n,e) = some (r,t.1) ∧
       Allowed rules l r ∧
-      (entries rules l.1 r.1).foldlM (accumulate rules) s.2 = some t.2 := by
+      (entries rules l.1 r.1).foldlM (collect summarize rules) s.2 = some t.2 := by
   obtain ⟨valid,closed⟩ := (Graph.closed ok).2 s hs
   have timer : a.delay s.1.current = b.delay s.1.current := of_decide_eq_true valid
   obtain ⟨k,hk,h⟩ := representative (a.delay s.1.current) n
   obtain ⟨t,ht,step⟩ := closed (k,e) (List.mem_flatMap.mpr ⟨k,hk,List.mem_map.mpr ⟨e,he,rfl⟩⟩)
-  obtain ⟨l,r,ha,hb,hr,fold⟩ := advanced (rules := rules) (due := s.2)
+  obtain ⟨l,r,ha,hb,hr,fold⟩ := advanced (summarize := summarize) (rules := rules) (due := s.2)
     (x := call a s.1 (k,e)) (y := call b s.1 (k,e)) step
   refine ⟨t,ht,?_⟩
   rcases h with rfl | ⟨pos,same⟩
@@ -219,21 +222,28 @@ theorem allAges (ok : ((graph rules a b es).rooted root).check states)
 
 /-- Every finite continuation has two defined runs with related replies,
     the same final frame and the same next deadline. Pending amounts belong
-    to one case only. The first pair begins at the migration cut. -/
-theorem soundFrom {frame : State} (ok : ((graph rules a b es).rooted (frame,[])).check states)
+    to one case only. The accounting period begins at the migration cut. -/
+theorem soundFrom {frame : State} (ok : ((graph rules a b es summarize).rooted (frame,[])).check states)
     (xs : List (Nat × {e // e ∈ es})) :
     ∃ l r t, run (onEvents a es) frame xs = some (l,t) ∧
       run (onEvents b es) frame xs = some (r,t) ∧ Honours rules l r ∧
       a.delay t.current = b.delay t.current := by
   suffices ∀ s ∈ states, ∃ l r t due, run (onEvents a es) s.1 xs = some (l,t) ∧
       run (onEvents b es) s.1 xs = some (r,t) ∧ Paired (Allowed rules) l r ∧
-      (history rules l r).foldlM (accumulate rules) s.2 = some due ∧
+      (history rules l r).foldlM (collect summarize rules) s.2 = some due ∧
       a.delay t.current = b.delay t.current by
     obtain ⟨l,r,t,due,hl,hr,pairs,fold,timer⟩ := this _ (Graph.closed ok).1
     refine ⟨l,r,t,hl,hr,⟨pairs,?_⟩,timer⟩
     intro port c sel grouped
     obtain ⟨left,right⟩ := readHistory sel grouped pairs
-    exact ⟨_,left,right,totals sel fold⟩
+    refine ⟨_,left,right,totals sel fold ?_⟩
+    change Covers c {} {}
+    unfold Covers
+    split
+    · exact Int.le_refl _
+    split
+    · exact Int.le_refl _
+    exact rfl
   induction xs with
   | nil =>
     intro s hs

@@ -1,41 +1,22 @@
-import Fox.Decision.Language
+import Fox.Migration.Entitlement.Balance
 
 namespace Fox.Migration.Entitlement
 
-structure Clause where
-  name : String
-  field : String
-  test : Expr
-  perPair : Bool := false
+def atPort (due : Pending) (p : String) : Balance := (due.lookup p).getD {}
 
-abbrev Rules := Table Clause
+def store (due : Pending) (port : String) (s : Balance) : Pending :=
+  let rest := due.filter (·.1 != port)
+  if s = {} then rest else (port,s) :: rest
 
-def Clause.accepts (c : Clause) (x y : Int) : Bool :=
-  c.test.holds [("oldValue",x),("newValue",y)]
-
-abbrev Amount := Int × Int
-abbrev Pending := Table Amount
-
--- Return the prior amounts when this request completes a pair.
-def visit (due : Pending) (e : String × Amount) : Pending × Option Amount :=
-  match due.lookup e.1 with
-  | none => (e :: due,none)
-  | some first => (due.filter (·.1 != e.1),some first)
-
-def accumulate (rules : Rules) (due : Pending) (e : String × Amount) : Option Pending := do
+def collect (summarize : Bool) (rules : Rules) (due : Pending)
+    (e : String × Amount) : Option Pending := do
   let c ← rules.lookup e.1
-  let (rest,prior) := visit due e
-  let some (x,y) := prior | return rest
-  if c.accepts (x + e.2.1) (y + e.2.2) then return rest else none
+  let total := (atPort due e.1).add e.2
+  if !allowed c total then none
+  let saved := carry c total
+  return store due e.1 (if summarize then compress c saved else saved)
 
--- Independent specification. For one port, compare disjoint consecutive
--- pairs of amounts. A lone trailing request has no completed total.
-def Totals (c : Clause) : Option Amount → List Amount → Prop
-  | _, [] => True
-  | none, p :: rest => Totals c (some p) rest
-  | some (x,y), (u,v) :: rest => c.accepts (x+u) (y+v) ∧ Totals c none rest
-
-def forPort (port : String) (items : Pending) : List Amount :=
+def forPort (port : String) (items : Items) : List Amount :=
   items.filterMap fun (p,z) => if p = port then some z else none
 
 private theorem cleared (p q : String) (due : Pending) :
@@ -54,78 +35,75 @@ private theorem cleared (p q : String) (due : Pending) :
       simp [List.lookup_cons,diff,ih]
     simp [List.lookup_cons,h,ih]
 
-theorem totals {rules : Rules} {port : String} {c : Clause}
-    (sel : rules.lookup port = some c) {items due last : Pending}
-    (ok : items.foldlM (accumulate rules) due = some last) :
-    Totals c (due.lookup port) (forPort port items) := by
-  induction items generalizing due with
+private theorem stored (due : Pending) (p q : String) (s : Balance) :
+    atPort (store due p s) q = if p = q then s else atPort due q := by
+  unfold atPort store
+  split <;> by_cases same : p = q
+  · subst p; simp_all [cleared]
+  · simp [cleared,same]
+  · subst p; simp
+  · simp [List.lookup_cons,show (q == p) = false by simp [Ne.symm same],cleared,same]
+
+theorem totals {summarize : Bool} {rules : Rules} {port : String} {c : Clause}
+    (sel : rules.lookup port = some c) {items : Items} {due last : Pending} {actual : Balance}
+    (ok : items.foldlM (collect summarize rules) due = some last)
+    (bound : Covers c (atPort due port) actual) :
+    Totals c actual (forPort port items) := by
+  induction items generalizing due actual with
   | nil => simp [forPort,Totals]
   | cons e items ih =>
-    obtain ⟨p,u,v⟩ := e
+    obtain ⟨p,z⟩ := e
     rw [List.foldlM_cons] at ok
     obtain ⟨t,step,tail⟩ := Option.bind_eq_some_iff.mp ok
-    have saved := ih tail
     cases clause : rules.lookup p with
-    | none => simp [accumulate,clause] at step
+    | none => simp [collect,clause] at step
     | some rule =>
-      cases pending : due.lookup p with
-      | none =>
-        simp [accumulate,visit,clause,pending] at step
-        subst t
-        by_cases same : p = port
-        · subst p
-          simpa [forPort,pending,Totals] using saved
-        · have diff : (port == p) = false := by simp [Ne.symm same]
-          simpa [forPort,same,List.lookup_cons,diff] using saved
-      | some amount =>
-        obtain ⟨x,y⟩ := amount
-        by_cases valid : rule.accepts (x+u) (y+v) <;>
-          simp [accumulate,visit,clause,pending,valid] at step
-        subst t
-        rw [cleared] at saved
-        by_cases same : p = port
-        · subst p
-          rw [sel] at clause
-          cases clause
-          simpa [forPort,pending,Totals,valid] using saved
-        · simpa [forPort,same] using saved
+      by_cases good : allowed rule ((atPort due p).add z) <;>
+        simp [collect,clause,good] at step
+      subst t
+      by_cases same : p = port
+      · subst p
+        rw [sel] at clause
+        cases clause
+        obtain ⟨head,next⟩ := advanceBound summarize bound good
+        simp only [forPort,List.filterMap_cons]
+        exact ⟨head,ih tail (by rw [stored,ite_eq_left rfl]; exact next)⟩
+      · simpa [forPort,same] using ih tail
+          (actual := actual) (by rw [stored,ite_eq_right same]; exact bound)
 
 private def DistinctPorts (rules : Rules) (due : Pending) : Prop :=
   (due.map Prod.fst).Nodup ∧ due.map Prod.fst ⊆ rules.map Prod.fst
 
-private theorem kept {rules : Rules} {due after : Pending} {e}
-    (valid : DistinctPorts rules due) (ok : accumulate rules due e = some after) :
+private theorem kept {summarize : Bool} {rules : Rules} {due after : Pending} {e}
+    (valid : DistinctPorts rules due) (ok : collect summarize rules due e = some after) :
     DistinctPorts rules after := by
   obtain ⟨p,u,v⟩ := e
   cases h : rules.lookup p with
-  | none => simp [accumulate,h] at ok
+  | none => simp [collect,h] at ok
   | some c =>
-    cases prev : due.lookup p with
-    | none =>
-      simp [accumulate,visit,h,prev] at ok
-      subst after
-      have fresh : p ∉ due.map Prod.fst := by
-        intro found
-        obtain ⟨e,mem,eq⟩ := List.mem_map.mp found
-        simpa [eq] using List.lookup_eq_none_iff.mp prev e mem
+    by_cases accept : allowed c ((atPort due p).add (u,v)) <;>
+      simp [collect,h,accept] at ok
+    subst after
+    let rest := due.filter (·.1 != p)
+    have sub : (rest.map Prod.fst).Sublist (due.map Prod.fst) :=
+      List.Sublist.map Prod.fst (List.filter_sublist ..)
+    have prev : DistinctPorts rules rest := ⟨valid.1.sublist sub,List.Subset.trans sub.subset valid.2⟩
+    suffices ∀ s, DistinctPorts rules (store due p s) from this _
+    intro s
+    unfold store
+    split
+    · exact prev
+    · have fresh : p ∉ rest.map Prod.fst := by simp [rest]
       obtain ⟨a,b,eq,_⟩ := List.lookup_eq_some_iff.mp h
-      exact ⟨List.nodup_cons.mpr ⟨fresh,valid.1⟩,List.cons_subset.mpr ⟨by simp [eq],valid.2⟩⟩
-    | some old =>
-      obtain ⟨x,y⟩ := old
-      by_cases accept : c.accepts (x+u) (y+v) <;>
-        simp [accumulate,visit,h,prev,accept] at ok
-      subst after
-      have sub := List.Sublist.map Prod.fst
-        (List.filter_sublist (l := due) (p := fun e => e.1 != p))
-      exact ⟨valid.1.sublist sub, List.Subset.trans sub.subset valid.2⟩
+      exact ⟨List.nodup_cons.mpr ⟨fresh,prev.1⟩,List.cons_subset.mpr ⟨by simp [eq],prev.2⟩⟩
 
 /-- The number of pending entries is bounded by the contracted ports, regardless of
     the length of the continuation. -/
-theorem bounded {rules : Rules} {items due : Pending}
-    (ok : items.foldlM (accumulate rules) [] = some due) :
+theorem bounded {summarize : Bool} {rules : Rules} {items : Items} {due : Pending}
+    (ok : items.foldlM (collect summarize rules) [] = some due) :
     (due.map Prod.fst).Nodup ∧ due.length ≤ rules.length := by
   suffices ∀ first, DistinctPorts rules first →
-      items.foldlM (accumulate rules) first = some due → DistinctPorts rules due by
+      items.foldlM (collect summarize rules) first = some due → DistinctPorts rules due by
     obtain ⟨unique,sub⟩ := this [] (by simp [DistinctPorts]) ok
     exact ⟨unique,by simpa using unique.length_le_of_subset sub⟩
   clear ok
