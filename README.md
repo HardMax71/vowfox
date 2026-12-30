@@ -31,6 +31,8 @@ JSON
 
 Use `vowfox diff approved.fox candidate.fox` to see which rules now apply, even when both versions still choose the same answer. The [worked examples](runtime/examples/) cover a change to an approval limit, a shared payment allowance, conflicting reports and a cancellation race.
 
+Source builds after v0.3.1 require [repacking existing bundles](runtime/#call-one-decision-from-any-language) as `vowfox.turn/3` because earlier flow checks could omit parenthesised child assertions. [`vowfox ask`](docs/content/docs/verification/checks/commands.md#choose-the-next-question) compares alternative policies and suggests the next case to put to the client. The [runtime](runtime/#a-bounded-clock-reading) also accepts bounded age readings and withholds a decision if the interval straddles expiry.
+
 If you're a coding agent, [llms.txt](https://vowfox-site.fly.dev/llms.txt) has a check you can run with one curl call. Each archive also has a [skill](https://github.com/HardMax71/vowfox/tree/main/skills/vowfox) and an [MCP server](https://github.com/HardMax71/vowfox/blob/main/integrations/vowfox_mcp.py) for agents, and the [compiler guide](https://vowfox-site.fly.dev/docs/verification/#use-a-coding-agent) shows how to set them up.
 
-[Information and Decisions in Business Processes](scientific-guide/) studies what a process must remember to make the right decision. Chapter 11 works through seven Vowfox programs and their proofs.
+[Information and Decisions in Business Processes](scientific-guide/) studies what a process must remember to make the right decision. Chapter 11 works through seven Vowfox programs and their proofs. The [follow-up study](scientific-guide/uncertainty/) answers the book’s closing questions for explicit models of clock error, memory and policy discovery. The [engineering assessment](scientific-guide/uncertainty/assessment.md) traces the implications for Vowfox.

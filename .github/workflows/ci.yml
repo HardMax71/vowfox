@@ -160,6 +160,10 @@ jobs:
         run: |
           python3 runtime/tests/compare.py .lake/build/bin/vowfox
           python3 runtime/tests/execution.py .lake/build/bin/vowfox
+          python3 runtime/tests/questions.py .lake/build/bin/vowfox
+      - name: Check the uncertainty proofs and migration experiments
+        if: matrix.package == 'vowfox-linux-x86_64'
+        run: bash scientific-guide/uncertainty/check.sh
       - name: Pack the archives
         shell: bash
         run: |

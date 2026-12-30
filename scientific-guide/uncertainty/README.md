@@ -1,0 +1,46 @@
+# Decisions with uncertain clocks, limited memory and incomplete rules
+
+Max Azatian, 30 December 2026
+
+[Read the paper](uncertainty.pdf) · [LaTeX source](uncertainty.tex) · [Engineering assessment](assessment.md) · [Migration experiments](editions/)
+
+This companion to [Information and Decisions in Business Processes](../monograph/monograph.pdf) takes up the three questions in the [conclusion](../monograph/conclusion.tex). It uses the development sources after Vowfox v0.3.1. The published monograph, archive and historical proof dependencies have their own versions.
+
+## Findings
+
+* **Clock disagreement.** At a single observation, if a reading can lag by up to `a` ticks and lead by up to `b` ticks, the smallest guaranteed slack is `a + b`. This assumes every error in the interval can occur. A bound on simultaneous skew suffices when one office's clock defines elapsed time. It cannot establish the rate of that clock relative to physical time.
+* **Memory.** When a question arrives after storage, each message selects a table of answers to possible questions. Equation (2) gives the best one-shot error from the joint weights. A running summary may need more memory. The paper gives a three-bit counterexample.
+* **Missing policy choices.** For a finite family of possible rules, every class of policies giving identical replies must admit a common acceptable deployment. If one class fails, no sequence of those questions suffices. The CLI handles the special case of identifying distinct full reply vectors on the supplied panel. A requirement that affects no current answer needs a different kind of question.
+* **Joint bound.** Theorem 5.1 considers a permit office where early release is forbidden. When there are four possible deadlines and an upward clock error of zero or one tick, the best worst-case miss counts among ten equally weighted samples are 7, 3 and 1 with zero, one and two questions respectively. This assumes two messages per case. With only one message, eight misses are unavoidable at the worst deadline. This is a calculation for an explicit distribution and loss, with no change to the evaluator’s deterministic rules.
+
+## What was proved or tested?
+
+| Result | Evidence | Scope |
+| --- | --- | --- |
+| Alarm threshold, necessity for every single-reading predicate, constant turn and exact wake range | [ClockWindow.lean](../../Fox/Application/ClockWindow.lean) | The caller supplies trustworthy bounds. The machine tests expiry once before the input. |
+| Memory optimisation | [Budget.lean](Budget.lean) | Lean checks the pointwise encoder argument with integer weights and the distinct-answer capacity bound. Section 3 gives the full finite optimisation argument. |
+| Interview | [Questions.lean](../../Fox/Inquiry/Questions.lean) and [Tables.lean](Tables.lean) | Lean checks indistinguishability and constructs a tree from a selector. The recurrence is proved on paper. The dynamic programming code is cross-checked by enumeration. |
+| Joint result | [Joint.lean](Joint.lean) | Lean proves the forbidden readings, missed interval, doubled sum and exact interview capacity. The distribution and minimax reduction are justified in Section 5. |
+| Withdrawal by name | [Retention.lean](Retention.lean) | Exact answers about remaining support distinguish every labelled report assignment under arbitrary harmless withdrawals. See the [application](assessment.md#what-must-survive-a-correction). |
+| Actual replies and finite searches | [study.py](study.py), [questions.py](../../runtime/tests/questions.py), [migration experiments](editions/) | Finite checks, including negative controls and complete searches on small instances. |
+| Full release | [Rows.lean](../../Fox/Migration/Rows.lean) and [ExtensionTests.lean](../../tests/ExtensionTests.lean) | A supplied batch must match an independent roster, the reviewed batch and the single whole-population proposal. |
+
+## Reproduce from the repository root
+
+Use the repository's Lean toolchain, Z3 and Python 3.11 or later. The experiments use the Python standard library. Run with assertions enabled.
+
+```sh
+lake build vowfox ExtensionTests
+bash scientific-guide/uncertainty/check.sh
+python3 runtime/tests/questions.py .lake/build/bin/vowfox
+```
+
+The first experiment checks 8,320 alarm thresholds. The encoder and decoder enumerations agree on 6,560 nonempty weight tables at each of two memory budgets. The tree search counts 8, 392, 3,504 and 192 binary panels at depths 0 through 3. The joint search checks 180 combinations of candidate count, uncertainty, memory and interview depth. These checks do not estimate the frequency of any event in production.
+
+To typeset the paper with pdfLaTeX, run the following command twice from this directory.
+
+```sh
+pdflatex -halt-on-error uncertainty.tex
+```
+
+The paper and explanatory text are licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The [repository licence](../../LICENSE) covers the code, proofs and examples.

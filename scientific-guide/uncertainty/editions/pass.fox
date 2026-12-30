@@ -1,0 +1,23 @@
+module Lab.Pass
+key Ticket
+source Desk = Issue
+source Holder = Enter | Leave
+sink Gate = Admit | Close
+sink Mail = SendPass
+
+process Visit by Ticket {
+  state Issued | Inside | Spent
+  start Desk.Issue -> Issued emit Mail.SendPass
+  in Issued {
+    on Holder.Enter -> Inside emit Gate.Admit
+  }
+  in Inside {
+    on Holder.Leave -> Spent emit Gate.Close
+  }
+  otherwise reject NotAvailable
+}
+
+contracts complete otherwise reject NotAvailable
+contract IssuePass { in fresh on Desk.Issue must commit Issued requests exactly [Mail.SendPass] }
+contract EnterLab { in Issued on Holder.Enter must commit Inside requests exactly [Gate.Admit] }
+contract LeaveLab { in Inside on Holder.Leave must commit Spent requests exactly [Gate.Close] }

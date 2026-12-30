@@ -1,0 +1,490 @@
+\documentclass[11pt]{amsart}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,amssymb,booktabs,microtype}
+\usepackage[hidelinks]{hyperref}
+\hypersetup{pdftitle={Decisions with uncertain clocks, limited memory and incomplete rules},pdfauthor={Max Azatian}}
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\theoremstyle{definition}
+\newtheorem{example}[theorem]{Example}
+\newcommand{\N}{\mathbb N}
+\newcommand{\E}{\mathbb E}
+\newcommand{\ind}[1]{\mathbf 1\{#1\}}
+\title[Decisions under incomplete information]{Decisions with uncertain clocks,\\ limited memory and incomplete rules}
+\author{Max Azatian}
+\email{max.azatian@gmail.com}
+\date{30 December 2026}
+\begin{document}
+\begin{abstract}
+Two offices agree that a case must never expire early. They disagree
+about the deadline, their clocks differ, and the second office can
+retain only a summary of the reading. We ask how many questions about
+the rule will suffice before the offices can act. We first separate
+uncertainty about elapsed time from uncertainty about a rule, and
+derive the memory cost of a single later decision under a specified
+distribution. We then put the three restrictions together. For a finite
+family of integer deadlines we determine the least worst-case
+probability of missing a late observation, subject to zero early
+alarms. Each additional binary question can halve the remaining
+range of deadlines. Even complete knowledge of the deadline leaves a
+positive error when distinct ages can produce the same reading.
+\end{abstract}
+\maketitle
+
+\section{Which information is missing?}
+
+Consider a permit office that may release an appointment only after
+the applicant's right to reply has lapsed. On a given day a clerk
+reads the clock and sends a short message to another office. That
+office must decide whether to release the appointment. Before either
+office opens, an investigator may put hypothetical cases to the
+authority that sets the deadline.
+
+There are three distinct opportunities to lose information. The clock
+may not reveal the true age. The message may omit something the clerk
+could see. Finally, a log may say nothing about the exact instant at
+which the right lapses. A better clock cannot settle the last question.
+A longer interview cannot recover a reading already discarded.
+
+Sections~\ref{sec:time}--\ref{sec:learning} treat these limits separately.
+Section~\ref{sec:joint} gives an exact trade-off in a model where they
+occur together. All decisions are deterministic unless expressly stated.
+An investigator's questions concern the policy. They do not consume
+any of the applicant's rights.
+
+\section{How late can a safe alarm be?}\label{sec:time}
+
+Let \(d\in\N\) be the last age at which a reply is timely.
+The first late age is \(d+1\). At true age \(t\in\N\) the office sees
+\(x\in\N\), with
+\begin{equation}\label{eq:error}
+ t\le x+a,\qquad x\le t+b .
+\end{equation}
+The reading can lag by \(a\) ticks or lead by \(b\). Every pair
+satisfying \eqref{eq:error} is possible. An alarm is a predicate
+\(F(x)\) on a single reading. It is safe if \(F(x)\) implies \(t>d\).
+With slack \(s\) it must also fire whenever \(t\ge d+1+s\).
+
+\begin{theorem}\label{th:clock}
+A safe alarm with slack \(s\) exists precisely when \(s\ge a+b\).
+Among threshold alarms \(x\ge k\), exactly those with
+\[
+ d+1+b\le k\le d+1+s-a
+\]
+meet both requirements. Here subtraction in the upper bound is in
+the integers.
+\end{theorem}
+\begin{proof}
+Safety excludes the reading \(d+b\) at age \(d\). If \(s<a+b\),
+that same reading is possible at age \(d+1+s\), when firing is
+compulsory. This rules out even a nonmonotone predicate.
+
+For a threshold the largest timely reading is \(d+b\), and the
+smallest compulsory reading is \(\max(0,d+1+s-a)\). Safety forces
+\(k>0\). Comparing \(k\) with these two extremes gives the displayed
+range, which is nonempty exactly under the stated condition.
+\end{proof}
+
+\subsection{Which clock supplies the age?}
+If office \(A\) records entry and its clock defines the right, take
+\(t=A(\mathrm{now})-A(\mathrm{entry})\) and
+\(x=\max(0,B(\mathrm{now})-A(\mathrm{entry}))\). Assume \(A\) has
+not gone backwards. A simultaneous skew bound of \(e\) gives
+\(a=b=e\), hence \(2e\) ticks suffice. Necessity uses the full
+uncertainty set in \eqref{eq:error}. A known shared offset or an
+extra observation can narrow that set.
+
+If the right is measured in physical time, two identical clocks
+running at twice the true rate provide a counterexample to any
+inference from simultaneous skew alone. When the two timestamps
+each have absolute error at most \(e\), subtracting them gives
+\(a=b=2e\) in the worst case. The bound becomes \(4e\) if the
+extreme error pairs are possible. With no justified age bound the
+theorem gives no finite slack.
+
+Clock synchronisation studies how small a disagreement can be
+achieved under communication assumptions \cite{lynch}. Here the bound
+is an input. An interval known to contain the current time, as in
+the TrueTime interface \cite[Sec.~3]{spanner}, illustrates a way
+to expose uncertainty to callers. A bound for the difference of two
+timestamps still needs both endpoints and their dependence.
+
+\subsection{A wake and an incoming event}
+Suppose an age is known to lie in the closed interval \([l,h]\).
+All possible ages agree on expiry precisely when \(h\le d\) or
+\(l>d\). If \(l\le d<h\), the ages \(d\) and \(d+1\) require different
+expiry decisions. Waiting may establish that a timer can now fire.
+It cannot establish that an earlier submission arrived late.
+
+Consider a machine which first runs a due expiry and then handles
+the input. Every branch other than the due test is independent of
+the reading. Keeping the current stage preserves its origin. Entering
+a new stage sets the origin to the current reading.
+\begin{proposition}\label{prop:turn}
+If all ages in the interval agree on expiry and the turn succeeds at
+\(h\), the final record, undo stack, and ordered list of answers and
+requests are the same throughout the interval. The set of final ages
+is \([l,h]\) when the origin survives and \(\{0\}\) when it resets.
+For a final timer with last timely age \(D\) and final ages
+\([p,q]\), the possible waits until expiry are exactly
+\[
+ [\max(0,D+1-q),\ \max(0,D+1-p)] .
+\]
+\end{proposition}
+\begin{proof}
+Run the same sequence of steps at two readings. The first test gives
+the same Boolean. Each subsequent step sees the same record, stack
+and input, hence emits the same reply and either preserves or resets
+the origin in both executions. Induction over these steps gives the
+first two claims. Truncated subtraction reverses the order of the
+endpoints and changes by at most one per tick, so it attains every
+intermediate integer.
+\end{proof}
+
+A same-stage retry at ages from \(299997\) through \(300000\) with
+\(d=300000\) leaves between one and four ticks. A late reply may
+instead cause a reassignment followed by a refusal. Saving only the
+last answer would lose the reassignment.
+
+The alarm guarantee concerns observations. If some observation is
+guaranteed in the \(J+1\) ticks starting at \(d+1+a+b\), the alarm
+can be acted on by \(d+1+a+b+J\), apart from execution latency. A
+host that supplies no observations has no such bound.
+
+\section{How much memory can an error budget buy?}\label{sec:memory}
+
+A laboratory records an observation \(o\) now and later learns
+which test \(q\) a clinician wants interpreted. Let \(O,Q,A\) be
+finite nonempty sets of observations, questions and answers. The
+nonnegative weight \(w(o,q,y)\) gives the mass of cases with correct
+answer \(y\). It may combine many hidden histories. Write \(N>0\)
+for total mass. Sampling is from this specified law. After retaining
+one message \(e(o)\) from \(K\ge1\) possibilities, the recipient sees
+only that message and \(q\). A decoding rule \(f:Q\to A\) is a
+complete table of replies to the possible questions.
+
+\begin{theorem}\label{th:budget}
+The least probability of a wrong answer is
+\begin{equation}\label{eq:codebook}
+ R_K=1-\frac{1}{N}\max_{f_1,\ldots,f_K\in A^Q}
+             \sum_{o\in O}\max_{1\le i\le K}
+             \sum_{q\in Q} w(o,q,f_i(q)).
+\end{equation}
+For an error budget \(\varepsilon\), the least fixed number of bits
+is \(\lceil\log_2 K_*\rceil\), where \(K_*\) is the smallest \(K\)
+with \(R_K\le\varepsilon\). No such number exists below the error
+attained with \(K=|O|\).
+\end{theorem}
+\begin{proof}
+Fix the decoding table. For each \(o\), choosing message \(i\) wins
+exactly the inner sum. The choices for distinct observations impose
+no restrictions on each other. Maximise first over those choices,
+then over the finite set of tables. Conversely every table and choice
+of maximising messages can be used as an encoder and decoder.
+With \(|O|\) messages the recipient may recover \(o\) itself.
+\end{proof}
+
+This is a finite coding calculation. Fixed-length lossy coding also
+asks how much information is needed at a prescribed distortion
+probability \cite{kostina}. The later question here changes the
+decoding alphabet to answer tables. Holding the encoder fixed instead
+gives a useful independent computation. In each message and question
+cell choose an answer with greatest total weight. With the full
+observation the resulting risk is
+\[
+ R_{|O|}=1-\frac{1}{N}\sum_{o,q}\max_y w(o,q,y).
+\]
+Thus a better representation cannot repair missing evidence.
+
+\begin{corollary}
+For a single question whose correct answer is determined by the
+observation, the best \(K\) messages recover the combined probability
+of the \(K\) most probable distinct answers, or all the mass if there
+are fewer. With \(n\) equally likely answers the least \(K\) for
+\(0\le\varepsilon<1\) is \(\lceil n(1-\varepsilon)\rceil\).
+\end{corollary}
+\begin{proof}
+A decoder can name at most \(K\) answers. Give each selected answer
+its own message, and assign all other observations arbitrarily.
+\end{proof}
+
+\begin{example}
+Two independent fair bits record two inspection results. Later a fair,
+independent question selects one of them. One bit of memory can
+preserve the first result and guess the second. The success probability
+is \(3/4\). To see optimality, each message specifies a two-bit reply
+table. At most two of the four possible input pairs can match a table
+in both positions. Each remaining pair wins at most once in the two
+questions, so there are at most six successes in eight. With one,
+two, three and four messages the respective maxima are \(4,6,7,8\).
+This is a classical random access problem \cite[Sec.~2]{ambainis}.
+\end{example}
+
+\subsection{Why repeated use changes the problem}
+Equation~\eqref{eq:codebook} lets the encoder see the whole observation
+at once. Consider three incoming bits followed by the question whether
+exactly one bit was set. The answer fits in two messages. Yet after
+the first two inputs the counts
+\(0,1,2\) must remain distinct. A final zero separates counts 0
+and 1, a final one separates 0 and 2, and a final zero separates
+1 and 2. A two-state update cannot achieve zero error. Sequential
+finite-memory estimation has its own update constraints
+\cite{berg}.
+
+If the distribution is wholly unknown, an adversary can place unit
+mass on any mistake of a deterministic rule. A tolerance below one
+then requires correctness everywhere. Even with a known law, an
+average error allowance cannot relax a prohibition on a particular
+case. Section~\ref{sec:joint} keeps such a prohibition explicit.
+
+\section{What must the investigator ask?}\label{sec:learning}
+
+Let \(H\) be a finite nonempty family of candidate policies. A
+question \(q\) in a finite set \(P\) has a definite answer \(r_h(q)\)
+under policy \(h\). Questions are repeatable and leave the case
+unchanged. A verified log of question--answer pairs removes every
+inconsistent candidate. Denote the survivors by \(S\). An empty
+\(S\) calls the evidence or the family into question. It authorises
+no decision.
+
+For each \(h\), let \(D_h\) be the set of deployments acceptable
+under that policy. A deployment might be a table for every legal
+input, or an encoder and decoder subject to a loss bound. We assume
+the true rule is among the survivors and that answers are truthful.
+This is the decision-region viewpoint of Javdani et al.~\cite{javdani}.
+We minimise the worst-case number of unit-cost questions.
+
+\begin{theorem}\label{th:learn}
+Put \(S_{q,z}=\{h\in S:r_h(q)=z\}\), and call \(q\) a split if at
+least two cells are nonempty. The least worst-case number of further
+questions is
+\[
+ T(S)=
+ \begin{cases}
+ 0,&\bigcap_{h\in S}D_h\ne\varnothing,\\
+ 1+\displaystyle\min_{q\ \mathrm{a\ split}}\,
+       \max_{z:S_{q,z}\ne\varnothing}T(S_{q,z}),&\text{otherwise},
+ \end{cases}
+\]
+where the minimum of the empty set is infinity. A finite strategy
+exists exactly when each class of identical full answer vectors in
+\(S\) admits a common deployment.
+\end{theorem}
+\begin{proof}
+A leaf commits to one deployment, which must work for all policies
+at the leaf. An uninformative first question can be deleted. Every
+split leads only to strictly smaller sets. Induction on \(|S|\)
+therefore gives both a lower bound for any first question and a
+strategy attaining the displayed value when finite.
+
+Two candidates with the same full vector take the same branch at
+every node of every strategy. Their whole class must share a
+deployment. Conversely, asking every question reveals the class,
+so a common deployment for each class suffices.
+\end{proof}
+
+A pairwise check need not suffice. If exactly one of three reviewers
+is recused, each pair of possible recusals leaves a reviewer available,
+but no reviewer is eligible in all three worlds. A question about
+the recusal, or an authorised option to defer, changes the problem.
+
+\subsection{Identification on a panel and deployment on every case}
+For identification on \(P\), take \(D_h\) to be the singleton
+containing the vector of full replies on \(P\). The stopping condition
+then says that all remaining files agree on the panel. For fixed
+questions chosen in advance it is necessary and sufficient to meet
+every set
+\[
+ \{q\in P:r_h(q)\ne r_g(q)\}
+\]
+for pairs whose complete vectors differ. A missed pair cannot be
+separated, and hitting all such sets separates every distinct vector.
+
+For example, four refund policies refer amounts at or above \(4000\),
+\(5000\), \(6000\) or \(7000\) cents. Three fixed questions are
+necessary, since adjacent thresholds disagree on disjoint intervals.
+Ask about \(5000\) first. If it is referred, ask about \(4000\).
+Otherwise ask about \(6000\). Two questions suffice, and one binary
+question cannot distinguish four alternatives.
+
+To justify every case one needs the deployment condition on the
+entire legal domain. For a finite family of deterministic total
+functions, one can add a separating input for each inequivalent
+pair, provided a complete comparison on that domain is available.
+When a clause forbids a payment independently of a second clause
+that already prevents it, deleting the first can leave every reply
+unchanged. No interview confined to those replies can establish
+whether the additional prohibition is intended. Ask the authority
+whether payment would still be forbidden if the second clause were
+waived.
+
+For an unrestricted family on an infinite domain, a terminating
+interview asks only finitely many questions along its realised path.
+A second rule can agree there and differ at one unasked input. The
+same obstruction arises if a nondeterministic system may conceal
+an allowed outcome indefinitely. Angluin's learning model supplies a
+stronger teacher, including equivalence queries and counterexamples
+\cite{angluin}. An ordinary log has no such oracle.
+
+\section{A joint bound for the permit office}\label{sec:joint}
+
+There are \(n\ge1\) possible deadlines \(d=0,\ldots,n-1\).
+Before operation the authority will answer at most \(h\) adaptive
+questions of the form \emph{Would an exact age \(q\) be late?} During
+operation the clerk observes only \(x=t+b\), where the pair
+\[
+ (t,b)\in \{0,\ldots,n+u-1\}\times\{0,\ldots,u\},\qquad u\ge1,
+\]
+is uniform. The offset is one-sided in this experiment. The clerk
+may encode the reading using one of \(K\) messages. The other office
+sees only the message. Both offices know the interview result and may
+choose the code together after the interview. Memory here counts
+possible messages per case. It does not charge for the common rule.
+
+Early release is forbidden for \emph{every} admissible pair. A miss
+means failing to release at a sampled age \(t>d\). Its probability
+uses all \(N=(n+u)(u+1)\) pairs as denominator. The deadline is
+chosen adversarially. There is no distribution on the authority's
+answers.
+
+\begin{theorem}\label{th:joint}
+With one message the least worst-case number of misses is
+\((n+u-1)(u+1)\). With \(K\ge2\) it is
+\begin{equation}\label{eq:joint}
+ L_h=(u+1)\left(\left\lceil\frac{n}{2^h}\right\rceil-1\right)
+                    +\frac{u(u+1)}2 .
+\end{equation}
+Dividing by \(N\) gives the least worst-case miss probability.
+\end{theorem}
+\begin{proof}
+With a single message a safe receiver can never release, since age
+zero is possible for every deadline. The worst deadline is zero.
+
+At a nonempty leaf the possible deadlines form an integer interval
+\([m,M]\). Every reading \(x\le M+u\) is compatible with a timely
+case at deadline \(M\). Indeed, take \(t=\min(x,M)\) and \(b=x-t\).
+Thus the pointwise best safe decision is to release exactly when
+\(x>M+u\). Two messages implement it, and more cannot improve it.
+
+The most misses occur at deadline \(m\). At fixed \(b\), precisely
+the ages
+\[
+ m<t\le M+u-b
+\]
+are missed. The upper endpoint is within the sampled range by the
+choice of that range. Summing the \(M-m+u-b\) missed ages over \(b\)
+gives \((u+1)(M-m)+u(u+1)/2\).
+
+At most \(2^h\) nonempty leaves cover the \(n\) deadlines. Some leaf
+therefore contains at least \(\lceil n/2^h\rceil\) of them. Conversely,
+split an interval as evenly as possible by asking about its middle
+cut. After \(h\) levels every leaf has at most that many candidates.
+The leaf bound is attained simultaneously.
+\end{proof}
+
+\begin{corollary}
+For \(K\ge2\) and a miss budget of \(B=\lfloor\varepsilon N\rfloor\)
+pairs, set \(C=u(u+1)/2\). If \(B<C\), no interview suffices.
+Otherwise put \(c=1+\lfloor(B-C)/(u+1)\rfloor\). The minimum
+interview depth is the least \(h\ge0\) such that \(n\le c2^h\).
+\end{corollary}
+\begin{proof}
+A leaf of size \(j\) costs \((u+1)(j-1)+C\). Hence its maximum
+admissible size is \(c\), and the capacity argument in
+Theorem~\ref{th:joint} applies.
+\end{proof}
+
+\begin{table}[ht]
+\caption{Worst-case misses among ten samples, \(n=4\), \(u=1\).}
+\label{tab:misses}
+\centering
+\begin{tabular}{lrrr}
+\toprule
+Messages & No question & One question & Two questions\\
+\midrule
+One & 8 & 8 & 8\\
+Two or more & 7 & 3 & 1\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+At a tolerance of three misses in ten, one question and two
+messages suffice in Table~\ref{tab:misses}. Ask whether age two is
+late. A yes leaves deadlines 0 and 1, so release on readings above
+2. A no leaves deadlines 2 and 3, so release on readings above 4.
+A second question buys two fewer misses. The last miss has a
+different cause. Even with the exact deadline, a timely age \(d\)
+with offset 1 and a late age \(d+1\) with offset 0 give the same
+reading.
+
+Changing the sample law changes the counts. Allowing an early release
+changes the permissible decisions. Charging for the interview result
+as part of each case changes the memory problem. The theorem concerns
+one sampled obligation. It gives no probability for a whole
+sequence of releases, nor any reason to tolerate a missed obligation
+without the authority's consent.
+
+\section{Evidence and scope}\label{sec:evidence}
+
+The accompanying Lean proofs establish the sharp clock bound,
+including arbitrary predicates on one reading, and
+Proposition~\ref{prop:turn} for a machine with a single initial
+expiry test. They also establish optimal message selection for a
+fixed decoding table, the capacity bound for distinct replies, and
+the two information arguments about identical answer vectors and
+reading a finite list. For the joint theorem they check the unsafe
+prefix of readings, the missed interval, its arithmetic sum and the
+binary interview capacity. The reductions from probability to
+counting and the optimality argument for the general interview
+recurrence are given in the proofs above.
+
+Three independent enumerations check the calculations. For two
+observations, two questions and two answers, the \(3^8-1=6560\)
+nonzero weight arrays with entries in \(\{0,1,2\}\) give the same
+optimum by enumeration of encoders and of decoders, at both one and
+two messages. For four candidates and three binary questions, an
+independent search agrees with the implemented first question and
+depth on all \(4096\) panels. The counts at depths \(0,1,2,3\)
+are \(8,392,3504,192\). Finally, enumerating all Boolean alarm
+functions, including nonmonotone ones, and all interval cuts agrees
+with Theorem~\ref{th:joint} at \(1\le n\le6\), \(1\le u\le3\),
+\(K\in\{1,2\}\) and \(0\le h\le4\).
+
+The executable policy comparison implements identification on a
+supplied panel. It does not select a loss budget. For a real permit,
+a clerk who cannot establish expiry must still obey the authority's
+rule for an uncertain case. The loss calculation can inform that
+conversation. It cannot grant an exception.
+
+\begin{thebibliography}{9}
+\bibitem{ambainis}
+A. Ambainis, D. Leung, L. Mancinska and M. Ozols,
+\href{https://arxiv.org/abs/0810.2937}{\emph{Quantum random access codes with shared randomness}},
+arXiv:0810.2937.
+\bibitem{angluin}
+D. Angluin,
+\href{https://people.eecs.berkeley.edu/~dawnsong/teaching/s10/papers/angluin87.pdf}{Learning regular sets from queries and counterexamples},
+Inform. and Comput. \textbf{75} (1987), 87--106.
+\bibitem{berg}
+T. Berg, O. Ordentlich and O. Shayevitz,
+\href{https://proceedings.mlr.press/v134/berg21a/berg21a.pdf}{Deterministic finite-memory bias estimation},
+Proc. Mach. Learn. Res. \textbf{134} (2021).
+\bibitem{spanner}
+J. C. Corbett et al.,
+\href{https://www.cs.cornell.edu/courses/cs5414/2017fa/papers/Spanner.pdf}{Spanner: Google's globally distributed database},
+ACM Trans. Comput. Syst. \textbf{31} (2013), no.~3, article~8.
+\bibitem{javdani}
+S. Javdani, Y. Chen, A. Karbasi, A. Krause, J. A. Bagnell and S. Srinivasa,
+\href{https://proceedings.mlr.press/v33/javdani14.pdf}{Near optimal Bayesian active learning for decision making},
+Proc. Mach. Learn. Res. \textbf{33} (2014).
+\bibitem{kostina}
+V. Kostina and S. Verd\'u,
+\href{https://arxiv.org/abs/1102.3944}{\emph{Fixed-length lossy compression in the finite blocklength regime}},
+arXiv:1102.3944v3.
+\bibitem{lynch}
+J. Lundelius and N. Lynch,
+\href{https://groups.csail.mit.edu/tds/papers/Lynch/ic84.pdf}{An upper and lower bound for clock synchronization},
+Inform. and Control \textbf{62} (1984), 190--204.
+\end{thebibliography}
+\end{document}
