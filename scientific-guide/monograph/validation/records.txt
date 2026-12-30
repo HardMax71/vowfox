@@ -1,0 +1,5 @@
+Vowfox v0.2.0
+All 618 decisions agree on disposition, reason, work and successor.
+Reached 103 record/commit-history pairs from fresh.
+The record is fresh exactly when no earlier turn committed.
+InfoReply preserves open or closed status on all 103 records.

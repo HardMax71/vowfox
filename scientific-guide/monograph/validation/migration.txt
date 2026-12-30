@@ -1,0 +1,5 @@
+Three old cases, three targets, five observation partitions.
+Function search and the intersection criterion agreed on all 2560 instances.
+1289 instances admitted a total importer.
+Pairwise intersection admitted 6 further impossible instances.
+All six permute {a,b}, {b,c}, {a,c} within a single observation class.

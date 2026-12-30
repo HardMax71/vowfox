@@ -1,0 +1,479 @@
+$ python3 -B check.py --cli /path/to/proofs/vowfox
+Vowfox v0.2.0
+proved  clock.fox  (48/48 routes fully covered)
+  verified Study_CompactClock.lean against current source and dependencies
+proved  loans.fox  (9/9 routes fully covered)
+  verified Study_Loans.lean against current source and dependencies
+Read 618 single-step decisions from the CLI.
+Fixed word of length 22 recovered 102 states. Fresh matched A(20).
+Pairwise separation depth 20. The only equivalent records are fresh and A(20).
+Adaptive search on F(1), G(1), F(19), F(20) failed at 21 and succeeded at 22.
+Lean (version 4.37.1, x86_64-unknown-linux-gnu, commit 6be762c4573d467cf3159beda61a8e74cc269a36, Release)
+Checking ClockModel.lean
+'ClockModel.words' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ClockModel.same' depends on axioms: [propext, Classical.choice, Quot.sound]
+Checking Study_CompactClock.lean
+Checking ClockStudy.lean
+'ClockStudy.decision' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ClockStudy.opening' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ClockStudy.result' depends on axioms: [propext, Classical.choice, Quot.sound]
+Checking Refinement.lean
+'Refinement.criterion' does not depend on any axioms
+Checking ClockRefinement.lean
+'ClockRefinement.result' depends on axioms: [propext, Classical.choice, Quot.sound]
+Checking Identification.lean
+'Identification.sufficient' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Identification.waiting' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Identification.lower' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Identification.handoff' depends on axioms: [propext, Classical.choice, Quot.sound]
+Checking OpenCase.lean
+'Identification.unresolved' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Identification.mustExpire' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Identification.fullAllowance' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Identification.mustClose' depends on axioms: [propext, Classical.choice, Quot.sound]
+Checking Released.lean
+'Released.drive_correct' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Released.follows' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Released.result' depends on axioms: [propext, Classical.choice, Quot.sound]
+Checking Migration.lean
+'Migration.result' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Migration.criterion' depends on axioms: [Classical.choice]
+'Migration.reuse' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Migration.lost' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Migration.restored' depends on axioms: [propext, Classical.choice, Quot.sound]
+Checking History.lean
+'MonitorHistory.result' depends on axioms: [propext, Classical.choice, Quot.sound]
+Checking ActiveMigration.lean
+'ActiveMigration.criterion' depends on axioms: [propext, Classical.choice, Quot.sound]
+Checking Retention.lean
+'Retention.criterion' depends on axioms: [propext, Classical.choice, Quot.sound]
+Checking Study_Loans.lean
+Checking LoanStudy.lean
+'LoanStudy.single' depends on axioms: [propext, Classical.choice, Quot.sound]
+'LoanStudy.result' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+$ python3 -B examples.py --cli /path/to/proofs/vowfox
+Read 618 single-step decisions from the CLI.
+Both last-day branches agree. Resetting on FeeReply first differs on request 22
+of Day, Fee, FeeReply, Day^19 from A(20). Expected Exhausted, saw Tick.
+All 103 identification logs agree after replacing Determine with refusal.
+From A(20), a single Determine then separates the tables.
+
+$ python3 -B validation/replay.py --cli /path/to/proofs/vowfox
+invoice passed
+records passed
+timing passed
+loans passed
+beliefs passed
+migration passed
+disclosure passed
+active passed
+quotients passed
+assignment passed
+policies passed
+
+$ python3 -B studies.py --cli /path/to/proofs/vowfox
+Finite experiments
+Net: six markings, merging the two check names loses repeat eligibility.
+DCR: 20 markings, 20 rows, exclusion and reinstatement preserve pending obligations. Infinite Add can violate response.
+Clock exact: 102 reachable states, 612 cells, 5151 pairs distinguished within 20 requests
+Clock reset: Day Info InfoReply Day^19 requires Exhausted, got Tick
+Clock forgot toll: Info InfoReply Info requires -Unavailable, got Accepted
+Clock handoff: 20 days alone loses Info eligibility
+Clock calendar fairness: pending cycle ('I', 20) Day
+Clock GF Day and every pause answered: repeating Fee Day FeeReply stays pending
+Clock bounded pauses and GF Day: 406 extendible states, 400 ranked pending states, Met or Miss by Day 23
+Clock circular diagnostic only: GF(counted Day or terminal), 100 ranks
+Clock recurring information replies: invalid fairness at ('Met', 0)
+Payment product: 313 worlds, 625 product pairs, [145, 25, 25] constructed rows, 45072 independent squares.
+Payment alternative: two parent rows, including single issuance.
+Payment wiring: swapped ports detected despite symmetric due dates.
+Payment missing receipt date: Payment (((0, 0, False), ['Receive1', 'Accept1', 'Schedule']), ((0, 0, False), ['Accept1', 'Receive2', 'Schedule'])) at 'Schedule(present,1)' needs ('Due31', 'Due32')
+Two invoices: 20736 databases, 11232 unkeyed reports, 3444 determinate (1728 ties, 1716 dominated), 7788 ambiguous.
+Receipts (9, 12), acceptance bag (1, 8): possible dates [(39, 42)].
+Receipts (2, 11), acceptance bag (3, 12): possible dates [(33, 42), (42, 41)].
+Adaptive invoice queries: exact minimax agrees on 6651 reports for 1 to 5 invoices and dates 1 to 3. Reports by worst-case query count: {0: 1315, 1: 703, 2: 1282, 3: 1739, 4: 1612}.
+Suppressed attempt: erroneous approval passes only on the filtered source.
+Inconclusive control: source exploration exceeded 12 worlds
+Refusal, hidden status, uncontrolled choice, work order and helper controls passed.
+Two worlds with 1 local request(s), 1 entry signal(s): 648 of 5184 realizable. All tests agree.
+Two worlds with 1 local request(s), 2 entry signal(s): 652 of 5184 realizable. All tests agree.
+Two worlds with 2 local request(s), 1 entry signal(s): 1296 of 5184 realizable. All tests agree.
+Two worlds with 2 local request(s), 2 entry signal(s): 1352 of 5184 realizable. All tests agree.
+Two desks: both projections admit selection. All 16 joint strategies fail.
+Selection: referral wins. Direct alone loses after two deletion rounds.
+Selection: 649 of 768 games realizable. Direct table enumeration agrees.
+Helper: correlations, foresight, read-only memory and private-state subsets checked.
+Helper: 450 channels agree with direct policy enumeration, 175 removable with a common second request and 207 with disclosure.
+Two desks live, sizes (1, 1): safe over 4 reached pairs.
+Two desks record, sizes (1, 1): no implementation at this budget.
+Two desks record, sizes (2, 1): no implementation at this budget.
+Two desks record, sizes (1, 2): safe over 4 reached pairs.
+Two desks none: all memories ruled out on the second attempt.
+Two desks refuse: all memories ruled out on the second attempt.
+Distributed census: 4,096 comparisons agree. Counts per 256: {(1, 1): (240, 175, 175, 220), (1, 2): (240, 175, 175, 226), (2, 1): (240, 175, 175, 226), (2, 2): (240, 175, 175, 230)}
+Tick schedules: budget [1, 2] per site refuted. Horizons 1..8 synthesized. Binary digit parity passed through 64 positions.
+Grid: 127 two-label systems have a 2 by 2 torus, 129 lack a 3 by 3 patch.
+Grid: the six-label modular example accepts the 2 by 3 controller.
+Window 1: full (4, 12), shared support (3, 6), joint renaming (2, 3) (pairs, cells). Bad payload at 2.
+Window 2: full (26, 130), shared support (10, 30), joint renaming (3, 6) (pairs, cells). Bad payload at 3.
+Window 3: full (260, 1820), shared support (41, 164), joint renaming (4, 10) (pairs, cells). Bad payload at 4.
+Window 4: full (3610, 32490), shared support (206, 1030), joint renaming (5, 15) (pairs, cells). Bad payload at 5.
+Window 5: full (64472, 709192), shared support (1237, 7422), joint renaming (6, 21) (pairs, cells). Bad payload at 6.
+Sharpness: each capacity 0 through 6 passes on k names and fails on k+1.
+Literal, ranking and joint renaming controls passed. A B A C A separates the two-commit window from all-time duplicate detection.
+Key product with limit 1 is inconclusive.
+Timer: 120 capped frame-age-input cells plus 60 large-age probes. Same-stage update, late refusal and re-entry agree.
+Timer: 13429 first-crossing prefixes, all 54 (duration, gap) pairs attain exactly [d+1,d+g]. Repeated late Open prevents archiving.
+Timer: 6956 transitions checked. All 36 schedules attain k*(6+g)+6+2*g for g=1..6 and k=0..5.
+Counter discovery: units, flat rows, flat cells, inferred tags, arms, source bytes
+2 12 72 7 44 5124
+3 17 102 7 44 5124
+5 27 162 7 44 5124
+20 102 612 7 44 5131
+100 502 3012 7 44 5136
+1000 5002 30012 7 44 5143
+10000 50002 300012 7 44 5150
+Clock: 77898 bytes flat, 5131 bytes inferred.
+Counter discovery: both ambiguous layouts recovered, invalid profile excluded.
+Counter discovery: additional midrange work remains inconclusive.
+Size seal: 286 bags over 3 labels through size 10, 66 components, precisely (size, support).
+Size seal: 495 bags over 4 labels through size 8, 104 components, precisely (size, support).
+Consultation: 9,841 words matched. One duplicated concern fakes a second consultee.
+Population: 2 rows, 3 categories. Of 256 tables, 172 are symmetric, 158 also tolerate copies. Both checks agree.
+Population: 3 rows, 2 categories. Of 5832 tables, 3244 are symmetric, 2824 also tolerate copies. Both checks agree.
+Independence: 90,000 product squares in both orders. Changed answer detected with identical endpoints.
+Independence: 100/256 pairs of relations commute. Projected words through length six agree.
+Hidden owner tested for 2 through 10 offices (1023 vs 10 rows at 10).
+Read-only memory may require a strict superset of the initial fibre.
+Hidden fork after a common output fails at the second request.
+Fixed reply 0 preserves the merged future but changes a singleton future.
+Three-world case admits two overlapping controller states and no partition.
+entry mode sources trace exact safe safe_only no_safe_trace no_trace_safe
+merged write 50625 50625 9801 42849 33048 7776 0
+merged fixed 50625 19855 9801 42849 33048 542 23536
+split write 50625 50625 13321 45089 31768 5536 0
+split fixed 50625 12837 10345 43633 33288 0 30796
+
+Checking Observation.lean
+'Observation.synthesis' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+Checking Realization.lean
+'Observation.equivalence' does not depend on any axioms
+'Observation.bounded' depends on axioms: [Classical.choice]
+'Observation.finite' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Observation.network' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+Checking Composition.lean
+'Composition.compose' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Composition.Bisim.forward' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Composition.Bisim.backward' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Composition.Bisim.runs' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+Checking Adequate.lean
+'Composition.Bisim.projected' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Composition.candidate_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Composition.adequate' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+Checking Guards.lean
+'Guards.criterion' depends on axioms: [Classical.choice]
+'Guards.order_gap' does not depend on any axioms
+
+Checking Limit.lean
+'Limit.witness' does not depend on any axioms
+'Limit.constant_iff' does not depend on any axioms
+'Limit.fits_iff' does not depend on any axioms
+'Limit.finite_iff' depends on axioms: [propext]
+'Limit.Approvals.unbounded' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Limit.Approvals.lower' does not depend on any axioms
+'Limit.Approvals.no_finite' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+Checking Progress.lean
+'Progress.nonvacuity' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Progress.rank_response' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Progress.response_acyclic' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Progress.finite_response' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Progress.finite_criterion' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Progress.Waiting.clock_extendible' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Progress.Waiting.ticks_insufficient' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Progress.Waiting.assuming_answer' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Progress.Waiting.idle_failure' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+Checking Helpers.lean
+'Helpers.safe_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Helpers.exact_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Helpers.separation' depends on axioms: [propext, Quot.sound]
+'Helpers.syntax_iff' does not depend on any axioms
+'Helpers.deterministic_iff' does not depend on any axioms
+
+Checking Rectangles.lean
+'Rectangles.upper' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Rectangles.lower' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Rectangles.example_cost' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+Checking Selection.lean
+'Selection.criterion' depends on axioms: [Classical.choice]
+'Selection.fixed' depends on axioms: [propext, Quot.sound]
+'Selection.test' depends on axioms: [propext, Classical.choice]
+'Selection.finite' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Desks.projected' depends on axioms: [propext]
+'Desks.impossible' depends on axioms: [propext]
+
+Checking Conversation.lean
+'Conversation.compose' depends on axioms: [propext, Quot.sound]
+'Conversation.criterion' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+Checking Distributed.lean
+'Distributed.certificate' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Distributed.cutoff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Distributed.search_some' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Distributed.search_none' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Distributed.history_safe' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Distributed.obstruction' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Distributed.Codes.compact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Distributed.coded_compactness' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Distributed.Ticks.solution' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Distributed.Ticks.aperiodic' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Distributed.Ticks.no_finite' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+Checking Tiling.lean
+'Tiling.unrestricted' depends on axioms: [Quot.sound]
+'Tiling.criterion' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Tiling.two_desks' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+Checking History.lean
+'History.cutoff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'History.positive' depends on axioms: [propext, Classical.choice, Quot.sound]
+'History.no_history' depends on axioms: [propext, Classical.choice, Quot.sound]
+'History.lower' depends on axioms: [propext, Classical.choice, Quot.sound]
+'History.Tight.sharp' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+Checking Time.lean
+'TurnTime.distinguish' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TurnTime.guarantee' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TurnTime.traces' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TurnTime.poll' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TurnTime.sharp' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Cost.criterion' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Cost.response' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Escalation.paying' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Escalation.attains' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+Checking Population.lean
+'Population.single_copy' depends on axioms: [propext]
+'Population.swap_test' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Population.local_test' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Population.criterion' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Population.anonymous' depends on axioms: [propext]
+'Population.retries' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Population.no_seal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Population.no_majority' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+Checking Independence.lean
+'Independence.criterion' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+Checking Retained.lean
+'Observation.retained' depends on axioms: [propext]
+proved  approval.fox  (24/24 routes fully covered, 1 example passed)
+  verified Consulting_Invoice.lean against current source and dependencies
+
+Checking Tables.lean
+'Tables.all_traces' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+Checking Complete.lean
+'Tables.correct' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+Checking Residual.lean
+'Residual.characterization' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Residual.unbounded' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+Checking Realize.lean
+'Realize.build' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+Checking Boundary.lean
+'Boundary.exact_boundary' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+Checking Compare.lean
+'Compare.Problem.check_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Compare.Problem.solve_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Compare.Problem.distinguish' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Compare.tables_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Compare.Draft.passes' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Compare.Draft.computed' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Compare.Draft.interchangeable' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Compare.Draft.short' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Compare.Draft.reason' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Compare.Draft.order' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Compare.Draft.rejected' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+Checking Parallel.lean
+'Parallel.required' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Parallel.no_bound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Parallel.reorder' depends on axioms: [propext]
+'Parallel.order_matters' depends on axioms: [propext, Quot.sound]
+
+Checking Lower.lean
+'Minimum.lower' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Minimum.representatives' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+Checking Minimum.lean
+'Minimum.preserve' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Minimum.exact_minimum' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Minimum.basis_size' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+Checking Budget.lean
+'Minimum.unopened' depends on axioms: [propext]
+'Minimum.realize_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Minimum.budget_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+Checking Adequacy.lean
+'Adequacy.adequacy' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Adequacy.implementation' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+Checking Obstruction.lean
+'Obstruction.finite_refutation' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+Checking Workflow.lean
+'Workflow.Cycle.sharp' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Workflow.Spec.within' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Workflow.Spec.bound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Workflow.Approval.six' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Workflow.Approval.revision' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+Checking Branch.lean
+'Branch.representation' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+Checking Controller.lean
+'Control.cover_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Control.signals' does not depend on any axioms
+
+Checking Interface.lean
+'Interface.protocol' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Interface.messages' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+Checking Coloring.lean
+'Coloring.total' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Coloring.reduction' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+Checking Tradeoff.lean
+'Filing.two' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Filing.countdown' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Filing.one_signal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Filing.any_signal' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+Checking Consulting_Invoice.lean
+
+Checking Invoice.lean
+'Invoice.minimum' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Invoice.result' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+Checking Imported.lean
+'Imported.contrast' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Imported.encoding' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Imported.lower' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Imported.result' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+Checking Splice.lean
+'Splice.composition' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Splice.lost_correlation' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+Checking Menu.lean
+'Menu.exact_menu' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Menu.lost' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Menu.retained' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Menu.result' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+Checking released decisions and source certificates
+v0.2.0 strict check and candidate graph passed for 618 compiled cells.
+proved  correction.fox  (12/12 routes fully covered, 4 examples passed)
+  verified VAT_Correction.lean against current source and dependencies
+'VatStudy.opening_ok' depends on axioms: [propext, Classical.choice, Quot.sound]
+'VatStudy.decision' depends on axioms: [propext, Classical.choice, Quot.sound]
+'VatStudy.result' depends on axioms: [propext, Classical.choice, Quot.sound]
+Checked 144 openings and 576 attempts. {'Choice': 41, 'NoticeOnly': 91, 'fresh': 12}
+Moving the 1% boundary fails the original contract. Moving both passes local checks.
+proved  clock.fox  (48/48 routes fully covered)
+  verified Study_CompactClock.lean against current source and dependencies
+Compact clock agrees on all 618 primitive decisions, including successors and work.
+
+Checking ClockModel.lean
+'ClockModel.words' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ClockModel.same' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+Checking FlatReplay.lean
+'FlatReplay.sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+Checking FlatCertificate.lean
+'FlatCertificate.independent' depends on axioms: [propext, Classical.choice, Quot.sound]
+'FlatCertificate.sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+Checking FlatGround.lean
+'FlatGround.result' depends on axioms: [propext, Classical.choice, Quot.sound, accepted._native.native_decide.ax_1_1]
+
+Checking Study_CompactClock.lean
+
+Checking ClockStudy.lean
+'ClockStudy.decision' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ClockStudy.opening' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ClockStudy.result' depends on axioms: [propext, Classical.choice, Quot.sound]
+The native ground check rejected changed work and a changed contract.
+Inferred source: strict v0.2.0 acceptance and all 618 decisions agree.
+proved  inferred.fox  (48/48 routes fully covered)
+  verified inferred/Study_Inferred.lean against current source and dependencies
+
+Checking ClockModel.lean
+'ClockModel.words' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ClockModel.same' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+Checking Study_Inferred.lean
+
+Checking InferredStudy.lean
+'InferredStudy.decision' depends on axioms: [propext, Classical.choice, Quot.sound]
+'InferredStudy.opening' depends on axioms: [propext, Classical.choice, Quot.sound]
+'InferredStudy.result' depends on axioms: [propext, Classical.choice, Quot.sound]
+ok  window.fox  (3/3 routes fully covered)
+  Lean and Z3: 34 formulas (14 witnesses, 20 exclusions)
+  History: 0 symbolic prefixes, 0 commitments, 0 journal histories
+v0.2.0 window: 26 reachable records and 130 decisions agree with the reference, including key payloads and order.
+v0.2.0 consultation: 25 cells agree. Terminal routes tolerate anonymous reorder and retry.
+Timer: 120 capped frame-age-input cells plus 60 large-age probes. Same-stage update, late refusal and re-entry agree.
+Timer: 13429 first-crossing prefixes, all 54 (duration, gap) pairs attain exactly [d+1,d+g]. Repeated late Open prevents archiving.
+Timer: 6956 transitions checked. All 36 schedules attain k*(6+g)+6+2*g for g=1..6 and k=0..5.
+proved  escalation.fox  (14/14 routes fully covered)
+  verified Study_Escalation.lean against current source and dependencies
+Released timer agrees on all 180 probes, including ordered answers and exact ages.
+'RuntimeStudy.simulation' depends on axioms: [propext, Classical.choice, Quot.sound]
+'RuntimeStudy.countdown_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'RuntimeStudy.words' depends on axioms: [propext, Classical.choice, Quot.sound]
+'EscalationStudy.result' depends on axioms: [propext, Classical.choice, Quot.sound]
+'PhaseStudy.audited' depends on axioms: [propext, Classical.choice, Quot.sound]
+'PhaseStudy.lift' depends on axioms: [propext, Classical.choice, Quot.sound]
+'PhaseStudy.result' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+All requested checks passed.
+
+Separate checks of the PDF and attachments
+==========================================
+
+PDF produced by pdfLaTeX with the AMS book class.
+No LaTeX warnings, unresolved references, missing characters or box warnings.
+82 pages. All text is at least 74.8 pt from the page edge.
+Navigation includes the contents, all eleven chapters, the evidence appendix and bibliography.
+Every page rendered at 72 dpi with identical red, green and blue values at every pixel.
+All fonts are embedded.
+All 477 named internal link and outline references lead to existing pages.
+The language and proof assistant are named only in the contents and Chapter 11.
+The title page links to CC BY 4.0. The archive address in Chapter 11 links to the monograph-v1.0 tag.
+The title page links to the author by email. Chapter 11 links to the Vowfox revision used in the study.
+All 82 pages have content. There are no blank facing pages.
+All 55 external bibliography entries are cited. No author or software self-citations.
+All 12 tables have distinct numbers, descriptive captions above the content and nearby in-text references.
+The List of Tables bookmark and contents link open page vi. Each listed title and page matches its linked caption.
+All 100 contents entries agree with their destination pages.
+The reading guide occupies page viii and the symbols page ix. Part 4 contains Chapter 11. Appendix A has its own bookmark.
+All 22 links in Table I match the numbered results printed at their destinations.
+All internal section references identify the correct chapter. Named result types agree with the source environments.
+All 52 result numbers in Table 11.3 match their linked statements. The original numbering is unchanged.
+The logs include dependency reports for 189 distinct declarations, including all 64 proof declarations named in Chapter 11.
+The new figure has a working reference. The UseFee contract, reading guide, symbol list and closing section each fit on one page.
+Seven PDF attachments extracted. Each is byte-identical to its .fox source.

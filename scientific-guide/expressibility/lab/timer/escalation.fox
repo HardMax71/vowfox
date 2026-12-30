@@ -1,0 +1,30 @@
+module Study.Escalation
+// Millisecond constants deliberately small to expose all boundary classes.
+key Ticket
+type Count = Int[0..1]
+source Desk = Open | Flag | Close
+sink Work = Alert | Archive
+
+process Monitor by Ticket {
+  state Waiting(flag: Count) | Escalated | Closed
+  start Desk.Open -> Waiting(flag = 0)
+  in Waiting(flag) {
+    on Desk.Flag -> Waiting(flag = 1)
+    on Desk.Close -> Closed
+    after 2ms -> Escalated emit Work.Alert
+  }
+  in Escalated {
+    on Desk.Open -> Waiting(flag = 0)
+    on Desk.Close -> Closed
+    after 4ms -> Closed emit Work.Archive
+  }
+  otherwise reject Unavailable
+}
+
+contracts complete otherwise reject Unavailable
+contract Begin { in fresh on Desk.Open must commit Waiting(flag = 0) requests exactly [] }
+contract Mark { in Waiting on Desk.Flag must commit Waiting(flag = 1) requests exactly [] }
+contract Finish { in Waiting | Escalated on Desk.Close must commit Closed requests exactly [] }
+contract AlertStaff { in Waiting after 2ms must commit Escalated requests exactly [Work.Alert] }
+contract Retry { in Escalated on Desk.Open must commit Waiting(flag = 0) requests exactly [] }
+contract End { in Escalated after 4ms must commit Closed requests exactly [Work.Archive] }

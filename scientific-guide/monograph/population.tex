@@ -1,0 +1,57 @@
+\section{Anonymous reports from a changing population}\label{sec:population}
+
+Each child sends one category from a finite alphabet. A trusted
+final signal certifies that every child has reported, without
+giving a count. The parent owes a decision \(Q(w)\) only at that
+signal. Every finite population and report order is possible and
+\(Q\) is invariant under permutation.
+
+\begin{proposition}[Finite counters]\label{prop:counters}
+With one delivery per child and no losses or duplicates, a finite
+parent exists if and only if each category \(a\) admits \(0\le i<j\) such that
+\[
+             Q(a^i w)=Q(a^j w)\qquad\text{for every suffix }w.
+\]
+\end{proposition}
+\begin{proof}
+On repeated \(a\) some record must recur, and the parent must then
+give the same answer to every common suffix on both visits. Conversely count each
+category through \(j-1\) and return to \(i\) on the next occurrence.
+Symmetry brings the relevant copies to the front, where the identity
+justifies the reduction. Use the product of these counters.
+\end{proof}
+
+This is recognisability of count vectors~\cite{counts}. Thresholds
+and parity qualify. Strict majority fails because after \(i<j\)
+objections, appending \(i\) approvals yields a tie in one case and
+a majority of objections in the other.
+
+\begin{theorem}[One possible duplicate]\label{th:duplicate}
+If exact delivery remains possible and one report may also be
+copied once before the final signal, even an unrestricted parent can compute precisely the
+symmetric decisions depending only on the set of categories present.
+\end{theorem}
+\begin{proof}
+If \(a\) occurs in \(w\), the observed word \(aw\) can be the true
+population or contain one copy from \(w\). Hence \(Q(aw)=Q(w)\).
+Repeated application to smaller populations removes all repetitions.
+Conversely one presence bit per category tolerates any number of
+duplicates.
+\end{proof}
+
+Suppose the receiver also learns the true size \(n\) from a trusted
+source. With unrestricted decoding it can then compute those
+decisions that depend only on \(n\) and the set of categories
+present, and no others.
+Indeed, for a count vector \(c\) with \(c_a\ge2,c_b\ge1\) and
+\(a\ne b\), the observation \(c+e_b\) can arise from \(c\) by copying
+a \(b\) or from \(c-e_a+e_b\) by copying an \(a\). These transfers
+connect all vectors with the same size and the same categories present. Conversely the
+receiver can read both quantities.
+
+If a consultation is routed by the most serious concern, counting a
+report twice does no harm. But a second copy of one objection can be
+indistinguishable from a second objector's report.
+Without an independent completion signal, even deciding whether all
+dispatched children have returned may need unbounded memory. After
+\(i<j\) dispatches, \(i\) returns distinguish the two histories.

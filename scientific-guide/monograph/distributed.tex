@@ -1,0 +1,205 @@
+\section{How far can bounded search take us?}\label{sec:joint}
+
+The first desk can send its eligibility bit with the notice request.
+One record per desk then suffices. If the bit arrives earlier,
+during screening, the second desk needs two records. Whenever
+eligible, it must base its decision on that earlier bit. Suppose
+screening cannot update memory and the bit is never shown again.
+Both values leave the same record at the second desk, however
+much storage it has.
+
+The ports are fixed as in Section~\ref{sec:compose} of Chapter~\ref{ch:meaning}, but each attempt
+now admits a set of joint replies. A chosen vector must be allowed,
+have at least one successor and keep every successor safe. The finite set \(X\) includes every world reachable under any
+permitted choice. All alphabets and the number of participants are
+finite.
+
+\begin{definition}[Position]
+A \emph{position} consists of the current world and the tuple of
+all local records. The safety test sees the entire position, while
+each desk uses its own record and the request addressed to it.
+\end{definition}
+
+\begin{proposition}[Fixed local budgets]\label{prop:productsize}
+For local budgets \(k_i\ge1\), put \(N=|X|\prod_i k_i\).
+A given tuple of tables is safe if and only if every position
+reachable in fewer than \(N\) steps from an entry has the required
+displays and passes the test on every outgoing attempt.
+Existence within the budgets is decidable.
+\end{proposition}
+\begin{proof}
+A shortest path to a violation cannot revisit a position, since
+one could remove the intervening loop. Conversely the reached
+positions of a successful test form a closed invariant. Since smaller tables can be padded with unused records, enumerating
+all tables of the given sizes decides existence.
+\end{proof}
+
+Let \(M_i,D_i,Q_i\) count entry signals, displays and requests.
+If \(R_i\) replies preserve the record and \(W_i\) allow a write,
+the number of tuples to consider is at most
+\[
+      \prod_i k_i^{M_i}D_i^{k_i}(R_i+W_i k_i)^{k_i Q_i}.
+\]
+Each local cell has to work everywhere it is used. The sizes are
+fixed in advance, as in bounded synthesis~\cite{bounded}. A search can assign cells as it needs them, since one failing path
+rules out every completion that agrees on the cells it uses. To
+exclude the budget itself we must account for all possible
+assignments.
+
+\section{Finite horizons and infinite memory}
+
+Without a memory bound, each participant may retain its entry signal
+and the entire word of requests on writable steps. It can therefore
+reconstruct its own earlier writable decisions by replay.
+An inactive participant receives no signal and cannot count global
+turns.
+
+\begin{proposition}[Finite horizons]\label{prop:horizons}
+Safe deterministic strategies on retained histories exist if and only
+if each finite horizon admits strategies safe up to that horizon.
+The strategies at different horizons may be different.
+\end{proposition}
+\begin{proof}
+Restriction gives necessity. For sufficiency, order the local
+display and reply cells by retained length. A horizon requires only
+a finite prefix of cells. Assign all cells through that length,
+padding unused ones. Link assignments safe through successive
+horizons by restriction. The tree is finitely branching and has nodes at every depth. By
+K\"onig's lemma it has an infinite branch. That branch fixes the
+strategies. Any violation would have a finite witness, contradicting
+safety at the corresponding depth.
+\end{proof}
+
+An infinite branch need not supply an algorithm. Even a computable
+strategy can require unbounded memory~\cite{tracking}.
+
+\begin{example}[Two private tick counts]
+Two desks receive writable ticks followed by a final query asking
+each for a bit. A desk cannot tell whether the other desk received
+a tick at the same time. The environment starts in one of two modes.
+The desks receive the same entry signals in both, so only the
+environment knows which test it is conducting.
+
+In the first mode the environment repeats a joint tick any number
+of times and then requires equal replies. In the second it repeats
+a pair of steps any number of times, first a joint tick and then
+a tick for the right desk alone. It then either asks for equal
+replies or sends the right desk one more tick and asks for unequal
+replies. The two initial modes, a state halfway through the second
+loop, a state for the extra tick and a terminal state suffice.
+
+If \(f(n),g(n)\) are the replies after \(n\) private ticks, the
+requirements become
+\[
+        f(n)=g(n)=g(2n)=1-g(2n+1)\qquad(n\ge0).
+\]
+The parity of the number of ones in the binary expansion of \(n\)
+works at both desks. Doubling appends a zero and adding one after
+doubling flips the parity. This gives the Thue--Morse
+sequence~\cite{morse}.
+
+A finite right desk on a repeated tick is eventually periodic.
+If \(2r\) is an eventual period, then \(g(n)=g(2n)=g(2n+2r)=g(n+r)\)
+for all sufficiently large \(n\). Thus \(r\) is also an eventual
+period. Repeated halving leaves an odd period. An odd period \(2q+1\), applied at \(2n\) and
+\(2n+1\), gives
+\(g(n+q)=1-g(n)=g(n+q+1)\) for all large \(n\). Hence \(g\) is eventually constant, which contradicts
+\(g(2n+1)=1-g(n)\) for a binary reply. Every finite horizon is feasible, but
+no finite pair of tables works for all horizons.
+\end{example}
+
+\section{Can the size of the tables be inferred?}
+
+One might try successive budgets until a table is found, alternating
+with longer horizons to find an impossibility witness. Neither
+search terminates on the preceding example. A reduction explains
+why no general method can always decide the finite-memory question.
+Pnueli and Rosner~\cite{pnueli} proved undecidability for
+distributed realisation of temporal specifications. Even safety
+specifications suffice~\cite{safety}.
+In particular, the two-player construction in the proof of
+Proposition~5 of Berwanger and Kaiser~\cite{tracking} makes existence
+of a finite-state winning strategy undecidable. Their proposition
+concerns finite tracking. The strategy consequence follows from
+their halting construction. Here five environment states suffice,
+and the desks observe only their own ticks and a final query.
+
+\begin{theorem}[Two private participants]\label{th:tile}
+For joint safety, existence of finite local tables of unrestricted
+size is undecidable even with two desks, five environment states
+and no data registers. The finite reply alphabet may vary.
+\end{theorem}
+\begin{proof}
+Let \(T\) be a finite nonempty tile set and \(H,V\subseteq T^2\)
+its horizontal and vertical adjacency relations. The periodic
+domino problem asks for a rectangular tiling with opposite sides
+identified, matching also across both seams. It is
+undecidable~\cite{domino}. Repeating such a rectangle tiles the
+plane. Conversely two independent integer periods yield
+axis-aligned periods by taking integer combinations.
+
+In the first world the desks can receive arbitrarily many joint
+\(\mathtt X\) ticks. We allow a move with no participant here since we
+do not invoke Proposition~\ref{prop:exchange}. A step inactive for both
+desks enters world two, or one extra
+right-only \(\mathtt X\) enters world three. Both allow arbitrary joint
+\(\mathtt Y\) ticks. From world two a further right-only \(\mathtt Y\) may enter
+world four. A query in worlds two, three or four ends the process
+in world five. Ticks have one writable acknowledgement. The query
+looks identical in all three worlds. The legal pairs of replies
+are respectively equality on \(T\), membership in \(H\), and
+membership in \(V\). An empty set of legal replies loses on that
+query. The displays are constant and there is no common clock.
+
+The equality queries give both desks the same answer \(t(i,j)\)
+on \(\mathtt X^i\mathtt Y^j\). The other queries require
+\[
+   (t(i,j),t(i+1,j))\in H,\qquad
+   (t(i,j),t(i,j+1))\in V.
+\]
+Powers of each tick transformation on finitely many records are
+eventually periodic as functions. Thus there are \(a,b\ge0\)
+and \(p,q>0\) such that increasing \(i\) by \(p\) once \(i\ge a\)
+or \(j\) by \(q\) once \(j\ge b\) preserves the answer. The
+rectangle of size \(p\times q\) starting at \((a,b)\) matches
+across both seams. Conversely, given such a torus, each desk
+counts the two tick types modulo the dimensions and returns the
+corresponding tile. All three tests succeed.
+\end{proof}
+
+A computable upper bound for every feasible finite instance would
+combine with Proposition~\ref{prop:productsize} to decide the
+problem. The obstruction is specific to choosing joint answers
+under private observations. The prescribed vectors of
+Theorem~\ref{th:compose} allow each table to be built separately.
+
+\section{Changing the division of responsibility}
+
+Return to the two desks. Three possible remedies change
+different parts of the specification. Sending the first desk's
+bit changes the observations. Appointing a coordinator who sees
+both bits changes who decides. A coordinator can select the left
+desk whenever it is eligible and otherwise select the right.
+The two desks can then follow prescribed instructions. Allowing
+both desks to act when both are eligible changes the obligation
+itself. It permits each to follow its own bit without further
+information, at the price of permitting duplicate notices.
+
+If the coordinator also gives the left desk priority, no admissible
+input distinguishes the first two remedies by the sender alone.
+At \((1,1)\) the third permits both desks to send, whereas the first
+two select the left desk. The original rule permits either desk to
+send alone. If an officer owns that choice, the coordinator must
+offer both alternatives and accept the officer's selection.
+Priority alone meets joint safety but violates the requirement to
+offer the actual menu at each world in Section~\ref{sec:menus} of Chapter~\ref{ch:authority}.
+Theorem~\ref{th:menu} asks whether \emph{some} table can preserve
+the menu. A coordinator who sees both bits can do so.
+
+Finally suppose the office must later show why a particular desk
+acted. Observing that the left desk sent the notice under left
+priority tells us that it was eligible. It cannot tell us whether
+the other desk could have acted. The histories \((1,0)\) and
+\((1,1)\) have the same sender and different original menus. A
+record sufficient to execute the policy can therefore be inadequate
+for an audit of the alternatives.

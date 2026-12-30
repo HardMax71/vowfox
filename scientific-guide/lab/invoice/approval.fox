@@ -1,0 +1,65 @@
+module Consulting.Invoice
+key Engagement
+source Desk = Manager | Finance | Revise | Issue
+sink Ledger = Invoice
+
+process Billing by Engagement {
+  state Ready | ManagerOnly | FinanceOnly | Both | Issued
+
+  start Desk.Manager -> ManagerOnly
+  start Desk.Finance -> FinanceOnly
+  start Desk.Revise -> Ready
+
+  in Ready {
+    on Desk.Manager -> ManagerOnly
+    on Desk.Finance -> FinanceOnly
+  }
+  in ManagerOnly { on Desk.Finance -> Both }
+  in FinanceOnly { on Desk.Manager -> Both }
+  in Ready | ManagerOnly | FinanceOnly | Both {
+    on Desk.Revise -> Ready
+  }
+  in Both { on Desk.Issue -> Issued emit Ledger.Invoice }
+  otherwise reject Unavailable
+}
+
+contracts complete otherwise reject Unavailable
+contract InitialManager {
+  in fresh on Desk.Manager must commit ManagerOnly requests exactly []
+}
+contract InitialFinance {
+  in fresh on Desk.Finance must commit FinanceOnly requests exactly []
+}
+contract InitialRevision {
+  in fresh on Desk.Revise must commit Ready requests exactly []
+}
+contract ManagerFirst {
+  in Ready on Desk.Manager must commit ManagerOnly requests exactly []
+}
+contract FinanceFirst {
+  in Ready on Desk.Finance must commit FinanceOnly requests exactly []
+}
+contract FinanceSecond {
+  in ManagerOnly on Desk.Finance must commit Both requests exactly []
+}
+contract ManagerSecond {
+  in FinanceOnly on Desk.Manager must commit Both requests exactly []
+}
+contract Clear {
+  in Ready | ManagerOnly | FinanceOnly | Both on Desk.Revise
+  must commit Ready requests exactly []
+}
+contract Send {
+  in Both on Desk.Issue must commit Issued requests exactly [Ledger.Invoice]
+}
+
+example Revision {
+  Desk.Manager -> ManagerOnly
+  Desk.Finance -> Both
+  Desk.Revise -> Ready
+  Desk.Issue -> reject Unavailable
+  Desk.Finance -> FinanceOnly
+  Desk.Manager -> Both
+  Desk.Issue -> Issued emit Ledger.Invoice
+  Desk.Issue -> reject Unavailable
+}

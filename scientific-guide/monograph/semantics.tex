@@ -1,0 +1,150 @@
+\chapter{From one step to every history}\label{ch:meaning}
+
+The previous chapter asked whether some receiver could make the right
+decisions. We now have a candidate. Its records might be sets of
+signatures, counters or simply numbered rows. A proof must connect
+those records to what the client means by a state of the process.
+How can finitely many checks cover a case that may run for years?
+
+\section{Prescribed replies}
+
+At a fixed interface we project each history to the requests
+received by the office and the replies it owes. Any finite sequence of inactive steps may
+intervene before the next request. Formally, put
+\(x\xrightarrow{e/o}y\) in the projected relation whenever a path of
+inactive steps from \(x\), possibly empty, can be followed by the
+indicated active step to \(y\). A refused request still appears on this
+path. It matters to the caller even when the program cannot record it.
+
+Let \(X\) be the business states, \(Q\) the program records, \(E\) the
+requests and \(O\) the observable replies. A deterministic program at
+this interface denotes a partial function
+\[
+  p\colon Q\times E \rightharpoonup O\times Q.
+\]
+We write \(p(q,e)=(o,q')\) for a successful evaluation, including one
+that returns a refusal. If evaluation fails, the function is
+undefined.
+We assume separately that the program respects the write permissions
+of Chapter~\ref{ch:knowledge}. For example, a refusal without write permission
+requires \(q'=q\). These permissions concern the new record, which
+is hidden from the observer.
+
+An entry relation \(J\subseteq X\times Q\) lists the permitted
+initial pairs. A handoff can supply a record that the program will
+also encounter later. For a finite path
+\[
+ x_0\xrightarrow{e_1/o_1}x_1
+ \longrightarrow\cdots\xrightarrow{e_k/o_k}x_k
+\]
+we require a sequence \(q_1,\ldots,q_k\) with
+\(p(q_{i-1},e_i)=(o_i,q_i)\) for every \(i\), whenever
+\((x_0,q_0)\in J\). Call this property \emph{agreement on finite
+paths}. The empty path imposes no request. A request missing from the
+specification imposes no reply, even if a real caller can send it.
+
+\begin{theorem}[Representation]\label{th:representation}
+Agreement on finite paths holds if and only if there is a relation
+\(R\subseteq X\times Q\) containing \(J\) such that, for every
+specified step,
+\begin{equation}\label{eq:simulation}
+ R(x,q)\ \land\ x\xrightarrow{e/o}y
+ \quad\Longrightarrow\quad
+ \exists q'\,(p(q,e)=(o,q')\ \land\ R(y,q')) .
+\end{equation}
+\end{theorem}
+\begin{proof}
+Given \(R\), start at a pair in \(J\). Each step supplies the required
+reply and another related pair. Induction on the length of the path
+gives agreement.
+
+Conversely, relate \(x\) and \(q\) when the program from \(q\) matches
+every finite path from \(x\). The premise gives \(J\subseteq R\).
+For a step \(x\xrightarrow{e/o}y\), the one-step path forces a successful
+reply \(o\) and a successor \(q'\). Prepend this step to any finite
+path from \(y\). Determinism forces the same \(q'\) on every such
+extension. Hence the program from \(q'\) matches every finite path
+from \(y\). This is \(R(y,q')\).
+\end{proof}
+
+This is a forward simulation with request and reply as the transition
+label. The converse uses the classical deterministic target
+argument~\cite{simulation}. The formulation with an entry relation
+keeps the upstream choice associated with the record actually received.
+
+\section{What agreement permits}
+
+Suppose a reachable business state prescribes two different replies to
+the same request. Since a fixed path to that state leads the program to a single
+record, applying \eqref{eq:simulation} twice requires two different
+values of a function at one argument. Agreement is impossible. When
+the receiver itself may choose a reply, the safe selection problem of
+Chapter~\ref{ch:authority} has different quantifiers.
+
+There is a second limitation. Suppose the model prescribes a reply
+to a claim only after an endorsement. A program that pays a claim
+submitted before endorsement can still agree on every specified path
+if that earlier submission has no edge in the model. To require a
+refusal, put the attempt and its refusal in the relation.
+
+For finite enumerated entries and steps, finitely many records and
+decidable evaluation, we can check a candidate directly.
+Starting from the pairs in \(J\), we evaluate the program on every
+outgoing specification step at each pair reached. An evaluation
+failure or a different reply ends the search. Otherwise we add the
+successor pairs and continue until no new pair appears.
+
+\begin{corollary}\label{cor:product}
+If \(X\) and \(Q\) are finite and agreement fails, some failing path
+has projected length at most \(|X|\,|Q|\).
+\end{corollary}
+\begin{proof}
+Take a shortest failing path. No pair before its last step can repeat,
+since removing the intervening cycle would give a shorter failure.
+The number of these pairs, including the one at the failing request,
+equals the path length.
+\end{proof}
+
+\section{The choice of a representation}
+
+A parcel depot may load a consignment only after every item has
+arrived. A scan names an item on the manifest. Repeating a scan
+of a present item must produce a duplicate warning. The depot wants
+to store just a count and enforce the clause that loading requires
+the count to equal the manifest size.
+
+Consider a manifest with items \(a\) and \(b\). After one scan the
+count is one in either history. A further scan of \(a\) must give
+a warning after \(a\) and succeed after \(b\). No relation satisfying
+\eqref{eq:simulation} can relate the count one to both business
+states. The count might nevertheless pass every check of the loading
+clause stated in terms of that count alone.
+
+\begin{proposition}[Memory for a parcel manifest]\label{prop:manifest}
+For a known manifest with \(n\) distinct items, the minimum number of
+records during collection is \(2^n\) if a scan reports whether its
+item has already arrived. If an external intake step guarantees
+a stream of distinct items and the only required decision is
+readiness to load, \(n+1\) counts suffice.
+\end{proposition}
+\begin{proof}
+Every subset can arrive first, and a scan of any item in the
+symmetric difference distinguishes two different subsets. For sufficiency, store
+the subset and relate it by equality to the set of items received.
+A first scan inserts the item and a duplicate leaves it unchanged.
+
+Under the distinctness guarantee relate the subset \(S\) to the
+record \(|S|\). Every prescribed scan increases both sizes by one.
+A readiness query leaves both unchanged and succeeds exactly at \(n\).
+Theorem~\ref{th:representation} applies in each case.
+\end{proof}
+
+The second receiver relies on a stronger input guarantee and owes
+fewer replies. A proof against that specification cannot tell us
+whether the depot actually filters duplicate scans.
+
+\input{composition}
+
+The relations in this chapter are devices for the proofs. A caller
+may have access only to the replies, even when the proof refers to
+the entire record. The next chapter asks what those replies reveal.

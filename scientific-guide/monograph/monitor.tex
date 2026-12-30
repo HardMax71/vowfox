@@ -1,0 +1,382 @@
+\chapter{What can be learned from replies?}\label{ch:monitor}
+
+A tester who knows the rules but cannot inspect a record may still
+identify its initial state from the replies. What does identification
+cost? We count both the requests required and the copies whose
+allowance runs out during testing. For a deadline monitor we also
+calculate how many copies a message at handoff can spare.
+
+\section{Identification and verification}
+
+Let \(S\) be a finite set of states, \(E\) a finite set of inputs and
+\(O\) a set of replies. On input \(e\) in state \(s\) the known system
+returns \(o(s,e)\) and moves to \(\delta(s,e)\). Both functions are
+total. We count a refusal as a reply. The log of a word satisfies
+\[
+ L(s,\epsilon)=\epsilon,\qquad
+ L(s,ew)=o(s,e)\,L(\delta(s,e),w).
+\]
+Here \(\epsilon\) is the empty word, juxtaposition denotes
+concatenation and \(e^k\) denotes \(k\) repetitions of \(e\).
+A word separates two states when their logs differ. It identifies
+all the states when the map \(s\mapsto L(s,w)\) is injective.
+
+\begin{definition}[Adaptive experiment]
+An adaptive experiment is a finite tree. Each internal node names an
+input and the reply selects the outgoing edge. The experiment starts
+with one isolated copy and cannot reset it. Its cost is the maximum
+number of requests on any run. Write \(L_T(s)\) for the log from
+state \(s\) under tree \(T\). A tree separates two states when
+their logs \(L_T\) differ and identifies all states when \(L_T\)
+is injective.
+\end{definition}
+
+A \emph{preset distinguishing sequence} identifies the initial
+state by a fixed word. An \emph{adaptive distinguishing sequence}
+does so by a tree. For a finite deterministic machine with total
+transitions, deciding existence is PSPACE-complete in the preset
+case and takes polynomial time in the adaptive case~\cite{lee}.
+A \emph{homing} experiment asks only for the final state. Two
+different starts may then have the same log if they finish in
+the same state.
+
+These experiments assume a known machine~\cite{moore,lee}.
+Verification asks whether a given device implements its rules.
+
+\begin{proposition}[Irreversible loss of information]\label{prop:merge}
+Suppose two possible starts have produced the same log and now occupy
+the same state. No continuation of that experiment can tell which
+start was present.
+\end{proposition}
+\begin{proof}
+The common log leads to the same node. The same next input at the
+same state produces the same reply and successor. Induction on the
+remaining depth gives equal logs.
+\end{proof}
+
+\begin{example}[A single inspection]
+A digital archive can open a sealed submission once. A curator can
+request either an image preview or an audio preview. Each inspection
+reports whether the requested medium is present and consumes the
+inspection privilege. Subsequent requests report only that the
+submission has been opened.
+
+Suppose the possibilities are image only, audio only and text only.
+One suitable request distinguishes any given pair. Yet asking first
+for an image leaves audio and text indistinguishable forever, while
+asking first for audio loses the distinction between image and text.
+Opening the submission destroys the evidence needed for a second
+test.
+\end{example}
+
+\section{Ordered resources}
+
+When identification consumes a resource, how much of the loss can a
+handoff prevent? Suppose the live starting states fall into finitely
+many families \(p\). Family \(p\) has exactly one start \((p,r)\) for
+each integer allowance \(r=1,\ldots,d_p\), with \(d_p\ge1\).
+An exhausted state stays exhausted. Assume the following conditions.
+
+\begin{enumerate}
+\item Within a family, any experiment separating \(r<s\) exhausts
+the copy that started at \(r\).
+\item One experiment identifies the family and leaves every start
+live with its original allowance. Afterwards a unit request can
+be repeated until exhaustion. Each use consumes one unit. The last
+unit exhausts the copy and gives a distinct reply. All earlier
+uses give the same reply and leave the copy live.
+\end{enumerate}
+
+Before the experiment a sender who knows the start may supply a
+message from an alphabet of size \(M\ge1\). The receiver can use both
+the message and every subsequent reply. The loss is the number of possible
+live starts whose copies end exhausted, with one run considered from
+each possible start.
+
+\begin{theorem}[Information and exhaustion]\label{th:exhaustion}
+Under these assumptions the least loss among experiments identifying
+all live starts is
+\[
+                     \sum_p\max(d_p-M,0).
+\]
+\end{theorem}
+\begin{proof}
+In one family, consider the allowances assigned a particular message.
+Only their largest member can escape exhaustion. Each smaller one
+must be separated from that largest member by the same experiment.
+Across the messages at most \(M\) members of the family survive.
+
+Conversely, divide each family into \(\min(M,d_p)\) nonempty
+consecutive intervals. Send the interval number, reusing the numbers
+across families. First identify the family. For an interval with
+largest member \(b\), issue at most \(b-1\) unit requests, stopping on
+exhaustion. The position of that reply identifies each smaller
+member. Its absence identifies \(b\) and leaves one unit. Exactly
+one member per interval survives.
+\end{proof}
+
+\begin{corollary}[Unequal costs]\label{cor:costs}
+If exhausting a start incurs a known nonnegative cost, an optimal
+choice of survivors in each family consists of its largest member
+and the \(\min(M,d_p)-1\) most costly remaining members.
+\end{corollary}
+\begin{proof}
+The message containing \(d_p\) can save only \(d_p\). Each other
+message can save at most one member. Choose the stated survivors
+as the right endpoints of consecutive intervals and apply the
+construction above.
+\end{proof}
+
+\begin{example}[Prepaid printing]
+A self-service printer reports its paper format without consuming a
+credit. It can print a test sheet, reporting whether that sheet used
+the last credit. Suppose these are the only observations on an
+isolated simulator. Within a format, two balances first differ when
+the smaller is exhausted. For two formats with maximum balances six
+and ten, a two-bit message gives four values. The least loss is
+\((6-4)+(10-4)=8\) of the sixteen possible starts. The sender may use
+different interval endpoints for each format.
+\end{example}
+
+A more demanding example allows the requests themselves to alter
+the phase of the process. We must prove both conditions before
+applying the theorem.
+
+\section{A process with a pausable allowance}\label{sec:clock}
+A records office has \(D\ge2\) eligible days to make a determination.
+An eligible day is a working day after receipt.
+Its monitor accepts six kinds of input. The calendar supplies
+\port{Day}, the office sends \port{Determine}, \port{Info} or
+\port{Fee}, and the requester sends \port{InfoReply} or
+\port{FeeReply}. An experiment on a copy may try these in any
+order, even simulating day ends and answers to questions never
+asked. It discards all requested work.
+
+The clock starts running. The office may stop it once to seek
+information and as often as needed to clarify fees, but only one
+question may be open at a time. A later request for information
+earns no further pause and is outside this interface. A reply of the
+matching kind resumes the clock without changing the allowance.
+Replies carry no question number, so a duplicate fee reply could
+end a later fee pause. In use we assume that each reply arrives
+once and answers the open question.
+
+The calendar sends the first \port{Day} at the end of the first
+working day after receipt, then one at each eligible day end. A day
+counts if the clock is running at that instant, even if a reply
+resumed it earlier that day. At a tie the caller places a
+determination or a reply before the day end and a question after it.
+A question at the last running day end therefore comes too late to
+prevent expiry. The monitor processes the inputs in the order given.
+
+For \(D=20\) the allowance and the distinction between the two
+grounds for pausing come from 5 U.S.C. \S\,552(a)(6)(A) and the
+associated guidance~\cite{foia,doj}. We assume a proper request
+received directly by the responsible office, leaving out the
+statutory limit on forwarding delays. The day-end convention
+settles partial days and ties for this model. The tolling provision
+does not prescribe that convention or bar a determination during
+a pause. Our monitor refuses such a determination. We also omit
+withdrawal, closure for lack of a reply, extensions for unusual circumstances and
+eventual production of records. The calendar and the justification
+for each pause are supplied separately.
+
+Write \(P(r)\) when the phase is \(P\) and \(1\le r\le D\) days remain.
+Table~\ref{tab:phases} gives the next phase. A letter means the monitor emits
+\port{Accepted} and keeps \(r\). A dot means it refuses with reason
+\port{Unavailable} and keeps the entire record.
+\filbreak
+\begin{table}[H]
+\caption{Phase changes on information and fee requests and replies}
+\label{tab:phases}
+\medskip
+\begin{tabular}{llcccc}
+\hline
+&Phase &\port{Info}&\port{Fee}&\port{InfoReply}&\port{FeeReply}\\
+\hline
+\(A\)&Running, pause unused&\(I\)&\(F\)&\(\cdot\)&\(\cdot\)\\
+\(B\)&Running, pause used&\(\cdot\)&\(G\)&\(\cdot\)&\(\cdot\)\\
+\(I\)&Awaiting information&\(\cdot\)&\(\cdot\)&\(B\)&\(\cdot\)\\
+\(F\)&Awaiting fee, unused&\(\cdot\)&\(\cdot\)&\(\cdot\)&\(A\)\\
+\(G\)&Awaiting fee, used&\(\cdot\)&\(\cdot\)&\(\cdot\)&\(B\)\\
+\hline
+\end{tabular}
+\end{table}
+
+While running, a \(\days\) with \(r>1\) emits \port{Tick} and subtracts
+one. The last day emits \port{Exhausted} and ends the monitor in \(\miss\).
+A \port{Determine} while running emits \port{Timely} and ends it in
+\(\met\). During a pause the monitor reports \port{Paused} on each
+\(\days\) and refuses \port{Determine}. Each terminal state reports
+its own name forever. The underlying case may continue after the monitor
+ends.
+
+Figure~\ref{fig:monitor} shows the phase changes for one value of
+\(r\). Start at \(A(D)\). The path through \(I(r)\) uses up the
+information pause. Each fee wait returns to the running phase
+from which it began. The diagram omits steps that leave the state
+unchanged and the running days with \(r>1\), which change \(A(r)\)
+to \(A(r-1)\) or \(B(r)\) to \(B(r-1)\).
+
+\input{diagram}
+
+\section{One experiment for every state}
+There are \(5D+2\) possible business states. All are reachable from \(A(D)\).
+Supply \(D-r\) day ends to reach \(A(r)\). An information request gives \(I(r)\), its
+reply gives \(B(r)\), and a fee request from either running phase gives
+the corresponding fee wait. A determination or the last day reaches
+one of the terminal states.
+
+\begin{theorem}\label{th:fixed}
+The following word of length \(D+2\) identifies the starting state from
+the log alone.
+\[
+ \word=\feer\;\infq\;\infr\;\days^{D-1}.
+\]
+\end{theorem}
+\begin{proof}
+A terminal state identifies itself on the first attempt. For a live
+state let \(+\) stand for \port{Accepted} and \(-\) for refusal. The
+first three replies distinguish the five live phases, as shown
+in Table~\ref{tab:patterns}.
+\filbreak
+\begin{table}[H]
+\caption{First three replies for each starting phase}\label{tab:patterns}
+\medskip
+\begin{tabular}{lcccl}
+\hline
+Start & \(\feer\) & \(\infq\) & \(\infr\) & After three attempts\\
+\hline
+\(A(r)\)&\(-\)&\(+\)&\(+\)&\(B(r)\)\\
+\(B(r)\)&\(-\)&\(-\)&\(-\)&\(B(r)\)\\
+\(I(r)\)&\(-\)&\(-\)&\(+\)&\(B(r)\)\\
+\(F(r)\)&\(+\)&\(+\)&\(+\)&\(B(r)\)\\
+\(G(r)\)&\(+\)&\(-\)&\(-\)&\(B(r)\)\\
+\hline
+\end{tabular}
+\end{table}
+
+Since every live copy is now running with its original allowance, the
+rest of the log begins with a run of \port{Tick} replies of length
+\(r-1\). This includes \(r=D\), when every remaining attempt yields a
+tick. Adding one to the length of the run recovers \(r\).
+\end{proof}
+
+\begin{example}
+For \(D=20\), suppose the first replies are \(+,-,-\). Only a fee wait after the
+information pause gives this pattern. If the next replies are
+\port{Tick}, \port{Tick}, \port{Exhausted}, the original state was
+\(G(3)\). The copy is now in \(\miss\). The difference between those
+two states is why this is an experiment on a copy.
+\end{example}
+
+\section{Separating a pair and identifying an unknown state}
+
+An adaptive experiment can stop as soon as the replies identify the
+start. To compare its worst case with a fixed word, we extend every
+shorter branch to the maximum depth by repeating \(\infr\). Extra
+replies cannot erase an earlier difference. Although the request may
+change a live phase, it preserves whether the monitor is open, met or
+missed.
+
+\begin{proposition}\label{th:pair}
+Any two distinct states can be separated by a word of length at most
+\(D\), and some pair requires the full length.
+\end{proposition}
+\begin{proof}
+A terminal state is immediately recognisable. The sets of accepted
+requests distinguish different live phases in one attempt, except for
+\(F,G\). A fee reply followed by \(\infq\) separates these. For unequal
+allowances in the same phase, resume if necessary and count days until
+the smaller allowance expires. This costs at most \(1+(D-1)\).
+For \(I(D-1),I(D)\) no day counts until the information reply. Only
+the \((D-1)\)st counted day can first reveal the difference. A
+determination while running closes both with the same reply.
+\end{proof}
+
+\begin{theorem}\label{th:adaptive}
+Even an adaptive experiment needs \(D+2\) requests in the worst case
+to identify the starting state.
+\end{theorem}
+\begin{proof}
+Consider the candidates
+\[
+  F(1),\qquad G(1),\qquad F(D-1),\qquad F(D).
+\]
+For \(D=2\) the first and third coincide. All candidates follow the
+same branch until a fee reply brings them to
+\(A(1), B(1), A(D-1), A(D)\).
+
+A running day now sends the first two to \(\miss\), while a
+determination sends both to \(\met\). In either case the replies
+agree and the distinction is lost forever. Another fee request merely
+returns the candidates to their previous phases. The remaining requests
+are ineffective except for \(\infq\).
+
+Consequently, a successful tree must first leave the fee wait and then
+ask for information before it can count a day. At least two requests
+have been spent on the common branch. The two large allowances still
+give identical logs to each other and now occupy \(I(D-1)\) and \(I(D)\). The argument
+of Proposition~\ref{th:pair} forces \(D\) more requests on that branch.
+Theorem~\ref{th:fixed} attains the bound.
+\end{proof}
+
+\noindent
+With twenty days, two named states cost at most twenty requests to
+separate. Starting without that information costs twenty-two in the
+worst case.
+
+\section{The cost to the copy}
+The fixed word drives some copies to expiry. Could a longer
+experiment spare more copies? This matters if the office wants
+to continue testing a live case on the same copy. Ordinary closure
+and expiry both end the test, but only expiry records a missed
+deadline.
+
+\begin{theorem}[Forced expiry]\label{th:close}
+Every experiment separating \(P(r)\) from \(P(s)\), where
+\(1\le r<s\le D\), ends in \(\miss\) from \(P(r)\).
+Consequently every identifying experiment forces expiry from
+every live start with \(r<D\). Nothing more is forced. The word
+\(\word\) leaves all five full-allowance starts open.
+\end{theorem}
+\begin{proof}
+Compare \(P(r)\) and \(P(s)\) for any \(r<s\le D\). While the replies agree the experiment
+chooses the same inputs. A fee or information exchange preserves the
+positive difference in allowances and keeps both cases in the same phase. So do
+refusals and paused days. A day counted while both allowances exceed
+one reduces each by one. A determination while both are running
+would merge the cases in \(\met\) with identical logs, precluding
+separation.
+
+The first difference must therefore occur when a day counts with
+one day left in the shorter case and at least two in the longer one. The
+shorter case emits \port{Exhausted} and enters \(\miss\) permanently.
+For the matching construction, the first three requests of \(\word\)
+bring every open case to \(B(r)\). Its \(D-1\) counted days leave
+\(B(1)\) precisely for the starts with \(r=D\).
+\end{proof}
+
+The first three inputs identify the phase without spending a day
+(Table~\ref{tab:patterns}). Within a phase, separating two allowances
+exhausts the smaller one. Theorem~\ref{th:exhaustion} therefore gives
+a minimum of \(5\max(D-M,0)\) expired starts for \(M\) message
+values. Terminal states need no separate message because their
+first reply identifies them.
+
+At \(D=20\) without a message, at least 95 of the 100 possible
+live starts expire under every identifying experiment. This counts starts, irrespective of how often
+they occur. With four bits, sixteen message values spare eighty
+starts. Five bits prevent expiry if the receiver may experiment.
+
+For immediate continuation without testing,
+Proposition~\ref{prop:handoff_classes} requires \(5D+2\) message
+values. At twenty days the 102 states require seven bits in a
+fixed-length code. An office that already knows the clock is running and knows \(r\)
+needs only one bit to distinguish \(A(r)\) from \(B(r)\).
+
+A program can pass the identification test even when it gives a
+wrong decision. Suppose it refuses \port{Determine} in every state. Every
+starting record still gives its old identification log because the
+identifying word omits that request. Yet a single \port{Determine} from \(A(20)\) now fails. A comparison with the prescribed replies must also cover requests
+that the identifying word never uses.

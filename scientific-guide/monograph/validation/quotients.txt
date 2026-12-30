@@ -1,0 +1,11 @@
+1 signers, 1 to 2 revision masks. 3 families, menu sizes [3].
+2 signers, 1 to 4 revision masks. 15 families, menu sizes [4, 5].
+3 signers, 1 to 8 revision masks. 255 families, menu sizes [5, 7, 9].
+4 signers, 1 to 3 revision masks. 696 families, menu sizes [6, 9, 10, 13, 17].
+5 signers, 1 to 2 revision masks. 528 families, menu sizes [7, 11, 13, 17, 19, 25].
+Both partitions agree with the predictions for all 1497 families.
+3 by 3, 2 replies. 512 tables, 12800 table/encoder pairs, 264 tables needing both full displays.
+3 by 3, 3 replies. 19683 tables, 492075 table/encoder pairs, 16050 tables needing both full displays.
+3 by 4, 2 replies. 4096 tables, 307200 table/encoder pairs, 1608 tables needing both full displays.
+All 24291 tables agree on every feasible message-size pair across 812075 encoder tests.
+The individual row and column tests agree with decoder search for every pair of encoders up to message renaming.

@@ -1,0 +1,90 @@
+module Study.CompactClock
+key CaseId
+type Days = Int[1..20]
+source Input = Day | Determine | Fee | FeeReply | Info | InfoReply
+sink Work = Accepted | Exhausted | Met | Miss | Paused | Tick | Timely
+
+// A and B count eligible day ends before and after the information toll.
+// I waits for information. F and G await a fee reply from A and B respectively.
+process Monitor by CaseId {
+  state A(left: Days) | B(left: Days) | I(left: Days) | F(left: Days) | G(left: Days) | Met | Miss
+
+  start Input.Day -> A(left = 19) emit Work.Tick
+  start Input.Determine -> Met emit Work.Timely
+  start Input.Fee -> F(left = 20) emit Work.Accepted
+  start Input.Info -> I(left = 20) emit Work.Accepted
+
+  in A(left) {
+    on Input.Day {
+      when left == 1 -> Miss emit Work.Exhausted
+      else -> A(left = left - 1) emit Work.Tick
+    }
+    on Input.Fee -> F(left) emit Work.Accepted
+    on Input.Info -> I(left) emit Work.Accepted
+  }
+  in B(left) {
+    on Input.Day {
+      when left == 1 -> Miss emit Work.Exhausted
+      else -> B(left = left - 1) emit Work.Tick
+    }
+    on Input.Fee -> G(left) emit Work.Accepted
+  }
+  in A | B { on Input.Determine -> Met emit Work.Timely }
+  in I(left) {
+    on Input.Day -> I(left) emit Work.Paused
+    on Input.InfoReply -> B(left) emit Work.Accepted
+  }
+  in F(left) {
+    on Input.Day -> F(left) emit Work.Paused
+    on Input.FeeReply -> A(left) emit Work.Accepted
+  }
+  in G(left) {
+    on Input.Day -> G(left) emit Work.Paused
+    on Input.FeeReply -> B(left) emit Work.Accepted
+  }
+
+  in Met {
+    on Input.Day -> Met emit Work.Met
+    on Input.Determine -> Met emit Work.Met
+    on Input.Fee -> Met emit Work.Met
+    on Input.FeeReply -> Met emit Work.Met
+    on Input.Info -> Met emit Work.Met
+    on Input.InfoReply -> Met emit Work.Met
+  }
+  in Miss {
+    on Input.Day -> Miss emit Work.Miss
+    on Input.Determine -> Miss emit Work.Miss
+    on Input.Fee -> Miss emit Work.Miss
+    on Input.FeeReply -> Miss emit Work.Miss
+    on Input.Info -> Miss emit Work.Miss
+    on Input.InfoReply -> Miss emit Work.Miss
+  }
+  otherwise reject Unavailable
+}
+
+contracts complete otherwise reject Unavailable
+contract FirstDay { in fresh on Input.Day must commit A(left = 19) requests exactly [Work.Tick] }
+contract FirstInfo { in fresh on Input.Info must commit I(left = 20) requests exactly [Work.Accepted] }
+contract FirstFee { in fresh on Input.Fee must commit F(left = 20) requests exactly [Work.Accepted] }
+contract FirstDecision { in fresh on Input.Determine must commit Met requests exactly [Work.Timely] }
+contract Timely { in A | B on Input.Determine must commit Met requests exactly [Work.Timely] }
+contract LastDay {
+  in A | B on Input.Day when state.left == 1 must commit Miss requests exactly [Work.Exhausted]
+}
+contract ActiveDay {
+  in A on Input.Day when state.left > 1 must commit A(left = state.left - 1) requests exactly [Work.Tick]
+}
+contract ResumedDay {
+  in B on Input.Day when state.left > 1 must commit B(left = state.left - 1) requests exactly [Work.Tick]
+}
+contract AskInfo { in A on Input.Info must commit I(left = state.left) requests exactly [Work.Accepted] }
+contract AwaitInfo { in I on Input.Day must commit I(left = state.left) requests exactly [Work.Paused] }
+contract UseInfo { in I on Input.InfoReply must commit B(left = state.left) requests exactly [Work.Accepted] }
+contract AskFee { in A on Input.Fee must commit F(left = state.left) requests exactly [Work.Accepted] }
+contract AskFeeAfterInfo { in B on Input.Fee must commit G(left = state.left) requests exactly [Work.Accepted] }
+contract AwaitFee { in F on Input.Day must commit F(left = state.left) requests exactly [Work.Paused] }
+contract AwaitFeeAfterInfo { in G on Input.Day must commit G(left = state.left) requests exactly [Work.Paused] }
+contract UseFee { in F on Input.FeeReply must commit A(left = state.left) requests exactly [Work.Accepted] }
+contract UseFeeAfterInfo { in G on Input.FeeReply must commit B(left = state.left) requests exactly [Work.Accepted] }
+contract AlreadyMet { in Met on any must commit Met requests exactly [Work.Met] }
+contract AlreadyMissed { in Miss on any must commit Miss requests exactly [Work.Miss] }

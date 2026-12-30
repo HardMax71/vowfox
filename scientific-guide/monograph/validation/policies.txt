@@ -1,0 +1,1 @@
+[647, 649, 655] All clock arms agree under the tag permutation.

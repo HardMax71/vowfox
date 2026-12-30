@@ -1,0 +1,178 @@
+\chapter{Representing the state of a process}\label{ch:programs}
+
+A table may need hundreds of rows to express a rule that uses
+one counter. We ask when a case needs a separate opening record,
+how to recover a counter from a table and what the available guards
+can express. Unbounded counts and opaque identifiers pose different
+limits. Finally, we compare two representations by what a caller
+can observe, even when the caller chooses each request in light
+of earlier replies.
+
+\section{When a new case needs its own record}
+
+First consider a finite table with one initial row, a finite set of
+requests and one answer for every row and request. Each refusal gives a
+reason and preserves the row. Each commit supplies a destination and
+an ordered list of work. Suppose the language can name these requests,
+reasons and lists, provide enough ordinary record names, and express
+one rule per cell.
+
+The deterministic target has only one form of persistent memory, a
+record consisting of a tag and its fields. Each case starts with an
+unopened record. Refusals preserve the current record, whereas
+commits install ordinary records. At least
+one opening commit must be possible. We exclude case keys and external
+timing metadata from the count and from the decision inputs. Two rows are \emph{distinguishable} if some future
+word gives different reply logs from them.
+
+\begin{proposition}[Cost of the opening convention]\label{prop:opening}
+Suppose all \(n\) rows are reachable and pairwise distinguishable and
+the initial row has a committing request. The minimum number of
+reachable records, counting the unopened one, is \(n+1\) if a history
+containing a commit returns to the initial row. Otherwise it is \(n\).
+\end{proposition}
+\begin{proof}
+Give each row an ordinary name and copy the initial row's decisions
+to the unopened record. Write ordinary names at every commit. Each
+name denotes its row, and the unopened record denotes the initial
+row. Refusals preserve this relation, and the copied decisions preserve
+it on commits. Theorem~\ref{th:representation} gives agreement.
+
+If no history containing a commit reaches the initial row again,
+no reachable commit can target it. The ordinary copy of the initial
+row can therefore be omitted. Conversely, after a return containing
+a commit the program must represent the initial behaviour with an
+ordinary record. Every other row also requires an ordinary record,
+since refusals alone never leave the initial row. Two distinguishable
+rows cannot share one record in a deterministic program. Counting the
+unopened record proves both lower bounds.
+\end{proof}
+
+In the twenty-day example of Chapter~\ref{ch:monitor},
+a fee request followed by its reply takes \(A(20)\) to \(F(20)\)
+and back. Both steps commit. Theorem~\ref{th:fixed} distinguishes
+all the ordinary rows, so 103 reachable records are needed
+under this convention. Counting only the phase names would miss the
+storage needed for the countdown.
+
+\section{Recovering an integer field}
+
+Suppose the row names have disappeared. Can we recover the counter
+from the table? For the monitor take the counted request \(e=\days\)
+and the destination \(z=\miss\). On the ordinary table define
+\[
+  \ell(s)=\min_{\pi:s\to^{*} z}\#_e(\pi),
+\]
+where \(\#_e\) counts occurrences of \(e\). The minimum of the empty
+set is infinity. A path from \(P(r)\) to \(\miss\) must consume
+\(r\) days. By answering the outstanding question first if necessary,
+we can reach it using exactly that many. Thus \(\ell(P(r))=r\).
+This calculation recovers the allowance without knowing the phases.
+
+In the general recognition problem, a row that loops on every input
+counts as a terminal. Given \(e\) and a terminal \(z\), can we
+arrange the nonterminal rows in \(m\) phases and levels \(1,\ldots,D\)
+given by \(\ell\), with one row per phase and level?
+For each phase, request and truth value of \(\ell=1\), the rows must
+admit a common reply and a common update. An update either enters a specified
+terminal or selects a phase and keeps the level or reduces it by one.
+Only \(e\) may reduce it. Refusals preserve the entire row.
+
+\begin{proposition}[Finite alignment test]\label{prop:align}
+For \(D\ge2\), once the levels have been computed and found to have
+equal width \(m\), at most \((m!)^{D-1}\) assignments of phase names
+suffice to decide this recognition problem.
+\end{proposition}
+\begin{proof}
+Assign cost one to edges labelled \(e\) and zero to all others.
+Shortest paths to \(z\) give the levels. Reject an infinite or zero
+level for any nonterminal, a gap in the levels, or unequal layer
+sizes. Since any solution can be renamed to agree with the phase names at
+level one, we need only choose a bijection with these names at each
+remaining level. For each tuple of bijections we check the reply and
+update conditions in every cell. Passing those
+checks supplies the required rules. Conversely every admissible
+arrangement occurs among the tuples.
+\end{proof}
+
+For the original monitor, comparing requests other than \(\days\)
+fixed the phase names up to a common permutation
+(Appendix~\ref{app:evidence}, Table~\ref{tab:scaling}).
+With \(D=20\) we changed the \port{Tick} reply at \(A(18)\) to
+\port{Bonus}, leaving the successor unchanged. The search exhausted
+its budget, but the reply alone settles the question. The levels have
+not changed. In any alignment the phase containing the altered row
+has another row above level one, since \(D\ge3\). Only the altered
+row replies \port{Bonus}, so there is no common reply to \(\days\)
+above level one in that phase. This rules out the restricted form.
+Other compact representations may still exist.
+
+\input{data}
+
+\section{Changing representations under observation}
+
+An abstract process gives a reply \(o(s,e)\) and a successor
+\(\delta(s,e)\). Let \(a\) be the program's answer to request \(e\)
+at record \(q\). Write \(\operatorname{visible}(a)\) for the part
+the caller sees and \(\operatorname{after}(a,q)\) for the next record.
+
+For every \(R(s,q)\) and input \(e\), require evaluation to succeed
+with some answer \(a\) satisfying
+\begin{equation}\label{eq:after}
+ \operatorname{visible}(a)=o(s,e),\qquad
+ R(\delta(s,e),\operatorname{after}(a,q)).
+\end{equation}
+A refusal exposes its reason and keeps \(q\). A commit exposes the
+ordered work and installs the new record. This is the one-step obligation of
+Theorem~\ref{th:representation} for the given interface.
+
+\begin{proposition}\label{prop:transfer}
+Under \eqref{eq:after}, every finite adaptive experiment started at
+related states produces identical logs and finishes in related states.
+\end{proposition}
+\begin{proof}
+At a leaf the log is empty and the starting pair remains related.
+At an internal node the request is fixed. The first equality
+in~\eqref{eq:after} chooses the same child in both runs. The second
+condition supplies related arguments to that child. Induction on
+the tree completes the proof.
+\end{proof}
+
+For example, write \(\rho(s)\) for the ordinary record representing
+\(s\), and \(\bot\) for the unopened record. For the construction in
+Proposition~\ref{prop:opening}, with initial state \(s_0\), use
+\[
+ R(s,q)\quad\Longleftrightarrow\quad
+ q=\rho(s)\ \lor\ (s=s_0\land q=\bot).
+\]
+No experiment restricted to replies can distinguish \(\bot\) from
+\(\rho(s_0)\), even when their physical encodings differ. A refusal
+preserves the appropriate record and a commit from either installs
+the same ordinary successor. We shall return to this pair when a new
+policy makes the difference between the records matter.
+
+\section{What a comparison of queue contents misses}
+
+Suppose two representations of a filing queue store the same
+keys in opposite orders. The abstract record lists the newest
+first. The proposed implementation appends to a list, keeping the
+oldest first. On a new filing each emits the accepted key and,
+if the queue was full, the retired key in that order. On a
+duplicate each reports refusal without writing.
+
+Initially \(R(s,q)\) holds, meaning that \(q\) reverses \(s\).
+Reversal preserves membership, so refusals agree. A commit adds the
+same key at opposite ends and any eviction removes the same oldest
+key. Thus the replies agree and the lists remain reversals. Moreover, a pair of related queues of width
+\(w_{\rm q}\) contains at most \(w_{\rm q}\) distinct live keys in total, even though
+it has \(2w_{\rm q}\) slots. Theorem~\ref{th:keys} can use this stronger
+bound whenever the relation is known to hold up to the comparison.
+
+Suppose one program reports the arriving key in place of the retired
+one. The lists still satisfy the relation, yet the work differs at
+the first eviction. Conversely, the distinct opening records above
+agree on every reply. A comparison must therefore specify both how
+the records correspond and what the caller observes.
+
+Even perfect agreement leaves open when the next request will arrive.
+A deadline also needs assumptions about when the program runs.

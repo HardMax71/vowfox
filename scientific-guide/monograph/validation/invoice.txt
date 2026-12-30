@@ -1,0 +1,6 @@
+Vowfox v0.2.0
+All 24 decisions agree on disposition, reason, work and successor.
+The five ordinary records have distinct sets of committing requests.
+The display merges the two possible first signers.
+Finance then Issue from Ready ends in FinanceOnly.
+Finance then Issue from ManagerOnly ends in Issued.

@@ -1,0 +1,48 @@
+\chapter*{Reading guide}
+
+Each question in Table~\ref{tab:reading} starts from a particular
+constraint. A sender may have to preserve a decision already made or
+may leave the receiver free to choose a safe reply. The result
+numbers link to the corresponding statements and proofs.
+
+\begin{table}[ht]
+\renewcommand{\thetable}{\Roman{table}}
+\caption{Questions and results by chapter}\label{tab:reading}
+\begin{tabular}{@{}lll@{}}
+\hline
+Given & Question & Result\\
+\hline
+Approval roles & How many records do approvals require? & \ref{prop:approval}\\
+A prior decision & What must a handoff preserve? & \ref{prop:handoff_classes}\\
+Hidden choices & Can the receiver always reply safely? & \ref{th:safe}\\
+A caller's choice & Is the full menu available? & \ref{th:menu}\\
+Read-only labels & How few messages suffice? & \ref{cor:messages}\\
+An entry signal & Which worlds can share a retained word? & \ref{lem:retained}\\
+A program & Does it agree on every specified path? & \ref{th:representation}\\
+A parcel manifest & When does a count suffice? & \ref{prop:manifest}\\
+A message budget & How many starts must lead to expiry? & \ref{th:exhaustion}\\
+A hidden counter & Can correctness always be decided? & \ref{prop:hidden-counter}\\
+Opaque keys & How many test keys suffice? & \ref{th:keys}\\
+Bounded restarts & How long can a case stay open? & \ref{th:closuretime}\\
+Anonymous reports & What survives a duplicate? & \ref{th:duplicate}\\
+Missing case links & How many queries are needed? & \ref{prop:associations}\\
+A finite service & Can the receiver replace it? & \ref{prop:service}\\
+Private views & How far must fixed tables be tested? & \ref{prop:productsize}\\
+No fixed budget & Can we decide if finite tables suffice? & \ref{th:tile}\\
+An old record & When does a total importer exist? & \ref{th:migrate}\\
+One old copy & Can a test find a valid destination? & \ref{th:active}\\
+Fresh copies & When can every case be migrated? & \ref{prop:copies}\\
+A future policy & What must be stored in advance? & \ref{th:retain}\\
+A lending ledger & Can a capped count replace the total? & \ref{prop:loans}\\
+\hline
+\end{tabular}
+\end{table}
+
+The deadline monitor first illustrates a missing entry signal in
+Chapter~\ref{ch:knowledge}. Chapter~\ref{ch:monitor} recovers its
+state from replies and Chapter~\ref{ch:programs} recovers a counter
+from its table. Chapter~\ref{ch:progress} asks when time must run out,
+Chapter~\ref{ch:migrate} changes the policy for open cases and
+Chapter~\ref{ch:software} compares three implementations.
+
+Appendix~\ref{app:evidence} reports finite experiments.

@@ -1,0 +1,346 @@
+\chapter{Changing the rules for every case}\label{ch:migrate}
+
+The records office is ready to change its deadline policy. Existing
+cases must move together under the policy studied here. Some
+changes apply only to new cases. For instance, the 2008 tolling
+rules applied to requests filed on or after their effective
+date~\cite{doj}. The office will install the new version only
+if it can supply a valid new record for every old case. In particular,
+a case awaiting a fee reply cannot stay on the old rules until a
+convenient stopping point.
+
+What the importer can learn depends on the old interface. One office
+can read the entire stored record, while another can run experiments
+on an isolated copy but cannot inspect its fields. Even if both
+implement the same old decisions, their options may differ when the
+policy changes.
+
+One test for changing a running workflow asks whether the new
+schema could replay the case's history~\cite{workflow}. In dynamic
+software updating, validity can require that the transferred state
+be reachable in the new program. Smith, Hicks and Foster report
+Gupta's undecidability result for general update validity~\cite{dsu}.
+Here the importer may see only the replies to an experiment on
+the old system. Even when every case has a valid destination, the
+importer may be unable to tell which one to use.
+
+\section{A total assignment}
+
+Let \(U\) be the old cases in scope. Two different histories may count
+as different elements of \(U\) even if they leave the same old record.
+Let \(h\colon U\to O\) report all the information available to the
+importer, with \(O=h(U)\). Let \(V\) be the target records. For each
+\(u\), let \(K(u)\subseteq V\) contain just those records that meet the
+new policy for that case. The obligation concerns a single map
+\(m\colon O\to V\), used for every case. We assume here that choosing
+a valid target for one case places no further constraint on another.
+
+\begin{theorem}[Full migration]\label{th:migrate}
+There is a total map \(m\) with \(m(h(u))\in K(u)\) for every \(u\)
+if and only if
+\begin{equation}\label{eq:fibres}
+   \bigcap_{u:\,h(u)=o} K(u)\ne\varnothing
+       \qquad\text{for every }o\in O .
+\end{equation}
+\end{theorem}
+\begin{proof}
+For each \(o\), the value \(m(o)\) must belong to every set in its
+intersection. Conversely, choose one value from each intersection and
+use it for every case with that observation.
+\end{proof}
+
+For finite enumerated sets the proof gives an algorithm, but in
+general the choice step proves existence without necessarily yielding
+a computable importer. When the target record is prescribed uniquely, the condition
+says that any two histories with the same observation require the same
+record. This is the determinacy question studied for views and
+queries~\cite{views}. To implement the map, the importer needs operations that can compute
+it from the available observations.
+
+\begin{example}
+Suppose three old records give the same observation. Their acceptable
+destinations are \(\{a,b\}\), \(\{b,c\}\) and \(\{a,c\}\).
+Each pair shares a destination, but no destination works for the
+whole class. A migration based only on pairwise checks could move
+any two of these cases and fail on the third. The office has to
+reject the proposed map before applying it to any case.
+\end{example}
+
+\section{Choosing the observation}
+
+Theorem~\ref{th:migrate} takes an observation \(h\) as given. Sometimes
+the importer must obtain it by questioning the old system. The first
+request may destroy evidence that a different first request would
+have preserved. The resulting problem concerns the acceptability
+of the \emph{original} case even after the experiment has changed its
+copy.
+
+Let \(U\) be a finite nonempty set of old cases, \(Q\) a finite set
+of records and \(q_0(u)\) the initial record for case \(u\). We may
+use one private copy without reset. The old system is deterministic,
+with reply \(o(q,e)\) and successor \(\delta(q,e)\) on each input.
+Use a set \(B\subseteq U\times Q\) of possible pairs. Initially
+\(B=\{(u,q_0(u)):u\in U\}\). After request \(e\) and observed reply
+\(a\) it becomes
+\[
+ B_{e,a}=\{(u,\delta(q,e)):(u,q)\in B,\ o(q,e)=a\}.
+\]
+It is essential to retain the first coordinate. If two old cases
+reach the same current record, they may still require different
+destinations.
+
+Write \(\mathcal W_0\) for the nonempty sets \(B\) for which the
+sets \(K(u)\) over the pairs in \(B\) share a common target. Define
+\(\mathcal W_{d+1}\) by retaining \(\mathcal W_d\) and adding every
+nonempty \(B\) for which some request \(e\) has
+\[
+ B_{e,a}\ne\varnothing\quad\Longrightarrow\quad
+ B_{e,a}\in\mathcal W_d\qquad\text{for every reply }a .
+\]
+
+\begin{theorem}[Migration by experiment]\label{th:active}
+For a nonempty \(B\), a single adaptive experiment can assign an
+acceptable target to every case still possible in \(B\) in at most
+\(d\) requests if and only if \(B\in\mathcal W_d\).
+\end{theorem}
+\begin{proof}
+With no requests left the importer must choose one target for all
+remaining cases, which is the defining condition for \(\mathcal
+W_0\).
+At positive depth it may stop or choose a first request. For every
+possible reply its remaining tree must solve the corresponding
+successor problem with one less request. Conversely, attach any such
+solving trees to their common first request. The assertion follows by
+induction.
+\end{proof}
+
+From the stated initial set, each reachable \(B\) is the graph of
+a partial function from \(U\) to \(Q\). Each original case has either
+been excluded or has a unique current record. Thus at most
+\((|Q|+1)^{|U|}-1\) nonempty sets need be considered. For finite
+enumerated inputs, records and target sets we can stop when the
+family stabilises. A successful search records a first request or
+an acceptable destination for each winning set. Failure at the
+fixed point rules out every finite tree at this interface.
+
+\begin{example}[Preserving a classification]
+Recall the sealed submission of Chapter~\ref{ch:monitor}. If the
+archive must preserve the exact medium, no tree on one copy works.
+If it need only distinguish images from everything else, the image
+request suffices because the two cases merged on a negative reply now
+share a destination. With a reset to the original record the two
+inspections could instead be run separately and the full classification
+recovered.
+\end{example}
+
+Suppose now that the importer can start as many independent
+copies as it needs, each from the original record of the same
+case. It observes only the replies. Call two cases equivalent if
+they give the same reply log on every finite request word.
+
+\begin{proposition}[Migration with fresh copies]\label{prop:copies}
+For a finite set of cases and a deterministic old system with a
+reply and successor on every request, migration with fresh copies
+is possible if and only if each equivalence class has a common
+acceptable destination.
+\end{proposition}
+\begin{proof}
+Equivalent cases give the same transcript even if the importer
+interleaves experiments. After a common prefix it selects the same
+copy and request in both cases. Since that copy has received the same
+word, the replies agree. Induction forces a common destination.
+
+Conversely, choose a separating word for each of the finitely many
+pairs of distinct classes. Running each word on a fresh copy
+identifies the class by its vector of logs and hence gives a valid
+destination. A single class needs no requests.
+\end{proof}
+
+For the sealed submission no test on one copy recovers the exact
+medium. Two fresh copies suffice. Request an image preview on one and
+an audio preview on the other. Two negative replies identify text.
+
+\section{The notice that the old program cannot infer}
+
+Return to the twenty-day monitor. For a finite experiment \(T\),
+write \(L^{\mathrm{rec}}_T(q)\) for the program log from record \(q\)
+and \(L_T(s)\) for the mathematical log from state \(s\).
+Proposition~\ref{prop:transfer} gives
+\[
+  L^{\mathrm{rec}}_T(\bot)
+  = L_T(A(20))
+  = L^{\mathrm{rec}}_T(\rho(A(20))) .
+\]
+Both records occur. A newly opened case has the first tag, while
+a fee request followed by a fee reply reaches the second without
+consuming a day.
+
+For the first proposed migration, the target need only store the
+old business state \(s\). The importer runs \(\word\) for \(D=20\)
+on a copy and decodes its replies. Theorem~\ref{th:fixed} gives
+one answer for every case. In particular the two records above
+may share \(A(20)\).
+
+The second proposal deliberately tests a distinction the old
+decisions never used. It requires a notice just when no previous
+turn committed. Even a counted day is a commit, so it cancels
+this requirement. The
+importer must produce the pair \((s,b)\), where \(b=1\) means a
+notice is due. These are instructions for preparing the new record.
+Delivery happens later and may fail even when the new record is
+correct.
+
+\begin{proposition}\label{prop:notice}
+Suppose one importer must serve all histories starting at \(\bot\)
+and following the old program. No finite adaptive experiment observing
+replies alone implements the second migration. An extra signal needs
+at least two values. The replies together with one bit reporting whether the
+\emph{original} tag is \(\bot\) suffice.
+\end{proposition}
+\begin{proof}
+The two histories above require \((A(20),1)\) and \((A(20),0)\).
+Their logs agree for every \(T\), so the intersection
+in~\eqref{eq:fibres} is empty. Any extra signal sufficient for all
+cases must distinguish at least these two histories.
+
+Initially the tag is \(\bot\). A refusal preserves it and a
+commit always installs an ordinary record. Induction on turns shows
+that the original tag is \(\bot\) exactly when no earlier turn
+committed. Read this bit before testing the copy and pair it with the
+decoded business state.
+\end{proof}
+
+A smaller population can change this conclusion. If the office knows
+that every case has already committed, the flag is always zero.
+
+Compare the missing bit in Chapter~\ref{ch:knowledge}. A running case before its
+information pause and a running case after it give different answers
+to \(\infq\) today. They already had to be distinguished. The bit
+needed here separates two records that the old policy was free to
+treat alike. Verification against that policy could give no reason
+to preserve the bit for future use.
+
+\section{What must be retained before the change?}
+
+Suppose the office can prepare for a change but has no scheduled date
+for it. At any boundary it may be asked for a
+specific value that the present record need not contain. How small
+can an extra field be?
+
+Let \(X\ne\varnothing\) describe histories in enough detail to define
+the required value \(f(x)\). Write \(xe\) for the history state
+after request \(e\), and \(xw\) for the corresponding extension by a
+finite word \(w\). Every request has a specified successor. The old
+record \(q(x)\) evolves deterministically from the record and the
+request. The pair \((q,e)\) also determines whether a write is
+permitted. Without permission, both the old record and any extra
+field must stay unchanged.
+
+The extra field takes values in an alphabet \(M\) and may be
+initialised from the history state on entry. We take \(X\) to consist of the permitted
+entry states and all states reachable from them by finite words.
+Thus every \(x\) counted below occurs at a possible boundary.
+On a permitted update the program can read the old record, the field
+and the request. A decoder sees just the record
+and the field. We require this decoder to recover \(f\) after every
+finite sequence, including the empty sequence.
+
+Define the future function of \(x\) by \(F_x(w)=f(xw)\). For each
+record \(q\), let
+\[
+  \mathcal F_q=\{F_x:q(x)=q\}.
+\]
+This is the familiar distinction between states by their future
+behaviour~\cite{moore}. Here it is the additional information needed
+\emph{within} a record that determines storage. The related database
+problem of query-driven data expiration asks which parts of a
+history may be discarded without changing query answers~\cite{expiration}.
+Here we can encode a summary, but only on permitted writes.
+
+\begin{theorem}[Retention at an unknown boundary]\label{th:retain}
+Let \(X\) be the reachable closure of the permitted entries.
+A field with alphabet \(M\) suffices if and only if both of the
+following conditions hold.
+\begin{enumerate}
+\item Every forbidden write satisfies \(F_{xe}=F_x\).
+\item For every \(q\) there is an injection
+\(\mathcal F_q\longrightarrow M\).
+\end{enumerate}
+If the first condition holds and \(X\) is finite, the smallest
+alphabet has size \(\max_q|\mathcal F_q|\).
+\end{theorem}
+\begin{proof}
+Two histories with identical record and field produce identical
+decoder outputs on every continuation. In particular a request that
+cannot change either must preserve the whole future function.
+At a fixed \(q\), choose a run from an admissible entry to a
+representative of each different function.
+The corresponding field values are distinct.
+
+Conversely, fix an injection for each record and store the code
+of \(F_x\) at \(q(x)\). Its value on the empty word gives the
+current answer. On a permitted write the next record is known.
+The next function is \(w\mapsto F_x(ew)\), independently of
+which history the code represented. Store its code at the next
+record. A forbidden write already leaves the right code in place
+by the first condition. Induction proves correctness. Codes may
+be reused at different records, giving the finite bound.
+\end{proof}
+
+\begin{example}[A library circulation policy]\label{ex:library}
+A registered copy is either available or on loan. Borrowing moves it
+from available to on loan, and returning it reverses that change. The
+library refuses other attempts and stores only the current status. A future
+catalogue must flag copies with at least \(k\ge1\) completed loans.
+
+At an available record the counts \(0,\ldots,k\) have distinct
+future functions. For \(i<j\le k\), complete another \(k-j\)
+borrow and return cycles. Only the history starting at \(j\) now
+has the flag. Conversely, the capped count \(\min(n,k)\) suffices
+in either phase. Each successful return increases the count until it reaches \(k\).
+The \(k+1\) distinguishable counts need different field values and
+the capped count needs no others. Thus \(k+1\) values are necessary
+and sufficient for this one-bit answer. Preparing for every possible
+threshold with no finite upper bound requires unbounded memory.
+\end{example}
+
+A different proposal asks whether a borrower has ever tried to
+borrow a copy that was already out. The first such refusal changes
+the requested value but cannot write either field. The first
+condition fails. No increase in memory capacity can help unless the
+office also changes the write permission or supplies another source
+of evidence.
+
+A memory bound gives no reason by itself to keep personal data.
+For any such field the office should specify its purpose and when
+it will be erased.
+
+The initialisation assumption matters. Adding the capped count to
+a running library does not reconstruct past loans. The office must
+first solve the migration problem for the initial value of the field.
+
+\section{Specifying the target sets}
+
+Suppose the new office must honour an outstanding fee question and
+resume the existing allowance on reply. Otherwise identical cases
+awaiting a reply with 19 and 20 days left must receive different
+records. The future word
+\(\feer\,\days^{19}\) ends with \port{Exhausted} in one and
+\port{Tick} in the other.
+
+Give each old case \(u\) an entry \(x_u\) in the new model,
+specifying which obligations survive and how their treatment
+changes. Let \(K(u)\) contain the records from which the new
+deterministic program \(p_2\) agrees on every prescribed finite
+path from \(x_u\). These are the records paired with \(x_u\) by
+the largest relation satisfying~\eqref{eq:simulation}. The proof
+of Theorem~\ref{th:representation} constructs that relation from
+agreement and shows that it contains every competing relation.
+
+For finite enumerated sets and decidable evaluation the product
+search of Chapter~\ref{ch:meaning} computes each \(K(u)\).
+Deadlines also need the assumptions of Chapter~\ref{ch:progress}.
+Shared resources may require a joint state for several cases.
+An empty intersection in~\eqref{eq:fibres} blocks the entire change.
+Otherwise the application must install the assignment atomically for
+all cases.

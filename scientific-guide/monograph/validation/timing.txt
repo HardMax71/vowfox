@@ -1,0 +1,6 @@
+Vowfox v0.2.0
+All 180 CLI probes agree on ordered answers, work, final record, age and wake delay.
+Two-millisecond gaps and one reopen at 8 ms give alerts at 4 and 12 ms and closure at 18 ms.
+Longest paths attain the closure bound for all 1715 stage-model settings.
+Waiting duration, escalation duration and maximum gap each range from 1 to 7.
+The limit on successful reopens ranges from 0 to 4.

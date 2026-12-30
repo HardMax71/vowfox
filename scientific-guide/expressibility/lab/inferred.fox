@@ -1,0 +1,92 @@
+module Study.Inferred
+key CaseId
+type Count = Int[1..20]
+source Input = Day | Determine | Fee | FeeReply | Info | InfoReply
+sink Work = Accepted | Exhausted | Met | Miss | Paused | Tick | Timely
+
+process Monitor by CaseId {
+  state R0(left: Count) | R1 | R2(left: Count) | R3(left: Count) | R4(left: Count) | R5(left: Count) | R6
+  start Input.Day -> R0(left = 19) emit Work.Tick
+  start Input.Determine -> R1 emit Work.Timely
+  start Input.Fee -> R2(left = 20) emit Work.Accepted
+  start Input.Info -> R3(left = 20) emit Work.Accepted
+  in R0(left) {
+    on Input.Day {
+      when left == 1 -> R6 emit Work.Exhausted
+      else -> R0(left = left - 1) emit Work.Tick
+    }
+    on Input.Determine -> R1 emit Work.Timely
+    on Input.Fee -> R2(left = left) emit Work.Accepted
+    on Input.Info -> R3(left = left) emit Work.Accepted
+  }
+  in R1 {
+    on Input.Day -> R1 emit Work.Met
+    on Input.Determine -> R1 emit Work.Met
+    on Input.Fee -> R1 emit Work.Met
+    on Input.FeeReply -> R1 emit Work.Met
+    on Input.Info -> R1 emit Work.Met
+    on Input.InfoReply -> R1 emit Work.Met
+  }
+  in R2(left) {
+    on Input.Day -> R2(left = left) emit Work.Paused
+    on Input.FeeReply -> R0(left = left) emit Work.Accepted
+  }
+  in R3(left) {
+    on Input.Day -> R3(left = left) emit Work.Paused
+    on Input.InfoReply -> R4(left = left) emit Work.Accepted
+  }
+  in R4(left) {
+    on Input.Day {
+      when left == 1 -> R6 emit Work.Exhausted
+      else -> R4(left = left - 1) emit Work.Tick
+    }
+    on Input.Determine -> R1 emit Work.Timely
+    on Input.Fee -> R5(left = left) emit Work.Accepted
+  }
+  in R5(left) {
+    on Input.Day -> R5(left = left) emit Work.Paused
+    on Input.FeeReply -> R4(left = left) emit Work.Accepted
+  }
+  in R6 {
+    on Input.Day -> R6 emit Work.Miss
+    on Input.Determine -> R6 emit Work.Miss
+    on Input.Fee -> R6 emit Work.Miss
+    on Input.FeeReply -> R6 emit Work.Miss
+    on Input.Info -> R6 emit Work.Miss
+    on Input.InfoReply -> R6 emit Work.Miss
+  }
+  otherwise reject Unavailable
+}
+
+contracts complete otherwise reject Unavailable
+contract Route1 { in fresh on Input.Day must commit R0(left = 19) requests exactly [Work.Tick] }
+contract Route2 { in fresh on Input.Determine must commit R1 requests exactly [Work.Timely] }
+contract Route3 { in fresh on Input.Fee must commit R2(left = 20) requests exactly [Work.Accepted] }
+contract Route4 { in fresh on Input.Info must commit R3(left = 20) requests exactly [Work.Accepted] }
+contract Route5 { in R0 on Input.Day when state.left == 1 must commit R6 requests exactly [Work.Exhausted] }
+contract Route6 { in R0 on Input.Day when state.left > 1 must commit R0(left = state.left - 1) requests exactly [Work.Tick] }
+contract Route7 { in R0 on Input.Determine must commit R1 requests exactly [Work.Timely] }
+contract Route8 { in R0 on Input.Fee must commit R2(left = state.left) requests exactly [Work.Accepted] }
+contract Route9 { in R0 on Input.Info must commit R3(left = state.left) requests exactly [Work.Accepted] }
+contract Route10 { in R1 on Input.Day must commit R1 requests exactly [Work.Met] }
+contract Route11 { in R1 on Input.Determine must commit R1 requests exactly [Work.Met] }
+contract Route12 { in R1 on Input.Fee must commit R1 requests exactly [Work.Met] }
+contract Route13 { in R1 on Input.FeeReply must commit R1 requests exactly [Work.Met] }
+contract Route14 { in R1 on Input.Info must commit R1 requests exactly [Work.Met] }
+contract Route15 { in R1 on Input.InfoReply must commit R1 requests exactly [Work.Met] }
+contract Route16 { in R2 on Input.Day must commit R2(left = state.left) requests exactly [Work.Paused] }
+contract Route17 { in R2 on Input.FeeReply must commit R0(left = state.left) requests exactly [Work.Accepted] }
+contract Route18 { in R3 on Input.Day must commit R3(left = state.left) requests exactly [Work.Paused] }
+contract Route19 { in R3 on Input.InfoReply must commit R4(left = state.left) requests exactly [Work.Accepted] }
+contract Route20 { in R4 on Input.Day when state.left == 1 must commit R6 requests exactly [Work.Exhausted] }
+contract Route21 { in R4 on Input.Day when state.left > 1 must commit R4(left = state.left - 1) requests exactly [Work.Tick] }
+contract Route22 { in R4 on Input.Determine must commit R1 requests exactly [Work.Timely] }
+contract Route23 { in R4 on Input.Fee must commit R5(left = state.left) requests exactly [Work.Accepted] }
+contract Route24 { in R5 on Input.Day must commit R5(left = state.left) requests exactly [Work.Paused] }
+contract Route25 { in R5 on Input.FeeReply must commit R4(left = state.left) requests exactly [Work.Accepted] }
+contract Route26 { in R6 on Input.Day must commit R6 requests exactly [Work.Miss] }
+contract Route27 { in R6 on Input.Determine must commit R6 requests exactly [Work.Miss] }
+contract Route28 { in R6 on Input.Fee must commit R6 requests exactly [Work.Miss] }
+contract Route29 { in R6 on Input.FeeReply must commit R6 requests exactly [Work.Miss] }
+contract Route30 { in R6 on Input.Info must commit R6 requests exactly [Work.Miss] }
+contract Route31 { in R6 on Input.InfoReply must commit R6 requests exactly [Work.Miss] }

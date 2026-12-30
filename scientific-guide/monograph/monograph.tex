@@ -1,0 +1,176 @@
+\documentclass[openany]{amsbook}
+\usepackage{amssymb}
+\usepackage{fvextra}
+\usepackage{longtable}
+% Keep exhibits after their introductions. A few must stay within a proof.
+\usepackage{flafter}
+\usepackage{float}
+\usepackage{tikz}
+\usepackage{embedfile}
+\usepackage[unicode,hidelinks]{hyperref}
+\usepackage{bookmark}
+% The AMS part and main-matter commands force a right-hand page even with openany.
+\let\cleardoublepage\clearpage
+\pdfgentounicode=1
+\pdftrailerid{}
+\pdfsuppressptexinfo=15
+\newcommand{\booktitle}{Information and Decisions\texorpdfstring{\\}{ }in Business Processes}
+\newcommand{\bookauthor}{Max Azatian}
+\newcommand{\bookemail}{max.azatian@gmail.com}
+\hypersetup{
+  pdftitle={\booktitle},
+  pdfauthor={\bookauthor},
+  pdfsubject={A mathematical study of evidence, choice, time and changes of policy}
+}
+\pdfstringdefDisableCommands{\def\enspace{ }\def\noindent{}}
+% The class resets table numbers at each chapter.
+\renewcommand{\thetable}{\thechapter.\arabic{table}}
+% Allow space for numbers such as 10.1 in the AMS list of tables.
+\makeatletter
+% Match the AMS table caption on the one multipage table.
+\renewcommand{\LT@makecaption}[3]{%
+  \LT@mcol\LT@cols c{\hbox to 0pt{\hss
+    {\@captionheadfont #1{#2.}\enspace}{\@captionfont #3}\hss}}}
+\renewcommand{\l@table}{\@tocline{0}{3pt plus2pt}{0pt}{2.2pc}{}}
+\makeatother
+\newtheorem{theorem}{Theorem}[chapter]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\theoremstyle{definition}
+\newtheorem*{definition}{Definition}
+\newtheorem{example}[theorem]{Example}
+\theoremstyle{remark}
+\newtheorem*{remark}{Remark}
+\newcommand{\port}[1]{\texttt{#1}}
+\newcommand{\days}{\mathtt{Day}}
+\newcommand{\infq}{\mathtt{Info}}
+\newcommand{\infr}{\mathtt{InfoReply}}
+\newcommand{\feer}{\mathtt{FeeReply}}
+\newcommand{\met}{\mathtt{Met}}
+\newcommand{\miss}{\mathtt{Miss}}
+\newcommand{\word}{w_D}
+\newcommand{\excerpt}[2]{\VerbatimInput[firstline=#1,lastline=#2]{../expressibility/lab/compact/clock.fox}}
+
+\begin{document}
+\frontmatter
+\bookmark[page=1,level=0]{\booktitle}
+\thispagestyle{empty}
+\begingroup
+  \centering
+  \vspace*{\stretch{1}}
+  {\fontsize{24.88}{30}\selectfont\bfseries \booktitle\par}
+  \vspace{3pc}
+  {\LARGE \bookauthor\par}
+  \medskip
+  \href{mailto:\bookemail}{\texttt{\bookemail}}\par
+  \vspace{2pc}
+  Version 1.0 \quad 30 December 2026\par
+  \medskip
+  {\small Text and figures licensed under
+    \href{https://creativecommons.org/licenses/by/4.0/}{CC BY 4.0}\par}
+  \vspace*{\stretch{2}}
+\endgroup
+
+\chapter*{Abstract}
+Two cases can look identical to the person making a decision and
+still require different answers. What information would let that
+person decide correctly? We study this question for business processes
+described by requests, replies and changes of state. The answer depends
+on whether the participant must reproduce a decision, preserve someone
+else's choices or select any safe action.
+
+By comparing what two histories require on the same future requests,
+we derive bounds on the memory a participant needs and give local
+conditions for a program to meet its obligations on every finite
+history. When those obligations include a deadline, we show how the
+frequency of observations limits what the program can guarantee
+about the time of completion.
+
+A change of policy can make a previously adequate record ambiguous.
+Can the missing information be recovered by asking the old system
+questions? Even if every pair of cases can be distinguished, the
+first question may destroy the evidence needed to distinguish a
+different pair. We characterise when an adaptive experiment on one
+copy can assign every case an acceptable destination. For a known
+future decision and an unknown date of change, we also determine how
+much additional information must be retained from the outset.
+\clearpage
+\pdfbookmark[0]{Contents}{contents}
+\tableofcontents
+% The unnumbered list needs its own destination after the chapter break.
+\AddToHookNext{cmd/@tocwrite/before}{\phantomsection}
+\listoftables
+
+\chapter*{Preface}
+
+A printer changes the ink on an approved job. Does the customer have
+to approve the page layout again? A theatre lets a patron renew a
+seat hold once. How long can the seat remain unavailable? A library
+wants to flag every copy that has completed at least two loans.
+Can it do so if its catalogue records only whether the copy is out?
+
+Each question begins with a distinction that someone must be able to
+make. A revision may invalidate some approvals and leave others intact.
+An extension may keep a reservation open indefinitely. A record showing
+that a book is back on the shelf says little about its past use.
+To judge a proposed process we must say who decides, what that person
+can observe and what the next person will need to know.
+
+We study these questions in finite models. Unless an example says
+otherwise, we follow one case at a time and take one input per turn,
+leaving aside delegation, manual overrides and corrections to earlier
+entries.
+
+The main arguments assume elementary set theory, induction and
+familiarity with programs that store state. The complexity and
+undecidability arguments also draw on NP-completeness, the halting
+problem and the periodic domino problem. The connections with
+generalised B\"uchi acceptance and uniformisation are explained
+where they arise. Each example describes an agreement we can examine
+without assuming that the same policy holds throughout an industry.
+
+The first part develops models of requirements, authority and memory.
+The second relates a program to the histories it must reproduce and
+asks what can be learned by observing it. The third studies progress, cooperation and changes of policy. The
+fourth tests the mathematical account against executable rules in a
+single implementation chapter.
+Readers interested in the theory can read the first ten chapters
+independently of that implementation.
+
+Two questions recur throughout the book. Can a participant make
+the decision with the information available at the time? If so, can
+the participant make it with the permitted operations and storage?
+A pair of histories sometimes suffices to answer the first question
+in the negative. The second can require a construction, a lower bound
+or a proof that no general decision procedure exists. Table~\ref{tab:reading} points to the results that answer these
+questions.
+
+\input{reading}
+\input{symbols}
+
+\mainmatter
+\part{Requirements and information}
+\input{foundations}
+\part{Implementation and observation}
+\input{semantics}
+\addtocontents{toc}{\protect\newpage}
+\input{monitor}
+\input{programs}
+\part{Time, cooperation and change}
+\input{limits}
+\input{migration}
+\part{An implementation study}
+\input{sources}
+\input{implementation}
+\bookmarksetup{startatroot}
+\input{conclusion}
+\bookmarksetup{startatroot}
+\appendix
+\input{evidence}
+\bookmarksetup{startatroot}
+\backmatter
+% Avoid stretching bibliography entries to fill the page.
+\raggedbottom
+\input{references}
+\end{document}

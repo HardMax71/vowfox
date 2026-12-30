@@ -1,0 +1,186 @@
+\section{How often the three tests disagree}
+
+The first experiment used two worlds, two requests and two replies.
+For each combination of world and request we allowed any nonempty
+subset of the four possible pairs of reply and successor. Each of the
+\(15^4=50\,625\) labelled sources could start in either world. We compared one shared entry with two separate entries. In each
+arrangement we first allowed the receiver to write on either reply
+and then restricted writes to reply one. Thus each arrangement
+contributes two rows.
+Table~\ref{tab:contracts} counts the sources meeting each contract
+under each combination of entry and write permissions.
+
+\begin{table}[!ht]
+\caption{Feasible sources under three handoff contracts}\label{tab:contracts}
+\begin{tabular}{llrrr}
+\hline
+Entries & Writes & Traces & Choices & Selection\\
+\hline
+Shared & Both & \(50\,625\) & \(9\,801\) & \(42\,849\)\\
+Shared & One & \(19\,855\) & \(9\,801\) & \(42\,849\)\\
+Separate & Both & \(50\,625\) & \(13\,321\) & \(45\,089\)\\
+Separate & One & \(12\,837\) & \(10\,345\) & \(43\,633\)\\
+\hline
+\end{tabular}
+\end{table}
+
+We computed residuals by refining reachable subsets, checked
+menus both by synchronised pairs and by relating the resulting
+table to the original worlds, and tested selection by eliminating
+blocks. With a shared entry and unrestricted writes, \(7\,776\) sources
+admitted traces but no safe selection. With separate entries and the
+restricted policy, \(30\,796\) admitted selection but no exact trace table.
+
+A separate message can reduce the trace count because the table
+must then match a more precise language. Consider a single request
+with reply zero read-only. World \(x\) replies zero and moves to
+\(y\). World \(y\) may reply zero and move to \(x\), or reply one
+and move to either world.
+
+With the shared entry \(\{x,y\}\), either reply leads back to the
+same set, so a loop is possible. With a separate entry for \(x\), the only possible first reply is
+zero. It leads to \(y\), where a reply of one is also possible.
+Zero is read-only, so the record must stay the same although the
+set of possible next replies has changed. No table can do both.
+The counts in
+Table~\ref{tab:contracts} describe the enumerated sources and
+give no estimate of business practice.
+
+\section{Prescribed replies and safe selection}
+
+In a second experiment, each of two raw requests at each of two
+worlds had one prescribed disposition and a nonempty successor set.
+We used two dispositions and three choices of successors, varying the
+two directed inactive steps between worlds independently. Both
+entries were possible. The display was constant, a commit
+allowed a write and a refusal preserved the record. We either
+merged the raw requests or kept them distinct, and paired each
+option with shared or separate entries. Each interface gave \(6^4\cdot4=5\,184\) instances. Pair search, construction
+and direct table enumeration agreed on all \(20\,736\) instances.
+Table~\ref{tab:interfaces} gives the count for each interface.
+
+\begin{table}[!ht]
+\caption{Realisable processes by request visibility and entry signal}
+\label{tab:interfaces}
+\begin{tabular}{lrr}
+\hline
+Requests seen locally & Shared entry & Separate entries\\
+\hline
+One & 648 & 652\\
+Two & \(1\,296\) & \(1\,352\)\\
+\hline
+\end{tabular}
+\end{table}
+
+Two records suffice for the direct search. A conflict at one
+world already rules out a solution. If the two worlds require
+identical reply rows, one constant record works. Otherwise a
+record can represent only one world, since both worlds admit
+every visible request. An erased step must then stay in that
+world and a committing request must have a unique successor.
+Storing the current world suffices whenever a solution exists.
+For distinct entries and requests, equal reply rows account for
+\(2^2\cdot3^4\cdot4=1\,296\) cases. The remaining ones have no
+inactive steps. Each cell offers a refusal in place or a commit
+to either world. Excluding equal rows adds \(3^4-5^2=56\).
+
+For selection with a single request, two worlds, no inactive steps
+and constant displays, we allowed each reply at each world any
+successor subset, including the empty set. Three nonempty entry sets gave
+\(3\cdot4^4=768\) games. With no writes, writes on commitment alone,
+and writes on both replies, the feasible counts were 647, 649 and
+655. The three nonempty blocks bound the required memory, permitting
+an independent comparison with three-record tables.
+
+\section{Private observations and joint decisions}
+
+For two desks we varied 256 joint answer relations, four successor
+laws and four budget pairs. Each run began in world zero, and a
+desk could write only when it sent a notice (reply one). The
+four laws kept the current world, flipped it, allowed either
+successor or flipped the world exactly when the two replies
+differed. Under the last law the feasible counts for budgets
+\((1,1),(1,2),(2,1),(2,2)\) were respectively 220, 226, 226 and
+230. Assigning only cells used on a path gave the same verdicts
+as direct enumeration on all \(4\,096\) instances.
+
+On two tile symbols each of \(H,V\) in Theorem~\ref{th:tile}
+has sixteen possibilities. Of the 256 pairs, 127 admitted a torus
+of size \(2\times2\). The other 129 admitted no open \(3\times3\)
+patch. This small dichotomy does not extend to larger alphabets.
+Six labels recording residues modulo two and three, with the
+corresponding neighbour increments, require a multiple of three
+in one direction. A \(2\times3\) torus works and a \(2\times2\)
+one fails.
+
+\section{Data and population bounds}
+
+For a queue of the last five committed keys, an explicit comparison
+on eleven names visited \(64\,472\) pairs and \(709\,192\) input cells.
+Using a shared support of five live names and one spare reduced
+these to \(1\,237\) and \(7\,422\). Identifying states by joint renaming
+reduced them further to six and 21. A program returning the wrong
+key on eviction first disagreed on the sixth submission.
+
+For anonymous reports we tested orders by exchanging adjacent
+reports and tested retries by duplicating one report, comparing
+the resulting decisions on all common suffixes. Adjacent exchanges
+generate every permutation and can put a copy next to its original.
+We fixed an initial record and enumerated Boolean final decisions
+with two records and three categories or three records and two
+categories. Of \(2^6\cdot2^2+3^6\cdot2^3=6\,088\) tables, \(3\,416\)
+were symmetric and \(2\,982\) also tolerated duplicates.
+
+\section{Recovering a counter at different scales}
+
+After permuting the monitor rows we compared their behaviour on
+requests other than \port{Day}. At all five sizes the comparison determined the phase names up to a
+common permutation, so the search never needed to enumerate the
+alignments of Proposition~\ref{prop:align}. Each recovered program used seven
+ordinary names and 44 branches. Table~\ref{tab:scaling} counts ordinary
+records and cells, excluding the unopened record. File sizes include the
+entry rules and contracts.
+
+\begin{table}[!ht]
+\caption{Table size and recovered program size by allowance}
+\label{tab:scaling}
+\begin{tabular}{rrrr}
+\hline
+Allowance & Records & Cells & Recovered bytes\\
+\hline
+2 & 12 & 72 & \(5\,124\)\\
+20 & 102 & 612 & \(5\,131\)\\
+100 & 502 & \(3\,012\) & \(5\,136\)\\
+\(1\,000\) & \(5\,002\) & \(30\,012\) & \(5\,143\)\\
+\(10\,000\) & \(50\,002\) & \(300\,012\) & \(5\,150\)\\
+\hline
+\end{tabular}
+\end{table}
+
+We checked each cell against its inferred phase and level.
+The source proof covers the file recovered from the original
+twenty-day table. The shuffled instance gave a different file.
+We checked agreement by comparing every branch under a permutation
+of the seven names.
+
+\section{Dates, ties and missing links}
+
+With twelve possible dates and absence, the two children of
+Chapter~\ref{ch:offices} yielded 313 source configurations. We ran
+\(45\,072\) ordered tests of receipt followed by acceptance, one per
+configuration and date pair. Both actions succeeded in 144 of these.
+The construction before minimisation gave 145 parent records
+and 25 per child. A schedule reads both children, which can retain
+different records displaying the same dates. This accounts for
+625 reached pairs of source and stored configuration and
+\(90\,000\) corresponding exchanges.
+The comparison also checked the named ports. Repeated refusals
+without a scheduling attempt need never lead to issuance.
+
+For two invoices we chose each of four labelled dates independently
+from twelve days, allowing ties. Of the \(12^4=20\,736\)
+assignments, removing the links from acceptances to invoices left
+\(11\,232\) distinct reports. Of these, \(3\,444\) determined both dates and
+\(7\,788\) were ambiguous. A separate adaptive search on dates one to
+three agreed with Proposition~\ref{prop:associations} on \(6\,651\)
+reports for batches of one through five invoices.

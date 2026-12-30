@@ -1,0 +1,626 @@
+\chapter{Time and progress}\label{ch:progress}
+
+A rule can answer every request immediately and still leave a case
+pending forever. Eventual completion depends on which events recur. A
+bound on delay also depends on the intervals between them.
+
+\section{Which assumption implies progress?}
+
+A state is \emph{pending} for a given obligation until discharge or
+valid cancellation. A renewal creates a new obligation, even on the
+turn that ends the old one.
+
+The reachable states form a finite graph with idle loops wherever a
+case may wait indefinitely. We mark edges that record an
+environmental event, such as a day end, and also mark terminal loops
+when no further observation is required. A run is \emph{fair} if it crosses marked edges infinitely
+often.
+
+Generalised B\"uchi acceptance requires a run to visit each of
+several designated sets of edges infinitely often~\cite{buchi}.
+The cycle test below treats one such set. Its rank
+is a simple progress measure. For the more general Rabin condition
+see Klarlund and Kozen~\cite{rabin}.
+
+\begin{proposition}\label{prop:marked}
+No fair run has a permanently pending suffix if and only if there is
+no cycle of pending states containing a marked edge. Equivalently, the
+pending states admit a nonnegative integer rank which never increases
+along edges between them and decreases strictly if the edge is marked.
+\end{proposition}
+
+\begin{proof}
+Reach a marked pending cycle and repeat it to obtain a counterexample.
+Conversely a permanently pending fair suffix traverses some marked
+edge twice, by finiteness. The segment between consecutive traversals,
+including the first traversal, is a closed walk through that edge.
+A shortest return path gives the required cycle.
+
+In the absence of such cycles, no path through pending states can repeat
+a marked edge. Its number of marks is therefore bounded by the number
+of marked edges. Assign each pending state the maximum such count over
+paths starting there, including the empty path. Prepending one edge
+gives both rank inequalities. A marked cycle would force this rank
+strictly below its starting value on return.
+\end{proof}
+
+Every finite history admits a fair extension exactly when each reachable
+state has a path through a marked edge. A fair extension contains such a path. Conversely, follow a path to a
+marked edge, then do the same from the state it reaches. Repeating
+this choice gives a fair extension.
+
+\begin{corollary}[Several recurring events]\label{cor:recurrence}
+Let \(F_1,\ldots,F_s\), with \(s\ge1\), be sets of edges.
+A run is fair if it traverses edges from each set infinitely often. A
+fair run can stay pending forever if and only if some strongly connected component of
+the pending subgraph contains an internal edge from every \(F_i\).
+\end{corollary}
+
+\begin{proof}
+A run that stays pending eventually remains in a single component,
+since leaving a component precludes a return to it. That component
+must contain the required edges. Conversely, choose one such edge per
+set. Join them in order by paths inside the component and return to
+the first. After reaching the component, repeat this closed walk.
+\end{proof}
+
+The closed walk may revisit a vertex. For example, two cycles can
+share just one vertex, with a different required edge on each. A fair
+walk can traverse them alternately, but no simple cycle contains both
+edges.
+
+\begin{example}[A theatre waiting list]
+A theatre offers a returned seat to the first patron in line if that
+patron is online. Otherwise the seat goes back on general sale. Suppose
+seats keep returning and the patron keeps connecting. While the request
+is pending, mark a turn in \(F_1\) if a seat returns and in \(F_2\) if
+the patron connects. Mark terminal loops in both sets.
+
+The two loops can alternate forever. A seat returns while the patron
+is offline, then the patron visits when no seat is available. Holding
+the first returned seat until the next visit guarantees an offer
+under the same assumptions, but the hold can last arbitrarily long.
+\end{example}
+
+\section{Counting opportunities for delay}
+
+Suppose a process finishes on the \(D\)th counted event unless it
+finishes earlier. Each environmental tick counts except during a
+pause. At most \(p\) pauses are permitted, each covering at most
+\(t\) ticks. Here \(D\ge1\) and \(p,t\ge0\) are integers.
+
+\begin{proposition}\label{prop:pausebudget}
+If ticks recur, the process finishes by tick \(D+pt\).
+This bound is sharp if all \(p\) pauses of length \(t\) can be taken
+before the first counted event and no earlier finish is required.
+\end{proposition}
+
+\begin{proof}
+The union of all paused intervals covers at most \(pt\) ticks, even
+if intervals overlap. By tick \(D+pt\), at least \(D\) ticks have
+counted unless the process finished earlier. The stated schedule consumes all \(pt\) paused ticks
+and then all \(D\) counted ticks.
+\end{proof}
+
+In the monitor of Chapter~\ref{ch:monitor}, the word
+\[
+  (\mathtt{Fee}\;\mathtt{Day}\;\mathtt{FeeReply})^\omega
+\]
+repeats the indicated block indefinitely. Each block returns to \(A(D)\), so eligible days recur and every
+question receives an answer. Yet the allowance never falls, because
+there is no bound on fee pauses.
+
+Suppose we mark only days that consume allowance and all terminal
+loops. Every reachable case can finish and then loop forever, so every
+finite history admits a fair extension. Yet no permanently pending run
+can be fair. It consumes fewer than \(D\) days, since the \(D\)th
+counted day ends the case. The assumption
+itself excludes the delay we wanted to investigate.
+
+Suppose instead that all eligible days remain marked but the office
+may take only two fee pauses in addition to the one information
+pause. Each pause must end before its second eligible day end. Proposition~\ref{prop:pausebudget}
+now gives \(D+3\). Three consecutive pauses covering one day each,
+followed by \(D\) running days, attain it. For \(D=20\), day 23 emits
+\port{Exhausted} and enters \port{Miss}. The stronger promise of a
+timely determination fails even without any pauses.
+
+\section{When a timer becomes visible}
+
+Some processes receive a calendar event explicitly. Others measure the
+age of a stage whenever a caller asks the system to run. Consider the
+second interface. Use nonnegative integer ages, durations and elapsed
+increments. A timer is \emph{armed} while its expiration rule
+is in force. It is \emph{due} if its age \(a\) exceeds its duration
+\(d\). Its relative wake delay, the time until the earliest due
+test can succeed, is \(\max(0,d+1-a)\). A subprocess call can
+suspend its caller. The stack lists the suspended calls in order
+and records where each will resume.
+
+Saturating a digital clock is useful when only a threshold
+matters~\cite{digital}. Even a clock that records every relevant threshold can be read too
+late to act on it~\cite{asap}.
+
+\begin{proposition}[Finite age classes]\label{prop:age}
+Assume durations are bounded by \(b\). Elapsed increments enter only
+by advancing ages, which the rules may reset, copy or test for
+strict expiration. The observer sees the business record, stack
+structure, ordered replies and relative wake delays. Raw ages and
+elapsed increments are hidden.
+
+Write \(C(a)=\min(a,b+1)\). Applying \(C\) to ages and increments
+and again after each addition preserves every observation. For a
+single duration \(d\), distinguishing the due predicate after arbitrary
+future delays requires a minimum of \(d+2\) classes of pre-turn ages.
+\end{proposition}
+
+\begin{proof}
+For \(d\le b\) and increment \(h\) we have
+\[
+ C(C(a)+C(h))=C(a+h),\qquad d<C(a)\iff d<a.
+\]
+The remaining delay is unchanged by the cap. Copies preserve equality
+of capped ages and resets give zero in both computations. Induction
+over turns proves the first claim. For a single duration take \(b=d\).
+For \(0\le i<j\le d+1\), delay the next test by \(d+1-j\). Only the
+older age then exceeds \(d\), so all \(d+2\) classes are necessary.
+\end{proof}
+
+The stack can still be unbounded. Delay must be measured with the
+actual intervals, since capping can understate it.
+
+\section{From observation to a bound on closure}
+
+Suppose observations occur at nondecreasing integer times, starting
+at zero and tending to infinity if the process stays open. Consecutive
+observations are at most \(g\) units apart, with integer \(g\ge1\).
+An observation may occur without a business input, and a successful
+turn may return a business refusal. For a timer that stays armed, the first observed
+expiry comes by age \(d+g\), since the preceding observation has age
+at most \(d\). Unit steps through age \(d\) and then a gap of \(g\)
+attain equality.
+
+To extend such bounds to several stages, label each transition with
+its elapsed cost \(h\), a nonnegative integer. The state contains enough history to determine the next legal steps,
+and closure is terminal. Let \(B(x)\) be a finite nonnegative
+integer budget from each state \(x\).
+
+Writing the edge inequality as \(r(y)-r(x)\le-h\) gives the
+standard potential argument for difference constraints~\cite{clrs}.
+The bound on path costs lets us construct the least possible budget
+directly.
+
+\filbreak
+\begin{proposition}[Remaining budget]\label{prop:remaining}
+Every finite path from each \(x\) has cost at most \(B(x)\) if and
+only if some nonnegative integer function \(r\le B\) satisfies
+\[
+ h+r(y)\le r(x)\qquad\text{for every edge }x\xrightarrow{h}y .
+\]
+\end{proposition}
+
+\begin{proof}
+Sum the inequalities along any path to obtain the bound. Conversely
+let \(r(x)\) be the largest cost of any finite path starting at \(x\).
+The empty path costs zero and the possible integer costs are bounded
+above. Prepend the given edge to a path attaining \(r(y)\).
+\end{proof}
+
+The budget alone allows a pending loop of cost zero. Divergence of
+observation times closes this gap for elapsed time.
+
+\section{Restarts in a chain of stages}
+
+A chain has \(m\ge1\) stages of positive integer durations
+\(d_1,\ldots,d_m\), each entered at age zero. At each observation,
+expiry advances one stage or closes the final stage before any input
+is processed. An input may close the case early or, in the final
+stage, restart the chain at age zero even on the turn of entry. Other
+inputs preserve stage and age. Given an integer limit of \(k\ge0\)
+restarts, the caller chooses any permitted observations and up to
+\(k\) restarts.
+
+\begin{theorem}\label{th:closuretime}
+Let \(L=\sum_{i=1}^{m}d_i\). From entry to the first stage, the
+greatest elapsed time to first closure is
+\[
+ k(L+(m-1)g)+L+mg .
+\]
+\end{theorem}
+
+\begin{proof}
+With \(c\) restarts left at stage \(i\) and age \(a\) after a turn,
+use the following remaining budget and give closed cases zero.
+\[
+ r(i,a,c)=c(L+(m-1)g)+\sum_{j=i}^m(d_j+g)-a .
+\]
+Age increases by the elapsed cost until expiry, when it is at most
+the summand \(d_i+g\) removed on advancing. The final stage permits a restart up to age \(d_m\). Its budget drops
+by
+\[
+  r(m,a,c)-r(1,0,c-1)=d_m-a,
+\]
+which covers the elapsed time. A restart consumes one of the \(c\)
+opportunities and takes zero time if it coincides with the preceding
+expiry. Explicit closure can only shorten the path.
+
+Proposition~\ref{prop:remaining} bounds every prefix by the initial
+value \(r(1,0,k)\). An infinite path that stays open would contradict
+divergence of observation times.
+
+For equality, in each stage that should expire observe at unit
+intervals through its duration, then wait \(g\) for the next check.
+On the first \(k\) visits to the final stage instead check at unit
+intervals and restart exactly at age \(d_m\).
+\end{proof}
+
+\begin{example}[A limit on seat holds]
+Suppose the theatre now releases a held seat on the first observation
+strictly after nine minutes, with a maximum gap of two minutes.
+The patron may renew once, resetting the age. The sharp bound is
+\(9+9+2=20\) minutes. A renewal at minute nine, checks through minute
+eighteen and a final check at minute twenty attain it. The hold now ends even if the patron
+never returns, so a late visitor may lose the offer.
+\end{example}
+
+Even this bound depends on another participant observing the clock.
+
+\chapter{Decisions across offices}\label{ch:offices}
+
+A parent may know how to compute a payment date and still lack
+the dates held by its children. We ask how much each child must
+report, first for a fixed pair of children and then for a population
+whose size is unknown. When reports arrive without case identifiers, we count the queries
+needed to recover the decisions. Finally we ask when the recipient
+can dispense with outside help, either for a single decision or for a
+whole sequence of decisions.
+
+\section{The least information each child must report}
+
+Two child processes hold values in nonempty sets \(X\) and \(Y\).
+Every pair is possible. On a given request their parent must return
+\(f(x,y)\) in a set \(Z\), which may include refusal reasons. Each
+child reports once, using only its own value. The parent has no
+other evidence about the pair. Define
+\[
+\begin{aligned}
+ x\sim_X x' &\iff f(x,y)=f(x',y) \text{ for every }y\in Y,\\
+ y\sim_Y y' &\iff f(x,y)=f(x,y') \text{ for every }x\in X .
+\end{aligned}
+\]
+In a finite table these relations identify equal rows and equal columns.
+
+For a finite Boolean table this is the distinct row and column
+count for deterministic simultaneous communication
+\cite[p.~49]{gopalan}. We count the two report alphabets
+separately and allow arbitrary outputs.
+
+\begin{theorem}[Minimal displays]\label{th:displays}
+Suppose every pair in \(X\times Y\) is possible. Reports \(a(x)\) and \(b(y)\) permit an exact decision if and only
+if each report value identifies a single equivalence class on its
+own side. Reporting the two classes themselves attains both minimum
+alphabet sizes simultaneously.
+\end{theorem}
+
+\begin{proof}
+If \(a(x)=a(x')\), fixing any \(y\) gives identical reports. The
+required decisions must agree for that \(y\), hence \(x\sim_X x'\).
+The same argument applies to the second report. Conversely, for two
+pairs giving the same reports, equality of rows and then of columns
+gives
+\[
+ f(x,y)=f(x',y)=f(x',y').
+\]
+Thus the reports determine a unique answer. Distinct classes must
+always have distinct reports, so sending the class names attains
+both lower bounds.
+\end{proof}
+
+\begin{example}[A streaming catalogue]
+A subscription service admits a viewer to a film when the account
+tier meets the film's minimum tier. Each tier in \(\{0,1,2\}\) occurs
+on both sides, and any viewer can request any film. Account and film
+identifiers can be discarded for this decision. Any two account tiers
+are distinguished by a film requiring the higher one. Two film
+requirements are distinguished by a viewer at the lower one.
+Each child needs exactly three report values although the catalogue
+and subscriber list may grow without bound.
+
+Change the decision to returning the film identifier on admission.
+A top-tier account can see every film. Thus the film child must now
+distinguish every identifier even if all films have the same tier.
+\end{example}
+
+The product assumption is essential. Suppose only \((0,0)\) and
+\((1,1)\) occur and the required answer is their common bit. Either
+child can send the bit while the other stays silent. There is no
+solution in which each uses its individually smallest alphabet.
+
+\section{Computing a payment date from two child records}
+
+Take a nominal date rule on positive integer day numbers. For receipt
+date \(r\) and acceptance date \(a\), the required date is
+\[
+                     f(r,a)=\max(r,a)+30 .
+\]
+This models the ordinary pair of dates in the Prompt Payment
+clause~\cite{far} for a proper invoice with recorded receipt and
+actual acceptance. We omit exceptional dates, calendar adjustments,
+corrections and payment execution. For interest penalties the clause
+also provides for constructive acceptance, ordinarily on the seventh
+day after delivery or performance, subject to exceptions. We use
+only actual acceptance. Each child retains its first date and
+refuses later submissions. Scheduling attempts may be repeated.
+The dates on the documents may occur in either order. The parent
+sees neither submission. Its only inputs are \port{Schedule} and
+the two child displays, read at the start of that turn. It must
+refuse if either date is absent or if the date has already been
+issued. Otherwise it must issue \(f(r,a)\) and remember doing so.
+
+Suppose the children independently hold absence or a day in
+\(\{1,\ldots,n\}\). At the first scheduling attempt, setting one date
+to 1 distinguishes all the dates on the other side by the required
+value, and absence by the required refusal.
+Theorem~\ref{th:displays} requires \(n+1\) report values from each
+child. In particular, a presence bit from the receipt child would
+merge \((1,1)\) and \((2,1)\) when \(n\ge2\). The parent would owe
+both 31 and 32 on the same input.
+
+The parent needs two states, open and issued, and starts open. A
+submission changes only the receiving child, whereas scheduling
+preserves both dates and moves the parent from open to issued only on
+success. Induction on attempts now gives the stated rule. Two states are necessary
+because a second scheduling attempt with identical dates requires
+a different answer.
+
+A receipt submission commutes with an acceptance. They act on
+distinct records, so exchanging them preserves both replies and the
+joint final record. Moving a schedule between them can change the
+answer. This is the exchange of Proposition~\ref{prop:exchange}
+for disjoint child actions. In the finite instance of Appendix~\ref{app:evidence} each child has
+twelve dates plus absence, giving \(13^2\) open and \(12^2\) issued
+configurations. Comparing the ordered, named ports with the declared
+wiring exposes an exchange that the symmetric date formula alone would
+miss. To check the deployed application we would also need to establish
+which child receives each dated submission.
+
+\input{population}
+
+\section{How many missing associations must be recovered?}
+
+Suppose \(n\ge1\) cases require the vector of answers
+\((f_i(a_i))_{i=1}^n\). The functions \(f_i\) are known. The values
+\(a_i\) arrive as a multiset \(A\) without case identifiers, and
+every assignment of its occurrences is possible. One query returns
+the authenticated value of one chosen position. Call position \(i\)
+sensitive if \(f_i\) takes at least two values on \(A\).
+
+\begin{proposition}\label{prop:associations}
+If \(m\) of the \(n\) positions are sensitive, then
+\(\min(m,n-1)\) queries are necessary and sufficient in the worst
+case, even when each query can depend on all preceding answers.
+\end{proposition}
+\begin{proof}
+Query the \(m\) sensitive positions or query any \(n-1\) positions
+and deduce the last value from the multiset. If the minimum is
+zero we are done.
+
+For the converse, the adversary maintains sensitivity on the remaining
+multiset for every originally sensitive position still unqueried.
+Among \(N\ge3\) remaining occurrences, at most one has the property
+that deleting it makes a given nonconstant function constant. Indeed,
+if two different deletions worked, at least one labelled occurrence
+would survive both, so the two constant values would agree. Together
+the two remainders cover the original multiset, contradicting
+nonconstancy.
+
+When a new position is queried, each of the \(N-1\) other positions
+forbids at most one deletion. The adversary can therefore return one of the remaining occurrences
+while preserving sensitivity at every other position that still
+requires it. A repeated query simply repeats its answer.
+
+After fewer than \(\min(m,n-1)\) queries, at least two occurrences
+and an unqueried sensitive position remain. Since every earlier deletion left at least two occurrences, the
+adversary used the rule only when \(N\ge3\). Choose two occurrences
+that the sensitive position distinguishes and assign them to that
+position and another unqueried one, in either order. Fill the
+remaining positions identically.
+The two completed assignments give the same transcript and require
+different answers.
+\end{proof}
+
+\begin{example}
+Three parcels, one at each of three depots, have lost their
+destination labels. There is one label for each depot. For each
+parcel the question is whether its destination is its current depot.
+No pair of labels changes the answer for all three parcels. Nevertheless
+all three positions are sensitive and two queries are necessary.
+\end{example}
+
+\begin{example}
+Finance knows invoice receipts \(r_i\) and has a multiset \(A\)
+of acceptance dates. Here \(f_i(a)=\max(r_i,a)+30\).
+If all acceptance dates coincide, no query is needed. Otherwise the
+minimum and maximum dates distinguish every sensitive position and
+\[
+ m=\lvert\{i:r_i<\max A\}\rvert .
+\]
+With receipts \((9,12)\) and acceptances \(\{1,8\}\), either assignment
+gives \((39,42)\). With receipts \((2,11)\) and acceptances
+\(\{3,12\}\), the two answers are \((33,42)\) and \((42,41)\).
+Asking for the first association suffices in the second batch.
+\end{example}
+
+\input{assistance}
+
+\section{Replacing a service over several turns}
+
+A service may have a choice of messages at every turn. To replace it,
+the receiver must supply each message when the caller needs it,
+before seeing any later request.
+
+Let \(h\) range over a prefix-closed set of finite histories. Its
+visible request word \(v(h)\) has length \(|h|\), and a prefix of
+\(h\) gives the corresponding prefix of \(v(h)\). At turn \(i\) the
+receiver sees request \(i\) and, when assisted, message \(i\). It must
+answer before the next turn. Its answers affect neither the history
+nor the service.
+
+For each \(h\), a nonempty set \(C(h)\) prescribes permitted message
+words of length \(|h|\). A task assigns acceptable answer words to each
+\(h\). An assisted receiver must succeed for every word in \(C(h)\).
+These are requirements for each history considered separately.
+
+The alphabets are finite and the receivers deterministic. Each
+receiver may have its own finite number of records, but all share a
+rule determining write permission from the current visible request
+alone.
+
+\begin{theorem}\label{th:remove}
+Every task solvable with assistance is solvable without it if and only
+if a single unassisted receiver \(M\) can produce messages satisfying
+\[
+                   M(v(h))\in C(h)\qquad\text{for all }h .
+\]
+Here tasks may use the service's own message alphabet as answers.
+\end{theorem}
+
+\begin{proof}
+Consider the task of returning a permitted message word. With assistance
+the receiver simply echoes each message. Removing assistance supplies
+\(M\). Conversely, run \(M\) alongside any assisted receiver and feed it
+the simulated messages in order. The product stores a pair of finite
+records. Both components can update on exactly the permitted turns.
+On every history the second component sees a permitted transcript, so
+its answers meet the task.
+\end{proof}
+
+Choosing one allowed output word for each input word is called
+\emph{uniformisation}. Here it is synchronous because the receiver
+must supply one output as each input arrives. Filiot and coauthors
+describe strict alternation of input and output in the proof of
+Proposition~6, Section~3 of the ICALP version~\cite{uniform}.
+Nonempty transcript sets alone do not ensure that a service can
+supply legal messages as the history unfolds. For example, the first message might have to predict the next
+hidden input. The service itself needs enough information to choose each message
+when it falls due.
+
+Let the histories be paths from the initial worlds of a finite
+graph, the \emph{source}. The service has finitely many private
+states. A step \(t\xrightarrow{a/z}t'\) changes the private state
+from \(t\) to \(t'\) and sends message \(z\) as the source traverses
+edge \(a\). Each initial world admits at least one private entry.
+The permitted transcripts are the message sequences along service
+paths over the given history.
+
+A \emph{simulator} is an unassisted receiver \(M\) as in
+Theorem~\ref{th:remove}. It sees only the requests, with no entry
+signal or display to distinguish initial worlds. We keep the common
+write rule and assume a nonempty message alphabet.
+
+For a fixed history and the messages already chosen, pair the
+current world \(x\) with the nonempty set \(K\) of possible private
+states. At an initial world \(x\) let \(K_0(x)\) be the set of
+allowed private entries. On a source edge \(a:x\to y\) carrying
+request \(e\), a proposed message \(z\) gives the set
+\[
+ K'=\{t':\exists t\in K,\ t\xrightarrow{a/z}t'\}.
+\]
+If the set is nonempty, the successor pair is \((y,K')\). Otherwise
+the proposed message fails on that edge.
+
+\begin{proposition}[Replacing a finite service]\label{prop:service}
+A finite simulator exists if and only if there is a family of
+blocks of pairs \((x,K)\) satisfying the following conditions.
+\begin{enumerate}
+\item One block contains every initial pair \((x,K_0(x))\).
+\item For each block and request, we can choose a common message and a
+common target block in the family. For every pair in the block and
+every source edge from its world carrying the request, the chosen
+message gives a nonempty successor set and the successor pair lies in
+the target block. On a read-only request the target is the current
+block.
+\end{enumerate}
+The existence of such a simulator is decidable for explicitly
+given finite graphs.
+\end{proposition}
+\begin{proof}
+Induction on history length shows that \(K'\) contains all and
+only the endpoints of private paths compatible with the extended
+history and message word. In particular, a message must work on
+every possible source edge carrying the request, but need only
+extend one compatible private path on each edge. A world with no
+such edge imposes no condition.
+
+For necessity, group the pairs reached with each simulator record
+into a block. All initial pairs share the starting record. The
+message and update chosen at a record witness the second condition.
+When two records give the same block, the choices made at either
+record suffice.
+
+Conversely, store a block as the record and use its chosen message
+and target for each request. By induction the actual pair stays in
+the stored block and its private set stays nonempty, so every
+produced transcript is permitted. There are finitely many pairs
+and hence finitely many families to test. Equivalently, the deletion
+procedure of Corollary~\ref{cor:messages} applies with the edge
+test above and a single common entry block.
+\end{proof}
+
+Consider two hidden scenarios, each permitting a nonempty subset
+of the four binary words of length two. Both turns allow writes.
+The first request is common to both scenarios, and the legal first
+bits are the projections of the permitted words.
+
+First let both requests hide the scenario. If one scenario permits \(\{00,01\}\) and the other only
+\(11\), the common entry block admits no first bit. If the
+second scenario allows only \(01\) instead, the simulator can
+begin with zero. The first scenario still allows both continuations,
+so a second reply of one works in either scenario. Choosing the
+private path for \(00\) too early would lose this solution.
+
+If the second request reveals the scenario, the two sets need only
+share a possible first bit. The receiver can then choose the second
+bit with the scenario known. Of the \(15^2=225\)
+ordered pairs of sets, \(2\cdot3^2=18\) force opposite first bits.
+Indeed, for each forced bit there are three nonempty subsets of
+the two words beginning with that bit. Thus 207 pairs allow
+simulation.
+
+Without that disclosure the sets must share a whole word. Assigning each word to the
+first set, the second or neither and excluding empty sets gives
+\(3^4-2\cdot2^4+1=50\) disjoint pairs, so only 175 pairs work.
+Disclosure before the second decision therefore helps in 32 pairs,
+those with a common first bit but no common word. In the other 18
+disjoint pairs the first bits already conflict and disclosure comes
+too late.
+
+\addtocontents{toc}{\protect\newpage}
+\chapter{Joint decisions}\label{ch:joint}
+
+In Chapter~\ref{ch:offices} the reports came together at one
+receiver. Here each participant must choose part of the answer from
+its own observations. Two actions may each be legal in some joint
+decision yet be incompatible with each other. We first examine a
+single notice, then ask whether local records can keep the choices
+compatible over many turns.
+
+\section{One decision shared by two desks}
+
+Suppose two desks must issue exactly one notice. Each sees only its
+own eligibility bit, at least one desk is eligible, and an ineligible
+desk must remain silent. With eligibility \((1,0)\) the first desk must
+issue the notice. With \((0,1)\) the second must do so. At \((1,1)\)
+each sees the same local input that forced it to act. Both act, even
+though each local action taken separately admits a legal completion.
+No pair of deterministic local rules can meet the obligation on this
+first turn.
+
+One extra bit suffices. The first desk acts whenever eligible and
+reports its eligibility to the second. The second acts exactly when eligible
+and the first is ineligible.
+
+\input{distributed}
+
+The next chapter asks when such a missing distinction can be
+recovered for every existing case.

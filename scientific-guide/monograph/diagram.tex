@@ -1,0 +1,29 @@
+% One layer of the monitor. The two lower nodes are shared by all layers.
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+  x=1cm,y=1cm,>=stealth,
+  state/.style={draw,rounded corners=3pt,minimum width=14mm,minimum height=7mm},
+  input/.style={font=\small,inner sep=2pt},
+  every path/.style={line width=.45pt}]
+  \node[state] (a) at (-3.75,0) {\(A(r)\)};
+  \node[state] (b) at ( 3.75,0) {\(B(r)\)};
+  \node[state] (i) at (0,0) {\(I(r)\)};
+  \node[state] (f) at (-3.75,1.8) {\(F(r)\)};
+  \node[state] (g) at ( 3.75,1.8) {\(G(r)\)};
+  \node[state,double,double distance=1.2pt] (met) at (0,-1.45) {\(\met\)};
+  \node[state,double,double distance=1.2pt] (miss) at (0,-2.9) {\(\miss\)};
+  \draw[->] (a) -- node[input,above] {\(\infq\)} (i);
+  \draw[->] (i) -- node[input,above] {\(\infr\)} (b);
+  \draw[->] (a) to[bend left=22] node[input,left] {\(\mathtt{Fee}\)} (f);
+  \draw[->] (f) to[bend left=22] node[input,right] {\(\feer\)} (a);
+  \draw[->] (b) to[bend right=22] node[input,right] {\(\mathtt{Fee}\)} (g);
+  \draw[->] (g) to[bend right=22] node[input,left] {\(\feer\)} (b);
+  \draw[->] (a) -- node[input,above,sloped] {\(\mathtt{Determine}\)} (met);
+  \draw[->] (b) -- node[input,above,sloped] {\(\mathtt{Determine}\)} (met);
+  \draw[->] (a) |- node[input,above,pos=.75] {\(\days,\ r=1\)} (miss);
+  \draw[->] (b) |- node[input,above,pos=.75] {\(\days,\ r=1\)} (miss);
+\end{tikzpicture}
+\caption{Changes of phase and termination in the deadline monitor}
+\label{fig:monitor}
+\end{figure}
