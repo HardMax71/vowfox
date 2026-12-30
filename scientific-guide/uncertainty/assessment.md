@@ -35,17 +35,27 @@ Suppose two named reviewers can withdraw their reports. In one world A reports w
 
 The same issue appears in actual journals. [history.py](history.py) supplies two histories with the same job, count and revision but different receipt IDs. One correction commits. The other returns `UnknownReceipt`. A snapshot of the visible business fields would give the wrong answer in one history.
 
-| Prior accepted entries | Compact input bytes | Compact reply bytes |
-| ---: | ---: | ---: |
-| 1 | 188 | 490 |
-| 16 | 1,522 | 2,252 |
-| 64 | 5,842 | 7,964 |
-| 256 | 23,436 | 31,284 |
-| 512 | 46,988 | 62,516 |
+Even the list of current credits is insufficient. Open a job for 12 copies. With fresh IDs, amend the total to 15 or 16 and then back to 12. Repeat this pair `n` times with the same sequence of IDs in every run. All `2^n` choices yield the same state, revision and empty credit list. At a differing pair, retry its first command with the original ID and revision and amount 15. One answer is `Duplicate`, the other `ConflictingId`. Thus an exact summary with no other history available needs at least `2^n` distinguishable values, or at least `n` bits in the worst case. This construction uses the printing rules. The [executable check](../../runtime/tests/checkpoints.py) enumerates all 32 histories for five pairs and compares the 160 retries with full replay. [`retry_separates`](../../Fox/Portable/Checkpoint.lean) proves the distinguishing step for any well-formed command recorded differently under a common ID.
 
-The table measures UTF-8 bytes after compact serialisation for one additional press count in [printing.fox](../../docs/examples/printing.fox). It excludes the line delimiter and transport costs. A fixed positive entry width alone forces at least quadratic cumulative traffic if the entire prefix travels on every call. These figures are sizes, with no throughput claim.
+### Resuming without re-execution
 
-A future checkpoint must preserve equality of all future replies for every permitted correction, duplicate, reversal, expiry and continuation. It must bind the exact edition, participant and case. A proof for an append-only summary does not cover withdrawal. Where exact history matters, discarding entries requires either that proof or an explicit business rule closing earlier rights. Keep the current history interface until the replacement meets these conditions.
+The [journal checkpoint](../../runtime/#resume-a-journal) keeps the record, all accepted IDs and commands in order, and the current amounts including zeroes. A command's position recovers its expected revision. Progress entries identify the receipts in order, since adjustments replace an amount without moving its receipt. A reversal leaves a zero. The wire format also replaces repeated field names with schema order and recovers each authorised adjustment role from the policy.
+
+The [Lean proof](../../Fox/Portable/Checkpoint.lean) first establishes this alignment for every prefix that replay accepts. Expansion then recovers the original book. Induction on an arbitrary future sequence proves `continuation`, even when compacting after every step. Both runs produce the same ordered answers, work and errors, and end with the same book after expansion. A failed attempt retains the previous book. In particular a refusal cannot consume an ID. The corollary `full_replay` compares successive checkpoints directly with restoring the entire accepted prefix before every attempt.
+
+The [codec](../../Fox/Portable/CheckpointJson.lean) checks every output by decoding it and comparing the exact book and key dictionary. [`resume_saved`](../../Fox/Portable/Call.lean) applies that equality to the actual next turn, including input checks and reply formatting. The wire result is conditional on successful encoding. It starts at parsed JSON and establishes neither byte transport nor the provenance or freshness of a supplied checkpoint. Replaying a verified prefix is still available when the host cannot establish these facts. Never manufacture an empty prefix to recover from a failed load.
+
+| Prior commits | Replay request (B) | Resume request (B) | Replay reply (B) | Resume reply (B) |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 188 | 373 | 490 | 572 |
+| 16 | 1,522 | 723 | 2,252 | 1,351 |
+| 64 | 5,842 | 1,877 | 7,964 | 3,896 |
+| 256 | 23,436 | 6,642 | 31,284 | 14,386 |
+| 512 | 46,988 | 13,043 | 62,516 | 28,467 |
+
+[The experiment](history.py) submits one additional count to [printing.fox](../../docs/examples/printing.fox). The figures include the scope on resumed requests and all credits in both replies. They count compact UTF-8 JSON, excluding the line delimiter. Checksum lengths can vary with source edits. The script also reports the median of five round trips in one warm worker, alternating which form goes first. This excludes the one-time import. CI compares every business field and checks the byte saving at 512, with no speed threshold.
+
+At 512 prior commits the request shrank by 72% and the reply by 54%. For a single prior commit, scope and format overhead cost more than the saving. Both paths use the [proved set scan](../../Fox/Extension/Journal.lean) for distinct receipt names. Resumption skips old business decisions but still decodes the retained commands, checks the ledger and writes a new checkpoint on each commit. Transporting every retained ID each time still incurs at least quadratic cumulative traffic over a growing run. A constant-size handle would move that information into a host store.
 
 ## Clocks, children and authority
 
@@ -76,7 +86,7 @@ Completeness of the roster, correctness of the local and joint requirements, and
 
 ## Remaining work in order of evidence
 
-1. **Long histories.** The wire-size experiment justifies investigating checkpoints. Use two histories with identical visible fields and different receipt rights as the first rejection test. Prove a continuation law before changing the interface.
+1. **Linked histories.** Receipt checkpoints cover a single journal. For a flow the saved value would need the entire population, concrete participant keys, clocks, undo stacks, ledger slots and expiry priority. Test pairs with the same visible stages and different next permitted batches. Prove preservation of blocked turns, ordered work and pending wakes before exposing a flow checkpoint.
 2. **Policy review across time and composition.** A wake probe and a short fresh trace cover different cases. A wider comparison needs an explicit correspondence between states, hidden child inputs, environmental assumptions, clock origins, private history and issuer identities. If there is no correspondence, report the comparison as unresolved. Keep policy dependencies and approved examples visible across multiple edits.
 3. **Human validation.** Test whether intended readers can predict a withheld case after seeing a changed obligation, and whether they can distinguish changed permissions from changed behaviour. Record omissions and confident errors separately. The executable experiments measure neither comprehension nor whether every real client requirement was elicited.
 

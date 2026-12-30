@@ -119,7 +119,7 @@ This input assumes one timer and a trustworthy containing interval. Flow `afterM
 
 ## Journal
 
-A journal needs the entire committed prefix. Send the next command with its id and expected revision. For [printing](../docs/examples/printing.fox) the first two requests are shown below.
+A journal accepts either a committed history or a [checkpoint](#resume-a-journal). Send the next command with its id and expected revision. For [printing](../docs/examples/printing.fox) the first two requests are shown below.
 
 ```jsonl
 {"history":[],"id":"open","revision":0,"event":{"port":"Desk.Start","fields":{"job":"A","total":12}}}
@@ -127,6 +127,37 @@ A journal needs the entire committed prefix. Send the next command with its id a
 ```
 
 The second reply has revision 2 and a credit of 4 for receipt `c`. Use the returned `history` and `revision` with a fresh id. To correct the count supply `{"port":"correct","fields":{"actor":"Press","receipt":"c","amount":2}}`. For `reverse` omit the amount. For `amend` omit the receipt. A stale revision, duplicate id or unauthorised correction is refused and leaves the book intact. The host authenticates the actor. A repeated transport delivery is the host's responsibility.
+
+### Resume a journal
+
+Source builds after v0.3.1 can skip execution of the old decisions. Add `scope` to the first request above or to a call with an existing committed history. The evaluator checks the history once, processes the current command and returns `checkpoint` in place of `history`. Supply that value unchanged on the next call. The same interface works through `decide`, `run` and `vowfox_decide`.
+
+The following example uses a Python callable `decide(request)` that returns the raw worker reply. It opens a job, records a count, corrects the credit from four to two and retries the original count.
+
+```python
+scope = {"caseId": "job-A", "edition": "2026.1"}
+saved = {"history": []}
+for uid, rev, port, fields in [
+    ("open", 0, "Desk.Start", {"job": "A", "total": 12}),
+    ("c", 1, "Press.Count", {"job": "A", "left": 8}),
+    ("edit", 2, "correct", {"actor": "Press", "receipt": "c", "amount": 2}),
+    ("c", 1, "Press.Count", {"job": "A", "left": 8}),
+]:
+    reply = decide({**saved, "scope": scope, "id": uid, "revision": rev,
+                    "event": {"port": port, "fields": fields}})
+    if "error" in reply:
+        raise ValueError(reply["error"])
+    saved = {"checkpoint": reply["checkpoint"]}
+assert reply["reason"] == "Duplicate" and reply["revision"] == 3
+assert reply["fields"]["left"] == 10 and reply["requests"] == []
+```
+
+* Send exactly one of `history` and `checkpoint`. Omit `scope` for the original replay format. To resume, the host must supply its own nonblank `caseId` and `edition` strings each time. Obtain them from the case and deployment records independently of the checkpoint.
+* Save the checkpoint, revision and ordered work together. A refusal keeps the prior checkpoint. An `error` has no replacement. A worker restart needs only the matching plan and the saved value. Keep the original log separately for audits, policy comparisons or reconstruction.
+* Treat `vowfox.journal/1` as private, opaque data. It contains old command values. Its checksum and source fingerprint (including imports) help catch mix-ups. Anyone able to replace a checkpoint can also replace its checksum. The host must authenticate the stored value, bind the exact approved plan and prevent rollback. An earlier valid checkpoint for the same case will still load.
+* A changed edition or source requires a separately reviewed whole migration. Never relabel a checkpoint, reset a case or retry against an empty history after a load error. A restart under the same plan is a different operation from an edition change.
+
+The [continuation theorem](../Fox/Portable/Checkpoint.lean) covers arbitrary subsequent typed commands. The [wire check](../Fox/Portable/CheckpointJson.lean) reloads each new checkpoint and compares the entire book and key dictionary before returning it. Replaying a history validates how the book was reached. Resuming trusts the host to return the checkpoint that was actually saved. [Measurements](../scientific-guide/uncertainty/assessment.md#what-must-survive-a-correction) show where the smaller format starts to help. It still grows with the number of accepted IDs.
 
 ## Linked flow
 
@@ -145,9 +176,9 @@ The second purchase is `blocked` until the first parcel is packed. A blocked bat
 
 For both forms of history pass `[]` only at the start. Save the returned history intact, oldest first, and bind it to the case or population and the approved edition. [Reconstruction](../Fox/Portable/History.lean) accepts only committed entries. Previous work is never returned again by replay of that prefix. An omitted or substituted valid prefix can still represent the wrong case. Protect completeness, ordering and provenance at the service boundary.
 
-Each call decodes and replays the full prefix. Transport grows with the history, and repeated ledger checks can cost more than linear time. Measure long histories before deploying. An ordinary frame avoids this cost. The host owns atomic persistence, retries and delivery. A migration covers the entire affected population or leaves every case on the original edition.
+Each call with `history` decodes and replays the full prefix. Transport grows with the history, and repeated ledger checks can cost more than linear time. Measure long histories before deploying. An ordinary frame avoids this cost. The host owns atomic persistence, retries and delivery. A migration covers the entire affected population or leaves every case on the original edition.
 
-Keep v0.3.0 with historical standalone files and version 1 bundles. Repack from reviewed sources for version 2. To reuse older solver evidence run `vowfox recertify --out fresh FILE.fox OLD.lean`, then `verify` the new file. This checks exact inputs and a fresh proof. Only the original verifier can establish that a historical file matched its own proof template. If proof obligations have changed, rerun `prove` and review the result.
+Keep v0.3.0 with historical standalone files and version 1 bundles. Repack from reviewed sources for version 3. To reuse older solver evidence run `vowfox recertify --out fresh FILE.fox OLD.lean`, then `verify` the new file. This checks exact inputs and a fresh proof. Only the original verifier can establish that a historical file matched its own proof template. If proof obligations have changed, rerun `prove` and review the result.
 
 ## Try a change against recorded inputs
 

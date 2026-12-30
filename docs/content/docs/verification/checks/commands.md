@@ -58,7 +58,7 @@ The timeout commits `Queued` and requests `Human.Assign`. Then the late answer r
 
 Start with `{"state":"fresh","event":{"port":"Desk.Request","fields":{"amount":5000}}}` for the [refund limit](../../../../examples/limit.fox). For later calls, carry over the returned `state`, `fields` and undo `stack`. Add elapsed milliseconds to `ageMs` for a timed state. `wakeInMs` gives the delay until expiry, or `null` for an untimed state. Use `"wake"` for a timer poll and `"undo"` for a reversible process. Decimal fields accept strings such as `"42.00"` and return strings to preserve scale.
 
-`decide` requires complete coverage. For an ordinary process it checks the supplied state against its invariants. For a journal or linked flow, supply the [committed history](#run-a-checked-process). The caller owns persistence and delivery IDs. Use [replay](replay.md) to check a recorded sequence of decisions.
+`decide` requires complete coverage. For an ordinary process it checks the supplied state against its invariants. For a journal supply a [history or checkpoint](#run-a-checked-process). A linked flow needs the joint history. The caller owns persistence and delivery IDs. Use [replay](replay.md) to check a recorded sequence of decisions.
 
 ### Find the rule behind each answer
 
@@ -88,7 +88,7 @@ The first reply closes the case. The second queues human review. Each JSON resul
 
 ## Run a checked process
 
-Pack a fully covered process or flow once. Keep the local worker open and send one turn per line. Each request supplies its own saved state or committed history. The worker keeps the policy in memory. It never schedules a timer.
+Pack a fully covered process or flow once. Keep the local worker open and send one turn per line. Each request supplies its own saved state, committed history or journal checkpoint. The worker keeps the policy in memory. It never schedules a timer.
 
 ```sh
 ./vowfox pack examples/deadline.fox > deadline.turn &&
@@ -113,7 +113,9 @@ src=examples/deadline.fox
 
 Deploy only the compared bytes from a successful run. Protect the file against replacement and disclosure. It contains the full source. The [proof boundary](../../semantics/code.md#what-crosses-the-application-boundary) leaves service inputs, transport and actual effects to the host.
 
-For journals send `history`, `id`, `revision` and `event`. For linked flows send the joint `history`, `cases`, `case`, `afterMs` and a qualified `event`. Begin with `history: []` and persist the returned history intact. Refusals and blocked batches leave it unchanged. The worker checks the prefix anew on each call. Only this turn's work appears in `requests`. The [caller guide](https://github.com/HardMax71/vowfox/tree/main/runtime) covers the exact formats, clock priority, C interface and typed application example.
+For journals send `history`, `id`, `revision` and `event`. For linked flows send the joint `history`, `cases`, `case`, `afterMs` and a qualified `event`. Begin with `history: []` and persist the returned history intact. Refusals and blocked batches leave it unchanged. The worker checks a supplied history anew on each call. Only this turn's work appears in `requests`.
+
+For a receipt journal in source builds after v0.3.1, add `"scope":{"caseId":"job-A","edition":"2026.1"}` to a call with `history`. The reply replaces `history` with `checkpoint`. On the next call pass the unchanged `checkpoint`, the same `scope` and the next `id`, `revision` and `event`. Omit `history`. A refusal keeps the checkpoint and an error supplies no replacement. Keep the value private and protect its integrity and freshness in the host. A source change, including an import, or a new edition needs a separate migration. The [caller guide](https://github.com/HardMax71/vowfox/tree/main/runtime) covers the exact formats, clock priority, C interface and typed application example.
 
 ## Compare two policies
 
@@ -170,7 +172,7 @@ The result selects `inputLine` 2. Ask the client whether exactly $50 should go t
 
 Rerun with that line and the first request. Only `limit.fox` survives. Use a complete raw reply from `run` or `possibleReplies[].reply` after confirmation. A CLI envelope, a partial log, or a proposed answer copied without approval can mislead the comparison. If a client confirms only one fact, record it separately until the rest is known. A `diff` result’s `probe` is itself one unobserved panel line.
 
-Use 2 to 8 distinct file paths, each with full coverage, and 1 to 128 nonblank JSON lines. Each row describes a separate experiment in the ordinary, journal or flow format. Include the required history on each row. Every candidate must accept every request as input. A business refusal is an answer. A malformed request or an ambiguous clock stops the comparison. Keep the candidate sources and log edition fixed across rounds.
+Use 2 to 8 distinct file paths, each with full coverage, and 1 to 128 nonblank JSON lines. Each row describes a separate experiment in the ordinary, journal or flow format. For journals include the full committed `history` and omit `scope` and `checkpoint`. Source fingerprints would distinguish even two policies with identical replies. For flows include the joint history. Every candidate must accept every request as input. A business refusal is an answer. A malformed request or an ambiguous clock stops the comparison. Keep the candidate sources and log edition fixed across rounds.
 
 | Status | Meaning |
 | --- | --- |

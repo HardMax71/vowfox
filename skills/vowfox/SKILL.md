@@ -32,6 +32,8 @@ Call the shared evaluator from the service. Source builds after v0.3.1 require `
 
 Pass the complete saved frame for an ordinary process. For journals pass committed `history`, `id`, `revision` and `event`. For flows pass the whole population's `history`, `cases`, `case`, `afterMs` and qualified `event`. Only a new history starts at `[]`. Use the returned history intact. A JSON `error` supplies no replacement state. Keep authentication, time, persistence and work delivery in the host. Never duplicate a decision in a generated handler.
 
+For a long receipt journal in source builds after v0.3.1, add `scope` with host-supplied `caseId` and `edition` to the history request. Save the returned `checkpoint` and revision with the work. On later calls send that opaque value instead of `history`, with the same trusted scope. Require host integrity and rollback protection. Never edit a checkpoint or start over on an error. For `ask` compare unscoped histories. Flows still require full history.
+
 Record a stakeholder's boundary example before changing a rule. Keep it independent of the handler when you edit the contracts. Include repeated events, an event at the deadline, an event just after it, and any refusal that must change what happens next. A refusal alone leaves business state unchanged. A change of edition must account for every affected case together.
 
 With a bounded elapsed time on an ordinary timed state, builds after v0.3.1 can take `ageRangeMs` with inclusive `min` and `max` instead of `ageMs`. Preserve `ageRangeMs` and `wakeInRangeMs` in interval replies. A crossing needs better evidence. Never choose an endpoint just to force a decision.
