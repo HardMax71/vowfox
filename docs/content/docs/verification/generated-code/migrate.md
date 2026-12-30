@@ -26,6 +26,8 @@ The [pricing map](../../../../examples/rates/upgrade.fox) renames `Priced(lane, 
 
 ## Update saved records
 
+If both editions share a layout, use [`migrate --review`](../checks/commands.md#review-a-complete-live-population) with an independent roster, the reviewed snapshot and the latest snapshot. It compares future decisions from the supplied records. For linked cases it checks one complete population. The [review theorem](../../../../../Fox/Migration/Review.lean) connects each successful typed check to the roster. A rename map alone cannot supply this evidence.
+
 Plan one change for all affected cases. Include each current record and its undo stack. Preserve the entry time, attempt IDs, delivery IDs, pending work and journal receipts. Do not replay an opening request. Check that the input still represents the complete active set. Publish the entire converted set together or keep the entire previous set active.
 
 The [Lean transport](../../../../../Fox/Migration.lean) proves that an inverse rename restores the saved data under its stated conditions. The command checks compatibility and leaves storage untouched. A change to a deadline can require a business decision about earlier entitlements even when the saved field types are identical.
@@ -43,7 +45,7 @@ The application must supply the complete set of affected cases, bind the actual 
 
 In a checkout after v0.3.1, import [Fox.Migration.Rows](../../../../../Fox/Migration/Rows.lean) when the host supplies named rows. Start with an independently established list of affected IDs. `Rows.roster` turns a duplicate-free list into a finite key type. Supply a reviewed batch, a current batch and one conversion proposal to `Rows.install`. Each batch carries its edition and a list of ID and record pairs.
 
-Order can change. IDs must match the roster exactly once and each reviewed value must still match its current value. An extra, duplicated, stale or absent row leaves the exact current batch unchanged. `Rows.installed_iff` connects that test to the version, conversion, local and joint obligations of `Cohort.Valid`. See the [executable examples](../../../../../tests/ExtensionTests.lean). This is a Lean interface. The `migrate` command does no I/O on live cases.
+Order can change. IDs must match the roster exactly once and each reviewed value must still match its current value. An extra, duplicated, stale or absent row leaves the exact current batch unchanged. `Rows.installed_iff` connects that test to the version, conversion, local and joint obligations of `Cohort.Valid`. See the [executable examples](../../../../../tests/ExtensionTests.lean). The general preservation relation is a Lean interface. The CLI works on supplied snapshots and leaves installation to the host.
 
 Building the roster from the same possibly incomplete export would hide any omission. The host supplies the independent roster, the full business record and trustworthy edition identities. The business owner specifies the joint conditions. A joint check that always passes cannot establish a capacity limit.
 

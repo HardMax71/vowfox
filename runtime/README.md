@@ -209,6 +209,8 @@ For both forms of history pass `[]` only at the start. Save the returned history
 
 Each call with `history` decodes and replays the full prefix. Transport grows with the history, and repeated ledger checks can cost more than linear time. Measure long histories before deploying. An ordinary frame avoids this cost. The host owns atomic persistence, retries and delivery. A migration covers the entire affected population or leaves every case on the original edition.
 
+Use [`migrate --review`](../docs/content/docs/verification/checks/commands.md#review-a-complete-live-population) for a read-only proposal across an independent roster, a reviewed snapshot and the latest snapshot. Ordinary frames need exact ages and complete stacks. A journal needs a checkpoint per case. A linked flow needs one checkpoint for the entire ordered population. Retain the original version on any mismatch or inconclusive result. At publication, the host rechecks that revisions, pending work, clock references and roster still match the approved snapshot.
+
 Keep v0.3.0 with historical standalone files and version 1 bundles. Repack from reviewed sources for version 3. To reuse older solver evidence run `vowfox recertify --out fresh FILE.fox OLD.lean`, then `verify` the new file. This checks exact inputs and a fresh proof. Only the original verifier can establish that a historical file matched its own proof template. If proof obligations have changed, rerun `prove` and review the result.
 
 ## Try a change against recorded inputs
@@ -228,6 +230,8 @@ python3 runtime/tests/compare.py .lake/build/bin/vowfox
 python3 runtime/tests/comparison.py .lake/build/bin/vowfox
 python3 runtime/tests/execution.py .lake/build/bin/vowfox
 python3 runtime/tests/questions.py .lake/build/bin/vowfox
+python3 runtime/tests/interviews.py .lake/build/bin/vowfox
+python3 runtime/tests/review.py .lake/build/bin/vowfox
 ```
 
 For comparison against v0.3.0 or v0.3.1, pass the earlier CLI as the second argument to `compare.py`. Distribute the [project licence](../LICENSE) and the standard library notices from `$(rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html` with the caller library. Include the [libc notice](libc-LICENSE-MIT) on macOS.

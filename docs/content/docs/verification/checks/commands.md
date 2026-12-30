@@ -191,14 +191,20 @@ The result is `equivalent`. Three saved states and twelve transitions cover any 
 
 | JSON status | Exit | How to use it |
 | --- | --- | --- |
-| `equivalent` | 0 | Check `checks` for the number of saved states and transitions, separately for every declared population size. |
-| `changed` | 1 | Review the `execution_trace`. A changed wake hint alone is observable. The ordinary comparison may show a later consequence for the customer. |
+| `equivalent` | 0 | Read `method` and `checks` to see which argument established agreement. |
+| `changed` | 1 | Replay the `execution_trace` or `journal_trace`. A changed wake hint alone is observable. The ordinary comparison may show a later consequence for the customer. |
 | `failed` | 1 | Fix the failed input check before comparing policies. |
 | `inconclusive` | 3 | Read `reason` or `diagnostics`. Try ordinary `diff` to look for an example. |
 
-Both sources need full coverage. Keep the same typed interface, including nominal types and saved layouts. For a process the comparison covers refusals, ordered work, saved fields, undo, stage entry and all exact ages. Internally it checks representative readings on each side of a deadline. For flows it includes blocking, external work, completion, shared capacity, participant records and live receipt edits. Both versions must use the same participant order and checked population sizes, with at most 32 cases per size. A reachable active flow timer prevents an agreement result.
+Both sources need full coverage. Keep the same typed interface, including nominal types and saved layouts. For a process the comparison covers refusals, ordered work, saved fields, undo, stage entry and all exact ages. Internally it checks representative readings on each side of a deadline. For flows it includes blocking, external work, completion, shared capacity, participant records and live receipt edits. Both versions must use the same participant order and checked population sizes, with at most 32 cases per size.
 
-Public numeric fields are enumerated together, up to 512 payloads across the open ports of each policy. Fixed flow offers may include concrete keys. Open key or instant inputs and standalone receipt journals are outside this comparison. Each search can visit 512 states and try 32,768 transitions. Truncation never establishes agreement.
+**Finite closure.** Enumerate at most 512 payloads across the public ports of each policy. Fixed offers may include concrete keys. Each search can visit 512 states and try 32,768 transitions. This method requires finite public inputs, no reachable active flow timers and no standalone journal.
+
+**Symbolic guards.** For an ordinary process, the checker can also compare every typed frame directly. On a rewritten route it tries every combination of up to ten distinct guard predicates after normalising integer comparisons. For example, `amount < 5000` and `amount <= 4999` share one predicate. Each combination must select the same expressions for the next state and ordered work. Identical route bodies need no partition. This method can handle large amounts, open keys and unbounded undo histories. Different expressions that denote the same amount can make the comparison inconclusive.
+
+**Bound model equality.** A linked flow with live clocks or open keys can pass when the bound models are identical. In a standalone journal, compare the executable programs and the complete journal rules, including who may adjust a receipt. Equal models preserve every future typed turn. This test is conservative. Rephrasing a contract retained by the model can prevent a match.
+
+**Bounded replay.** When these arguments fail, the checker can still report a concrete difference. Exhausting a search never establishes agreement.
 
 The result concerns the typed evaluator. `certified` is false because this command emits no independent source certificate. `contractsCompared` is false. Use ordinary `diff` to check for changed obligations. A record created under an earlier edition can contain values that neither current version can reach from fresh. Review the entire migration separately.
 
@@ -226,7 +232,9 @@ JSON
 
 Supply the complete independent `roster`, the snapshot you reviewed and a fresh read of the population. Compare both at the same clock reference. Use nonnegative integer revisions and editions. Increase the edition and keep every saved field, exact age and undo frame. The checker groups equal frames and covers every exact age. This can withhold a proposal even when a particular clock has already passed the disagreement.
 
-For a linked flow add `populationId` at the top level. Give both snapshots a single `checkpoint` and ordered `rows` with just `caseId` and `revision`. Position one corresponds to case one. Save the original checkpoint with the decimal spelling of the edition in its scope. The checker explores the whole population together and reconstructs a target checkpoint that loads to the same population. The limits for `diff --exact` apply. Standalone journals and changes of layout require separate treatment.
+For a linked flow add `populationId` at the top level. Give both snapshots a single `checkpoint` and ordered `rows` with just `caseId` and `revision`. Position one corresponds to case one. Save the original checkpoint with the decimal spelling of the edition in its scope. The checker explores the whole population together and reconstructs a target checkpoint that loads to the same population. For timed populations the bound models must agree if finite closure cannot cover their clocks. Keep the pending wake and its priority with the replacement.
+
+For a standalone receipt journal use the ordinary row shape, with the entire checkpoint in `saved` and its number of accepted posts in `revision`. The scope must use the same case ID and decimal edition. On matching executable programs and journal rules, every replacement checkpoint must reload to the exact original book and key dictionary. Changing a correction authority or a saved layout needs a separate preservation argument.
 
 Only `eligible` (exit 0) supplies a complete `replacement`. A stale snapshot, invalid row or replayed difference holds back the whole proposal (exit 1). Read `witness` if present. An unsupported or unfinished comparison gives `inconclusive` (exit 3). Every result is read-only. Check changes to written requirements separately.
 
@@ -270,7 +278,7 @@ JSON
 
 Use `provenance.kind` of `client` for an intended rule or `log` for something observed, with a nonempty `ref` for each. Full `observed` replies can also carry provenance. Read `conflictLines` against `evidence` to locate a disagreement. A separate `requirement` stays in `unverifiedRequirements`, even when only one policy survives. It has no effect on candidate selection.
 
-`--auto` looks for a common request for each surviving pair still tied. It replays every suggestion on all supplied candidates. Inspect `generatedBy` for the pair and method. A hypothetical frame can be unreachable from fresh. `generated` contains proposals only. `unresolvedPairs` records missed searches and the panel limit. A missing question cannot establish equivalence. Retain the original requests and attributed answers between rounds. Keep sensitive records out of shared interview transcripts.
+`--auto` looks for a common request for each surviving pair still tied. It replays every suggestion on all supplied candidates. Inspect `generatedBy` for the pair, method and, when available, the sequence of inputs from fresh. A hypothetical frame can be unreachable from fresh. `generated` contains proposals only. `unresolvedPairs` records missed searches and the panel limit. A missing question cannot establish equivalence. Retain the original requests and attributed answers between rounds. Keep sensitive records out of shared interview transcripts.
 
 If `suggestedFact` is set, that single fact separates the same groups as complete replies to this request. A client can still give an answer outside the choices. The depth bound assumes complete replies or equally informative facts and applies only to the assembled panel. Partial answers can require more rounds.
 

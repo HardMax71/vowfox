@@ -6,7 +6,7 @@ Two policies settle every new job in the same way. A job arrives from a previous
 | --- | --- |
 | Did we remove a contractual protection? | Compare declarations, coverage, permissions and examples against the last approved sources with `diff`. |
 | Does any execution from fresh give a different typed reply? | Use `diff --exact` within its supported interface. Use a replayed witness from either comparison to refute agreement. |
-| Can we move every live case together? | Check the complete population against an independent roster, the proposed transformation, old rights, new joint obligations and the current snapshot. |
+| Can we move every live case together? | Run `migrate --review` against the independent roster and both snapshots. Check changed requirements and outstanding work separately. |
 | Is the customer's account of the process complete? | Ask about unresolved choices, validate the meaning of the inputs and test predictions on independently collected cases. |
 
 This investigation uses the source checkout after v0.3.1. The [command reference](../../docs/content/docs/verification/checks/commands.md#check-agreement-from-fresh) gives the interface. [Reproduction instructions](#reproduction) cover the experimental results.
@@ -21,7 +21,7 @@ This is a test of a preservation requirement. The script does no installation. A
 
 ## What the finite checker establishes
 
-Let the saved state include every visible business field and undo frame. For a flow take the complete ordered population. A candidate set of such states must contain the initial state. For each member and each public move, both evaluators must return the same observation and successor, and that successor must belong to the set. Two failed evaluations cannot discharge a transition. A refusal or a blocked order is a real reply.
+Let the saved state include every visible business field and undo frame. For a flow take the complete ordered population. A candidate set of such states must contain the requested root, either the initial state or a supplied live state. For each member and each public move, both evaluators must return the same observation and successor, and that successor must belong to the set. Two failed evaluations cannot discharge a transition. A refusal or a blocked order is a real reply.
 
 This is the identity relation on a shared representation, a special case of a bisimulation between deterministic input/output machines. [Vaandrager, §3](https://sws.cs.ru.nl/publications/papers/fvaan/ConformanceTestingApartness.pdf) explains how matching responses and successors characterise agreement for Mealy machines. The [existing flow transfer](../../Fox/Flow/Transfer.lean) serves a different purpose. A graph may preserve reachable stage predicates while forgetting which input caused a transition or which work it issued. Swapping the two work lists on two otherwise identical self-loops preserves the unlabelled graph.
 
@@ -32,7 +32,7 @@ This is the identity relation on a shared representation, a special case of a bi
 
 **Trust boundary.** Lean proves the implications of the checks for the typed machines and their specified alphabets. The CLI runs a compiled decision procedure. It relies on source loading, typing, schema matching and the codecs. It emits no standalone proof object tied to the two source closures. In JSON, `certified` and `contractsCompared` remain false. A reported difference must replay on the wire. Comparing arbitrary corrupt JSON, storage, deployment or unauthorised bypass is outside these results.
 
-**Limits and negative controls.** Exact mode admits up to 512 enumerated open-port payloads per side, 512 saved states and 32,768 transitions per search. It requires the same checked population sizes, each at most 32. It withholds agreement for incompatible interfaces, open key or instant fields, standalone journals and reachable timed flow states. Fixed offers may contain keys. [Checker controls](ClosureTests.lean) remove the start or a successor, invalidate a visited state, change a reply, fail both submissions and exhaust both search budgets.
+**Limits and negative controls.** Finite closure admits up to 512 enumerated open-port payloads per side, 512 saved states and 32,768 transitions per search. It requires the same checked population sizes, each at most 32. It requires compatible interfaces, finite payloads and no reachable timed flow states. The checks below can sometimes establish agreement outside that fragment. Fixed offers may contain keys. [Checker controls](ClosureTests.lean) remove the start or a successor, invalidate a visited state, change a reply, fail both submissions and exhaust both search budgets.
 
 | Experiment | Observation |
 | --- | --- |
@@ -45,11 +45,23 @@ This is the identity relation on a shared representation, a special case of a bi
 
 Counts are reproducible fixture measurements, including rejected or blocked attempts and representative time readings. They are neither a performance benchmark nor estimates of production frequencies.
 
+## When can we avoid enumerating inputs?
+
+Consider two integer decisions, one using `amount < 5000` and another using `amount <= 4999`. Enumerating all 50,000 allowed amounts exceeds the finite checker’s budget. Both comparisons test the same cut. Two truth values suffice if the selected result expressions agree on either side.
+
+[Guard lowering](../../Fox/Equivalence/Guards.lean) rewrites integer cuts and Boolean connectives. Unsupported arithmetic predicates remain whole atoms. For each changed route [the comparison](../../Fox/Equivalence/Symbolic.lean) considers the union of both sets of atoms. Every concrete assignment induces one of the tested Boolean valuations. The converse need not hold. A disagreement on an impossible cell leaves this argument inconclusive. The implementation stops at ten distinct atoms per rewritten route. Identical arms take a direct equality check.
+
+On each valuation compare the ordered list of enabled result expressions, including repeated occurrences. Evaluating equal expressions in the original environment gives equal next fields and work. Comparing the selected arm only at a representative amount would be unsound. A constant payment of one and a payment equal to the input agree at one. The [regression](../../runtime/tests/comparison.py) changes a copied amount to one and replays the difference in two steps. Moving the refund boundary by one unit produces a one-step example at exactly 5,000. As an independent check, [the exhaustive run](frontiers.py) compares 150,000 complete replies from the three packed programs. The equivalent cut agrees everywhere and the moved cut differs only at 5,000.
+
+`Symbolic.sound` proves equality of the ordinary runtime machines. `Symbolic.prepared` carries this through the transition index used in applications. The preconditions include equal ordered route keys, domains, timer tables and undo behaviour. Unlike a result from fresh, machine equality applies to arbitrary saved frames. The inherited-quote test shows the converse fails.
+
+For [bound models](../../Fox/Equivalence/Bound.lean), the argument uses substitution. Identical linked models make the same scheduling choices, including at ties and for unbounded delays. The journal check removes source annotations and handler locations using the existing execution theorem, and also requires equal journal specifications. The proof covers arbitrary future commands from the same complete book. It makes no finite-state assumption about identifiers.
+
 ## What should the interviewer ask?
 
 In [the tender assessment](cases/assessment.fox), every version requires a cited reason before accepting a score. We varied the refusal reason and the work requested on success independently. Four candidate policies produced six pairwise comparisons and two distinct replayable probes. `ask` found a worst-case depth of two full answers. If we observe *only* whether each input commits, every candidate survives, even with both probes.
 
-The experiment separately filters the candidate rows on individual confirmed facts. A commit leaves four candidates, a particular refusal reason leaves two, and an exact list of work on success leaves one. An incompatible second reason leaves none. The test data are synthetic. The current CLI accepts complete replies. A future partial interface should preserve three distinctions.
+We checked `ask --auto` against a separate filter on individual confirmed facts. A commit leaves four candidates, a particular refusal reason leaves two, and an exact list of work on success leaves one. An incompatible second reason leaves none. The test data are synthetic. The [interview tests](../../runtime/tests/interviews.py) exercise three distinctions.
 
 * An absent observation conveys no constraint. A confirmed empty work list forbids all requests. Confirming one request occurred leaves other requests open.
 * An answer supplied by an owner concerns what *should* happen. A log describes what *did* happen. Preserve their provenance and show disagreements.
@@ -87,19 +99,27 @@ An internal link can consume a child's work, block its successor on capacity or 
 
 A small counterexample is an entry desk that always admits a pass holder in isolation. Under a shared seat limit a second holder can be blocked even though the same child code is in use. The [three-holder experiment](editions/) gives a five-attempt failure involving future pass sales. Pairwise testing of holders misses it. A useful next unit of reuse is an immediate safety guarantee under a named reservation assumption. Progress requires a separate environment argument. There is no general licence to lift a local temporal assertion to a parent.
 
+**Substitution under a caller assumption.** In [the dispatch experiment](frontiers.py) one sale starts packing. A single shared bench prevents two orders from occupying the packing stage simultaneously. Remove the participant’s parcel identity check and revise its contract accordingly. The child alone changes. When the parent offers only parcel X on both public ports, the whole flows agree over three populations for one case and eight for two. Now also allow a completion for Y. After purchasing X, completion for Y is blocked by the original version. Its replacement requests collection of X. The two steps replay through both packed flows.
+
+This establishes substitution in the tested context by rechecking the parent. It does not show how to reuse an isolated proof. A reusable result must state the allowed offers and internal deliveries, resource predicates and externally visible work. A change to these assumptions should invalidate the substitution argument even if the child has identical source.
+
 ### Retry identities are observable
 
 [Stripe's API documentation](https://docs.stripe.com/api/idempotent_requests) illustrates why the retention period and payload matching policy are business-relevant when retrying an operation. Vowfox's journal semantics are its own. [Checkpoint experiments](assessment.md#what-must-survive-a-correction) distinguish histories with the same current credits by retrying one earlier ID. Deleting the ID at an arbitrary horizon would change an answer.
 
 [The journal experiment](frontiers.py) changes who may correct a receipt in [printing.fox](../../docs/examples/printing.fox), updating the edited version's own examples as well. Both sources check successfully. We independently submit the same open, count, duplicate count and conflicting reuse of the count ID. The first four replies are identical. We then propose a correction to receipt `r` at revision two, once as the press and once as the desk, keeping the prefix fixed. Both permissions reverse. One of these two questions suffices for `ask` to distinguish the editions. This finite witness uses the same ID and issuer on each side.
 
-For an exact comparison of standalone journals, first fix a common command identity, issuer, revision and target receipt. At each step distinguish a genuinely fresh ID, a replay with the same payload and reuse with altered content. A target that has been reversed may still have a retry obligation. Use the same renaming across both journals and preserve every identity that later work can mention. Generating fresh names independently on either side destroys this test. A finite symbolic pool alone gives no proof when the set of live distinctions grows without bound. Keep the existing journal continuation theorem under a fixed edition. Start cross-edition work with explicit shared histories and replayable differences.
+For an exact comparison of standalone journals, first fix a common command identity, issuer, revision and target receipt. At each step distinguish a genuinely fresh ID, a replay with the same payload and reuse with altered content. A target that has been reversed may still have a retry obligation. Use the same renaming across both journals and preserve every identity that later work can mention. Generating fresh names independently on either side destroys this test. A finite symbolic pool alone gives no proof when the set of live distinctions grows without bound. The [shared-history search](../../Fox/CLI/Diff/Journal.lean) now tries explicit posts on both editions. With all written example histories removed, it independently constructs an opening, a count and a correction against that count. Both policies agree on the duplicate and the conflicting retry. Only the original allows the press to correct the receipt. The search tries at most 4,096 posts and cannot establish agreement on a miss.
 
 ### Release is a separate decision
 
 [Camunda's timer migration example](https://docs.camunda.io/docs/components/concepts/process-instance-migration/) demonstrates that preserving a subscription can preserve an old deadline even after the definition changes. The [local timing experiments](editions/) compare preserving and changing the original expiry. The choice needs an owner.
 
-A useful application boundary takes the authorised roster, the reviewed batch, the currently observed batch, the old and new editions, and a reviewed transformation. Start with the existing [roster checks](../../Fox/Migration/Rows.lean) and [preservation obligations](../../Fox/Migration/Population.lean). Reject missing or stale rows and prove the joint target conditions. Check old holders against future actions, including new sales. An initial compatibility check on every row independently misses resource contention. Produce one complete replacement or retain everything and return a concrete reason. Installation, clock authority, freshness and storage remain host responsibilities. No dual running of mixed editions is required. The shipped `migrate` interface still checks restricted renames.
+The [live review](../../Fox/CLI/LiveReview.lean) accepts a roster independent of either snapshot. Both batches must supply each case exactly once. Revisions, edition and saved data must still match. Only a strictly newer edition can be proposed. [The proof](../../Fox/Migration/Review.lean) connects the existing roster theorem to per-root evidence. For linked cases the root is the entire population. A per-case comparison would miss the third holder blocked by a reduction from three seats to two. The [regression](../../runtime/tests/review.py) replays the disagreement five arrivals after the first issue.
+
+Ordinary cases retain their exact readings and stacks. Linked flows keep the whole ordered checkpoint. Receipt journals retain command IDs, revisions, payloads, credits and the key dictionary. Each new checkpoint is decoded before the complete proposal is returned. Replacing five minutes in a handler by 300,000 milliseconds retained a pending second wake after the first participant timed out. Editing the contract spelling too prevented the model equality proof because the linked model retains annotation syntax. That change was inconclusive.
+
+A proposal preserves the existing representation and future decisions. Its assumptions include an authentic complete roster and snapshots tied to the correct sources. Neither a stale host view nor undelivered work can be repaired here. The host checks the same roster, clock references, pending work and revisions at atomic publication. Changed rights, schema transformations and new retrospective obligations still need a separately justified relation.
 
 ## Is Fox adequate for a particular process?
 
@@ -107,7 +127,7 @@ Start with an independently reviewed catalogue of legal histories, actor choices
 
 A practical refutation needs only two legal histories with the same available record and an allowed continuation requiring different answers. Examples above use a stale timer, deliberate error and withdrawn evidence. Either supply the missing observation, keep more history or have the owner change the obligation. No verification technique can decide between those remedies from the current specification alone. The result is a conditional adequacy argument for a named process. For an organisation of unrestricted complexity there is no such blanket result.
 
-For larger numeric domains, [Veanes and Bjørner](https://www.microsoft.com/en-us/research/wp-content/uploads/2016/07/psi2015.pdf) give relevant results on symbolic transducers. The immediate engineering step is narrower. Compute joint guard partitions on both policies, prove their union covers every input and prove that related successors and outputs are preserved throughout each cell. A representative amount is insufficient when the amount itself is copied to output. Equality of the symbolic output expressions over the entire cell is required. Extending this approach to multiple clocks, live identifiers and unbounded undo needs additional transfer arguments.
+For larger numeric domains, [Veanes and Bjørner](https://www.microsoft.com/en-us/research/wp-content/uploads/2016/07/psi2015.pdf) give relevant results on symbolic transducers. The current guard argument is deliberately sufficient. Arithmetic implications between different atoms and equivalent but differently written output expressions remain open whenever the structural check fails. Extending this approach to multiple clocks, live identifiers and unbounded undo needs additional transfer arguments.
 
 ## How to measure readability
 
@@ -115,12 +135,17 @@ For larger numeric domains, [Veanes and Bjørner](https://www.microsoft.com/en-u
 
 Use the [reader pilot](reader-pilot.md) to prepare matched tasks for domain owners and engineers. Randomise the representation across independent scenarios, counterbalance their order and separate familiarity with formal notation from knowledge of the domain. Score decision, ordered work, remaining rights and confidence separately. A reviewer who correctly predicts the next decision may still miss a lost permission. Measure high-confidence errors, omissions and time separately. A comparison of generated text with the same model's predictions would measure agreement inside one system.
 
-## Implementation order after this investigation
+## Reassessment after implementation
 
-1. **Anchor agreement at live records.** Reuse the closed set checker from a reviewed set of initial frames. Keep the source, target, roster and preservation relation explicit. Use the old quote and three-seat examples as rejecting tests. Extend the public interface only after connecting the check to the existing whole-population decision.
-2. **Make interviews less demanding.** Use replayed pairwise probes when possible, admit a small set of typed partial observations and return conflicts with provenance. Preserve independently confirmed obligations even if all candidates agree on every example.
-3. **Extend exact comparison where evidence warrants it.** Start with shared symbolic numeric partitions and a restricted linked timer model. For standalone journals implement witness search before claiming any finite reduction. Keep unsupported cases inconclusive.
-4. **Test usability and proof reuse independently.** Measure comprehension before adding syntax. Demonstrate one assumption-preserving substitution of a child with shared resources before extending the temporal fragment.
+| Priority | Evidence and next experiment |
+| --- | --- |
+| 1. Preserve intent across editions | The quote, seat and timer cases give three distinct reasons to withhold a release. Keep a client-approved obligation separate from the proposed answers. Next, check a changed entitlement against an explicit relation on old and new work, including a negative example where only one holder loses a right. |
+| 2. Compare different timed models | The tie test handles equal bound models and exposes sensitivity to contract syntax. First prove that erasing irrelevant annotations preserves scheduling. Then compare a restricted pair with one live clock, including expiry order and pending wakes. Matching final stages alone is insufficient. |
+| 3. Reuse child proofs under explicit assumptions | The dispatch result breaks when Y becomes admissible. Start with one shared resource and verify that the parent establishes the child’s input restriction. Reuse must fail on the widened interface. |
+| 4. Improve inconclusive comparisons | Refine impossible guard combinations with checked arithmetic exclusions. For distinct journal models preserve the common command history and receipt references. Keep a replayed difference as the acceptance criterion for a negative result. |
+| 5. Evaluate interviews with people | Run the reader pilot independently of proof development. Compare decisions, work and residual rights on held-out examples. The current synthetic tests measure filtering and search, leaving human comprehension unmeasured. |
+
+The experiments support keeping decision semantics, evidence and deployment separate. They give no reason to add another target-language generator, a timer service, a storage engine or a new syntax for each industry. They establish specific preservation results and counterexamples. They cannot establish that an unmentioned business obligation has been captured.
 
 ## Reproduction
 
@@ -130,6 +155,8 @@ Run from the repository root using its Lean toolchain, Z3 and Python 3.11 or lat
 lake build vowfox
 lake env lean -DwarningAsError=true scientific-guide/uncertainty/ClosureTests.lean
 python3 runtime/tests/comparison.py .lake/build/bin/vowfox
+python3 runtime/tests/review.py .lake/build/bin/vowfox
+python3 runtime/tests/interviews.py .lake/build/bin/vowfox
 python3 scientific-guide/uncertainty/frontiers.py
 bash scientific-guide/uncertainty/check.sh
 ```

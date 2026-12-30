@@ -1,6 +1,7 @@
 """Run from the repository root. All observations come from isolated local plans."""
 from itertools import combinations, product
 import json
+import shutil
 from pathlib import Path
 import subprocess
 import tempfile
@@ -163,6 +164,66 @@ def journal(root):
     print("Journal: four identical replies, two authority differences, one question")
 
 
+def refund_cells(root):
+    original = Path("docs/examples/limit.fox")
+    equivalent = root / "through.fox"
+    moved = root / "moved.fox"
+    for policy, upper in [(equivalent, 4999), (moved, 5000)]:
+        policy.write_text(original.read_text().replace("< 5000", f"<= {upper}")
+                          .replace(">= 5000", f"> {upper}"))
+    assert compare(original, equivalent, False)["checks"][0]["cells"] == 2
+    plans = [pack(src, root) for src in (original, equivalent, moved)]
+    changes = []
+    for base in range(1, 50001, 2000):
+        inputs = [request("Desk.Request", amount=n) for n in range(base, base+2000)]
+        old, same, other = (run(plan, inputs) for plan in plans)
+        assert old == same
+        changes.extend(n for n, (a, b) in enumerate(zip(old, other, strict=True), base) if a != b)
+    assert changes == [5000]
+    print("Refund: 150,000 complete replies. Equivalent cut agrees everywhere. Moved cut differs at 5,000.")
+
+
+def substitution(root):
+    # The caller always delivers X. Deliberately weaken the participant
+    # and then relax that caller assumption, holding shared capacity fixed.
+    policies = []
+    for side in ("original", "replacement"):
+        folder = root / side
+        shutil.copytree("docs/examples/dispatch", folder)
+        flow = folder / "flow.fox"
+        text = flow.read_text()
+        for event in ("Sale.Store.Purchase", "Pack.Warehouse.Packed"):
+            text = text.replace("accept " + event, f'offer {event}(parcel = "X")')
+        flow.write_text(text)
+        if side == "replacement":
+            packer = folder / "pack.fox"
+            source = packer.read_text().replace("      matching parcel else -> reject WrongParcel\n", "")
+            packer.write_text(source.split("contract RejectWrongParcel")[0] + """contract CollectParcel {
+  in Waiting on Warehouse.Packed
+  must commit Ready requests exactly [Transport.Collect(parcel = state.parcel)]
+}
+""")
+        policies.append(flow)
+    child = [f.parent / "pack.fox" for f in policies]
+    assert json.loads(call("diff", "--json", *child, code=1))["sharedRouteDecisions"] == "different"
+    agreement = compare(*policies, False)
+    assert agreement["method"] == "finite closure"
+    assert [r["states"] for r in agreement["checks"]] == [3, 8]
+    for flow in policies:
+        text = flow.read_text().replace('  check possible(Pack.Waiting)',
+                                        '  offer Pack.Warehouse.Packed(parcel = "Y")\n  check possible(Pack.Waiting)')
+        flow.write_text(text)
+    trace, = compare(*policies, True)["changes"]
+    assert [s["event"]["fields"]["parcel"] for s in trace["steps"]] == ["X", "Y"]
+    assert trace["steps"][-1]["beforeReply"]["decision"] == "blocked"
+    assert trace["steps"][-1]["afterReply"]["requests"][0]["port"] == "Pack.Transport.Collect"
+    for side, flow in zip(("before", "after"), policies):
+        plan = pack(flow, flow.parent)
+        replies = run(plan, [step[side+"Request"] for step in trace["steps"]])
+        assert replies == [step[side+"Reply"] for step in trace["steps"]]
+    print("Substitution: 3 and 8 populations agree with X alone. Adding Y distinguishes the child in two steps.")
+
+
 def legacy(root):
     src = examples / "legacy.fox"
     revised = root / "revised.fox"
@@ -189,5 +250,5 @@ def legacy(root):
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as d:
-        for study in [correction, timers, legacy, interview, journal]:
+        for study in [correction, timers, legacy, interview, journal, substitution, refund_cells]:
             study(Path(d))
