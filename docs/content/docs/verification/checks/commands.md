@@ -215,7 +215,7 @@ A rewritten route may use up to 32 distinct predicates after normalisation. The 
 
 **Rewritten outputs.** A payment of `amount * 3 - amount * 2` always equals `amount`. Paying the saved ceiling instead only works where the guard or the declared bounds force equality. For example, at a ceiling of two and an allowed claim of one it would overpay by one. The checker compares the values of corresponding fields. It preserves field names, state and request tags, order and repeated requests.
 
-The [output check](../../../../../scientific-guide/uncertainty/frontiers.md#when-can-different-expressions-give-the-same-answer) handles addition, subtraction and multiplication by integer literals. All three rounding modes allow exact cancellation when a positive literal divisor divides a literal scale factor. Other rounded terms can cancel against identical copies. When present, `outputCells` counts the subset of `cells` that needed a proof for different expressions. It counts a combination once even if several fields changed.
+The [output check](../../../../../scientific-guide/uncertainty/frontiers.md#when-can-different-expressions-give-the-same-answer) handles addition, subtraction and multiplication by integer literals. All three rounding modes allow exact cancellation when a positive literal divisor divides a literal scale factor. For halves, `round_up` and `round_half_up` both equal the numerator minus its downward half. Other rounded terms can cancel against identical copies. When present, `outputCells` counts the subset of `cells` that needed a proof for different expressions. It counts a combination once even if several fields changed.
 
 **Linked decision agreement.** A participant can rewrite a guard or rephrase a contract while a clock is running. Vowfox compares each participant's decisions, including errors and undo flags, using the same limits per rewritten route. It also checks the timer tables, the information used to choose clock samples, the order of roles, the links, the allowed inputs and edits, completion conditions and shared constraints. Together these checks cover every finite sequence of calls at arbitrary nonnegative delays. See the [timed example](#compare-timed-participants).
 
@@ -315,7 +315,7 @@ The first comparison reports `journal decision agreement`. Of four guard combina
 
 The second comparison exits with code 1. Replay `changes[0].probe.request` on each edition. The press can correct the referenced count under the first policy. The desk policy returns `Unauthorized`. The two `retryChecks` show why reusing the count ID would hide this change. An exact retry is a duplicate. Using that ID for the edit is a conflict. The distinguishing correction needs a fresh ID.
 
-A search miss leaves agreement open. For example, splitting `event.left` into `round_down(event.left / 2) + round_up(event.left / 2)` passes the contract check. The comparison cannot yet prove the relationship between the two roundings. It returns `inconclusive` and live review withholds the replacement.
+Splitting `event.left` into `round_down(event.left / 2) + round_up(event.left / 2)` preserves the count. Changing both modes to `round_down` loses a copy on an odd count. The checker can still return `inconclusive` for other splits, such as a third rounded up and two thirds rounded down. Live review withholds the replacement when a search misses and no proof applies.
 
 ### Review a complete live population
 

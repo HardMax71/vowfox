@@ -19,11 +19,8 @@ private def y := Expr.var 1
 #guard polynomial (.mul (.add x y) (.sub x y)) (.sub (.mul x x) (.mul y y))
 #guard !polynomial (.mul (.add x y) (.sub x y)) (.sub (.mul x x) (.mul x y))
 
--- A formula for a fixed divisor is easy to prove. Recognising a pair
--- of related terms in two loaded policies is a separate obligation.
-theorem halves (x : Int) : Fox.round_down x 2 + Fox.round_up x 2 = x := by
-  unfold Fox.round_down Fox.round_up
-  split <;> omega
+-- The original probe is now part of the executable output comparison.
+example (x : Int) : Fox.round_down x 2 + Fox.round_up x 2 = x := (Fox.halves x).1
 
 #guard Fox.round_down 3 2 + Fox.round_down 3 2 == 2
 #guard Fox.round_down (-3) 2 + Fox.round_down (-3) 2 == -2

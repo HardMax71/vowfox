@@ -5,11 +5,20 @@ import Fox.Decision.Denotation
 namespace Fox.Equivalence.Affine
 local instance : BEq Expr := instBEqOfDecidableEq
 
--- The two sides must share one numbering. A choice, inexact rounding
--- or other opaque term can cancel only against the same expression.
+-- The two sides must share one numbering for opaque terms.
 private structure Form where
   atoms : List Expr
   build : List Expr → Int.Internal.Linear.Expr
+
+-- Use one opaque term per numerator for inexact halves. The linear
+-- normaliser can then cancel it even across reordered sums.
+private def quotient (op : String) (x : Expr) (d : Int) (a : Form) : Form :=
+  if d = 2 ∧ (op = "round_up" ∨ op = "round_half_up") then
+    let down := Expr.op "round_down" x (.num 2)
+    ⟨down :: a.atoms, fun ts => .sub (a.build ts) (.var (ts.idxOf down))⟩
+  else
+    let e := Expr.op op x (.num d)
+    ⟨[e], fun ts => .var (ts.idxOf e)⟩
 
 private def reify : Expr → Form
   | .num n => ⟨[], fun _ => .num n⟩
@@ -27,11 +36,12 @@ private def reify : Expr → Form
   | .op "*" x (.num n) =>
     let a := reify x
     ⟨a.atoms, fun ts => .mulR (a.build ts) n⟩
-  | e@(.op op (.op "*" x (.num k)) (.num d)) =>
+  | .op op (.op "*" x (.num k)) (.num d) =>
+    let a := reify x
     if op ∈ roundings ∧ 0 < d ∧ d ∣ k then
-      let a := reify x
       ⟨a.atoms, fun ts => .mulR (a.build ts) (k/d)⟩
-    else ⟨[e], fun ts => .var (ts.idxOf e)⟩
+    else quotient op (.op "*" x (.num k)) d ⟨a.atoms, fun ts => .mulR (a.build ts) k⟩
+  | .op op x (.num d) => quotient op x d (reify x)
   | x => ⟨[x], fun ts => .var (ts.idxOf x)⟩
 
 private theorem scaled {op : String} {x : Expr} {k d : Int} (ρ : Assignment)
@@ -57,10 +67,29 @@ private theorem read {ts : List Expr} {x : Expr} (mem : x ∈ ts) (ρ : Assignme
   rw [Lean.RArray.get_ofFn _ _ ⟨ts.idxOf x,by omega⟩]
   simp [List.getElem?_eq_getElem lt]
 
+private theorem quotient_correct (ts : List Expr) (ρ : Assignment) (op : String)
+    (x : Expr) (d : Int) (a : Form)
+    (ih : (∀ t ∈ a.atoms, t ∈ ts) → (a.build ts).denote (context ts ρ) = x.val ρ)
+    (mem : ∀ t ∈ (quotient op x d a).atoms, t ∈ ts) :
+    ((quotient op x d a).build ts).denote (context ts ρ) = (Expr.op op x (.num d)).val ρ := by
+  by_cases h : d = 2 ∧ (op = "round_up" ∨ op = "round_half_up")
+  · simp only [quotient,ite_eq_left h,List.mem_cons,Int.Internal.Linear.Expr.denote,
+      Int.Internal.Linear.Var.denote] at mem ⊢
+    obtain ⟨rfl,mode⟩ := h
+    rw [ih (fun t ht => mem t (.inr ht)), read (mem _ (.inl rfl)) ρ]
+    have eq := halves (x.val ρ)
+    rcases mode with rfl | rfl
+    · change x.val ρ - round_down (x.val ρ) 2 = round_up (x.val ρ) 2
+      omega
+    · change x.val ρ - round_down (x.val ρ) 2 = round_half_up (x.val ρ) 2
+      omega
+  · simp only [quotient,ite_eq_right h,List.mem_singleton] at mem ⊢
+    exact read (mem _ rfl) ρ
+
 private theorem correct (ts : List Expr) (ρ : Assignment) (e : Expr)
     (mem : ∀ x ∈ (reify e).atoms, x ∈ ts) :
     ((reify e).build ts).denote (context ts ρ) = e.val ρ := by
-  fun_induction reify e <;> simp only [List.mem_append, List.mem_singleton,
+  fun_induction reify e <;> try simp only [List.mem_append, List.mem_singleton,
     Int.Internal.Linear.Expr.denote, Int.Internal.Linear.Var.denote] at *
   · rfl
   · rename_i a b
@@ -78,7 +107,12 @@ private theorem correct (ts : List Expr) (ρ : Assignment) (e : Expr)
   · rename_i a
     rw [a mem]
     exact scaled ρ (by assumption)
-  · exact read (mem _ rfl) ρ
+  · rename_i ih
+    refine quotient_correct ts ρ _ _ _ _ (fun h => ?_) mem
+    simp only [Int.Internal.Linear.Expr.denote]
+    rw [ih h]
+    rfl
+  · exact quotient_correct ts ρ _ _ _ _ (by assumption) mem
   · exact read (mem _ rfl) ρ
 
 def equal (x y : Expr) : Bool :=
