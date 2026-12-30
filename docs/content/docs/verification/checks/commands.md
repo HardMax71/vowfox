@@ -210,6 +210,43 @@ Both sources need full coverage. Keep the same typed interface, including nomina
 
 The result concerns the typed evaluator. `certified` is false because this command emits no independent source certificate. `contractsCompared` is false. Use ordinary `diff` to check for changed obligations. A record created under an earlier edition can contain values that neither current version can reach from fresh. Review the entire migration separately.
 
+### Replace a child process
+
+A warehouse checks that a completion names the parcel it is packing. A [candidate](../../../../../scientific-guide/uncertainty/substitution/pack.fox) removes that check. The two processes disagree in isolation. Can a particular caller ever expose the difference?
+
+The [dispatch flow](../../../../../scientific-guide/uncertainty/substitution/flow.fox) offers purchases and completions only for parcel X. A purchase sends an internal request to prepare X. The original and candidate agree on every delivery this caller can make, including a second purchase while another order holds the only bench.
+
+Run from the repository root after `lake build vowfox`. In a packaged build use `examples/dispatch`, `examples/substitution` and `./vowfox` instead.
+
+```sh
+base=docs/examples/dispatch
+example=scientific-guide/uncertainty/substitution
+tmp=$(mktemp -d)
+mkdir "$tmp/old" "$tmp/new"
+for side in old new; do
+  cp "$base/sale.fox" "$base/types.fox" "$example/flow.fox" "$tmp/$side/"
+done
+cp "$base/pack.fox" "$tmp/old/"
+cp "$example/pack.fox" "$tmp/new/"
+.lake/build/bin/vowfox diff --exact --json "$tmp/old/flow.fox" "$tmp/new/flow.fox"
+```
+
+Read the single entry in `checks` when `method` is `child substitution`.
+
+| Field | What to check in this example |
+| --- | --- |
+| `offers` | Both public inputs carry X. |
+| `deliveries` | `Sale.Packing.Prepare` sends X to `Pack.Warehouse.Prepare`. |
+| `children` | Every input to each participant is covered at each of its local states. |
+| `capacities` | Both editions count `Pack.Waiting` against the same bench. |
+| `sizes` | Five local states and eight transitions cover 1, 2 and 32 orders. |
+
+Add `offer Sale.Store.Purchase(parcel = "Y")` to **both** flow files. Run the same command again. Buying Y now prepares Y internally. A completion for X is blocked in the original and requests collection of Y in the candidate. The command returns `changed` and exits with code 1.
+
+The checker infers the assumptions from fixed offers and follows links until no new local inputs or states appear. It checks the resulting tables independently. This method requires matching parent wiring and constraints, fixed offers, no timers or edits, and concrete local records that survive key normalisation unchanged. Discovery allows 512 local states, 512 inputs and 32,768 transitions in total. Overestimating the possible inputs can prevent this proof. Vowfox then tries the other comparisons. Only a replayed difference warrants `changed`.
+
+The result covers decisions, ordered work and saved state. Review the removal of the written parcel requirement separately. A different caller must establish the assumptions again.
+
 ### Compare timed participants
 
 In the [cold-chain flow](../../../../../scientific-guide/uncertainty/cold-chain/flow.fox), a [gate](../../../../../scientific-guide/uncertainty/cold-chain/inspection.fox) releases a shipment below eight degrees. After five minutes without a reading it calls an inspector. A note leaves the original deadline in force. Run this from the repository root with `lake build vowfox` complete.
@@ -254,6 +291,8 @@ Supply the complete independent `roster`, the snapshot you reviewed and a fresh 
 For a linked flow add `populationId` at the top level. Give both snapshots a single `checkpoint` and ordered `rows` with just `caseId` and `revision`. Position one corresponds to case one. Save the original checkpoint with the decimal spelling of the edition in its scope. The checker explores the whole population together and reconstructs a target checkpoint that loads to the same population. [Linked decision agreement](#compare-timed-participants) covers active clocks, including a checkpoint saved between tied expiries. Keep the pending wake and its priority with the replacement.
 
 If the proof cannot establish agreement, the reviewer can still search from the saved clocks. A linked `witness` with `start` set to `saved state` records the case, delay and event for each call. The reviewer checks both encodings internally and omits checkpoint bodies from the trace. To reproduce it, run the same review with the original snapshot and both sources. A failed search cannot authorise publication.
+
+For [child substitution](#replace-a-child-process) every participant in every saved case must fall within the checked local states. One inherited record outside that set requires a separate comparison from the saved population. The reviewer withholds the whole proposal if agreement remains unresolved.
 
 For a standalone receipt journal use the ordinary row shape, with the entire checkpoint in `saved` and its number of accepted posts in `revision`. The scope must use the same case ID and decimal edition. On matching executable programs and journal rules, every replacement checkpoint must reload to the exact original book and key dictionary. Changing a correction authority or a saved layout needs a separate preservation argument.
 

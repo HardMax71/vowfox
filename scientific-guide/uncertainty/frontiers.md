@@ -125,9 +125,39 @@ An internal link can consume a child's work, block its successor on capacity or 
 
 A small counterexample is an entry desk that always admits a pass holder in isolation. Under a shared seat limit a second holder can be blocked even though the same child code is in use. The [three-holder experiment](editions/) gives a five-attempt failure involving future pass sales. Pairwise testing of holders misses it. A useful next unit of reuse is an immediate safety guarantee under a named reservation assumption. Progress requires a separate environment argument. There is no general licence to lift a local temporal assertion to a parent.
 
-**Substitution under a caller assumption.** In [the dispatch experiment](frontiers.py) one sale starts packing. A single shared bench prevents two orders from occupying the packing stage simultaneously. Remove the participant’s parcel identity check and revise its contract accordingly. The child alone changes. When the parent offers only parcel X on both public ports, the whole flows agree over three populations for one case and eight for two. Now also allow a completion for Y. After purchasing X, completion for Y is blocked by the original version. Its replacement requests collection of X. The two steps replay through both packed flows.
+### When can a parent reuse a child proof?
 
-This establishes substitution in the tested context by rechecking the parent. It does not show how to reuse an isolated proof. A reusable result must state the allowed offers and internal deliveries, resource predicates and externally visible work. A change to these assumptions should invalidate the substitution argument even if the child has identical source.
+A [warehouse](../../docs/examples/dispatch/pack.fox) accepts a completion only for the parcel it is packing. A [replacement](substitution/pack.fox) drops the identity check and changes its written contract accordingly. The child alone changes. The [caller](substitution/flow.fox) admits a sale of X and a completion for X. Its sale desk asks the warehouse to prepare that same parcel. Hence every completion that reaches a waiting warehouse names the right parcel. Other orders may occupy the only bench.
+
+**Local argument.** For participant $i$, propose three finite sets of concrete records. Write $S_i$ for the saved slots, $I_i$ for the inputs and $O_i$ for the possible requests. Require the initial slot in $S_i$. For every $(s,e)\in S_i\times I_i$ both children must return the same answer, including any refusal reason. A commit must leave a slot in $S_i$ and issue a list whose entries belong to $O_i$. Equality of the answers preserves order and multiplicity. Membership in $O_i$ alone would lose both. This is [`Composition.guarantee`](../../Fox/Equivalence/Composition.lean). It mentions no parent, population size or bench count.
+
+**Discharge by the parent.** Check each public offer against the destination's $I_i$. Route each element of $O_i$ through the actual link table. If it is consumed internally, require the retagged record in the destination's input set. A public port name alone cannot justify a payload assumption. Both editions must agree on role order, wiring, offers, forbidden combinations, finish conditions, receipt rules and capacities. `assemble` takes the individual child proofs. For the same role tables, `rebind` takes their existing conjunction and a new parent check. The [Lean test](ClosureTests.lean) binds the same evidence at two and three benches, rejects an unmatched limit, then deliberately removes a private delivery, a request and a successor state in turn. Each omission invalidates a different obligation.
+
+**Why it composes.** Throughout the [runtime queue](../../Fox/Flow/Batch.lean), every local slot belongs to its set and every pending delivery is covered. The first call is a public offer. At each subsequent delivery the local proof gives the same answer, and the link check preserves the queue invariant. Induction uses the runtime's remaining delivery budget. Both sides therefore agree on the entire batch, including any refusal, error or exhausted budget. Concrete fields survive the final key normalisation unchanged. Shared capacity examines the same proposed population on both sides. A block discards the entire proposal. A commit changes just the selected case, preserving the invariant for all orders. Induction over future calls gives `fromFresh` for any population size. From a saved cut `sound` first requires coverage of every stored slot, which [the migration theorem](../../Fox/Migration/Review.lean) retains for the whole roster.
+
+The [discovery procedure](../../Fox/Equivalence/Assumptions.lean) starts with the offers, inserts new state and input pairs in a work queue and follows emitted requests. It uses just the original version to propose sets. An independent check of both versions must succeed. The command recomputes these sets for each invocation and shares the result across all declared sizes. The JSON report describes the assumptions. It is not a portable proof. No supplied file or cache is trusted.
+
+**Dispatch experiment.** The [small graphs](frontiers.py) contain three populations for one order and eight for two. With one bench each order is fresh, waiting or ready, and at most one waits. Every assignment of fresh and ready is reachable by finishing the chosen orders one by one. A remaining order can then take the bench. For $n\geq 1$ the count is therefore $2^n+n2^{n-1}$. These are counts of labelled populations, before any symmetry reduction.
+
+| Orders | Reachable populations | Local slots checked | Local state and input pairs |
+| ---: | ---: | ---: | ---: |
+| 1 | 3 | 5 | 8 |
+| 2 | 8 | 5 | 8 |
+| 12 | 28,672 | 5 | 8 |
+| 32 | 73,014,444,032 | 5 | 8 |
+
+The last two counts are calculated. The earlier comparison stopped at its 512-state limit on twelve orders. The new comparison checks two sale slots with one input each and three warehouse slots with two inputs each. The [live experiment](../../runtime/tests/composition.py) stores order 32 holding the bench. All 64 calls from that cut agree, with 63 blocks and one collection. Each resumed call uses a delay of $10^{30}$ ms. There are no clocks in this fragment.
+
+| Parent change | Evidence |
+| --- | --- |
+| Offer completion for Y | Buy X, complete Y. The original blocks and the replacement collects X. |
+| Offer a purchase of Y | Buy Y, complete X. The private link prepared Y. The replacement collects Y. |
+| Add a second bench on just one side | Buy X in two cases. Only the version with a second bench admits the second purchase. |
+| Queue preparation and completion together for each purchase | Each pair carries the same parcel. Local comparison tries a mismatched pair. Whole-flow closure establishes agreement over three and nine populations. |
+
+The two parcel differences replay from fresh and from a checkpoint after the purchase. The last row shows why a failed local check cannot serve as a counterexample. An input may belong to $I_i$ and a slot to $S_i$ while the pair is unreachable. The next refinement would retain a relation between the value queued by one step and the slot established by an earlier step in the same batch.
+
+**Limits.** This rule covers fixed offers without open inlets, timers or edits. Slots have empty undo stacks and concrete nonnegative field values. Discovery stops at 512 local slots, 512 inputs, 32,768 state and input pairs or 32,768 distinct requests across the tables. The command still compares declared sizes up to 32 cases. The theorem preserves the typed evaluator's behaviour under the stated assumptions. It gives no independent guarantee of progress, correct business requirements or physical delivery. Other comparison methods remain available when this rule does not apply.
 
 ### Retry identities are observable
 
@@ -187,12 +217,12 @@ Use the [reader pilot](reader-pilot.md) to prepare matched tasks for domain owne
 
 ## Reassessment after implementation
 
-The independent promise separates beneficial changes from a lost entitlement. Linked decision agreement now carries a guard rewrite through pending timers. Both comparisons still operate on a whole bound system. The child substitution experiment suggests the next question. Which guarantees survive when a new parent admits a wider set of inputs?
+A shared bench can be handled after composing the local decisions. The paired-delivery experiment identifies a harder case. Correlated payloads can defeat independent local sets in much the same way that mutually inconsistent guard valuations defeat symbolic comparison.
 
 | Priority | Evidence and next experiment |
 | --- | --- |
-| 1. Reuse child proofs under explicit assumptions | The dispatch result breaks when Y becomes admissible. Start with one shared resource and verify that the parent establishes the child’s input restriction. Reuse must fail on the widened interface. |
-| 2. Improve inconclusive comparisons | Refine impossible guard combinations with checked arithmetic exclusions. For distinct journal models preserve the common command history and receipt references. Keep a replayed difference as the acceptance criterion for a negative result. |
+| 1. Exclude impossible guard combinations | Start with checked contradictions between integer comparisons on the same variable. Reject any proposed exclusion that leaves a real valuation uncovered. |
+| 2. Preserve correlations | Use paired internal deliveries as the first test for a more precise child assumption. For distinct journal models preserve common command histories and receipt references. Require replay for a negative result. |
 | 3. Evaluate interviews with people | Run the reader pilot independently of proof development. Compare decisions, work and residual rights on held-out examples. The current synthetic tests measure filtering and search, leaving human comprehension unmeasured. |
 
 The experiments support keeping decision semantics, evidence and deployment separate. They give no reason to add another target-language generator, a timer service, a storage engine or a new syntax for each industry. They establish specific preservation results and counterexamples. They cannot establish that an unmentioned business obligation has been captured.
@@ -208,6 +238,7 @@ python3 runtime/tests/comparison.py .lake/build/bin/vowfox
 python3 runtime/tests/review.py .lake/build/bin/vowfox
 python3 runtime/tests/entitlements.py .lake/build/bin/vowfox
 python3 runtime/tests/timed.py .lake/build/bin/vowfox
+python3 runtime/tests/composition.py .lake/build/bin/vowfox
 python3 runtime/tests/interviews.py .lake/build/bin/vowfox
 python3 scientific-guide/uncertainty/frontiers.py
 bash scientific-guide/uncertainty/check.sh

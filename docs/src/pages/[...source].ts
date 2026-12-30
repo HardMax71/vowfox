@@ -22,6 +22,7 @@ export const getStaticPaths = (async () => {
     "Fox/**/*.{g4,lean}",
     "scientific-guide/uncertainty/entitlements/*.{fox,json}",
     "scientific-guide/uncertainty/cold-chain/*.fox",
+    "scientific-guide/uncertainty/substitution/*.fox",
   ], { cwd: ".." })
   return [
     ...pages, { params: { source: "README.md" }, props: pages.find(p => p.params.source === "get-started.md")!.props },
