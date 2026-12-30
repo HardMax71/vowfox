@@ -4,7 +4,7 @@ Max Azatian, 30 December 2026
 
 [Read the paper](uncertainty.pdf) · [LaTeX source](uncertainty.tex) · [Engineering assessment](assessment.md) · [Migration experiments](editions/) · [Behavioural equivalence and new case studies](frontiers.md) · [Reusable Lean results](lean-reuse.md)
 
-This companion to [Information and Decisions in Business Processes](../monograph/monograph.pdf) takes up the three questions in the [conclusion](../monograph/conclusion.tex). It uses the development sources after Vowfox v0.3.1. The published monograph, archive and historical proof dependencies have their own versions.
+This companion to [Information and Decisions in Business Processes](../monograph/monograph.pdf) takes up the three questions in the [conclusion](../monograph/conclusion.tex). It uses Vowfox v0.4.0. The published monograph, archive and historical proof dependencies have their own versions.
 
 ## Findings
 

@@ -28,10 +28,10 @@ Run these commands from the [release directory](index.md#install-vowfox). In a [
 | `replay` | The mapped outcomes and any recorded request lists agree on every included case. Check the warnings for missing data. |
 | `decide` | One event was evaluated against a supplied state. The answer can include a refusal. |
 | `cases` | The process passed its checks with complete contracts. The output is a list of test cases for [a service you wrote yourself](cases.md). |
-| `ask` (source build) | A next question is available, or just one candidate remains. See [the panel limits](#choose-the-next-question). |
+| `ask` | A next question is available, or just one candidate remains. See [the panel limits](#choose-the-next-question). |
 | `diff` | The processes agree within the comparison below, or the two checked flows have identical source and dependencies. |
-| `migrate --review` (source build) | Every supplied live root passed the [whole-population review](#review-a-complete-live-population). |
-| `diff --exact` (source build) | All typed executions from fresh agree within the [supported interface](#check-agreement-from-fresh). |
+| `migrate --review` | Every supplied live root passed the [whole-population review](#review-a-complete-live-population). |
+| `diff --exact` | All typed executions from fresh agree within the [supported interface](#check-agreement-from-fresh). |
 | `migrate` | Two checked processes differ only by the specified state renames. |
 | `pack` | Vowfox checked full coverage and bundled the source and dependencies. Add `--proof` to check a certificate. |
 | `run` | A local worker answered each input without a protocol error. Review the decisions, including refusals. |
@@ -117,7 +117,7 @@ Deploy only the compared bytes from a successful run. Protect the file against r
 
 For journals send `history`, `id`, `revision` and `event`. For linked flows send the joint `history`, `cases`, `case`, `afterMs` and a qualified `event`. Begin with `history: []` and persist the returned history intact. Refusals and blocked batches leave it unchanged. The worker checks a supplied history anew on each call. Only this turn's work appears in `requests`.
 
-To start a checkpoint in source builds after v0.3.1, add `"scope":{"caseId":"job-A","edition":"2026.1"}` to a journal call with `history`. For a linked flow use `"scope":{"populationId":"bench-7","edition":"2026.1"}` with the joint history. The reply replaces `history` with `checkpoint`. On the next call pass the unchanged `checkpoint`, the same `scope` and the usual input fields. Omit `history`. A refusal or blocked batch keeps the checkpoint and an error supplies no replacement.
+To start a checkpoint in v0.4.0, add `"scope":{"caseId":"job-A","edition":"2026.1"}` to a journal call with `history`. For a linked flow use `"scope":{"populationId":"bench-7","edition":"2026.1"}` with the joint history. The reply replaces `history` with `checkpoint`. On the next call pass the unchanged `checkpoint`, the same `scope` and the usual input fields. Omit `history`. A refusal or blocked batch keeps the checkpoint and an error supplies no replacement.
 
 Keep `cases` and the ordered roster fixed. The flow checkpoint covers every case even though the reply shows only the selected case's records. Save the work and `pendingWake` with the checkpoint. Submit any pending wake at zero delay before other inputs. Keep the value private and protect its integrity and freshness in the host. A source change, including an import, or a new edition needs a separate migration. The [caller guide](https://github.com/HardMax71/vowfox/tree/main/runtime) covers the exact formats, clock priority, C interface and typed application example.
 
@@ -148,7 +148,7 @@ A desk sends every receipt of 5,000 cents or more for review. A second rule forb
 | `work_trace`, `work_search` | A trace follows events from `fresh` to different work. A search status of `unsupported` or `inconclusive` leaves reachability open. |
 | `deadline` | `firstExpiryDifferenceMs` is the first age where the two expiry tests differ. Wake hints can already differ on entry. |
 
-For `work_trace` the source build after v0.3.1 first tries to explain changed defaults, then other decisions. It takes up to 64 example or fieldless events per version, adds solver witnesses and keeps the first 128 distinct inputs. Each search visits at most 512 nodes to depth eight. For timers, undo and key fields see [execution traces](#compare-two-executions). Neither search follows standalone receipt journals. A missing trace settles nothing about reachability. Other inputs in the report are typed records. In JSON, diagnostic fields use the checker's integer representation, including scaled amounts and symbolic identities. The events in `work_trace.steps` use the turn format.
+For `work_trace` Vowfox v0.4.0 first tries to explain changed defaults, then other decisions. It takes up to 64 example or fieldless events per version, adds solver witnesses and keeps the first 128 distinct inputs. Each search visits at most 512 nodes to depth eight. For timers, undo and key fields see [execution traces](#compare-two-executions). Neither search follows standalone receipt journals. A missing trace settles nothing about reachability. Other inputs in the report are typed records. In JSON, diagnostic fields use the checker's integer representation, including scaled amounts and symbolic identities. The events in `work_trace.steps` use the turn format.
 
 The comparison matches step contracts by name and route. Renaming a contract can appear as a loss and a gain. Changes to other history requirements and examples appear as declaration edits. The comparison does not establish equivalence of whole histories. See the [expense and merge examples](https://github.com/HardMax71/vowfox/tree/main/runtime/examples) for reproducible edits.
 
@@ -156,7 +156,7 @@ For a one-step example accepted by both ordinary evaluators, the source build in
 
 ### Compare two executions
 
-In source builds after v0.3.1, run `vowfox diff --json old/flow.fox new/flow.fox`. Each side loads its own dependencies and must pass full checks. Compare the same public inputs from `fresh`. The parent files may be identical while an imported process has changed.
+In v0.4.0, run `vowfox diff --json old/flow.fox new/flow.fox`. Each side loads its own dependencies and must pass full checks. Compare the same public inputs from `fresh`. The parent files may be identical while an imported process has changed.
 
 | Flow result | Meaning |
 | --- | --- |
@@ -180,7 +180,7 @@ The search samples up to 128 ordinary events per history, proposes adjustments t
 
 ### Check agreement from fresh
 
-Use a source build after v0.3.1. Suppose someone renames a requirement in a process with a loop. The ordinary comparison reports the changed declaration. The exact comparison checks whether the running process will respond differently.
+Suppose someone renames a requirement in a process with a loop. The ordinary comparison reports the changed declaration. The exact comparison checks whether the running process will respond differently.
 
 ```sh
 sed 's/OneNotice/SingleNotice/' examples/heartbeat.fox |
@@ -388,7 +388,7 @@ This option covers ordinary processes with the same layout and a finite input al
 
 ## Choose the next question
 
-This command requires a source build after v0.3.1. Suppose a client says “review refunds over fifty dollars”. One interpretation includes exactly $50. Another excludes it. Both versions below pass their own contracts. Run from the repository root with `lake build vowfox` complete.
+Suppose a client says “review refunds over fifty dollars”. One interpretation includes exactly $50. Another excludes it. Both versions below pass their own contracts. Run from the repository root with `lake build vowfox` complete.
 
 ```sh
 tmp=$(mktemp -d)

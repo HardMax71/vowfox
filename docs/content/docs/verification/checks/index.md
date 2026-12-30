@@ -28,7 +28,7 @@ Use a recent [GitHub CLI](https://cli.github.com/) to download a specific versio
 ```sh
 set -e
 repo=HardMax71/vowfox
-tag=v0.3.1
+tag=v0.4.0
 file=vowfox-linux-x86_64.tar.gz
 gh release download "$tag" -R "$repo" -p "$file"
 gh release verify "$tag" -R "$repo"
@@ -62,9 +62,9 @@ Since v0.1.0 the command is called `vowfox` instead of `vow`, and rules live in 
 
 Since v0.2.0 `round_down`, `round_up` and `round_half_up` are [reserved for rounding](../../language/values.md#can-a-rule-work-out-a-3-fee). If one of your fields has such a name, rename it.
 
-Version 0.3.1 replaces standalone Python, Scala and Rust targets and the separate Rust interpreter with [a shared call](commands.md#run-a-checked-process). Repack approved source files. A `vowfox.turn/2` bundle includes their full text. Its format number identifies the reader it needs. Keep your business edition, proof family, dependencies and verifier together.
+Version 0.3.1 replaced standalone Python, Scala and Rust targets and the separate Rust interpreter with [a shared call](commands.md#run-a-checked-process). The old `vowfox.turn/2` bundles include the full source text. The format number identifies the reader a bundle needs. Keep your business edition, proof family, dependencies and verifier together.
 
-Source builds after v0.3.1 require `vowfox.turn/3`. Version 2 could omit parenthesised child safety assertions during checking. The worker trusts the prior check, so it refuses old bundles before signalling readiness. Recheck all approved sources, reprove affected parent flows, then [pack and compare](commands.md#run-a-checked-process) with the new toolchain. This includes repacking ordinary policies. Editing the format string would skip the check.
+Vowfox v0.4.0 requires `vowfox.turn/3`. Version 2 could omit parenthesised child safety assertions during checking. The worker trusts the prior check, so it refuses old bundles before signalling readiness. Recheck all approved sources, reprove affected parent flows, then [pack and compare](commands.md#run-a-checked-process) with the new toolchain. This includes repacking ordinary policies. Editing the format string would skip the check.
 
 Keep the [original verifier](https://github.com/HardMax71/vowfox/releases) for historical artefacts. `verify` still checks matching v0.3.0 proofs. To bring compatible older source evidence forward, use `recertify` in a new directory. If inputs or proof obligations changed, use `prove` and review the new result.
 
@@ -90,7 +90,7 @@ Agents with shell access can use [JSON output](results.md#read-json-output) dire
 
 The first run downloads the Python dependencies. The tools accept source text by filename. For example, call `check` with `entry` set to `limit.fox` and `files` mapping that name to the file contents. Include sibling dependencies. Each call runs in a fresh temporary directory with a 90-second limit. `check` defaults to strict coverage, `prove` discards its temporary certificate, `diff` takes separate before and after file sets, `decide` returns proposed work and `replay` requires exact observations. Pass the original JSON Lines text as `log` to preserve decimal places. Keep customer data out of prompts and use redacted cases.
 
-The source build after v0.3.1 also exposes [`ask`](commands.md#choose-the-next-question). Pass `candidates` as a list of file maps with the same `entry` name, and `panel` as a list of request objects wrapped in `{"request": ...}`. Set `auto` to discover questions without a panel. A request can carry an `observed` raw reply or `confirmed` facts with provenance. The [`review_migration`](commands.md#review-a-complete-live-population) tool takes `before`, `after`, `entry` and the complete `snapshot` object. For an [approved quantity change](commands.md#check-a-promised-change), pass the Fox source text in `entitlements`. Omit the argument for exact agreement. The tool never writes to the host. Paths in the result start at `candidate1/`. Use the server and binary from the same checkout.
+Vowfox v0.4.0 also exposes [`ask`](commands.md#choose-the-next-question). Pass `candidates` as a list of file maps with the same `entry` name, and `panel` as a list of request objects wrapped in `{"request": ...}`. Set `auto` to discover questions without a panel. A request can carry an `observed` raw reply or `confirmed` facts with provenance. The [`review_migration`](commands.md#review-a-complete-live-population) tool takes `before`, `after`, `entry` and the complete `snapshot` object. For an [approved quantity change](commands.md#check-a-promised-change), pass the Fox source text in `entitlements`. Omit the argument for exact agreement. The tool never writes to the host. Paths in the result start at `candidate1/`. Use the server and binary from the same checkout.
 
 Set `explain` to `true` on [`decide`](commands.md#find-the-rule-behind-each-answer) for source locations. On [replay](replay.md#which-branches-did-the-log-exercise), set `coverage` to `true` to find untested branches and [blocked flow attempts](replay.md#which-attempts-used-the-bench). To save a [reproducible failure](replay.md#reproduce-a-disagreement), run the CLI locally.
 

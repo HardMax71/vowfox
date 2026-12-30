@@ -34,7 +34,7 @@ In [payment.fox](payment.fox), both an advance and a final payment transfer mone
 
 ## What does an extra minute buy?
 
-Run from the repository root with a source build after v0.3.1. The two checkouts have identical entry files. Change the imported payment deadline and move its examples to the new boundary. Exit 1 with `status` equal to `changed` is expected.
+Run from the repository root with v0.4.0. The two checkouts have identical entry files. Change the imported payment deadline and move its examples to the new boundary. Exit 1 with `status` equal to `changed` is expected.
 
 ```sh
 shop=docs/examples/advanced

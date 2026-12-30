@@ -9,7 +9,7 @@ Two policies settle every new job in the same way. A job arrives from a previous
 | Can we move every live case together? | Run `migrate --review` against the independent roster and both snapshots. Check changed requirements and outstanding work separately. |
 | Is the customer's account of the process complete? | Ask about unresolved choices, validate the meaning of the inputs and test predictions on independently collected cases. |
 
-This investigation uses the source checkout after v0.3.1. The [command reference](../../docs/content/docs/verification/checks/commands.md#check-agreement-from-fresh) gives the interface. [Reproduction instructions](#reproduction) cover the experimental results.
+This investigation uses Vowfox v0.4.0. The [command reference](../../docs/content/docs/verification/checks/commands.md#check-agreement-from-fresh) gives the interface. [Reproduction instructions](#reproduction) cover the experimental results.
 
 ## What if the saved case predates both versions?
 

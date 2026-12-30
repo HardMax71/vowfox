@@ -1,8 +1,8 @@
 # Call one decision from any language
 
-In v0.3.1 the application opens one local worker and calls `decide` for each event. The worker runs the compiled Lean evaluator. It remembers the approved rules between calls. Your service owns case state, credentials, clocks, delivery IDs, and requests to other systems. There is no daemon, scheduler, database or generated application handler.
+In v0.4.0 the application opens one local worker and calls `decide` for each event. The worker runs the compiled Lean evaluator. It remembers the approved rules between calls. Your service owns case state, credentials, clocks, delivery IDs, and requests to other systems. There is no daemon, scheduler, database or generated application handler.
 
-**Upgrading from v0.3.1.** This checkout uses `vowfox.turn/3`. All earlier bundles require repacking, including ordinary policies. Version 2 could miss a parenthesised local safety assertion when checking a nested flow. Recheck the approved sources, reprove affected flows, and use [the comparison below](#bind-a-plan-to-a-source-proof) before deployment. An old bundle fails before `--ready`. The format is a compatibility check. It cannot authenticate a hand-edited file. Keep the executable and approved bundle together.
+**Upgrading from v0.3.1.** Vowfox v0.4.0 uses `vowfox.turn/3`. All earlier bundles require repacking, including ordinary policies. Version 2 could miss a parenthesised local safety assertion when checking a nested flow. Recheck the approved sources, reprove affected flows, and use [the comparison below](#bind-a-plan-to-a-source-proof) before deployment. An old bundle fails before `--ready`. The format is a compatibility check. It cannot authenticate a hand-edited file. Keep the executable and approved bundle together.
 
 ## Try two turns
 
@@ -105,7 +105,7 @@ A line with `error` is an invalid request and supplies no decision, work or repl
 
 ### A bounded clock reading
 
-Source builds after v0.3.1 accept an inclusive age interval on an ordinary timed frame. The same worker and C function handle this request. Supply exactly one of `ageMs` and `ageRangeMs`.
+Vowfox v0.4.0 accepts an inclusive age interval on an ordinary timed frame. The same worker and C function handle this request. Supply exactly one of `ageMs` and `ageRangeMs`.
 
 ```json
 {"state":"Waiting","fields":{"attempt":1},"ageRangeMs":{"min":299997,"max":300000},"event":"Desk.Retry"}
@@ -130,7 +130,7 @@ The second reply has revision 2 and a credit of 4 for receipt `c`. Use the retur
 
 ### Resume a journal
 
-Source builds after v0.3.1 can skip execution of the old decisions. Add `scope` to the first request above or to a call with an existing committed history. The evaluator checks the history once, processes the current command and returns `checkpoint` in place of `history`. Supply that value unchanged on the next call. The same interface works through `decide`, `run` and `vowfox_decide`.
+Vowfox v0.4.0 can skip execution of the old decisions. Add `scope` to the first request above or to a call with an existing committed history. The evaluator checks the history once, processes the current command and returns `checkpoint` in place of `history`. Supply that value unchanged on the next call. The same interface works through `decide`, `run` and `vowfox_decide`.
 
 The following example uses a Python callable `decide(request)` that returns the raw worker reply. It opens a job, records a count, corrects the credit from four to two and retries the original count.
 
@@ -174,7 +174,7 @@ The second purchase is `blocked` until the first parcel is packed. A blocked bat
 
 ### Resume a linked flow
 
-In source builds after v0.3.1, add `scope` with two nonblank strings, `populationId` and `edition`, to a history request. Use the same `cases` count and stable case numbering throughout. The evaluator checks the committed prefix and returns one opaque `vowfox.flow/1` checkpoint in place of `history`. Next time send the checkpoint, the same scope from the host and the next input. This works through `decide`, `run` and `vowfox_decide`.
+In v0.4.0, add `scope` with two nonblank strings, `populationId` and `edition`, to a history request. Use the same `cases` count and stable case numbering throughout. The evaluator checks the committed prefix and returns one opaque `vowfox.flow/1` checkpoint in place of `history`. Next time send the checkpoint, the same scope from the host and the next input. This works through `decide`, `run` and `vowfox_decide`.
 
 For example, the following calls use the dispatch policy and a Python callable `decide(request)` that returns the raw worker reply. The second case initially has a fresh record. It still has to wait for the first case to release the bench.
 

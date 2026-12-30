@@ -17,7 +17,7 @@ Leaving the waiting stage depends on timer delivery. Requesting a reply after es
 
 ## When the age is uncertain
 
-In a source build after v0.3.1 an ordinary timed request can supply an inclusive `ageRangeMs` instead of `ageMs`. At a five-minute deadline, ages from 299,997 through 300,000 ms are all timely. A same-stage retry leaves between one and four milliseconds. Ages 300,000 through 300,001 ms straddle expiry. The evaluator withholds the turn until the caller supplies better evidence. It does not infer when the event occurred from a later poll.
+In v0.4.0 an ordinary timed request can supply an inclusive `ageRangeMs` instead of `ageMs`. At a five-minute deadline, ages from 299,997 through 300,000 ms are all timely. A same-stage retry leaves between one and four milliseconds. Ages 300,000 through 300,001 ms straddle expiry. The evaluator withholds the turn until the caller supplies better evidence. It does not infer when the event occurred from a later poll.
 
 The [interval proof](../../../../Fox/Application/ClockWindow.lean) covers the ordered answers, work and saved frame. It assumes the true age lies in the supplied interval. Suppose the reading can lag the true age by at most 2 ms or lead it by at most 3 ms, with all errors possible. The earliest safe alarm is a reading of 300,004 ms. It is compulsory at a true age of 300,006 ms or more. The five milliseconds of slack exclude scheduler latency. A bound on the disagreement of two clocks alone gives no bound on their common drift from real time.
 
