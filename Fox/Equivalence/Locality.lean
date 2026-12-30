@@ -88,10 +88,14 @@ def candidate (m : Flow.Model) (c : Case) (e : Delivery) : Check (Option Batch) 
       else .ok none
     | r => r
 
-structure Local (a b : Flow.Model) (P : Case → Bool) : Prop extends Context a b where
-  start : P (blank a)
+structure Stable (a b : Flow.Model) (P : Case → Bool) : Prop extends Context a b where
   proposal : ∀ {c e}, P c → e ∈ a.offers → candidate a c e = candidate b c e ∧
     ∀ z, candidate a c e = .ok (some z) → P z.population[0]!
+
+-- Only a comparison from fresh requires the blank case. A live review
+-- proves that every member of its independently checked roster is covered.
+structure Local (a b : Flow.Model) (P : Case → Bool) : Prop extends Stable a b P where
+  start : P (blank a)
 
 -- A stronger proof of raw cascade agreement discharges this test too.
 theorem ofRaw (ctx : Context a b) {e : Delivery}
@@ -202,8 +206,8 @@ private theorem batch_eq {i : Nat} {e : Delivery} (untimed : plain a) (hi : i < 
           Except.bind,Pure.pure,Except.pure]
         rfl
 
-namespace Local
-variable (h : Local a b P)
+namespace Stable
+variable (h : Stable a b P)
 include h
 
 private theorem deliver {e i} (hi : i < p.size) (hc : P c) (he : e ∈ a.offers)
@@ -274,6 +278,15 @@ theorem sound (hp : covered P p) (xs : List Input) :
   | cons x xs ih =>
     obtain ⟨eq,closed⟩ := h.same hp x
     simp only [turns,← eq,ih closed]
+
+end Stable
+
+namespace Local
+variable (h : Local a b P)
+include h
+
+theorem sound (hp : covered P p) (xs : List Input) :
+    turns (attempt a) p xs = turns (attempt b) p xs := h.toStable.sound hp xs
 
 theorem fresh (n : Nat) : covered P (initial a n) := by
   apply List.all_eq_true.mpr

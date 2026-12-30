@@ -27,10 +27,9 @@ private theorem representative_port (m : Flow.Model) (p : Population) (x : Input
   simp only [port,representative]
   split <;> rfl
 
-private theorem quiet_gate (ok : settled m p) (x : Input) (bound : x.index < p.size) :
+theorem quiet_gate (ready : Linked.ready m p) (x : Input) (bound : x.index < p.size) :
     Host.permits m p (Host.lock m p) (representative m p x) =
       Host.incoming m p[x.index]! (representative m p x).input := by
-  obtain ⟨ready,_⟩ := Bool.and_eq_true_iff.mp ok
   obtain ⟨idle,all⟩ := Bool.and_eq_true_iff.mp ready
   have lock := Option.isNone_iff_eq_none.mp idle
   have still := Linked.still (List.all_eq_true.mp all p[x.index]!
@@ -57,7 +56,7 @@ private theorem at_rest (ok : settled m p) (edits : m.edits = []) (x : Input) :
     have lock := Option.isNone_iff_eq_none.mp idle
     have still := Linked.still (List.all_eq_true.mp all _ mem)
     unfold attempt submit answer
-    rw [quiet_gate ok x bound]
+    rw [quiet_gate ready x bound]
     simp only [Nat.not_le_of_lt bound,↓reduceIte,lock,Option.isSome_none,Bool.false_and,
       Bool.false_eq_true,still]
     by_cases incoming : Host.incoming m p[x.index]! (representative m p x).input
@@ -140,7 +139,7 @@ private theorem only_wake {y : Alarm} (ok : pending m p = some y)
   cases x
   simp_all only [wake]
 
-private theorem refused {y : Alarm} (ia : (y.2,"after") ∉ a.accepts)
+theorem refused {y : Alarm} (ia : (y.2,"after") ∉ a.accepts)
     (ib : (y.2,"after") ∉ b.accepts) (ha : pending a p = some y)
     (hb : pending b p = some y) {x : Input} (diff : x ≠ wake y) :
     attempt a p x = attempt b p x ∧ (attempt a p x).2 = p := by
@@ -174,7 +173,7 @@ def graph (a b : Flow.Model) (n : Nat) : Graph Population Alarm where
     let t ← agree (Linked.call a s (wake i)) (Linked.call b s (wake i))
     if dueCount a t < dueCount a s then some t else none
 
-private theorem successful {x o t} (ok : Linked.call m p x = some (o,t)) :
+theorem successful {x o t} (ok : Linked.call m p x = some (o,t)) :
     attempt m p x = (.ok o,t) := by
   unfold Linked.call at ok
   split at ok
@@ -225,6 +224,18 @@ private theorem successor {root n states} (ok : ((graph a b n).rooted root).chec
         (same.symm.trans h) fire
       exact ⟨eq,held.symm ▸ hs⟩
 
+theorem equalRuns {states : List Population}
+    (step : ∀ s ∈ states, ∀ x, attempt a s x = attempt b s x ∧ (attempt a s x).2 ∈ states)
+    (start : p ∈ states) (xs : List Input) :
+    turns (attempt a) p xs = turns (attempt b) p xs ∧ (turns (attempt a) p xs).2 ∈ states := by
+  induction xs generalizing p with
+  | nil => exact ⟨rfl,start⟩
+  | cons x xs ih =>
+    obtain ⟨same,next⟩ := step p start x
+    obtain ⟨tail,mem⟩ := ih next
+    simp only [turns,← same,← tail]
+    exact ⟨trivial,mem⟩
+
 -- Quantifying over all finite words also checks the readings after
 -- every prefix, including the empty one and rejected attempts.
 theorem soundFrom {root n states} (ok : ((graph a b n).rooted root).check states)
@@ -232,17 +243,7 @@ theorem soundFrom {root n states} (ok : ((graph a b n).rooted root).check states
     let l := turns (attempt a) root xs
     let r := turns (attempt b) root xs
     l = r ∧ readings a l.2 = readings b r.2 ∧ pending a l.2 = pending b r.2 := by
-  have invariant (ys : List Input) (s : Population) (hs : s ∈ states) :
-      turns (attempt a) s ys = turns (attempt b) s ys ∧
-        (turns (attempt a) s ys).2 ∈ states := by
-    induction ys generalizing s with
-    | nil => exact ⟨rfl,hs⟩
-    | cons x ys ih =>
-      obtain ⟨step,next⟩ := successor ok hs x
-      obtain ⟨same,mem⟩ := ih _ next
-      simp only [turns,← step,← same]
-      exact ⟨trivial,mem⟩
-  obtain ⟨same,mem⟩ := invariant xs root (Graph.closed ok).1
+  obtain ⟨same,mem⟩ := equalRuns (p := root) (fun _ hs => successor ok hs) (Graph.closed ok).1 xs
   have last := ((Graph.closed ok).2 _ mem).1
   simp only [Graph.rooted,graph,Bool.and_eq_true,decide_eq_true_eq] at last
   simp only [← same]

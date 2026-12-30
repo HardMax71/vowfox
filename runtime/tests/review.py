@@ -1,6 +1,7 @@
 """An edition proposal is whole, current, and checked from the actual saved roots."""
 from itertools import product
 import json
+from copy import deepcopy
 import shutil
 from pathlib import Path
 import tempfile
@@ -34,6 +35,44 @@ def population(rows, **more):
 
 def case(name, state, age=0, **fields):
     return dict(caseId=name, revision=5, saved=dict(state=state, ageMs=age, fields=fields, stack=[]))
+
+
+def certificate(tmp, old, new, raw, expected, protocol):
+    data = tmp / "roster.json"
+    a, b = tmp / "approved.turn", tmp / "candidate.turn"
+    data.write_text(json.dumps(raw))
+    for plan, src in ((a, old), (b, new)):
+        plan.write_text(call("pack", src))
+    cert = json.loads(call("migrate", "--json", "--review", data, "--certificate", old, new))
+    assert cert["format"] == f"vowfox.{protocol}-review/1"
+    assert cert["replacement"] == expected["replacement"]
+
+    def verify(evidence, code=1):
+        checked = json.loads(call("migrate", "--json", "--verify-review", data, "-", a, b,
+                                  rows=[evidence], code=code))
+        if code:
+            assert checked["status"] == "failed" and "replacement" not in checked
+        else:
+            assert checked["status"] == "verified" and not checked["installed"]
+            assert checked["replacement"] == expected["replacement"]
+
+    verify(cert, 0)
+    # A proposal can name an arbitrary path. It must never be opened.
+    verify(dict(cert, file="../never-read-this"), 0)
+    edited = deepcopy(cert)
+    edited["replacement"]["rows"].pop()
+    verify(edited)
+    stale = deepcopy(raw)
+    stale["current"] = deepcopy(raw["current"])
+    stale["current"]["rows"][0]["revision"] += 1
+    data.write_text(json.dumps(stale))
+    verify(dict(cert, snapshot=stale))
+    data.write_text(json.dumps(raw))
+    if protocol == "linked":
+        altered = deepcopy(cert)
+        altered["replacement"]["checkpoint"] = raw["current"]["checkpoint"]
+        verify(altered)
+    return cert, b, verify
 
 
 def inherited(tmp):
@@ -84,7 +123,11 @@ def amounts(tmp):
     raw = population([case("A", "fresh"), case("B", "Review")])
     result = review(a, b, raw)
     assert all(c["method"] == "symbolic guards" for c in result["checks"])
+    cert, plan, verify = certificate(tmp, a, b, raw, result, "ordinary")
     b.write_text(a.read_text().replace("< 5000", "<= 5000").replace(">= 5000", "> 5000"))
+    # Matching both copies of a plan cannot authorise different decisions.
+    plan.write_text(call("pack", b))
+    verify(dict(cert, after=json.loads(plan.read_text())))
     trace = review(a, b, raw, 1)["witness"]
     assert trace["probe"]["request"]["event"]["fields"] == {"amount": 5000}
     # The sampled search cannot release even a terminal population.
@@ -157,6 +200,7 @@ def pending_wake(tmp):
     assert fresh["status"] == "changed" and fresh["changes"][0]["kind"] == "execution_trace"
     result = review(old, new, raw)
     assert result["checks"] == [dict(method="pending wake closure", states=2, transitions=1)]
+    certificate(tmp, old, new, raw, result, "linked")
     earlier = dict(population([dict(caseId="A", revision=1)], checkpoint=prior), populationId="clock")
     step, = review(old, new, earlier, 1)["witness"]["steps"]
     assert step["afterMs"] == 240001 and step["difference"] == "availability"
@@ -183,6 +227,67 @@ def pending_wake(tmp):
     assert step["event"] == "B.wake" and step["difference"] == "work"
     assert step["beforeReply"] == replies[0] and step["afterReply"]["requests"] == []
     print("A shorter timer preserves an overdue wake. Late admission and changed work still block replacement.")
+
+
+def filing(tmp):
+    # Both timed roles can finish while a separate filing remains possible.
+    sign = """module Test.Filing
+key File
+source Desk = File
+sink Records = Save
+process Register by File {
+  state Filed
+  start Desk.File -> Filed emit Records.Save
+  otherwise reject Closed
+}
+contracts complete otherwise reject Closed
+contract Finish {
+  in fresh on Desk.File must commit Filed requests exactly [Records.Save]
+}
+"""
+    src = Path("runtime/tests/tied")
+    flow = ((src / "flow.fox").read_text().replace("  link Start.Queue.First",
+            "  use Test.Filing as Final finish Filed\n  link Start.Queue.First")
+            .replace("  accept ", "  offer ").replace("  check possible",
+            "  offer Final.Desk.File\n  check possible"))
+    handoff = Path("docs/examples/handoff.fox").read_text()
+    plans, paths = [], []
+    for period in ("5min","4min"):
+        d = tmp / f"filing-{period}"
+        shutil.copytree(src, d)
+        (d / "filing.fox").write_text(sign)
+        (d / "handoff.fox").write_text(handoff.replace("5min",period))
+        source = d / "flow.fox"
+        source.write_text(flow)
+        paths.append(source)
+        plan = d / "flow.turn"
+        plan.write_text(call("pack", source))
+        plans.append(plan)
+    scope = dict(populationId="filing", edition="1")
+    initial = dict(cases=1, case=1, scope=scope)
+    begin, = run(plans[0], dict(initial, afterMs=0, history=[], event="Start.Desk.Open"))
+    cut, = run(plans[0], dict(initial, checkpoint=begin["checkpoint"], afterMs=300001, event="A.wake"))
+    assert cut["pendingWake"]["event"] == "B.wake"
+    raw = dict(population([dict(caseId="A", revision=2)], checkpoint=cut["checkpoint"]), populationId="filing")
+    proposal = review(*paths, raw)
+    assert proposal["checks"][0]["method"] == "wake and offer closure"
+    certificate(tmp, *paths, raw, proposal, "linked")
+    for edition, plan, batch in zip(("1","2"), plans, (raw["current"],proposal["replacement"])):
+        initial = dict(initial, scope=dict(scope, edition=edition), checkpoint=batch["checkpoint"])
+        early, = run(plan, dict(initial, afterMs=0, event="Final.Desk.File"), code=1)
+        assert "error" in early
+        last, = run(plan, dict(initial, afterMs=0, event="B.wake"))
+        assert not last["finished"] and last["pendingWake"] is None
+        final, = run(plan, dict(initial, checkpoint=last["checkpoint"],
+                                afterMs=10**30, event="Final.Desk.File"))
+        assert final["finished"] and final["requests"][0]["port"] == "Final.Records.Save"
+    (paths[1].parent / "filing.fox").write_text(
+        sign.replace(" emit Records.Save", "").replace("[Records.Save]", "[]"))
+    held = review(*paths, raw, 1)
+    alarm, close = held["witness"]["steps"]
+    assert alarm["event"] == "B.wake" and close["event"]["port"] == "Final.Desk.File"
+    assert close["difference"] == "work"
+    print("A pending wake protects a later filing. Changing the filing blocks the whole proposal.")
 
 
 def pending_population(tmp):
@@ -324,4 +429,5 @@ if __name__ == "__main__":
         linked(Path(folder))
         pending_wake(Path(folder))
         pending_population(Path(folder))
+        filing(Path(folder))
         receipts(Path(folder))

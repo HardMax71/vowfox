@@ -18,6 +18,17 @@ With the one-slot gate, the number of reachable labelled populations of $n$ orde
 
 The live check starts with order twelve holding the queue. Each edition blocks 35 of the 36 possible next calls and accepts the close from order twelve. Order one can send immediately after the close. This last pair of calls tests why admission still needs the population.
 
+## Which orders still need the old rule?
+
+The [mixed parcel example](../../runtime/tests/composition.py) distinguishes the two warehouses on a new order. For an existing edition the question is whether any order can still take that step. [`CaseClosure.live`](../../Fox/Equivalence/CaseClosure.lean) starts a single search with all distinct saved cases. It checks every successor against the same set. [`Review.substitution`](../../Fox/Migration/Review.lean) needs the set to cover the entire roster. Shared admission still sees all the orders, including duplicate records.
+
+| Saved orders | Result |
+| --- | --- |
+| 32 completed, split evenly between X and Y | Two distinct states and three offers each suffice. The replacement is eligible. |
+| 31 completed and order 32 still open | Offering X with label Y on order 32 changes collection. The whole replacement is withheld. |
+
+This proof assumes the same fixed offers and shared admission rules as the fresh comparison. It covers future calls on that population. Adding another order changes the question.
+
 Run from the repository root with the pinned compiler and Z3.
 
 ```sh

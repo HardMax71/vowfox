@@ -106,7 +106,7 @@ private def sampled (a b : DecisionPolicy) : Inspect (fun _ : Ordinary.State => 
     return held "A future execution differs." false (Json.mkObj [
       ("witness",c.details),("rootCaseId",toJson id)])
 
-private def ordinary (a b : DecisionPolicy) (old new : String) (contract : Option Entitlements.Contract)
+def ordinary (a b : DecisionPolicy) (old new : String) (contract : Option Entitlements.Contract)
     (ids : List String) (target : Nat) (left right : Json) : Check Result := do
   let decode := fun (row : Json) => do
     let saved ← row.getObjVal? "saved"
@@ -211,7 +211,7 @@ private def withReplay {P : Flow.Population → Prop} (inspect : Inspect P)
   return .inl (held "A future linked execution differs." false (Json.mkObj [
     ("populationId",toJson populationId),("witness",c.details)]))
 
-private def linked (a b : Portable.Linked.Policy) (process populationId : String)
+def linked (a b : Portable.Linked.Policy) (process populationId : String)
     (ids : List String) (target : Nat) (left right : Json) : Check Result := do
   if populationId.trimAscii.isEmpty then throw "Supply a populationId."
   let .ok sizes := Diff.Exact.flowSizes a b | return held "Linked interfaces or sizes differ." true
@@ -237,8 +237,27 @@ private def linked (a b : Portable.Linked.Policy) (process populationId : String
       if Composition.covered proof.val pop then
         let inspect : Inspect (Substitution a.model b.model) := fun _ row =>
           if covered : Composition.covered proof.val row.root then
+            .inr ⟨summary,proof.val,proof.property.toStable,covered⟩
+          else .inl (held "The saved population falls outside the checked cases." true)
+        return ← gate ids edition before current inspect replacement
+    if let some (count,edges,proof) := CaseClosure.live a.model b.model pop then
+      if Composition.covered proof.val pop then
+        let summary := Json.mkObj [("method",toJson "live case closure"),("sizes",toJson [pop.size]),
+          ("caseStates",toJson count),("caseTransitions",toJson edges)]
+        let inspect : Inspect (Substitution a.model b.model) := fun _ row =>
+          if covered : Composition.covered proof.val row.root then
             .inr ⟨summary,proof.val,proof.property,covered⟩
           else .inl (held "The saved population falls outside the checked cases." true)
+        return ← gate ids edition before current inspect replacement
+    if a.model.accepts.isEmpty && b.model.accepts.isEmpty && !a.model.offers.isEmpty &&
+        a.model.offers.length * ids.length ≤ edgeLimit then
+      let g := AfterWake.graph a.model b.model ids.length
+      if let .checked states edges ok := explore (g.rooted pop) then
+        let summary := Json.mkObj [("method",toJson "wake and offer closure"),
+          ("states",toJson states.length),("transitions",toJson edges)]
+        let inspect : Inspect (Closed g) := fun _ row =>
+          if same : row.root = pop then .inr ⟨summary,states,same.symm ▸ ok⟩
+          else .inl (held "The live population changed." true)
         return ← gate ids edition before current inspect replacement
     if (Pending.pending a.model pop).isSome then
       let g := Pending.graph a.model b.model ids.length

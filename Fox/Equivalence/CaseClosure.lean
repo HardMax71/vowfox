@@ -29,10 +29,10 @@ def graph (a b : Flow.Model) : Graph Case Delivery where
 
 def member (states : List Case) (c : Case) := decide (c ∈ states)
 
-theorem locality {a b : Flow.Model} {states : List Case} (ctx : context a b)
-    (ok : (graph a b).check states) : Composition.Local a b (member states) := by
-  obtain ⟨start,closed⟩ := Graph.closed ok
-  refine ⟨shared ctx,decide_eq_true start,?_⟩
+theorem stable {a b : Flow.Model} {states : List Case} {root} (ctx : context a b)
+    (ok : ((graph a b).rooted root).check states) : Composition.Stable a b (member states) := by
+  obtain ⟨_,closed⟩ := Graph.closed ok
+  refine ⟨shared ctx,?_⟩
   intro c e hc he
   obtain ⟨t,mem,step⟩ := (closed c (of_decide_eq_true hc)).2 e he
   obtain ⟨z,l,r⟩ := agreed (a := call a c e) (b := call b c e) step
@@ -47,6 +47,21 @@ theorem locality {a b : Flow.Model} {states : List Case} (ctx : context a b)
   intro u hu
   rw [next u (Except.ok.inj (left.symm.trans hu))]
   exact decide_eq_true mem
+
+theorem locality {a b : Flow.Model} {states : List Case} (ctx : context a b)
+    (ok : (graph a b).check states) : Composition.Local a b (member states) :=
+  ⟨stable (root := blank a) ctx ok,decide_eq_true (Graph.closed ok).1⟩
+
+-- Start with each saved case, sharing equal states and a single search
+-- budget. The global admission check still sees the whole population.
+def live (a b : Flow.Model) (pop : Population) :
+    Option (Nat × Nat × {P : Case → Bool // Composition.Stable a b P}) := do
+  if ctx : context a b then
+    guard (a.offers.length ≤ payloadLimit)
+    let root :: rest := pop.toList | none
+    let (edges,states) ← exploreTogether ((graph a b).rooted root) rest
+    return (states.val.length,edges,⟨member states.val,stable ctx states.property⟩)
+  none
 
 -- A mismatch could still be masked by other holders. Leave it to
 -- whole-population comparison or a replay with real public inputs.

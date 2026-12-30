@@ -76,7 +76,8 @@ Run from the repository root with the development build.
 
 ```sh
 d=scientific-guide/uncertainty/permits
-.lake/build/bin/vowfox migrate --json --review "$d/roster.json" --map "$d/split.fox"   "$d/before.fox" "$d/after.fox"
+.lake/build/bin/vowfox migrate --json --review "$d/roster.json" --map "$d/split.fox" \
+  "$d/before.fox" "$d/after.fox"
 ```
 
 A is still on time and B is one millisecond overdue. The proposal keeps both ages. Swap the two targets and the data can still be recovered. The next wake would send the wrong escalation. The [live comparison](../../../../../Fox/CLI/LiveLayout.lean) replays the difference from a saved case and withholds the entire proposal.

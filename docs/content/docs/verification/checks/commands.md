@@ -345,9 +345,11 @@ For a linked flow add `populationId` at the top level. Give both snapshots a sin
 
 A changed timer can pass [`pending wake closure`](../../../../../Fox/Equivalence/Pending.lean) at a saved checkpoint. For example, shortening five minutes to four leaves an already overdue wake due immediately. Review compares the remaining delays, priority and complete replies across the whole population. Each forced call must reduce the number of overdue participants. When the lock clears, every participant must be finished, with all inlets closed and no active timers. This check requires matching input schemas and offers and excludes linked edits. The replacement keeps the original pending wake. The host still sends it at zero delay.
 
+If further work remains, [`wake and offer closure`](../../../../../Fox/Equivalence/AfterWake.lean) checks every fixed offer in every case once the population has no active timers. A filing desk can therefore remain open after an overdue check. The argument covers arbitrary delays in quiet states. It excludes open input domains (`accept`), linked edits and successors that leave an active timer without a pending wake.
+
 If the proof cannot establish agreement, the reviewer can still search from the saved clocks. A linked `witness` with `start` set to `saved state` records the case, delay and event for each call. The reviewer checks both encodings internally and omits checkpoint bodies from the trace. To reproduce it, run the same review with the original snapshot and both sources. A failed search cannot authorise publication.
 
-For [child substitution](#replace-a-child-process) every participant in every saved case must fall within the checked boundary states. For [case closure](#keep-paired-deliveries-together) each complete case must belong to the checked set. One inherited record outside that set requires a separate comparison from the saved population. The reviewer withholds the whole proposal if agreement remains unresolved.
+For [child substitution](#replace-a-child-process) every participant in every saved case must fall within the checked boundary states. For [case closure](#keep-paired-deliveries-together) each complete case must belong to the checked set. If the editions differ from fresh, [`live case closure`](../../../../../scientific-guide/uncertainty/admission.md#which-orders-still-need-the-old-rule) can start from the distinct saved records instead. It still checks every case and applies shared capacity limits to the whole population. The result covers continuations of this population only. The reviewer withholds the whole proposal if agreement remains unresolved.
 
 For a standalone receipt journal use the ordinary row shape, with the entire checkpoint in `saved` and its number of accepted posts in `revision`. The scope must use the same case ID and decimal edition. After [journal agreement](#compare-receipt-journals), each proposed checkpoint must reload to the exact original book and key dictionary. Keep the entire current edition unless every row passes.
 
@@ -361,9 +363,9 @@ The host binds the source and roster to the edition, authenticates the snapshot 
 
 For an ordinary process with a [state or field rename](../generated-code/migrate.md#apply-a-map-to-a-live-roster), use `migrate --review snapshot.json --map rename.fox before.fox after.fox`. This checks the change at every saved case, including the undo stack and remaining time. For a state split or a change of stored quantities, use a [versioned conversion](../generated-code/migrate.md#change-the-representation-of-a-live-case).
 
-### Recheck a journal replacement offline
+### Recheck a replacement offline
 
-For two standalone journals the source checkout can export a certificate of the proposed replacement. Keep the two approved `.turn` files and the independent review snapshot. Treat the certificate as sensitive. It contains the complete source bundles and both populations.
+Use this for ordinary processes, standalone journals and linked flows with unchanged representations and exact future agreement. Review with `--map` or `--entitlements` cannot issue a certificate. Keep the two approved `.turn` files and the independent review snapshot. Treat the certificate as sensitive. It contains the complete source bundles and both populations.
 
 ```sh
 vowfox migrate --json --review snapshot.json --certificate before.fox after.fox > proposal.json
@@ -372,7 +374,7 @@ vowfox migrate --json --verify-review snapshot.json proposal.json before.turn af
 
 Only an eligible proposal produces a certificate. On the second machine, supply trusted plans and the current snapshot independently. The verifier loads the plans, checks the schemas, reconstructs the agreement from every root and repeats the whole-roster check. It recomputes every scoped replacement and compares the parsed report, including both plans and the input snapshot. The original filename is informational. The verifier never opens paths from the proposal and needs neither Z3 nor the original source directory. Use only the replacement in a successful `verified` response.
 
-The [Lean checker](../../../../../Fox/Migration/JournalCheck.lean) returns a proof with each successful typed batch. It covers the roster, edition increase, exact reload and all subsequent typed posts. The [JSON interface](../../../../../Fox/CLI/JournalCertificate.lean) relies on the reader and writer, trusted approved plans and the host's roster and snapshot. This check provides no evidence of authorship, source contract coverage or publication. Use `verify` and `pack --against` for source proofs. Recheck freshness at publication.
+Ordinary and linked reviews repeat the comparison, including bounded search where needed. Journal verification needs no search. Its [Lean checker](../../../../../Fox/Migration/JournalCheck.lean) returns a proof with each successful typed batch. It covers the roster, edition increase, exact reload and all subsequent typed posts. The [JSON interface](../../../../../Fox/CLI/ReviewCertificate.lean) relies on the reader and writer, trusted approved plans and the host's roster and snapshot. This check provides no evidence of authorship, source contract coverage or publication. Use `verify` and `pack --against` for source proofs. Recheck freshness at publication.
 
 ### Check a promised change
 

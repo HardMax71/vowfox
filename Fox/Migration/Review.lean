@@ -116,7 +116,7 @@ theorem timed {r : Roster K} {name : K → String}
   Timed.sound ((approved h).2.2.2.2 k) _ xs
 
 def Substitution (m n : Flow.Model) (p : Flow.Population) : Prop :=
-  ∃ P, Composition.Local m n P ∧ Composition.covered P p = true
+  ∃ P, Composition.Stable m n P ∧ Composition.covered P p = true
 
 theorem substitution {r : Roster K} {name : K → String}
     {a b : Rows.Batch (Row Flow.Population)} {old target : Edition}

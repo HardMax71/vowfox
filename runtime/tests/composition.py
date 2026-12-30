@@ -137,6 +137,25 @@ def route_pair(tmp, relay=False, mismatch=False):
     return paths
 
 
+def live_orders(old, new, before, mixed):
+    # The mixed parcel is a real difference from fresh. Once all 32 orders
+    # are complete, only the two distinct completed states remain.
+    events = [event(sale, case=i, parcel=k, label=k)
+              for i, k in enumerate(["X", "Y"] * 16, 1)]
+    def roster(n):
+        last, = run(before, dict(events[n-1], cases=32, scope=scope, history=events[:n-1]))
+        assert last["decision"] == "commit"
+        rows = [dict(caseId=str(i), revision=int(i <= n)) for i in range(1, 33)]
+        return dict(population(rows, checkpoint=last["checkpoint"]), populationId="orders")
+
+    check, = review(old, new, roster(32))["checks"]
+    assert check["method"] == "live case closure" and check["sizes"] == [32], check
+    assert (check["caseStates"], check["caseTransitions"]) == (2, 6), check
+    loss = review(old, new, roster(31), 1)
+    assert "checkpoint" not in json.dumps(loss)
+    assert loss["witness"]["steps"] == [dict(mixed, case=32)], loss["witness"]
+
+
 def correlated(tmp, relay):
     old, new = route_pair(tmp / "safe", relay)
     check, = compare(old, new, 0, exact=True)["checks"]
@@ -181,6 +200,8 @@ def correlated(tmp, relay):
     assert step["event"] == mixed["event"] and step["beforeReply"]["requests"] == []
     assert step["afterReply"]["requests"] == [dict(port="Pack.Transport.Collect", fields=dict(parcel="X"))]
     before, after = plan(old), plan(new)
+    if relay:
+        live_orders(old, new, before, mixed)
     raw = snapshot(before, 2, "X", label="X")
     loss = review(old, new, raw, 1)
     assert "checkpoint" not in json.dumps(loss)
