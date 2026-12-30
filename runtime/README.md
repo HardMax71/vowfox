@@ -161,7 +161,7 @@ The [continuation theorem](../Fox/Portable/Checkpoint.lean) covers arbitrary sub
 
 ## Linked flow
 
-Use one history for the whole population. The [dispatch example](../docs/examples/dispatch/flow.fox) shares one bench between two cases.
+Use one history or [checkpoint](#resume-a-linked-flow) for the whole population. The [dispatch example](../docs/examples/dispatch/flow.fox) shares one bench between two cases.
 
 ```jsonl
 {"cases":2,"history":[],"case":1,"afterMs":0,"event":{"port":"Sale.Store.Purchase","fields":{"parcel":"A"}}}
@@ -171,6 +171,37 @@ Use one history for the whole population. The [dispatch example](../docs/example
 The second purchase is `blocked` until the first parcel is packed. A blocked batch changes no records or history and emits no work. Keep `cases` fixed at a checked population size and use one-based `case` indices. Qualify each event with the full participant alias. The reply gives the selected case's `states` and `records`, the batch's external `requests` and the next `pendingWake`, if any.
 
 `afterMs` is elapsed time for this case since its last commit. Include elapsed time from blocked attempts in the next delay. For an expiry send `Cart.wake` with the appropriate alias and delay before a late external event. When `pendingWake` is present, submit that row with zero delay before other work. Each linked wake is a separate batch. For flow adjustments the checked model uses one-based numeric receipt slots and amounts. Pass both fields, with receipt 0 for `amend` and amount 0 for `reverse`.
+
+### Resume a linked flow
+
+In source builds after v0.3.1, add `scope` with two nonblank strings, `populationId` and `edition`, to a history request. Use the same `cases` count and stable case numbering throughout. The evaluator checks the committed prefix and returns one opaque `vowfox.flow/1` checkpoint in place of `history`. Next time send the checkpoint, the same scope from the host and the next input. This works through `decide`, `run` and `vowfox_decide`.
+
+For example, the following calls use the dispatch policy and a Python callable `decide(request)` that returns the raw worker reply. The second case initially has a fresh record. It still has to wait for the first case to release the bench.
+
+```python
+scope = {"populationId": "packing-bench-7", "edition": "2026.1"}
+saved = {"history": []}
+for case, port, parcel, expected in [
+    (1, "Sale.Store.Purchase", "A", "commit"),
+    (2, "Sale.Store.Purchase", "B", "blocked"),
+    (1, "Pack.Warehouse.Packed", "A", "commit"),
+    (2, "Sale.Store.Purchase", "B", "commit"),
+]:
+    reply = decide({**saved, "scope": scope, "cases": 2, "case": case, "afterMs": 0,
+                    "event": {"port": port, "fields": {"parcel": parcel}}})
+    if "error" in reply:
+        raise ValueError(reply["error"])
+    assert reply["decision"] == expected
+    if expected == "blocked":
+        assert reply["checkpoint"] == saved["checkpoint"]
+    saved = {"checkpoint": reply["checkpoint"]}
+```
+
+* Save the checkpoint with the ordered `requests`, any `pendingWake` and the host's time reference for each case. The `records` in the reply describe only the selected case. The checkpoint covers **all** cases, including undo frames, exact ages and live credits. On `blocked` keep the previous reference time. On `error` there is no replacement.
+* When `pendingWake` names a case and event, use that row with `afterMs: 0` for the next call, before any other input. The evaluator checks this priority across the population, including after a worker restart. It owns no timer or storage.
+* Keep the checkpoint private and protect it against substitution and rollback. Bind the exact approved plan, edition and ordered case roster independently. The checksum catches accidental damage. A valid older value can still load, and a reordered roster of the same size is invisible to the evaluator. Never merge per-case fragments, change the scope to force a load or migrate only part of the population.
+
+The [continuation proof](../Fox/Portable/FlowCheckpoint.lean) covers arbitrary future inputs after a committed prefix. The [wire check](../Fox/Portable/FlowCheckpointJson.lean) decodes and compares every new checkpoint before returning it. As with journals, the host must establish where the saved value came from. Retain the audit log separately. Use unscoped full histories for `ask`.
 
 ## History boundaries and upgrades
 

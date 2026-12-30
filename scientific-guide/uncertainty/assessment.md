@@ -57,6 +57,29 @@ The [codec](../../Fox/Portable/CheckpointJson.lean) checks every output by decod
 
 At 512 prior commits the request shrank by 72% and the reply by 54%. For a single prior commit, scope and format overhead cost more than the saving. Both paths use the [proved set scan](../../Fox/Extension/Journal.lean) for distinct receipt names. Resumption skips old business decisions but still decodes the retained commands, checks the ledger and writes a new checkpoint on each commit. Transporting every retained ID each time still incurs at least quadratic cumulative traffic over a growing run. A constant-size handle would move that information into a host store.
 
+### What can a linked process forget?
+
+At a completed batch boundary the internal delivery queue is empty. The next batch consults the full ordered population. Each participant contributes its concrete record, elapsed age, undo frames and live receipt amounts in position order. The caller retains issued work and delivery identities separately. Unlike a standalone journal, a flow receives fresh authorised commands and addresses receipt slots by position. The [participant theorem](../../Fox/Flow/Participant.lean) explains why that distinction matters.
+
+A selected case alone cannot answer the next request. In [dispatch](../../docs/examples/dispatch/flow.fox), case 2 can be fresh while case 1 either holds the only bench or has released it. The same purchase blocks in one population and commits in the other. Even all stage names together are insufficient. Start two reservations together or one millisecond apart. After the first expiry, the other participant either requires an immediate wake or still has one millisecond left.
+
+The [continuation theorem](../../Fox/Portable/FlowCheckpoint.lean) compares retaining the concrete population with reconstructing the committed prefix before every input. An error keeps the previous population. A blocked attempt returns the unchanged records and no work. A commit installs the whole batch. In each case the ordinary scheduling rule computes priority from exact ages and role order. Induction gives equality of the observations for any finite continuation and equality of the final populations. A separate inverse theorem recovers the spelling of each accepted key, including a key that survives only in an undo frame.
+
+[`load_save` and `same_future`](../../Fox/Portable/FlowCheckpointJson.lean) connect this result to a successful save under a fixed policy and scope. Histories that produce the same checkpoint have identical future observations and final populations under the same subsequent inputs. Their past work may differ. The [contact example](../../runtime/tests/contact/) publishes either the original or replacement contact. Both end with the same checkpoint. Keeping only that value would lose the delivery obligation. The host must persist work alongside it and protect the ordered roster, time references and freshness.
+
+[The experiment](history.py) opens a [budget](../../docs/examples/reservations.fox), repeats a reservation and its undo, then requests one further reservation. At every measured cut the checkpoint equals the opening checkpoint exactly. The same warm-worker measurement and byte convention apply as above.
+
+| Prior commits | Replay request (B) | Resume request (B) | Replay reply (B) | Resume reply (B) |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 182 | 338 | 453 | 521 |
+| 17 | 1,182 | 338 | 1,453 | 521 |
+| 65 | 4,182 | 338 | 4,453 | 521 |
+| 257 | 16,182 | 338 | 16,453 | 521 |
+| 513 | 32,182 | 338 | 32,453 | 521 |
+| 4,097 | 256,182 | 338 | 256,453 | 521 |
+
+Constant size here follows from returning to the same population. More cases, longer keys, outstanding undo rights or additional live receipts can enlarge the checkpoint. A large roster with little history may be cheaper to replay. Whole-population transport and validation remain costs even when one case changes. [The caller guide](../../runtime/#resume-a-linked-flow) describes import, restart and the host's obligations.
+
 ## Clocks, children and authority
 
 | Pressure | Current evidence and decision |
@@ -86,8 +109,7 @@ Completeness of the roster, correctness of the local and joint requirements, and
 
 ## Remaining work in order of evidence
 
-1. **Linked histories.** Receipt checkpoints cover a single journal. For a flow the saved value would need the entire population, concrete participant keys, clocks, undo stacks, ledger slots and expiry priority. Test pairs with the same visible stages and different next permitted batches. Prove preservation of blocked turns, ordered work and pending wakes before exposing a flow checkpoint.
-2. **Policy review across time and composition.** A wake probe and a short fresh trace cover different cases. A wider comparison needs an explicit correspondence between states, hidden child inputs, environmental assumptions, clock origins, private history and issuer identities. If there is no correspondence, report the comparison as unresolved. Keep policy dependencies and approved examples visible across multiple edits.
-3. **Human validation.** Test whether intended readers can predict a withheld case after seeing a changed obligation, and whether they can distinguish changed permissions from changed behaviour. Record omissions and confident errors separately. The executable experiments measure neither comprehension nor whether every real client requirement was elicited.
+1. **Policy review across time and composition.** A wake probe and a short fresh trace cover different cases. A wider comparison needs an explicit correspondence between states, hidden child inputs, environmental assumptions, clock origins, private history and issuer identities. If there is no correspondence, report the comparison as unresolved. Keep policy dependencies and approved examples visible across multiple edits.
+2. **Human validation.** Test whether intended readers can predict a withheld case after seeing a changed obligation, and whether they can distinguish changed permissions from changed behaviour. Record omissions and confident errors separately. The executable experiments measure neither comprehension nor whether every real client requirement was elicited.
 
 The evidence supports changes at the decision boundary and in the questions reviewers can ask. It gives no universal expressibility result for arbitrary organisations, hidden information, unlimited histories or unavailable authority. A defensible sufficiency claim names the process, legal histories, observations, required choices, resource bounds and proof of correspondence.

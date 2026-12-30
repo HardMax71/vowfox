@@ -1,4 +1,4 @@
-"""Measure full replay and journal resumption in the same warmed evaluator."""
+"""Measure full replay and checkpoint resumption in the same warmed evaluator."""
 import json
 from pathlib import Path
 from statistics import median
@@ -34,13 +34,9 @@ def evaluate(worker, request):
     return value, ms
 
 
-def measure(worker, n):
-    history = [event(i) for i in range(n)]
-    # One verified import through the previous turn. Exclude it from both timings.
-    seed, _ = evaluate(worker, dict(scope=scope, history=history[:-1], **history[-1]))
-    assert seed["revision"] == n
-    full = dict(history=history, **event(n))
-    compact = dict(scope=scope, checkpoint=seed["checkpoint"], **event(n))
+def measure(worker, full, compact, row, kind):
+    history = full["history"]
+    n = len(history)
     elapsed = [[], []]
     sizes = [len(wire(full)), len(wire(compact))]
     for i in range(5):
@@ -49,15 +45,48 @@ def measure(worker, n):
             results[j], ms = evaluate(worker, [full, compact][j])
             elapsed[j].append(ms)
         a, b = results
-        assert a["revision"] == n+1 and a["fields"]["left"] == 1000-n
+        assert a["decision"] == "commit"
+        if kind == "journal":
+            assert a["revision"] == n+1 and a["fields"]["left"] == 1000-n
+        else:
+            assert a["records"]["Plan"]["fields"]["used"] == 2
         size = sizes + [len(wire(a)), len(wire(b))]
-        assert a.pop("history") == history + [event(n)]
-        assert b.pop("checkpoint")["format"] == "vowfox.journal/1"
+        assert a.pop("history") == history + [row]
+        assert b.pop("checkpoint")["format"] == f"vowfox.{kind}/1"
         assert a == b
-    if n == 512:
+    if n >= 512:
         assert size[1] < size[0] and size[3] < size[2]
     print(f"{n}: request {size[0]} / {size[1]} B, reply {size[2]} / {size[3]} B, "
           f"median {median(elapsed[0]):.3f} / {median(elapsed[1]):.3f} ms", flush=True)
+
+
+def journal(worker, n):
+    history = [event(i) for i in range(n)]
+    # One verified import through the previous turn. Exclude it from both timings.
+    seed, _ = evaluate(worker, dict(scope=scope, history=history[:-1], **history[-1]))
+    assert seed["revision"] == n
+    full = dict(history=history, **event(n))
+    compact = dict(scope=scope, checkpoint=seed["checkpoint"], **event(n))
+    measure(worker, full, compact, event(n), "journal")
+
+
+def linked(worker):
+    # The same concrete population recurs after each reserve/undo pair.
+    owner = dict(populationId="P", edition="1")
+    start = dict(case=1, afterMs=0, event=dict(port="Plan.Owner.Open", fields=dict(limit=4)))
+    reserve = dict(case=1, afterMs=0, event=dict(port="Plan.Owner.Reserve", fields=dict(units=2)))
+    undo = dict(case=1, afterMs=0, event="Plan.undo")
+    first = None
+    for pairs in [0, 8, 32, 128, 256, 2048]:
+        history = [start] + [reserve, undo] * pairs
+        seed, _ = evaluate(worker, dict(cases=1, scope=owner, history=history[:-1], **history[-1]))
+        token = seed["checkpoint"]
+        if first is None:
+            first = token
+        assert token == first
+        full = dict(cases=1, history=history, **reserve)
+        compact = dict(cases=1, scope=owner, checkpoint=token, **reserve)
+        measure(worker, full, compact, reserve, "flow")
 
 
 def rights(worker):
@@ -75,13 +104,19 @@ def rights(worker):
 
 def run():
     with tempfile.TemporaryDirectory() as directory:
-        bundle = Path(directory) / "print.turn"
+        bundle = Path(directory) / "policy.turn"
         bundle.write_bytes(subprocess.check_output([cli, "pack", "docs/examples/printing.fox"], timeout=60))
         with subprocess.Popen([cli, "run", bundle], stdin=subprocess.PIPE, stdout=subprocess.PIPE) as worker:
             rights(worker)
             print("Full replay / checkpoint, one additional commit")
             for n in [1, 16, 64, 256, 512]:
-                measure(worker, n)
+                journal(worker, n)
+            worker.stdin.close()
+            assert worker.wait(timeout=10) == 0
+        bundle.write_bytes(subprocess.check_output([cli, "pack", "docs/examples/reservations.fox"], timeout=60))
+        with subprocess.Popen([cli, "run", bundle], stdin=subprocess.PIPE, stdout=subprocess.PIPE) as worker:
+            print("Full replay / checkpoint, one additional reservation")
+            linked(worker)
             worker.stdin.close()
             assert worker.wait(timeout=10) == 0
 

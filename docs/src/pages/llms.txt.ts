@@ -37,7 +37,7 @@ Send it sample data only. For private rules, [install Vowfox](${new URL("docs/ve
 
 In source builds after v0.3.1, use \`vowfox ask --input probes.jsonl A.fox B.fox\` for questions about alternative checked rules. A diff probe supplies a request. Only confirmed complete replies count as observations. An ageRangeMs that straddles expiry yields no decision. Never infer approval or a delivery guarantee from these checks.
 
-To resume a receipt journal, source builds after v0.3.1 accept scope (caseId and edition) with a committed history. Send the returned checkpoint instead of history on later calls, with the same trusted scope. The host protects integrity and freshness. Use unscoped full histories for ask and for flows.
+To resume a receipt journal, source builds after v0.3.1 accept scope (caseId and edition) with a committed history. Send the returned checkpoint instead of history on later calls, with the same trusted scope. The host protects integrity and freshness. For linked flows use populationId and edition in scope. Keep one checkpoint for the whole ordered roster and submit pendingWake at zero delay before any other input. Use unscoped full histories for ask.
 
 ## Guides
 
