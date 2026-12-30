@@ -90,7 +90,7 @@ The first reply closes the case. The second queues human review. Each JSON resul
 
 ## Run a checked process
 
-Pack a fully covered process or flow once. Keep the local worker open and send one turn per line. Each request supplies its own saved state, committed history or journal checkpoint. The worker keeps the policy in memory. It never schedules a timer.
+Pack a fully covered process or flow once. Keep the local worker open and send one turn per line. Each request supplies its own saved state, committed history or checkpoint. The worker keeps the policy in memory. It never schedules a timer.
 
 ```sh
 ./vowfox pack examples/deadline.fox > deadline.turn &&
@@ -123,7 +123,16 @@ proof="$stage/proofs/Support_Deadline.lean"
 
 Wait for `{"ready":true,"sourceCertified":true}` before sending requests. Stop if that greeting is missing. Plain `run --ready` trusts the plan you installed. Both modes use the same decision function. Older proof templates require recertification. The bundle format stays at `vowfox.turn/3`.
 
-Use `describe --source FILE.fox` before packing or `describe PLAN.turn` to inspect a bundle directly. The `vowfox.interface/1` reply gives typed inputs, states and outgoing requests. For a linked flow, distinguish public events from internal deliveries and respect the listed offers and populations. An event's presence alone cannot tell you whether it will commit.
+Use `describe --source FILE.fox` before packing or `describe PLAN.turn` to inspect a bundle directly. The `vowfox.interface/1` reply gives typed inputs, states and outgoing requests. Check `wireFormat` for the JSON Lines version (`vowfox.jsonl/1`) and `protocol` for the request shape (`ordinary`, `journal` or `flow`). For a linked flow, distinguish public events from internal deliveries and respect the listed offers and populations. An event's presence alone cannot tell you whether it will commit.
+
+In an application, start the executable once per serial stream. Send one UTF-8 JSON object and a newline to stdin, flush, and read a complete line from stdout. Leave stderr separate. An invalid request produces an `error` reply and the worker continues. At EOF it exits 1 if any line produced an error and 0 otherwise. A business refusal is an ordinary reply. Startup failure exits 2. A broken connection requires recovery by the host.
+
+To check the integration, the standard and proofs archives in this build include [sample conversations](https://github.com/HardMax71/vowfox/tree/main/runtime/protocol). Use the same input with your service and compare complete replies in order. With the plan prepared above, try
+
+```sh
+./vowfox run "$stage/deadline.turn" < protocol/deadline.requests.jsonl > "$stage/actual.jsonl"
+diff -u protocol/deadline.replies.jsonl "$stage/actual.jsonl"
+```
 
 Deploy only the compared bytes from a successful run. Protect the file against replacement and disclosure. It contains the full source. The [proof boundary](../../semantics/code.md#what-crosses-the-application-boundary) leaves service inputs, transport and actual effects to the host.
 
@@ -131,7 +140,7 @@ For journals send `history`, `id`, `revision` and `event`. For linked flows send
 
 To start a checkpoint in v0.4.0, add `"scope":{"caseId":"job-A","edition":"2026.1"}` to a journal call with `history`. For a linked flow use `"scope":{"populationId":"bench-7","edition":"2026.1"}` with the joint history. The reply replaces `history` with `checkpoint`. On the next call pass the unchanged `checkpoint`, the same `scope` and the usual input fields. Omit `history`. A refusal or blocked batch keeps the checkpoint and an error supplies no replacement.
 
-Keep `cases` and the ordered roster fixed. The flow checkpoint covers every case even though the reply shows only the selected case's records. Save the work and `pendingWake` with the checkpoint. Submit any pending wake at zero delay before other inputs. Keep the value private and protect its integrity and freshness in the host. A source change, including an import, or a new edition needs a separate migration. The [caller guide](https://github.com/HardMax71/vowfox/tree/main/runtime) covers the exact formats, clock priority, C interface and typed application example.
+Keep `cases` and the ordered roster fixed. The flow checkpoint covers every case even though the reply shows only the selected case's records. Save the work and `pendingWake` with the checkpoint. Submit any pending wake at zero delay before other inputs. Keep the value private and protect its integrity and freshness in the host. A source change, including an import, or a new edition needs a separate migration. The [integration guide](https://github.com/HardMax71/vowfox/tree/main/runtime) covers the exact formats, clock priority and replay of captured decisions.
 
 ## Compare two policies
 

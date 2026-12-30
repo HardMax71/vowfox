@@ -82,7 +82,7 @@ def prove(files: dict[str, str], entry: str) -> Object:
 @server.tool()
 def describe(files: dict[str, str], entry: str) -> Object:
     """Inspect the decision interface of a fully covered process, journal or linked flow.
-    Supply the entry and its sibling .fox files. Read events, states and outgoing requests
+    Supply the entry and its sibling .fox files. Read wireFormat, events, states and outgoing requests
     before building a request for decide. Declarations alone do not establish which events
     can commit in a particular state. This source check does not certify a deployed plan.
     """

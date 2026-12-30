@@ -9,7 +9,7 @@
   <a href="https://github.com/HardMax71/vowfox/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/HardMax71/vowfox/ci.yml?branch=main&amp;label=build" alt="Build status"></a>
 </p>
 
-Vowfox checks business rules before you ship them. You write the rule and the outcome you expect in a `.fox` file, and it finds an input where they disagree. It also finds inputs where two rules overlap. Use it for approval limits, refunds, deadlines, retries, handoffs and duplicate events. Call the same decision function from Python, Scala, Rust or another language. You can also print test cases for an existing service.
+Vowfox checks business rules before you ship them. You write the rule and the outcome you expect in a `.fox` file, and it finds an input where they disagree. It also finds inputs where two rules overlap. Use it for approval limits, refunds, deadlines, retries, handoffs and duplicate events. Any application can send observations to the executable and read the complete decisions over standard streams. You can also print test cases for an existing service.
 
 Try it in the [playground](https://vowfox-site.fly.dev/playground/) or run the [latest release](https://github.com/HardMax71/vowfox/releases/latest). It includes Z3, so there's nothing else to install. On Linux x86-64:
 
@@ -19,7 +19,7 @@ gh release verify-asset -R HardMax71/vowfox vowfox-linux-x86_64.tar.gz &&
 tar xzf vowfox-linux-x86_64.tar.gz && cd vowfox-linux-x86_64 && ./vowfox check examples/handoff.fox
 ```
 
-To use one policy from different applications, package it once and use [`vowfox_decide` or JSON lines](runtime/). The bundle includes the full text of the process and its imports. A retry at five minutes can still succeed. One millisecond later the retry is refused, but the reply still contains the work requested by the timeout.
+Pack an approved policy once. Your application starts [`vowfox run`](runtime/), writes one JSON object per line to stdin and reads one reply per line from stdout. The bundle includes the full text of the process and its imports. A retry at five minutes can still succeed. One millisecond later the retry is refused, but the reply still contains the work requested by the timeout.
 
 ```sh
 ./vowfox pack examples/deadline.fox > deadline.turn &&
@@ -29,7 +29,7 @@ To use one policy from different applications, package it once and use [`vowfox_
 JSON
 ```
 
-The source checkout adds [proof checking at startup](runtime/#check-the-policy-when-opening-it). Inspect the public inputs with `vowfox describe --source FILE.fox`. Open the approved plan and proof once, then call `decide` from [Python, Rust or Scala](runtime/clients/). The [Lean results](scientific-guide/uncertainty/decision-interface.md) cover ordinary decisions, journals and linked batches.
+The source checkout adds [proof checking at startup](runtime/#check-the-policy-when-opening-it). Inspect the public inputs with `vowfox describe --source FILE.fox`. For an already checked plan, deploy the `-worker` archive and the `.turn` file. The archive contains only the executable and licence notices. The application owns the integration. Test it against the [JSON Lines contract and transcripts](runtime/protocol/). The [Lean results](scientific-guide/uncertainty/decision-interface.md) cover ordinary decisions, journals and linked batches.
 
 Use `vowfox diff approved.fox candidate.fox` to see which rules now apply, even when both versions still choose the same answer. The [worked examples](runtime/examples/) cover a change to an approval limit, a shared payment allowance, conflicting reports and a cancellation race.
 
@@ -41,11 +41,11 @@ A promise to increase a benefit can make an unchanged payment a violation. With 
 
 For long histories, resume a [receipt journal](runtime/#resume-a-journal) or [linked flow](runtime/#resume-a-linked-flow) from a host-held checkpoint. A journal remembers which counts can be corrected. A flow remembers who holds shared capacity and which timer must fire next.
 
-If you're a coding agent, [llms.txt](https://vowfox-site.fly.dev/llms.txt) has a check you can run with one curl call. Each archive also has a [skill](https://github.com/HardMax71/vowfox/tree/main/skills/vowfox) and an [MCP server](https://github.com/HardMax71/vowfox/blob/main/integrations/vowfox_mcp.py) for agents, and the [compiler guide](https://vowfox-site.fly.dev/docs/verification/#use-a-coding-agent) shows how to set them up.
+If you're a coding agent, [llms.txt](https://vowfox-site.fly.dev/llms.txt) has a check you can run with one curl call. The standard and proofs archives also have a [skill](https://github.com/HardMax71/vowfox/tree/main/skills/vowfox) and an [MCP server](https://github.com/HardMax71/vowfox/blob/main/integrations/vowfox_mcp.py) for agents, and the [compiler guide](https://vowfox-site.fly.dev/docs/verification/#use-a-coding-agent) shows how to set them up.
 
 [Information and Decisions in Business Processes](scientific-guide/) studies what a process must remember to make the right decision. Chapter 11 works through seven Vowfox programs and their proofs. The [follow-up study](scientific-guide/uncertainty/) answers the book’s closing questions for explicit models of clock error, memory and policy discovery. The [engineering assessment](scientific-guide/uncertainty/assessment.md) traces the implications for Vowfox.
 
-For verification work, start with the [theorem reuse guide](CONTRIBUTING.md). Use `lake test` for the proofs and `lake test -- --list` to see the discovered suites. The [testing guide](tests/README.md) covers the CLI, runtime, native library and package checks.
+For verification work, start with the [theorem reuse guide](CONTRIBUTING.md). Use `lake test` for the proofs and `lake test -- --list` to see the discovered suites. The [testing guide](tests/README.md) covers CLI, protocol and package checks.
 
 ## In development after v0.4.0
 

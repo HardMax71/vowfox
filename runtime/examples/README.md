@@ -10,12 +10,12 @@ Build with `lake build`. The two Python checks need Python 3.11 or later and use
 python3 runtime/tests/execution.py .lake/build/bin/vowfox
 ```
 
-1. The host checks access, reads the execution by ID and passes its status and one observed operation to the [adapter](adapter.py). It keeps the original result payload.
+1. The host checks access, reads the execution by ID and sends its status and one observed operation to `vowfox run` as a JSON line. It keeps the original result payload.
 2. On `Running + Api.Cancel` the process requests `Bus.RequestCancel`. The host publishes the request against the same execution ID and leaves the stored status alone.
 3. If completion arrives first, the decision changes the status to `Completed` and requests `Bus.Completed` followed by `Bus.ResultStored`. A later `Scheduler.ApplyCancel` is refused. In the opposite order, the status becomes `Cancelled` and a late result cannot overwrite it.
-4. The [test](../tests/execution.py) compares status, refusal, write order and publication ports against all 18 observations. It uses a synthetic result payload to check the binding. It then changes just the running cancellation policy in a temporary source. In that experiment cancellation takes effect immediately and still requests scheduler cleanup. The same adapter now retains `Cancelled` when completion arrives.
+4. The [test](../tests/execution.py) compares status, refusal, write order and publication ports against all 18 observations. It then changes just the running cancellation policy in a temporary source. In that experiment cancellation takes effect immediately and still requests scheduler cleanup. The same observation stream now leaves the run `Cancelled` when completion arrives.
 
-The in-memory example checks the expected status before applying a decision. A real application must guard the write against its current data and arrange reliable publication. The example excludes authorisation, API response formatting, pod cleanup, retries of external work and interleavings within a single call. Replaying a captured ordering cannot establish concurrency safety.
+The replay checks only the decision and the requested work. A real application must bind the result payload to the correct execution, guard the write against its current data and arrange reliable publication. The example excludes authorisation, API response formatting, pod cleanup, retries of external work and interleavings within a single call. Replaying a captured ordering cannot establish concurrency safety.
 
 ## Did a change remove protection without changing a payment?
 

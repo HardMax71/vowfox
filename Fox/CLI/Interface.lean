@@ -59,7 +59,8 @@ private def add (ports : Ports) (m : Program) (types : Table Node) (qualify : St
 
 private def report (protocol : String) (required : List String) (ports : Ports)
     (extra : Table Json) :=
-  Json.mkObj ([("format",toJson "vowfox.interface/1"),("protocol",toJson protocol),
+  Json.mkObj ([("format",toJson "vowfox.interface/1"),("wireFormat",toJson "vowfox.jsonl/1"),
+    ("protocol",toJson protocol),
     ("required",toJson required),("states",Json.mkObj ports.states),
     ("events",Json.mkObj ports.events),("requests",Json.mkObj ports.requests)] ++ extra)
 

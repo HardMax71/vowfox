@@ -1,0 +1,2 @@
+{"history":[],"cases":2,"case":1,"afterMs":0,"event":{"port":"Sale.Store.Purchase","fields":{"parcel":"X"}}}
+{"history":[{"case":1,"afterMs":0,"event":{"port":"Sale.Store.Purchase","fields":{"parcel":"X"}}}],"cases":2,"case":2,"afterMs":0,"event":{"port":"Sale.Store.Purchase","fields":{"parcel":"Y"}}}

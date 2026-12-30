@@ -1,3 +1,4 @@
+import Lean.Util.Path
 import Fox.Check.Artifacts
 import Fox.Application.Flow
 import Fox.Application.Prepared
@@ -156,8 +157,8 @@ private def help (mode : String) : String :=
     | "diff" => "Compare process decisions, contracts and deadlines, or search for a distinguishing execution of two checked flows. Exit 1 for a change, 3 if inconclusive. A bounded search never certifies equivalence. With --exact check typed executions from fresh by finite closure, symbolic guards with integer bounds, child substitution, case closure, linked or journal decision agreement or bound model equality. Requires full coverage. Review contracts and migrations separately."
     | "cases" => "Print test cases for a service you wrote yourself.\nExample: ./vowfox cases examples/refund.fox > refund.cases.json"
     | "pack" => "Bundle the source and dependencies after a strict check. Use --proof to recheck a source certificate and --against to compare a saved plan byte for byte.\nExample: ./vowfox pack examples/refund.fox > refund.turn"
-    | "describe" => "Show typed public events, states, requests, wake times and scope. Use --source for a strict source check. This inventory does not say which calls can succeed now."
-    | "run" => "Load an approved bundle once. Read one JSON request per line on stdin and flush one reply per line. --proof rechecks the exact plan and its companion proofs with Lean before serving. --ready adds a startup acknowledgement."
+    | "describe" => "Show the wire format, typed public events, states, requests, wake times and scope. Use --source for a strict source check. This inventory does not say which calls can succeed now."
+    | "run" => "Load an approved bundle once. The vowfox.jsonl/1 protocol reads one UTF-8 JSON request per line on stdin and flushes one reply per line to stdout. Exit 1 at EOF if any row failed, 2 on startup failure. --proof rechecks the exact plan and its companion proofs with Lean before serving. --ready adds a startup acknowledgement."
     | "parse" => "Check syntax only. Use - for stdin."
     | "recertify" => "Rebuild a strict source certificate from saved solver evidence. Checks exact inputs and the new proof. Use verify to check the old certificate itself."
     | "verify" => "Have Lean recheck saved evidence without Z3."
@@ -239,11 +240,26 @@ private def checkedInputs (file : String) (proof : Option System.FilePath) (sink
       else Artifacts.verify path r.writeProof
     return (src,snap.libraries,r.program.name)
 
+-- Packaged tools pin LEAN_PATH to runtime/lib/lean in runtimeTool.
+-- For a Lake build the first Fox package on the inherited path must
+-- belong to this executable's build tree. A copied worker has no such root.
+private def requireProofModules : IO Unit := do
+  let bin ← IO.appDir
+  if ← (bin / "runtime").isDir then return
+  let localModules := bin / ".." / "lib" / "lean"
+  let paths := System.SearchPath.parse ((← IO.getEnv "LEAN_PATH").getD "")
+  if ← localModules.isDir then
+    if let some root ← Lean.SearchPath.findRootWithExt paths "olean" `Fox then
+      if (← IO.FS.realPath root) == (← IO.FS.realPath localModules) then return
+  throw <| IO.userError "inconclusive: no matching local proof modules. \
+    Get the archive with \"-proofs\" in its name or use lake env in the matching build."
+
 -- A certificate supplies input bytes and replay evidence, never executable
 -- Lean code. Resolve its closed set in isolation with the same strict
 -- verifier as pack --proof. Check that resolution preserved the entire set.
 private def openWorker (path : String) (proof : Option System.FilePath) : IO Pack.Worker := do
   let some cert := proof | return .loaded (← IO.ofExcept (Json.parse (← readSource path) >>= Pack.load))
+  requireProofModules
   let snap ← IO.ofExcept (Original.readOriginal (← readSource cert))
   let policy ← IO.ofExcept (Pack.against snap (← IO.FS.readBinFile path))
   IO.FS.withTempDir fun dir => do

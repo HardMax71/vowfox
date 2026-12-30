@@ -32,8 +32,18 @@ private def ordinary : IO Unit := IO.FS.withTempDir fun dir => do
   let bytes ← IO.FS.readFile plan
   let changed ← swap bytes "emit People.Assign" ""
   let desc ← one #["describe","--proof",cert.toString,plan.toString]
-  expect desc <| json% {status: "described", protocol: "ordinary", sourceCertified: true,
+  expect desc <| json% {status: "described", protocol: "ordinary", wireFormat: "vowfox.jsonl/1", sourceCertified: true,
     certified: false, states: {Waiting: {firstExpiryMs: 300001}}}
+
+  -- A different Fox package inherited from a parent process must not
+  -- supply the semantics, even when a valid checkout appears later.
+  let some modules ← IO.getEnv "LEAN_PATH" | throw <| IO.userError "run with lake env"
+  IO.FS.createDirAll (dir / "Fox")
+  let shadow := System.SearchPath.toString (dir :: System.SearchPath.parse modules)
+  for (args,code) in [(worker cert plan, 2), (#["describe","--proof",cert.toString,plan.toString], 3)] do
+    let out ← run {cmd := binary, args, env := #[("LEAN_PATH",some shadow)]} code
+    require out.stdout.isEmpty "accepted unrelated proof modules"
+    contains out.stderr "no matching local proof modules"
 
   -- After readiness the loaded policy must be independent of both input paths.
   let child ← IO.Process.spawn {cmd := binary, args := worker cert plan, stdin := .piped, stdout := .piped}

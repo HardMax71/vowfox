@@ -268,7 +268,8 @@ private def describeDeadline : IO Unit := withServer fun session => do
   let project := json% {entry: "ticket.fox", files: {"ticket.fox": $source}}
   let info ← session.call "describe" project
   expect info <| json% {
-    status: "described", protocol: "ordinary", sourceCertified: false, certified: false}
+    status: "described", protocol: "ordinary", wireFormat: "vowfox.jsonl/1",
+    sourceCertified: false, certified: false}
   let some ready := field? (← get info "events") "Agent.Ready"
     | throw <| IO.userError "missing public event"
   expect (← get ready "fields.attempt") <| json% {kind: "integer", min: 1, max: 2}

@@ -14,14 +14,15 @@ If you already have `vowfox`, [check a refund claim](commands.md), [read a diagn
 
 ## Install Vowfox
 
-Each [release](https://github.com/HardMax71/vowfox/releases/latest) has two archives per platform.
+The [v0.4.0 release](https://github.com/HardMax71/vowfox/releases/tag/v0.4.0) has standard and proofs archives. The development build also produces a worker archive for services that already have an approved plan.
 
 | Archive | What it runs |
 | --- | --- |
 | `vowfox-linux-x86_64.tar.gz` | `check`, `replay`, `diff`, `decide`, `migrate`, `cases`, `pack` and [`run`](commands.md#run-a-checked-process), with nothing else to install |
 | `vowfox-linux-x86_64-proofs.tar.gz` | The same, and `prove`, `verify`, `recertify` and `generate` after you install Lean |
+| `vowfox-linux-x86_64-worker.tar.gz` | Development build with just the executable and licence notices. Use `describe PLAN.turn` and `run PLAN.turn` on a plan prepared separately. |
 
-On Linux ARM64 or Apple silicon, replace `linux-x86_64` with `linux-arm64` or `macos-arm64`. Every archive includes Z3, the examples, `vowfox.h` and the shared caller library. Keep the extracted directory together and run its top-level `./vowfox`.
+On Linux ARM64 or Apple silicon, replace `linux-x86_64` with `linux-arm64` or `macos-arm64`. Keep the extracted directory together when checking policy sources. It includes Z3, examples and the top-level `./vowfox` executable. For ordinary decisions, an approved plan and the executable suffice.
 
 Use a recent [GitHub CLI](https://cli.github.com/) to download a specific version. [Verify the release and the archive](https://cli.github.com/manual/gh_release_verify-asset) before extracting anything.
 
@@ -39,7 +40,7 @@ cd "${file%.tar.gz}"
 ./vowfox check examples/limit.fox examples/handoff.fox
 ```
 
-For `prove`, `verify`, `generate`, `pack --proof` and `extract --original`, set `file` to the archive with `-proofs` in its name. Install [Elan](https://lean-lang.org/install/) and run `elan toolchain install "$(cat lean-toolchain)"` from the extracted directory. `./vowfox` selects that toolchain, and proofs then run offline.
+For `prove`, `verify`, `generate`, `pack --proof`, `extract --original` and the development commands `run --proof` and `describe --proof`, set `file` to the archive with `-proofs` in its name. Install [Elan](https://lean-lang.org/install/) and run `elan toolchain install "$(cat lean-toolchain)"` from the extracted directory. `./vowfox` selects that toolchain, and proofs then run offline.
 
 The included Z3 needs macOS 13.3 or a Linux with libstdc++ and glibc 2.27, or glibc 2.38 on ARM64 (Ubuntu 24.04 or Debian 13). On an older system, delete `runtime/bin/z3` and put your own [Z3](https://github.com/Z3Prover/z3/releases) on your PATH.
 
@@ -66,13 +67,15 @@ Version 0.3.1 replaced standalone Python, Scala and Rust targets and the separat
 
 Vowfox v0.4.0 requires `vowfox.turn/3`. Version 2 could omit parenthesised child safety assertions during checking. The worker trusts the prior check, so it refuses old bundles before signalling readiness. Recheck all approved sources, reprove affected parent flows, then [pack and compare](commands.md#run-a-checked-process) with the new toolchain. This includes repacking ordinary policies. Editing the format string would skip the check.
 
+In the development build, applications integrate through [JSON Lines](commands.md#run-a-checked-process). If you used the v0.4.0 native library, start `vowfox run --ready PLAN.turn` instead and exchange the same request and reply objects over standard streams. Try the paired transcripts under `protocol/` in the archive. Keep the proof distribution and Lean for `--proof` startup.
+
 Keep the [original verifier](https://github.com/HardMax71/vowfox/releases) for historical artefacts. `verify` still checks matching v0.3.0 proofs. To bring compatible older source evidence forward, use `recertify` in a new directory. If inputs or proof obligations changed, use `prove` and review the new result.
 
 If you use the MCP server, point your client at `vowfox_mcp.py` and rename `VOW_BIN` to `VOWFOX_BIN`.
 
 ## Use a coding agent
 
-Each archive includes a [Vowfox skill](https://github.com/HardMax71/vowfox/tree/main/skills/vowfox) in `.agents/skills/vowfox`. Copy that directory into your project's `.agents/skills/` if your agent reads skills there. Give it the path to `vowfox`, the policy to preserve and a few independently approved cases. Ask it to run [exact replay](replay.md#require-complete-observations) and show any policy changes before editing the expectations.
+The standard and proofs archives include a [Vowfox skill](https://github.com/HardMax71/vowfox/tree/main/skills/vowfox) in `.agents/skills/vowfox`. Copy that directory into your project's `.agents/skills/` if your agent reads skills there. Give it the path to `vowfox`, the policy to preserve and a few independently approved cases. Ask it to run [exact replay](replay.md#require-complete-observations) and show any policy changes before editing the expectations.
 
 Agents with shell access can use [JSON output](results.md#read-json-output) directly. For a local MCP client, use [uv](https://docs.astral.sh/uv/) to run the bundled [stdio server](https://github.com/HardMax71/vowfox/blob/main/integrations/vowfox_mcp.py). Use absolute paths in your client's configuration. A typical entry looks like this.
 

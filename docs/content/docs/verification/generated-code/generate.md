@@ -63,6 +63,6 @@ Try changing the payment comparison in a copy of the library. `extract` prints t
 
 ## Call the rules from another language
 
-Use [`pack` and `run`](../checks/commands.md#run-a-checked-process) for host applications. The [caller library](https://github.com/HardMax71/vowfox/tree/main/runtime) exposes one decision function. You can recover the exact sources from a Lean process proof with `vowfox extract --original --out recovered App_Shop_Returns.proof.lean`. The destination must be new or contain identical files.
+Use [`pack` and `run`](../checks/commands.md#run-a-checked-process) for host applications. The executable accepts one JSON object per line on stdin and writes one reply per line to stdout. The host chooses how to start and supervise it. Compare your integration with the [reference transcripts](https://github.com/HardMax71/vowfox/tree/main/runtime/protocol). You can recover the exact sources from a Lean process proof with `vowfox extract --original --out recovered App_Shop_Returns.proof.lean`. The destination must be new or contain identical files.
 
 The [v0.3.0 release](https://github.com/HardMax71/vowfox/releases/tag/v0.3.0) retains the old standalone generators and verifier. Keep that toolchain with historical files. To switch, pack the approved sources, compare the service's recorded decisions and replace each call to the old handler. A `.turn` file in version 1 cannot be loaded by version 2.

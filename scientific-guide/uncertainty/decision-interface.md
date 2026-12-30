@@ -21,6 +21,8 @@ An existing service already knows which facts it has observed. The smallest usef
 
 [OPA separates evaluation from policy management](https://www.openpolicyagent.org/docs/integration). Here that division lets a host check its chosen policy once and call it many times. [Cedar uses an executable Lean specification and differential testing against its production implementation](https://docs.cedarpolicy.com/other/security.html). Its [schema validation rules](https://docs.cedarpolicy.com/policies/validation.html) illustrate why the application still has to meet the declared input contract. We use a single Lean evaluator, a separate semantic relation for ordinary turns and tests across host boundaries. Writing a second evaluator just for each calling language would reintroduce the translation problem.
 
+The maintained integration surface is [the executable protocol](../../runtime/protocol/). Host teams control their own process supervision, serialisation and resource limits. A caller can use ordinary startup with a protected plan or require proof replay before sending a request. A shared client library would add another release and compatibility surface while leaving each service responsible for the meaning of its inputs.
+
 ## What is checked
 
 A reviewer can follow the path from the [certificate generator](../../Fox/Certificate/Generate.lean) or [flow generator](../../Fox/Flow/Evidence.lean) to [the common contract](../../Fox/Portable/DecisionProof.lean). Two statements go into each standalone certificate for an executable policy.
@@ -42,7 +44,7 @@ For a journal or flow the result is an implication for successful calls, includi
 
 The Lean kernel checks the resulting terms. A mistaken certificate generator must still produce a proof of the stated theorem. See [Lean's guide to validating proofs](https://lean-lang.org/doc/reference/latest/ValidatingProofs/) for the distinction between a checked term and trust in the definitions and environment. The two sides share codecs and parts of the model. In particular the journal result refers to `Journal.submit` and the linked result to `batch`. These results connect the worker to those definitions. They do not independently rederive the domain rules from a customer interview.
 
-An assurance claim about the machine code would require a further argument. For comparison, [CompCert specifies preservation between particular source and target languages](https://compcert.org/man/manual001.html). This work makes no such claim for the Lean native compiler. Trust extends to the toolchain and its modules, the input parser, JSON codecs, filesystem, native library and transport. The host can always bypass the worker or provide false observations.
+An assurance claim about the machine code would require a further argument. For comparison, [CompCert specifies preservation between particular source and target languages](https://compcert.org/man/manual001.html). This work makes no such claim for the Lean native compiler. Trust extends to the toolchain and its modules, the input parser, JSON codecs, filesystem, host integration and transport. The host can always bypass the worker or provide false observations.
 
 ## Trying to break the design
 
@@ -51,12 +53,13 @@ An assurance claim about the machine code would require a further argument. For 
 | Edit only whitespace in an approved plan | Startup comparison fails even though the JSON value is unchanged. |
 | Append an executable command to a certificate | Reconstruction fails the file comparison. The test checks that the command created no file. |
 | Replace one nested source or remove a participant proof | Verified startup with the old evidence fails. |
-| Supply a plain worker to a proof-requiring caller | [The native caller](../../runtime/tests/native/disconnect.c) refuses its greeting. |
+| Start a plain worker when the application requires proof replay | The plain greeting lacks `sourceCertified`. The host must refuse it. [Startup tests](../../tests/CLITests/Binding.lean) check the verified greeting. |
+| Launch a worker from another checkout’s Lean environment | Proof startup requires the packaged modules or the Fox modules of the local Lake build. An unrelated search path fails before readiness. |
 | Replace *both* policy and proof with another valid pair | The check can succeed. Protect the release identity separately. |
 | Restore a well-shaped but invented checkpoint | Shape and scope cannot prove provenance. Retain the authoritative state or replay an authoritative log. |
 | Change a policy with active cases | [Review the entire roster](../../docs/content/docs/verification/checks/commands.md#review-a-complete-live-population) and switch it as one unit. Starting a worker performs no migration. |
 | Receive a timeout and a refused input together | Persist the full resulting case and ordered work. The host handles scheduling, delivery and retries. |
 
-The [three callers](../../runtime/clients/) exercise the boundary at both sides of the deadline, an uncertain interval and a UTF-8 diagnostic. The [interface tests](../../runtime/tests/interface.py) compare advertised inputs with real decisions, including fixed offers and forbidden internal deliveries. An agent can use `describe` to discover these types and `decide` to simulate a turn. A proposed change to a contractual amount or deadline still needs an answer from its owner.
+The [published transcripts](../../runtime/protocol/) give application teams the same observable contract across languages. [The executable tests](../../runtime/tests/lines.py) cover both sides of the deadline, an uncertain interval and a UTF-8 diagnostic. The [interface tests](../../runtime/tests/interface.py) compare advertised inputs with real decisions, including fixed offers and forbidden internal deliveries. An agent can use `describe` to discover these types and `decide` to simulate a turn. A proposed change to a contractual amount or deadline still needs an answer from its owner.
 
 A service can adopt the interface gradually by replaying recorded observations and comparing complete replies before switching authority. Keep one authorising path for each live case. No generated handler, per-language rule annotations or Vowfox-owned database enter the design.

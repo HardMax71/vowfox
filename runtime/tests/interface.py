@@ -14,6 +14,7 @@ def describe(tmp, name, protocol="ordinary"):
     bundle.write_text(call("pack", source))
     info = json.loads(call("describe", bundle))
     assert info["format"] == "vowfox.interface/1" and info["protocol"] == protocol
+    assert info["wireFormat"] == "vowfox.jsonl/1"
     assert info["sourceCertified"] is False
     assert "source" not in info and "dependencies" not in info
     return bundle, info
