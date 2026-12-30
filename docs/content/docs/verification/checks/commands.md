@@ -200,13 +200,24 @@ Both sources need full coverage. Keep the same typed interface, including nomina
 
 **Finite closure.** Enumerate at most 512 payloads across the public ports of each policy. Fixed offers may include concrete keys. Each search can visit 512 states and try 32,768 transitions. This method requires finite public inputs, no reachable active flow timers and no standalone journal.
 
-**Symbolic guards.** For an ordinary process, the checker can also compare every typed frame directly. On a rewritten route it tries every combination of up to ten distinct guard predicates after normalising integer comparisons. For example, `amount < 5000` and `amount <= 4999` share one predicate. Each combination must select the same expressions for the next state and ordered work. Identical route bodies need no partition. This method can handle large amounts, open keys and unbounded undo histories. Different expressions that denote the same amount can make the comparison inconclusive.
+**Symbolic guards.** For an ordinary process, the checker can also compare every typed frame directly. On a rewritten route it groups integer tests that compare the same quantity or difference. Try splitting a refund rule into two cases.
 
-**Linked decision agreement.** A participant can rewrite a guard or rephrase a contract while a clock is running. Vowfox compares each participant's decisions, including errors and undo flags, using the same ten-predicate limit per rewritten route. It also checks the timer tables, the information used to choose clock samples, the order of roles, the links, the allowed inputs and edits, completion conditions and shared constraints. Together these checks cover every finite sequence of calls at arbitrary nonnegative delays. See the [timed example](#compare-timed-participants).
+```sh
+sed 's/when amount < 5000/when amount < 4999 or amount == 4999/' examples/limit.fox |
+  ./vowfox diff --exact --json examples/limit.fox -
+```
+
+Three tests would give eight Boolean combinations (`booleanCells`). For an integer amount only three can occur, below 4,999, exactly 4,999 or above it. The result reports `cells: 3` and `excludedCells: 5`. The counts sum across rewritten routes. Identical route bodies contribute zero. Each retained combination must select the same ordered result expressions, including copied fields and refusal reasons.
+
+The checker also uses common input bounds and constant offsets. In the [allowance policy](../../../../../scientific-guide/uncertainty/guards/allowance.fox), a claim of at least 40,000 cannot fall below a saved ceiling of at most 20,000. Vowfox can discard this combination by combining inequalities across fields.
+
+A rewritten route may use up to 32 distinct predicates after normalisation. The product of the individual partitions must fit in 1,024 rows before checking inequalities across fields. That extra check uses at most six terms including zero. Larger comparisons keep the individual partitions. Some impossible rows can survive. Different expressions for the same payment can also leave the result `inconclusive`.
+
+**Linked decision agreement.** A participant can rewrite a guard or rephrase a contract while a clock is running. Vowfox compares each participant's decisions, including errors and undo flags, using the same limits per rewritten route. It also checks the timer tables, the information used to choose clock samples, the order of roles, the links, the allowed inputs and edits, completion conditions and shared constraints. Together these checks cover every finite sequence of calls at arbitrary nonnegative delays. See the [timed example](#compare-timed-participants).
 
 **Bound model equality.** If the linked models are identical, the result reports this simpler reason. For a standalone journal, compare the executable programs and the complete journal rules, including who may adjust a receipt. Equal models preserve every future typed turn.
 
-**Bounded replay.** When these arguments fail, the checker can still report a concrete difference. Exhausting a search never establishes agreement.
+**Bounded replay.** When these arguments fail, the checker can still report a concrete difference. A shifted threshold can suggest an input. In a live review the checker can also try a claim equal to a saved ceiling. Both versions must replay the difference. Exhausting a search never establishes agreement.
 
 The result concerns the typed evaluator. `certified` is false because this command emits no independent source certificate. `contractsCompared` is false. Use ordinary `diff` to check for changed obligations. A record created under an earlier edition can contain values that neither current version can reach from fresh. Review the entire migration separately.
 

@@ -49,9 +49,25 @@ Counts are reproducible fixture measurements, including rejected or blocked atte
 
 Consider two integer decisions, one using `amount < 5000` and another using `amount <= 4999`. Enumerating all 50,000 allowed amounts exceeds the finite checker’s budget. Both comparisons test the same cut. Two truth values suffice if the selected result expressions agree on either side.
 
-[Guard lowering](../../Fox/Equivalence/Guards.lean) rewrites integer cuts and Boolean connectives. Unsupported arithmetic predicates remain whole atoms. For each changed route [the comparison](../../Fox/Equivalence/Symbolic.lean) considers the union of both sets of atoms. Every concrete assignment induces one of the tested Boolean valuations. The converse need not hold. A disagreement on an impossible cell leaves this argument inconclusive. The implementation stops at ten distinct atoms per rewritten route. Identical arms take a direct equality check.
+Now write the second rule as `amount < 4999 or amount == 4999`. [Lowering](../../Fox/Equivalence/Guards.lean) leaves three distinct tests across the two versions. Treating them as independent allows, for example, an amount below 4,999 that fails to fall below 5,000. The two versions disagree on that row. The following partition removes it.
 
-On each valuation compare the ordered list of enabled result expressions, including repeated occurrences. Evaluating equal expressions in the original environment gives equal next fields and work. Comparing the selected arm only at a representative amount would be unsound. A constant payment of one and a payment equal to the input agree at one. The [regression](../../runtime/tests/comparison.py) changes a copied amount to one and replays the difference in two steps. Moving the refund boundary by one unit produces a one-step example at exactly 5,000. As an independent check, [the exhaustive run](frontiers.py) compares 150,000 complete replies from the three packed programs. The equivalent cut agrees everywhere and the moved cut differs only at 5,000.
+| Amount | Below 5,000 | Below 4,999 | Equal to 4,999 | Both decisions |
+| --- | --- | --- | --- | --- |
+| 1 to 4,998 | Yes | Yes | No | Auto |
+| 4,999 | Yes | No | Yes | Auto |
+| 5,000 to 50,000 | No | No | No | Review |
+
+**Coverage.** A comparison of two integer terms with constant offsets is a test on their difference. An equality at `c` can change truth at `c` and `c+1`. A strict upper bound at `c` changes only at `c`. For any finite list of cuts, [`Arithmetic.point`](../../Fox/Equivalence/Arithmetic.lean) supplies a representative with the same strict comparisons as the original integer. Group the tests by difference, discard patterns incompatible with necessary conjuncts of the common route domain and take the product. A disjunction alone licenses neither branch as an assumption. `Arithmetic.covers` proves that every admissible assignment has a row in this product.
+
+**Dependencies between differences.** In [the allowance example](guards/allowance.fox), let `x` be the claim and `y` the saved ceiling. Adding an exception for `x ≥ 40000` and `y ≤ 20000` to a rule requiring `x < y` cannot affect a payment. Adding the three inequalities in difference form gives `0 ≤ −20001`. [`Relations.possible_of`](../../Fox/Equivalence/Relations.lean) reuses the [timer matrix proof](../../Fox/Flow/Zone/Matrix.lean) to exclude negative cycles. A false equality contributes no bound, but the row can still be excluded if the other inequalities force that equality. Every admissible assignment survives this second check. Seven of the eight rows remain in the example.
+
+Lower the exception's first threshold to 19,999. Exactly one pair now satisfies all three inequalities. The [search](../../Fox/CLI/Diff/Inputs.lean) traces the ceiling through one earlier write, proposes `SetLimit(20000)` followed by `Claim(19999)` and [replays both sides](../../runtime/tests/arithmetic.py). One issues `Pay(19999)` and the other issues `Refer`. A live review can instead use a ceiling already present in the saved frame. These proposals guide a bounded search. Only a replay establishes a difference.
+
+**Results and limits.** On each surviving valuation [the checker](../../Fox/Equivalence/Symbolic.lean) compares the ordered list of enabled result expressions, including repeated occurrences. Evaluating equal expressions in the original environment gives equal next fields and work. Comparing payments only at a representative amount would be unsound. A constant payment of one and a payment equal to the input agree at one. The [regression](../../runtime/tests/comparison.py) changes a copied amount to one and replays the difference in two steps.
+
+The [exhaustive run](frontiers.py) compares 300,000 complete replies from six packed programs. Replacing the strict cut with an inclusive cut, isolating the equality and adding 73 to both sides all preserve the reply at every allowed amount. Moving either the direct or the shifted cutoff by one changes exactly the reply at 5,000.
+
+Twenty ordered thresholds require 21 rows out of 1,048,576 combinations. The [limits](ArithmeticTests.lean) are 32 distinct lowered predicates and 1,024 product rows per rewritten route. Identical arms need no partition. Eleven independent binary tests still exceed the product limit. The subsequent matrix check uses at most six terms including zero. If adding domain terms would exceed that limit, it uses only the terms in the guards and zero. If those alone exceed it, the checker keeps the product. It can compare repeated tests on an opaque term such as `x*x` without knowing that a square is nonnegative. Residual impossible rows and different expressions for the same payment may still leave agreement open.
 
 `Symbolic.sound` proves equality of the ordinary runtime machines. `Symbolic.prepared` carries this through the transition index used in applications. The preconditions include equal ordered route keys, domains, timer tables and undo behaviour. Unlike a result from fresh, machine equality applies to arbitrary saved frames. The inherited-quote test shows the converse fails.
 
@@ -67,7 +83,7 @@ Two changes preserve the decision. Write `not (celsius >= 8)` in place of `celsi
 
 There is a further dependency. The scheduler chooses representative readings using static information about which routes might commit and which timers can start only once. Even a rewrite preserving all concrete decisions can alter this analysis. The check compares both summaries. The proof transfers the concrete advance, the sampled advance, the largest overdue lag with its tie break and the lock on the first pending case. It then transfers admission, each participant turn, the linked cascade, capacity checks and the choice of clocks to reset or retain.
 
-For models passing `Timed.check`, `Timed.attempt_eq` gives equality of the two typed step functions. Substitution gives equality of observation lists and final populations on every finite input word from a common population. `Timed.fromFresh` establishes equal initial populations too. `Timed.wake` covers the remaining milliseconds shown on a participant record. There is no bound on the delay or on the number of simultaneous clocks in this argument. The CLI still restricts the supplied population sizes and limits each rewritten guard partition to ten distinct predicates. [`Review.timed`](../../Fox/Migration/Review.lean) carries the result through a successful whole-population proposal.
+For models passing `Timed.check`, `Timed.attempt_eq` gives equality of the two typed step functions. Substitution gives equality of observation lists and final populations on every finite input word from a common population. `Timed.fromFresh` establishes equal initial populations too. `Timed.wake` covers the remaining milliseconds shown on a participant record. There is no bound on the delay or on the number of simultaneous clocks in this argument. The CLI still restricts the supplied population sizes and uses the same [guard limits](#when-can-we-avoid-enumerating-inputs) per rewritten route. [`Review.timed`](../../Fox/Migration/Review.lean) carries the result through a successful whole-population proposal.
 
 **Where erasure is safe.** `Timed.erase_sound` removes the stored participant annotations *after* binding. Binding has already extracted the executable journal, timer and edit rules. Erasing source declarations before that step would lose information. Each edition must pass its own checks. An equivalence result says nothing about whether an altered requirement was authorised.
 
@@ -207,7 +223,7 @@ Start with an independently reviewed catalogue of legal histories, actor choices
 
 A practical refutation needs only two legal histories with the same available record and an allowed continuation requiring different answers. Examples above use a stale timer, deliberate error and withdrawn evidence. Either supply the missing observation, keep more history or have the owner change the obligation. No verification technique can decide between those remedies from the current specification alone. The result is a conditional adequacy argument for a named process. For an organisation of unrestricted complexity there is no such blanket result.
 
-For larger numeric domains, [Veanes and Bjørner](https://www.microsoft.com/en-us/research/wp-content/uploads/2016/07/psi2015.pdf) give relevant results on symbolic transducers. The current guard argument is deliberately sufficient. Arithmetic implications between different atoms and equivalent but differently written output expressions remain open whenever the structural check fails. Extending this approach to multiple clocks, live identifiers and unbounded undo needs additional transfer arguments.
+For larger numeric domains, [Veanes and Bjørner](https://www.microsoft.com/en-us/research/wp-content/uploads/2016/07/psi2015.pdf) give relevant results on symbolic transducers. The current guard argument is deliberately sufficient. The arithmetic argument handles integer cuts and some joint inequalities. Nonlinear identities and general equality of output expressions remain open. Extending this approach to multiple clocks, live identifiers and unbounded undo needs additional transfer arguments.
 
 ## How to measure readability
 
@@ -217,12 +233,12 @@ Use the [reader pilot](reader-pilot.md) to prepare matched tasks for domain owne
 
 ## Reassessment after implementation
 
-A shared bench can be handled after composing the local decisions. The paired-delivery experiment identifies a harder case. Correlated payloads can defeat independent local sets in much the same way that mutually inconsistent guard valuations defeat symbolic comparison.
+A shared bench can be handled after composing the local decisions. The paired-delivery experiment identifies a harder case. The integer proof exploits relationships within a single decision. Correlated payloads delivered to separate participants require information about which deliveries can occur together.
 
 | Priority | Evidence and next experiment |
 | --- | --- |
-| 1. Exclude impossible guard combinations | Start with checked contradictions between integer comparisons on the same variable. Reject any proposed exclusion that leaves a real valuation uncovered. |
-| 2. Preserve correlations | Use paired internal deliveries as the first test for a more precise child assumption. For distinct journal models preserve common command histories and receipt references. Require replay for a negative result. |
+| 1. Preserve correlations between deliveries | Start with the paired internal deliveries. Check that the parent produces only the assumed pairs. Break the correlation and require a replay before reporting a difference. |
+| 2. Compare distinct journal models | Preserve common command histories and receipt references. Exercise a retry and a later correction to the same receipt. |
 | 3. Evaluate interviews with people | Run the reader pilot independently of proof development. Compare decisions, work and residual rights on held-out examples. The current synthetic tests measure filtering and search, leaving human comprehension unmeasured. |
 
 The experiments support keeping decision semantics, evidence and deployment separate. They give no reason to add another target-language generator, a timer service, a storage engine or a new syntax for each industry. They establish specific preservation results and counterexamples. They cannot establish that an unmentioned business obligation has been captured.
@@ -234,6 +250,8 @@ Run from the repository root using its Lean toolchain, Z3 and Python 3.11 or lat
 ```sh
 lake build vowfox
 lake env lean -DwarningAsError=true scientific-guide/uncertainty/ClosureTests.lean
+lake env lean -DwarningAsError=true scientific-guide/uncertainty/ArithmeticTests.lean
+python3 runtime/tests/arithmetic.py .lake/build/bin/vowfox
 python3 runtime/tests/comparison.py .lake/build/bin/vowfox
 python3 runtime/tests/review.py .lake/build/bin/vowfox
 python3 runtime/tests/entitlements.py .lake/build/bin/vowfox
