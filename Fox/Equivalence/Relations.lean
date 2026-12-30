@@ -109,24 +109,53 @@ def termLimit := 6
 def terms (ks : List Expr) :=
   (.num 0 :: ks.flatMap fun e => [(axis e).left,(axis e).right]).eraseDups
 
+abbrev Facts := List (Expr × Bool)
+
+def Holds (ρ : Assignment) (fs : Facts) := ∀ f ∈ fs, Guards.truth ρ f.1 = f.2
+
+def cell (keys : List Expr) (domain : Guards.Test) (v : Guards.Valuation) : Facts :=
+  (keys.map fun k => (k,v k)) ++ Arithmetic.facts domain
+
+theorem holds_cell {keys : List Expr} {domain : Guards.Test} {v : Guards.Valuation}
+    {ρ : Assignment} (valid : domain.eval (Guards.truth ρ))
+    (same : ∀ e ∈ keys, v e = Guards.truth ρ e) : Holds ρ (cell keys domain v) := by
+  intro f h
+  rcases List.mem_append.mp h with h | h
+  · obtain ⟨e,he,rfl⟩ := List.mem_map.mp h
+    exact (same _ he).symm
+  exact Arithmetic.required domain valid f h
+
+-- Try to refute x ≠ y using this cell. Give both endpoints priority.
+-- Omitting other terms can only lose opportunities to prove equality.
+def forcesEqual (fs : Facts) (x y : Expr) : Bool :=
+  let query := Expr.op "==" x y
+  let ts := (terms (query :: fs.map Prod.fst)).take termLimit
+  !consistent ts ((query,false) :: fs)
+
+theorem forced_value {fs : Facts} {x y : Expr} {ρ : Assignment}
+    (valid : Holds ρ fs) (ok : forcesEqual fs x y) : x.val ρ = y.val ρ := by
+  apply Classical.byContradiction
+  intro ne
+  simp only [forcesEqual,Bool.not_eq_true',Bool.eq_false_iff] at ok
+  apply ok
+  apply consistent_of _ ρ
+  intro f h
+  rcases List.mem_cons.mp h with rfl | h
+  · simp [Guards.truth,Expr.holds,Expr.val,ne]
+  exact valid _ h
+
 def possible (keys : List Expr) (domain : Guards.Test) : Guards.Valuation → Bool :=
   let required := Arithmetic.facts domain
   let allTerms := terms (keys ++ required.map Prod.fst)
   let ts := if allTerms.length ≤ termLimit then allTerms else terms keys
   if ts.length > termLimit || ts.length ≤ 2 then fun _ => true else
-    fun v => consistent ts (required ++ keys.map fun k => (k,v k))
+    fun v => consistent ts (cell keys domain v)
 
 theorem possible_of {keys : List Expr} {domain : Guards.Test} {v : Guards.Valuation}
     {ρ : Assignment} (valid : domain.eval (Guards.truth ρ))
     (same : ∀ e ∈ keys, v e = Guards.truth ρ e) : possible keys domain v := by
   simp only [possible]
   split <;> split <;> try rfl
-  all_goals apply consistent_of _ ρ
-  all_goals
-    intro f h
-    rcases List.mem_append.mp h with h | h
-    · exact Arithmetic.required domain valid f h
-    obtain ⟨e,he,rfl⟩ := List.mem_map.mp h
-    exact (same _ he).symm
+  all_goals exact consistent_of _ ρ (holds_cell valid same)
 
 end Fox.Equivalence.Relations

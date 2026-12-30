@@ -1,4 +1,4 @@
-import Fox.Equivalence.Relations
+import Fox.Equivalence.Outputs
 
 namespace Fox.Equivalence.Symbolic
 open Guards
@@ -23,16 +23,26 @@ def keys (a b : Arms) := (atoms a ++ atoms b).eraseDups
 private def retained (ks : List Expr) (domain : Test) (gs : Arithmetic.Groups) :=
   (Arithmetic.product gs).filter (Relations.possible ks domain)
 
-def counts (a b : Arms) (domain : Expr := .yes) : Nat × Nat :=
-  if a = b then (0,0) else
+structure Stats where
+  booleanCells : Nat
+  cells : Nat
+  outputCells : Nat
+
+def stats (a b : Arms) (domain : Expr := .yes) : Stats :=
+  if a = b then ⟨0,0,0⟩ else
   let ks := keys a b
   let gs := Arithmetic.groups ks (lower domain)
   let n := Arithmetic.size gs
-  (2 ^ ks.length, if n > cellLimit || ks.length > atomLimit then n
-    else (retained ks (lower domain) gs).length)
+  if n > cellLimit || ks.length > atomLimit then ⟨2 ^ ks.length,n,0⟩ else
+  let rows := retained ks (lower domain) gs
+  ⟨2 ^ ks.length,rows.length,rows.countP fun v => decide (select a v ≠ select b v)⟩
 
--- Retain the output expressions themselves. A copied quantity can vary
--- within a cell, even when the branch never changes.
+def counts (a b : Arms) (domain : Expr := .yes) : Nat × Nat :=
+  let s := stats a b domain
+  (s.booleanCells,s.cells)
+
+-- Representatives determine the enabled arms. The output comparison
+-- must hold for every assignment in the cell.
 def compareArms (a b : Arms) (domain : Expr := .yes) : Bool :=
   if a = b then true else
     let ks := keys a b
@@ -41,7 +51,8 @@ def compareArms (a b : Arms) (domain : Expr := .yes) : Bool :=
       let n := Arithmetic.size gs
       0 < n && n ≤ cellLimit &&
         let rows := retained ks (lower domain) gs
-        !rows.isEmpty && rows.all fun v => decide (select a v = select b v)
+        !rows.isEmpty && rows.all fun v =>
+          (select a v).isEqv (select b v) (Outputs.answer (Relations.cell ks (lower domain) v))
 
 theorem congruent (xs : Arms) {u v : Valuation}
     (same : ∀ a ∈ atoms xs, u a = v a) : select xs u = select xs v := by
@@ -57,18 +68,20 @@ theorem congruent (xs : Arms) {u v : Valuation}
 
 theorem selected {a b : Arms} {domain : Expr} (ok : compareArms a b domain)
     (ρ : Assignment) (valid : domain.holds ρ) :
-    select a (truth ρ) = select b (truth ρ) := by
+    (select a (truth ρ)).map (evaluateAnswer ρ) =
+      (select b (truth ρ)).map (evaluateAnswer ρ) := by
   unfold compareArms at ok
   split at ok
   · subst b; rfl
   have dom : (lower domain).eval (truth ρ) := by rw [Guards.correct]; exact valid
   obtain ⟨v,hv,agree⟩ := Arithmetic.covers (keys a b) (lower domain) ρ dom
   simp only [Bool.and_eq_true] at ok
-  have both := of_decide_eq_true (List.all_eq_true.mp ok.2.2.2 v
+  have both := Outputs.sound (Relations.holds_cell dom agree) (List.all_eq_true.mp ok.2.2.2 v
     (List.mem_filter.mpr ⟨hv,Relations.possible_of dom agree⟩))
   simp only [keys,List.mem_eraseDups,List.mem_append] at agree
-  exact (congruent a (fun x h => agree x (Or.inl h))).symm.trans
-    (both.trans (congruent b (fun x h => agree x (Or.inr h))))
+  rw [congruent a (fun x h => agree x (Or.inl h)),
+      congruent b (fun x h => agree x (Or.inr h))] at both
+  exact both
 
 private theorem selected_rules (r : Route) (ρ : Assignment) :
     select (arms r) (truth ρ) =
@@ -119,12 +132,14 @@ private def checkedAnswer (title : String) (ρ : Assignment) (xs : List Rule) : 
   let [arm] := xs | throw s!"no unique answer {title}"
   return evaluateAnswer ρ arm.result
 
-private theorem sameChecked {xs ys : List Rule} (h : xs.map Rule.result = ys.map Rule.result)
-    (title : String) (ρ : Assignment) : checkedAnswer title ρ xs = checkedAnswer title ρ ys := by
+private theorem sameChecked {xs ys : List Rule} (title : String) (ρ : Assignment)
+    (h : (xs.map Rule.result).map (evaluateAnswer ρ) = (ys.map Rule.result).map (evaluateAnswer ρ)) :
+    checkedAnswer title ρ xs = checkedAnswer title ρ ys := by
   let f := fun vs : List Answer => match vs with
-    | [a] => Except.ok (evaluateAnswer ρ a)
+    | [a] => Except.ok a
     | _ => Except.error s!"no unique answer {title}"
-  have eq (rs : List Rule) : checkedAnswer title ρ rs = f (rs.map Rule.result) := by
+  have eq (rs : List Rule) : checkedAnswer title ρ rs =
+      f ((rs.map Rule.result).map (evaluateAnswer ρ)) := by
     match rs with
     | [] | [_] | _::_::_ => rfl
   rw [eq,eq,h]
@@ -142,7 +157,7 @@ theorem decisions {a b : Program} (ok : paired a.routes b.routes) (s e : Record)
   · rename_i valid
     have equal := selected (Bool.and_eq_true_iff.mp h).2 _ valid
     rw [selected_rules,selected_rules] at equal
-    exact sameChecked equal _ _
+    exact sameChecked _ _ equal
   · rfl
 
 theorem undoFlag {a b : Program} (ok : paired a.routes b.routes) (s e : String) :

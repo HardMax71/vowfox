@@ -8,11 +8,17 @@ def round_half_up (x d : Int) : Int := (if x < 0 then x + (d - 1) / 2 else x + d
 def roundings := ["round_down", "round_up", "round_half_up"]
 
 private theorem split {d : Int} (pos : 0 < d) (y : Int) : y / d * d ≤ y ∧ y < y / d * d + d := by
-  have whole := Int.emod_add_mul_ediv y d
-  have low := Int.emod_nonneg y (Int.ne_of_gt pos)
-  have high := Int.emod_lt_of_pos y pos
-  rw [Int.mul_comm d] at whole
-  omega
+  exact ⟨Int.ediv_mul_le y (Int.ne_of_gt pos), by simpa [Int.add_mul] using Int.lt_ediv_add_one_mul_self y pos⟩
+
+-- Every bias used by the three rules is smaller than the divisor.
+theorem round_exact (x : Int) {d : Int} (pos : 0 < d) :
+    round_down (x*d) d = x ∧ round_up (x*d) d = x ∧ round_half_up (x*d) d = x := by
+  have shift (c : Int) (lo : 0 ≤ c) (hi : c < d) : (x*d+c) / d = x := by
+    rw [Int.mul_add_ediv_right _ _ (Int.ne_of_gt pos), Int.ediv_eq_zero_of_lt lo hi, Int.add_zero]
+  unfold round_down round_up round_half_up
+  by_cases neg : x*d < 0 <;> simp only [neg,ite_false,ite_true,Int.mul_ediv_cancel _ (Int.ne_of_gt pos),
+    shift (d-1) (by omega) (by omega), shift (d/2) (by omega) (by omega),
+    shift ((d-1)/2) (by omega) (by omega),and_self]
 
 private theorem mirror {d : Int} (pos : 0 < d) (y : Int) : (d - 1 - y) / d = -(y / d) := by
   have left := split pos (d - 1 - y)

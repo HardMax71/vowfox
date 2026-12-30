@@ -147,12 +147,13 @@ private def journal : IO Unit := withServer fun session => do
   let core ← before (← IO.FS.readFile "docs/examples/printing.fox") "history Recount"
   let files := fun (src : String) => Json.mkObj [("orders.fox",toJson src)]
   let old := files core
-  let rewrite := files (core.replace "when event.left < left" "when not (event.left >= left)")
+  let rewrite := files (core.replace "left = event.left)" "left = event.left + 0)")
   let changed := files (core.replace "correct by Press" "correct by Desk")
   let exact ← session.call "diff" <| json% {
     before: $old, after: $rewrite, entry: "orders.fox", exact: true}
   expect exact <| json% {status: "equivalent", method: "journal decision agreement"}
   same (← get exact "checks.0.authorities.correct") (toJson "Press")
+  same (← get exact "checks.0.outputCells") (toJson 1)
   let saved ← session.call "decide" <| json% {files: $old, entry: "orders.fox", request: {
     scope: {caseId: "A", edition: "1"},
     history: [{id: "open", revision: 0, event: {port: "Desk.Start", fields: {job: "J", total: 12}}}],

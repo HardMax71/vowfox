@@ -153,10 +153,12 @@ private def search (a b : DecisionPolicy) (j k : Journal.Spec) (root : Root) (li
 private def report {a b : Policy} (w : Witness a b) (stats checks : Json) : Change :=
   let event := (w.request.getObjValD "event").compress
   let count := (w.request.getObjValD "revision").compress
+  let key := (["reason","decision","requests","fields","state","credits","answers","revision"].find?
+    fun k => w.left.getObjValD k != w.right.getObjValD k).getD "reply"
   let summary := fun reply : Json =>
-    ((reply.getObjVal? "reason").toOption.getD (reply.getObjValD "decision")).compress
+    if key == "reply" then reply.compress else (reply.getObjValD key).compress
   change "journal_trace"
-    s!"At revision {count}, {event} gives {summary w.left} before and {summary w.right} after."
+    s!"At revision {count}, {event} changes {key} from {summary w.left} to {summary w.right}."
     [("start",toJson "fresh"),("probe",Json.mkObj [("request",w.request)]),
       ("beforeReply",w.left),("afterReply",w.right),("search",stats),("retryChecks",checks)]
 

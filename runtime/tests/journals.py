@@ -32,7 +32,7 @@ def agreements(old, new):
     assert check["method"] == "journal decision agreement"
     assert check["authorities"] == {"correct": "Press", "reverse": "Press", "amend": "Desk"}
     assert check["progress"] == "Press.Count" and check["pending"] == ["Printing"]
-    assert check["routes"] == 9 and check["cells"] > 0
+    assert check["routes"] == 9 and check["cells"] == 4 and check["outputCells"] == 1
     assert "stateLimit" not in evidence and not evidence["contractsCompared"]
     plans = [pack(old), pack(new)]
     # Same case fields, revision, receipt name and credit. The accepted
@@ -172,15 +172,26 @@ def authority(old, changed):
     print("Fresh, newly issued and older receipt witnesses replay. A prior edit blocks reattribution.")
 
 
-def limits(old, other, core):
-    # The selected result expressions differ syntactically. This checker
-    # does not infer that adding zero to a copied value preserves it.
+def outputs(old, other, core):
+    # Isolate the arithmetic change from the guard and commitment rename.
     other.write_text(core.replace("left = event.left)", "left = event.left + 0)"))
+    check, = compare(old, other, 0, exact=True)["checks"]
+    assert check["outputCells"] == 1 and check["cells"] == 4
+    raw = population([snapshot(pack(old), "probe", [start, count])])
+    assert review(old, other, raw)["checks"] == [check]
+    assert "rewritten expressions in 1 cell." in call("diff", "--exact", old, other)
+
+    # A literal factor divisible by the divisor gives an exact quotient.
+    other.write_text(core.replace("left = event.left)", "left = round_down(event.left * 2 / 2))"))
+    assert compare(old, other, 0, exact=True)["checks"] == [check]
+    assert review(old, other, raw)["checks"] == [check]
+    # A sum of two individually rounded terms needs a different theorem.
+    other.write_text(core.replace("left = event.left)",
+        "left = round_down(event.left / 2) + round_up(event.left / 2))"))
     assert compare(old, other, 3, exact=True)["method"] == "journal comparison"
     miss = compare(old, other)["changes"][-1]
     assert miss["kind"] == "journal_search" and miss["status"] == "inconclusive"
     assert miss["attempts"] <= miss["maxAttempts"]
-    raw = population([snapshot(pack(old), "probe", [start, count])])
     unknown = review(old, other, raw, 3)
     assert "witness" not in unknown and "checkpoint" not in json.dumps(unknown)
     other.write_text(core.replace("NoProgress", "Nondecreasing"))
@@ -191,14 +202,51 @@ def limits(old, other, core):
     print("A sampled match gives no approval. A changed ordinary rejection is observable.")
 
 
+def outgoing(folder, core):
+    # Both versions save the same balance. Only the outgoing quantity differs.
+    paths = []
+    for offset in (0, 1):
+        src = folder / f"work{offset}.fox"
+        request = f"Ledger.Copy(left = event.left + {offset})"
+        src.write_text(core.replace("source Desk", "sink Ledger = Copy(left: Copies)\nsource Desk")
+                       .replace("left = event.left)\n", f"left = event.left) emit {request}\n")
+                       .replace("left = event.left) requests exactly []",
+                                f"left = event.left) requests exactly [{request}]"))
+        call("check", "--strict", src)
+        paths.append(src)
+    change, = compare(*paths, 1, exact=True)["changes"]
+    assert change["kind"] == "journal_trace" and "changes requests" in change["message"]
+    plans = list(map(pack, paths))
+    raw = population([snapshot(plans[0], "probe", [start])])
+    loss = review(*paths, raw, 1)
+    assert "checkpoint" not in json.dumps(loss)
+    trace = loss["witness"]
+    step, = trace["steps"]
+    for n, (side, plan) in enumerate(zip(("before", "after"), plans, strict=True)):
+        req = change["probe"]["request"]
+        reply, = run(plan, req)
+        assert reply == change[side+"Reply"]
+        cp = snapshot(plan, "probe", [start])["saved"]
+        saved, = resume(plan, cp, step)
+        saved.pop("checkpoint")
+        assert saved == trace[side]
+        for result, post in ((reply, req), (saved, step)):
+            left = post["event"]["fields"]["left"]
+            assert result["fields"]["left"] == left
+            assert result["requests"] == [dict(port="Ledger.Copy", fields=dict(left=left+n))]
+    assert trace["before"]["credits"] == trace["after"]["credits"]
+    print("Journal output +0 agrees. One extra copy replays from fresh and from a checkpoint.")
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as d:
         old, new = (Path(d) / name for name in ("before.fox", "after.fox"))
         core = Path("docs/examples/printing.fox").read_text().split("history Recount")[0]
         old.write_text(core)
-        new.write_text(core.replace("Produce", "Fulfil").replace(
+        new.write_text(core.replace("Produce", "Fulfil").replace("left = event.left)", "left = event.left + 0)").replace(
             "when event.left < left", "when not (event.left >= left)"))
         agreements(old, new)
         new.write_text(core.replace("correct by Press", "correct by Desk"))
         authority(old, new)
-        limits(old, new, core)
+        outputs(old, new, core)
+        outgoing(Path(d), core)

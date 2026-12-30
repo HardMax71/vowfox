@@ -1,0 +1,73 @@
+import Fox.Equivalence.Symbolic
+
+open Fox Fox.Equivalence Fox.Equivalence.Symbolic
+
+private def x := Expr.var "event_amount"
+private def y := Expr.var "state_amount"
+private def z := Expr.var "state_limit"
+private def plus := Expr.op "+"
+private def sub := Expr.op "-"
+private def mul := Expr.op "*"
+private def scale (n : Int) := mul x (.num n)
+private def half := Expr.op "round_down" x (.num 2)
+
+-- Constants have no variables. Opaque terms and field names must share
+-- an index across the two sides, even in a different order.
+#guard Affine.equal (sub (.num (2^120)) (.num 5)) (.num (2^120-5))
+#guard Affine.equal (plus x (plus y half)) (plus half (plus y x))
+#guard Affine.equal (plus (scale 3) (mul (.num (-2)) x)) x
+#guard Affine.equal (sub half half) (.num 0)
+#guard !Affine.equal (sub half (Expr.op "round_up" x (.num 2))) (.num 0)
+#guard !Affine.equal (plus x (.num 1)) (plus y (.num 1))
+#guard !Affine.equal (plus x (.num 1)) x
+#guard !Affine.equal (mul x y) (mul y x)
+#guard !Affine.equal (mul half (.num 2)) x
+#guard !Affine.equal (.op "round_down" (scale 3) (.num 2)) x
+#guard !Affine.equal (.op "round_down" (scale 0) (.num 0)) x
+#guard !Affine.equal (.op "round_up" (scale 2) (.num (-2))) (scale (-1))
+#guard roundings.all fun op => Affine.equal (.op op (scale (-12)) (.num 4)) (scale (-3))
+
+private def save (v : Expr) : Record := ⟨"Open",[("amount",v)]⟩
+private def pay (v : Expr) : Record := ⟨"Pay",[("amount",v)]⟩
+private def offer (v : Expr) (ws : List Record := []) (when' : Expr := .yes) : Arms :=
+  [(when',.commit (save v) ws)]
+private def tied := Expr.op "==" x y
+private def le := Expr.op "<="
+
+-- Prove equalities within a guard cell or domain. A neighbouring cell,
+-- or a bound in just one disjunct, cannot borrow those facts.
+#guard compareArms (offer x [] tied) (offer y [] tied)
+#guard !compareArms (offer x [] tied.not') (offer y [] tied.not')
+#guard compareArms (offer x) (offer y) ((le x z).conj ((le z y).conj (le y x)))
+#guard !compareArms (offer x) (offer y) ((le x z).conj (le z y))
+#guard !compareArms (offer x) (offer y) (tied.disj (le z y))
+#guard compareArms (offer (plus x (.num 4))) (offer y) (.op "==" x (sub y (.num 4)))
+#guard !compareArms (offer x) (offer (.num 1)) (le (.num 1) x)
+#guard compareArms (offer x) (offer (.num 1)) ((le (.num 1) x).conj (le x (.num 1)))
+
+private def same := sub (scale 3) (scale 2)
+private def base := offer x [pay x,pay y,pay y]
+#guard compareArms base (offer same [pay same,pay y,pay y])
+#guard !compareArms base (offer same [pay y,pay same,pay y])
+#guard !compareArms base (offer same [pay same,pay y])
+#guard !compareArms base (offer same [pay same,save y,pay y])
+#guard !compareArms base (offer same [pay same,pay y,pay (plus y (.num 1))])
+#guard !compareArms (offer x) (offer same ++ offer same)
+#guard !compareArms (offer x) [(.yes,.commit (pay same) [])]
+#guard !compareArms (offer x) [(.yes,.commit ⟨"Open",[("total",same)]⟩ [])]
+#guard !compareArms (offer x) [(.yes,.reject "Open")]
+#guard !compareArms [(.yes,.reject "Low")] [(.yes,.reject "High")]
+
+def main : IO Unit := do
+  -- Cross-check executable arithmetic against the evaluator on signed
+  -- inputs on both sides of zero in all three rounding modes.
+  for d in [1:10] do
+    for k in [-7,-2,-1,0,1,2,7] do
+      for mode in roundings do
+        let lhs := Expr.op mode (scale (k*d)) (.num d)
+        let rhs := scale k
+        unless Affine.equal lhs rhs do throw <| IO.userError "missed exact quotient"
+        for i in [0:65] do
+          let ρ := [("event_amount",(i : Int) - 32)]
+          unless lhs.val ρ == rhs.val ρ do throw <| IO.userError "incorrect scaled output"
+  IO.println "Signed scaling, local equalities and ordered outputs agree"

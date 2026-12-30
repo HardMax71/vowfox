@@ -207,11 +207,15 @@ sed 's/when amount < 5000/when amount < 4999 or amount == 4999/' examples/limit.
   ./vowfox diff --exact --json examples/limit.fox -
 ```
 
-Three tests would give eight Boolean combinations (`booleanCells`). For an integer amount only three can occur, below 4,999, exactly 4,999 or above it. The result reports `cells: 3` and `excludedCells: 5`. The counts sum across rewritten routes. Identical route bodies contribute zero. Each retained combination must select the same ordered result expressions, including copied fields and refusal reasons.
+Three tests would give eight Boolean combinations (`booleanCells`). For an integer amount only three can occur, below 4,999, exactly 4,999 or above it. The result reports `cells: 3` and `excludedCells: 5`. The counts sum across rewritten routes. Identical route bodies contribute zero. For every input in a retained combination the two versions must give equal answers, including refusal reasons, saved fields and ordered requests.
 
 The checker also uses common input bounds and constant offsets. In the [allowance policy](../../../../../scientific-guide/uncertainty/guards/allowance.fox), a claim of at least 40,000 cannot fall below a saved ceiling of at most 20,000. Vowfox can discard this combination by combining inequalities across fields.
 
 A rewritten route may use up to 32 distinct predicates after normalisation. The product of the individual partitions must fit in 1,024 rows before checking inequalities across fields. That extra check uses at most six terms including zero. Larger comparisons keep the individual partitions. Some impossible rows can survive. Different expressions for the same payment can also leave the result `inconclusive`.
+
+**Rewritten outputs.** A payment of `amount * 3 - amount * 2` always equals `amount`. Paying the saved ceiling instead only works where the guard or the declared bounds force equality. For example, at a ceiling of two and an allowed claim of one it would overpay by one. The checker compares the values of corresponding fields. It preserves field names, state and request tags, order and repeated requests.
+
+The [output check](../../../../../scientific-guide/uncertainty/frontiers.md#when-can-different-expressions-give-the-same-answer) handles addition, subtraction and multiplication by integer literals. All three rounding modes allow exact cancellation when a positive literal divisor divides a literal scale factor. Other rounded terms can cancel against identical copies. When present, `outputCells` counts the subset of `cells` that needed a proof for different expressions. It counts a combination once even if several fields changed.
 
 **Linked decision agreement.** A participant can rewrite a guard or rephrase a contract while a clock is running. Vowfox compares each participant's decisions, including errors and undo flags, using the same limits per rewritten route. It also checks the timer tables, the information used to choose clock samples, the order of roles, the links, the allowed inputs and edits, completion conditions and shared constraints. Together these checks cover every finite sequence of calls at arbitrary nonnegative delays. See the [timed example](#compare-timed-participants).
 
@@ -295,23 +299,23 @@ If two participants expire together, declaration order breaks the tie. For a dis
 
 ### Compare receipt journals
 
-A press reports how many copies remain. Changing `event.left < left` to `not (event.left >= left)` preserves the decision. Reassigning correction rights to the desk changes who can fix a count. Run this from a source checkout after `lake build vowfox`. The first command removes the written histories so the search has to construct the opening and count.
+A press reports how many copies remain. Negating the opposite comparison and adding zero to the reported count preserve the decision. Reassigning correction rights to the desk changes who can fix a count. Run this from a source checkout after `lake build vowfox`. The first command removes the written histories so the search has to construct the opening and count.
 
 ```sh
 tmp=$(mktemp -d)
 sed '/^history Recount/,$d' docs/examples/printing.fox > "$tmp/before.fox"
-sed 's/Produce/Fulfil/g;s/when event.left < left/when not (event.left >= left)/' \
+sed 's/Produce/Fulfil/g;s/when event.left < left/when not (event.left >= left)/;s/left = event.left)/left = event.left + 0)/g' \
   "$tmp/before.fox" > "$tmp/rewrite.fox"
 sed 's/correct by Press/correct by Desk/' "$tmp/before.fox" > "$tmp/desk.fox"
 .lake/build/bin/vowfox diff --exact --json "$tmp/before.fox" "$tmp/rewrite.fox"
 .lake/build/bin/vowfox diff --exact --json "$tmp/before.fox" "$tmp/desk.fox"
 ```
 
-The first comparison reports `journal decision agreement`. The [Lean proof](../../../../../Fox/Equivalence/Journals.lean) pairs ordinary routes and checks the schemas, invariants, timers, pending states, progress event, balance fields, quantity limit and authorities. The same typed posts then give the same replies and preserve the whole book, including IDs, revisions, actors and zero credits from reversals. The number of receipts and retries is unbounded. A renamed commitment can pass. Ordinary `diff` still reports the changed obligation.
+The first comparison reports `journal decision agreement`. Of four guard combinations, one selects the rewritten count (`outputCells: 1`). The [Lean proof](../../../../../Fox/Equivalence/Journals.lean) pairs ordinary routes and checks the schemas, invariants, timers, pending states, progress event, balance fields, quantity limit and authorities. The same typed posts then give the same replies and preserve the whole book, including IDs, revisions, actors and zero credits from reversals. The number of receipts and retries is unbounded. A renamed commitment can pass. Ordinary `diff` still reports the changed obligation.
 
 The second comparison exits with code 1. Replay `changes[0].probe.request` on each edition. The press can correct the referenced count under the first policy. The desk policy returns `Unauthorized`. The two `retryChecks` show why reusing the count ID would hide this change. An exact retry is a duplicate. Using that ID for the edit is a conflict. The distinguishing correction needs a fresh ID.
 
-A search miss leaves agreement open. For example, the guard check compares selected result expressions structurally. It can leave `event.left + 0` versus `event.left` unresolved.
+A search miss leaves agreement open. For example, splitting `event.left` into `round_down(event.left / 2) + round_up(event.left / 2)` passes the contract check. The comparison cannot yet prove the relationship between the two roundings. It returns `inconclusive` and live review withholds the replacement.
 
 ### Review a complete live population
 

@@ -169,10 +169,13 @@ def journal_rewrite(root):
     # Only the commands accepted under the five amendment IDs vary.
     before = Path("docs/examples/printing.fox")
     after = root / "rewrite.fox"
-    after.write_text(before.read_text().replace("Produce", "Fulfil").replace(
-        "when event.left < left", "when not (event.left >= left)"))
+    after.write_text(before.read_text().replace("Produce", "Fulfil")
+                     .replace("when event.left < left", "when not (event.left >= left)")
+                     .replace("left = event.left)", "left = event.left + 0)"))
     result = json.loads(call("diff", "--exact", "--json", before, after))
     assert result["method"] == "journal decision agreement"
+    check, = result["checks"]
+    assert check["cells"] == 4 and check["outputCells"] == 1
     plans = [pack(src, root) for src in (before, after)]
 
     def command(uid, rev, port, **fields):

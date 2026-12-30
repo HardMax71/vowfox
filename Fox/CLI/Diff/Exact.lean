@@ -94,13 +94,15 @@ def sameMachine (a b : Program) :=
   Decidable.decide (a.toSchemaSet = b.toSchemaSet ∧ a.invs = b.invs) && Symbolic.check a b
 
 private def partitions (a b : Program) :=
-  a.routes.zipWith (fun x y => Symbolic.counts (Symbolic.arms x) (Symbolic.arms y) x.domain) b.routes
+  a.routes.zipWith (fun x y => Symbolic.stats (Symbolic.arms x) (Symbolic.arms y) x.domain) b.routes
 
-private def guardStats (counts : List (Nat × Nat)) :=
-  let total := (counts.map Prod.fst).sum
-  let checked := (counts.map Prod.snd).sum
+private def guardStats (counts : List Symbolic.Stats) :=
+  let total := (counts.map (·.booleanCells)).sum
+  let checked := (counts.map (·.cells)).sum
+  let outputs := (counts.map (·.outputCells)).sum
   [("cells",toJson checked),("booleanCells",toJson total),("excludedCells",toJson (total-checked)),
-   ("atomLimit",toJson Symbolic.atomLimit),("cellLimit",toJson Symbolic.cellLimit)]
+   ("atomLimit",toJson Symbolic.atomLimit),("cellLimit",toJson Symbolic.cellLimit)] ++
+  if outputs = 0 then [] else [("outputCells",toJson outputs)]
 
 def symbolicSummary (a b : Program) :=
   let counts := partitions a b
@@ -265,7 +267,11 @@ def report (oldFile : String) (out : Check (Array Json ⊕ Change)) (journal := 
       if row.getObjValD "booleanCells" == toJson 0 then " The route bodies are identical." else
       " Checked " ++ (row.getObjValD "cells").compress ++ " of " ++
         (row.getObjValD "booleanCells").compress ++ " guard combinations on rewritten routes. " ++
-        "Integer comparisons and declared bounds excluded " ++ (row.getObjValD "excludedCells").compress ++ "."
+        "Integer comparisons and declared bounds excluded " ++ (row.getObjValD "excludedCells").compress ++ "." ++
+        match row.getObjVal? "outputCells" with
+        | .ok n => " Proved equal outputs despite rewritten expressions in " ++ n.compress ++
+            (if n == toJson 1 then " cell." else " cells.")
+        | .error _ => ""
     let lines := checks.toList.map fun row =>
       if method == "bound model equality" then
         "The bound models agree for all typed continuations."

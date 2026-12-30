@@ -62,9 +62,11 @@ private def checks (archive : System.FilePath) : IO Unit := do
   let printRun := "examples/printing.fox"
   let original ← IO.FS.readFile (archive / printRun)
   let rewrite := (original.replace "Produce" "Fulfil").replace
-    "when event.left < left" "when not (event.left >= left)"
+    "left = event.left)" "left = event.left + 0)"
   let agreement ← packed archive #["diff","--exact","--json",printRun,"-"] 0 rewrite empty
-  expect (← parse agreement) <| json% {status: "equivalent", method: "journal decision agreement"}
+  let journal ← parse agreement
+  expect journal <| json% {status: "equivalent", method: "journal decision agreement"}
+  same (← get journal "checks.0.outputCells") (Lean.toJson 1)
   same (← get comparison "checks.0.cells") (Lean.toJson 3)
   same (← get comparison "checks.0.booleanCells") (Lean.toJson 8)
   let d := "examples/entitlements/"

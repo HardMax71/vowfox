@@ -56,6 +56,8 @@ def policies(tmp, timed=False):
             "  in Open(ceiling) {", "  in Open(ceiling) {\n    after 1min -> Done emit Treasury.Refer")
         text += "contract Lapse { in Open after 1min must commit Done requests exactly [Treasury.Refer] }\n"
     same = text.replace("when amount < ceiling", "when amount <= ceiling and ceiling != amount")
+    same = same.replace("-> Open(ceiling)", "-> Open(ceiling = ceiling + 0)").replace(
+        "emit Treasury.Pay(amount)", "emit Treasury.Pay(amount = amount * 3 - amount * 2)")
     different = (text.replace("amount < ceiling", "amount <= ceiling")
                  .replace("event.amount < state", "event.amount <= state")
                  .replace("event.amount >= state", "event.amount > state"))
@@ -81,7 +83,8 @@ def policies(tmp, timed=False):
 
 def accounts(tmp):
     a,b,c = policies(tmp / "accounts")
-    check = stats(compare(a,b,0,exact=True), 8, 3)
+    check = stats(compare(a,b,0,exact=True), 9, 4)
+    assert check["outputCells"] == 2
     extra = tmp / "correlated.fox"
     extra.write_text(a.read_text().replace("when amount < ceiling",
         "when amount < ceiling and not (amount >= 40000 and ceiling <= 20000)"))
@@ -115,9 +118,46 @@ def accounts(tmp):
     print("Saved ceilings agree under the rewrite. Paying at equality withholds the entire proposal.")
 
 
+def tied_payments(tmp):
+    # The two expressions agree just on the diagonal. Both versions
+    # accept the same claims, even in the counterexample below.
+    def policy(name, op, value):
+        body = allowance.read_text().replace("amount < ceiling", f"amount {op} ceiling")
+        body = body.replace("event.amount < state", f"event.amount {op} state")
+        if op == "==":
+            body = body.replace("event.amount >= state", "event.amount != state")
+        if value == "ceiling":
+            body = body.replace("emit Treasury.Pay(amount)", "emit Treasury.Pay(amount = ceiling)")
+            body = body.replace("Pay(amount = event.amount)", "Pay(amount = state.ceiling)")
+        src = tmp / f"{name}.fox"
+        src.write_text(body)
+        call("check", "--strict", src)
+        return src
+
+    raw = population([case("A", "Open", ceiling=2), case("B", "Open", ceiling=42999)])
+    a = policy("tie", "==", "amount")
+    b = policy("rewrite", "==", "ceiling")
+    check, = compare(a,b,0,exact=True)["checks"]
+    assert check["outputCells"] == 1
+    assert review(a,b,raw)["checks"] == [check]*2
+    c = policy("below", "<", "amount")
+    d = policy("overpay", "<", "ceiling")
+    witness(c,d,"work",exact=True)
+    loss = review(c,d,raw,1)
+    assert loss["rootCaseId"] == "A"
+    step, = loss["witness"]["steps"]
+    assert step["event"]["fields"] == {"amount": 1}
+    for n,(side,src) in enumerate((("before",c),("after",d)),1):
+        reply, = run(pack(tmp,side,src),step[side+"Request"])
+        assert reply == step[side+"Reply"]
+        assert reply["requests"] == [dict(port="Treasury.Pay",fields=dict(amount=n))]
+    print("Substituting the ceiling works at equality. Below it a one-unit overpayment replays.")
+
+
 def clocks(tmp):
     a,b,c = policies(tmp / "timed",True)
-    check = stats(compare(a,b,0,exact=True), 8, 3, True)
+    check = stats(compare(a,b,0,exact=True), 9, 4, True)
+    assert check["outputCells"] == 2
     plans = [pack(tmp,f"linked{i}",src) for i,src in enumerate((a,b,c))]
     scope = dict(populationId="benefits",edition="1")
     opened = row(1,dict(port="Account.Desk.SetLimit",fields=dict(ceiling=7)))
@@ -152,4 +192,5 @@ if __name__ == "__main__":
         root = Path(d)
         refunds(root)
         accounts(root)
+        tied_payments(root)
         clocks(root)

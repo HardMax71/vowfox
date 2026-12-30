@@ -102,6 +102,8 @@ def diff(before: dict[str, str], after: dict[str, str], entry: str,
     Preserve the IDs, revisions and actors. Only commits enter history.
     For symbolic guards, linked and journal decision agreement,
     cells counts the combinations checked after excluding impossible ones from booleanCells.
+    When present, outputCells counts checked combinations with different expressions
+    proved to give the same fields and ordered requests for every input in the combination.
     An inconclusive search does not establish equivalence.
     """
     return run("diff", *(["--exact"] if exact else []), project(before, entry, "before"), project(after, entry, "after"),
