@@ -184,6 +184,8 @@ jobs:
           cp -R scientific-guide/uncertainty/cold-chain "$app/examples/"
           cp -R scientific-guide/uncertainty/substitution "$app/examples/"
           cp -R scientific-guide/uncertainty/guards "$app/examples/"
+          cp -R scientific-guide/uncertainty/permits "$app/examples/"
+          cp -R scientific-guide/uncertainty/allocation "$app/examples/"
           cp -R skills/vowfox "$app/.agents/skills"
           cp integrations/vowfox_mcp.py "$app/integrations"
           cp -R "$(lean --print-prefix)"/LICENSE* "$app/licenses"

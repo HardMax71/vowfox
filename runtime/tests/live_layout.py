@@ -135,7 +135,9 @@ def conversion(folder):
     frame = converted["replacement"]["rows"][0]["saved"]
     assert frame["fields"] == {"available": 1} and frame["ageMs"] == 71
     assert [r["fields"]["available"] for r in frame["stack"]] == [3, 4]
-    undone, = run(pack(new), dict(frame, event="undo"))
+    bundle = folder / "allocation.turn"
+    bundle.write_text(call("pack", new))
+    undone, = run(bundle, dict(frame, event="undo"))
     assert undone["fields"] == {"available": 3}
     edited.write_text(mapping.read_text().replace("4 - used", "used"))
     assert mapped(old, edited, new, batch, 1)["witness"]["steps"]

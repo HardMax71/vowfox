@@ -76,6 +76,16 @@ private def checks (archive : System.FilePath) : IO Unit := do
     parse report
   expect (← review "approved.fox" 0) <| json% {status: "eligible", installed: false}
   expect (← review "loss.fox" 1) <| json% {status: "retained", rootCaseId: "member-3"}
+  let running ← packed archive #["migrate", "--json", "--review", d ++ "holders.json",
+    "--entitlements", d ++ "running.fox", d ++ "before.fox", d ++ "rebalanced.fox"] 1 (path := empty)
+  expect (← parse running) <| json% {status: "retained", installed: false}
+  let p := "examples/permits/"
+  let split ← packed archive #["migrate", "--json", "--review", p ++ "roster.json",
+    "--map", p ++ "split.fox", p ++ "before.fox", p ++ "after.fox"] 0 (path := empty)
+  let migrated ← parse split
+  same (← get migrated "replacement.rows.1.saved.state") "Appeal"
+  same (← get migrated "replacement.rows.1.saved.ageMs") (Lean.toJson 300001)
+  discard <| packed archive #["check","--strict","examples/allocation/after.fox"] (path := empty)
   let src := "examples/cold-chain/"
   let flow ← IO.FS.readFile (archive / src / "flow.fox")
   let original ← IO.FS.readFile (archive / src / "inspection.fox")
