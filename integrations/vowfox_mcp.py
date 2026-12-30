@@ -94,7 +94,8 @@ def diff(before: dict[str, str], after: dict[str, str], entry: str,
     """Compare processes or linked flows using the same entry name and each version's dependencies.
     Read execution_trace for differences from fresh, wakeOrder for a disputed wake and
     afterScheduling for a displaced arrival. With exact=true check typed executions from fresh, excluding written
-    requirements and migration. An inconclusive search does not establish equivalence.
+    requirements and migration. For child substitution, read checks[].offers, deliveries,
+    children and capacities together. An inconclusive search does not establish equivalence.
     """
     return run("diff", *(["--exact"] if exact else []), project(before, entry, "before"), project(after, entry, "after"),
                projects={"before": before, "after": after})

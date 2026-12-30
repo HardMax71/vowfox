@@ -31,7 +31,7 @@ def liveKeys (c : Case) : List Int :=
 def fixedKeys (m : Model) : List Int :=
   (m.offers.flatMap fun (_,e) => e.fields.map fun (_,v) => v.val []).filter (0 ≤ ·)
 
-private def normalize (c : Case) : Case :=
+def normalize (c : Case) : Case :=
   let keys := liveKeys c
   let rename := fun (r : Record) =>
     {r with fields := r.fields.map fun (k,v) => (k,Expr.num (Key.normalize keys (v.val [])))}
@@ -170,56 +170,90 @@ structure TurnLog where
   event : Record
   answer : Result Slot Record
 
--- Expose the first decision separately so a proof can substitute its
--- symbolic result before reducing the rest of the cascade.
-def cascadeWithTrace (m : Model) (sampled : Case) (input : Delivery)
-    (first : Unit → Check (Result Slot Record)) (record : Bool) :
-    Check (Option Batch × Array TurnLog) := do
-  let mut trace := #[]
-  let expiry := input.2.tag == "after"
-  let mut c := sampled
-  let mut queue := [input]
-  let mut work := []
-  let mut seen := #[]
-  let mut reset := []
-  let mut watch := []
-  for _ in [:256] do
-    if queue.isEmpty then break
-    if seen.contains (c,queue) then throw "infinite internal cascade"
-    let external := seen.isEmpty && !expiry
-    seen := seen.push (c,queue)
-    let (a,e) := queue.head!
-    queue := queue.tail!
-    let r := (m.roles.lookup a).get!
-    let s := (c.lookup a).get!
-    if r.finish.contains s.state.tag then
-      if external then return (none,trace)
+-- Keep the queue and the accumulated work separate. The proof of child
+-- substitution follows this same loop, including refusal and exhaustion.
+namespace Cascade
+
+structure Rules where
+  finish : String → List String
+  journal : String → Bool
+  lag : String → Slot → Nat
+  links : Table Endpoint
+  avoid : List (List Endpoint)
+
+def rules (m : Model) : Rules :=
+  ⟨fun a => (m.roles.lookup a).get!.finish, fun a => (m.roles.lookup a).get!.journal.isSome,
+   overdue m, m.links, m.avoid⟩
+
+structure Pending where
+  current : Case
+  queue : List Delivery
+  work : List Delivery := []
+  seen : Array (Case × List Delivery) := #[]
+  reset : List String := []
+  watch : List String := []
+  trace : Array TurnLog := #[]
+
+def forward (links : Table Endpoint) (a : String) (w : Record) : Option Delivery :=
+  (links.lookup (a ++ "." ++ w.tag)).map fun (dest,tag) => (dest,{w with tag})
+
+def route (links : Table Endpoint) (a : String) (ws : List Record)
+    (queue work : List Delivery) : List Delivery × List Delivery :=
+  ws.foldl (fun (q,out) w => match forward links a w with
+    | some e => (q ++ [e],out)
+    | none => (q,out ++ [(a,w)])) (queue,work)
+
+abbrev Reply := Check (Option Batch × Array TurnLog)
+abbrev Turn := Case → Delivery → Check (Result Slot Record)
+
+def complete (avoid : List (List Endpoint)) (p : Pending) : Reply := do
+  unless p.queue.isEmpty do
+    throw s!"inconclusive: internal batch budget, 256 deliveries, {p.queue.length} still pending"
+  if let some forbidden := avoid.find? fun group =>
+      group.all (fun (a,tag) => (p.current.lookup a).get!.state.tag == tag) then
+    throw s!"forbidden combination {repr forbidden}"
+  return (some ⟨#[normalize p.current],p.work,p.reset,p.watch⟩,p.trace)
+
+def run (r : Rules) (turn : Turn) (record expiry : Bool) (p : Pending)
+    (first : Unit → Check (Result Slot Record)) : Nat → Reply
+  | 0 => complete r.avoid p
+  | fuel+1 => do
+    let (a,e)::tail := p.queue | complete r.avoid p
+    if p.seen.contains (p.current,p.queue) then throw "infinite internal cascade"
+    let external := p.seen.isEmpty && !expiry
+    let s := (p.current.lookup a).get!
+    if (r.finish a).contains s.state.tag then
+      if external then return (none,p.trace)
       throw s!"internal delivery {a}.{e.tag} to finished participant"
-    if e.tag != "after" && overdue m a s > 0 then throw s!"delivery to overdue participant {a}"
-    if !external && e.tag != "after" && !reset.contains a then watch := a :: watch
-    let answer ← if seen.size == 1 then first () else turnAt m c (a,e)
-    if record then trace := trace.push ⟨a,s.state,e,answer⟩
+    if e.tag != "after" && r.lag a s > 0 then throw s!"delivery to overdue participant {a}"
+    let watch := if !external && e.tag != "after" && !p.reset.contains a then a :: p.watch else p.watch
+    let answer ← first ()
+    let trace := if record then p.trace.push ⟨a,s.state,e,answer⟩ else p.trace
     match answer with
     | .reject reason =>
       if external then return (none,trace)
       throw s!"internal refusal {a}.{e.tag} {reason}"
     | .commit slot ws =>
-      if !slot.stack.isEmpty && r.finish.contains slot.state.tag then
+      if !slot.stack.isEmpty && (r.finish a).contains slot.state.tag then
         throw s!"finish hides an undo in {a}.{slot.state.tag}"
       if slot.stack.length > 256 then
         throw s!"inconclusive: undo history for {a} exceeds 256 saved records"
-      if slot.state.tag != s.state.tag || (r.journal.isSome && e.tag != "undo") then
-        reset := a :: reset
-      c := c.map fun (k,v) => (k,if k == a then slot else v)
-      for w in ws do
-        if let some (dest,tag) := m.links.lookup (a ++ "." ++ w.tag) then
-          queue := queue ++ [(dest,{w with tag})]
-        else work := work ++ [(a,w)]
-  unless queue.isEmpty do throw s!"inconclusive: internal batch budget, 256 deliveries, {queue.length} still pending"
-  for forbidden in m.avoid do
-    if forbidden.all (fun (a,tag) => (c.lookup a).get!.state.tag == tag) then
-      throw s!"forbidden combination {repr forbidden}"
-  return (some ⟨#[normalize c],work,reset,watch⟩,trace)
+      let reset := if slot.state.tag != s.state.tag || (r.journal a && e.tag != "undo")
+        then a :: p.reset else p.reset
+      let c := p.current.map fun (k,v) => (k,if k == a then slot else v)
+      let (queue,work) := route r.links a ws tail p.work
+      let next := {current := c,queue,work,reset,watch,trace,
+                   seen := p.seen.push (p.current,p.queue) : Pending}
+      run r turn record expiry next (fun _ => turn c queue.head!) fuel
+
+end Cascade
+
+-- Expose the first decision separately for the symbolic evaluation proof.
+def cascadeWithTrace (m : Model) (sampled : Case) (input : Delivery)
+    (first : Unit → Check (Result Slot Record)) (record : Bool) :
+    Check (Option Batch × Array TurnLog) :=
+  Cascade.run (Cascade.rules m) (turnAt m) record (input.2.tag == "after")
+    {current := sampled,queue := [input]} first 256
 
 def cascade (m : Model) (sampled : Case) (input : Delivery)
     (first : Unit → Check (Result Slot Record)) : Check (Option Batch) :=

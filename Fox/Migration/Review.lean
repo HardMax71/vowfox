@@ -2,6 +2,7 @@ import Fox.Migration.Rows
 import Fox.Equivalence.Timed
 import Fox.Migration.Entitlement
 import Fox.Equivalence.Linked
+import Fox.Equivalence.Composition
 
 namespace Fox.Migration.Review
 open Cohort Fox.Equivalence
@@ -111,6 +112,20 @@ theorem timed {r : Roster K} {name : K → String}
     Portable.Linked.turns (Portable.Linked.attempt m) (out.records k).root xs =
       Portable.Linked.turns (Portable.Linked.attempt n) (out.records k).root xs :=
   Timed.sound ((approved h).2.2.2.2 k) _ xs
+
+def Substitution (m n : Flow.Model) (p : Flow.Population) : Prop :=
+  ∃ d, Composition.check m n d = true ∧ Composition.supports m d p = true
+
+theorem substitution {r : Roster K} {name : K → String}
+    {a b : Rows.Batch (Row Flow.Population)} {old target : Edition}
+    {m n : Flow.Model} {checks : List (Evidence (Substitution m n))}
+    {out : Live K (Row Flow.Population)}
+    (h : Rows.install r name a b (proposal old target checks) = .installed out)
+    (k : K) (xs : List Portable.Linked.Input) :
+    Portable.Linked.turns (Portable.Linked.attempt m) (out.records k).root xs =
+      Portable.Linked.turns (Portable.Linked.attempt n) (out.records k).root xs := by
+  obtain ⟨_,ok,covered⟩ := (approved h).2.2.2.2 k
+  exact Composition.sound ok covered xs
 
 abbrev SavedBook := Journal.Book × Recorded.Keys
 

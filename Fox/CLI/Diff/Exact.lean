@@ -2,6 +2,7 @@ import Fox.CLI.Diff.Search
 import Fox.Equivalence.Alphabet
 import Fox.Equivalence.Explore
 import Fox.Equivalence.Timed
+import Fox.Equivalence.Assumptions
 import Fox.CLI.Diff.Journal
 
 /- Exact agreement on the typed public interface from fresh. The output
@@ -155,8 +156,39 @@ def timedSummary (a b : Flow.Model) (sizes : List Nat) :=
     ("sizes",toJson sizes),("participants",toJson a.roles.length),("cells",toJson cells.sum),
     ("atomLimit",toJson Symbolic.atomLimit)]
 
+-- Render the assumptions in the caller's vocabulary. A delivery is
+-- labelled with its source even if the same value is also public.
+def substitution (a b : Portable.Linked.Policy) (sizes : List Nat) :
+    Option ({d : Composition.Book // Composition.check a.model b.model d} × Json) := do
+  let proof ← Composition.prove a.model b.model
+  let mut children := #[]
+  let mut links := #[]
+  let mut states := 0
+  let mut steps := 0
+  for k in Composition.names a.model do
+    let s := Composition.summary proof.val k
+    let inputs ← s.inputs.reverse.mapM fun i => flowEvent a (k,i)
+    let count := s.states.length * s.inputs.length
+    states := states + s.states.length
+    steps := steps + count
+    children := children.push (Json.mkObj [("participant",toJson k),("inputs",toJson inputs),
+      ("states",toJson s.states.length),("transitions",toJson count)])
+    for w in s.outputs.reverse do
+      if let some e := Flow.Cascade.forward a.model.links k w then
+        links := links.push (Json.mkObj [("from",toJson (k ++ "." ++ w.tag)),("event",← flowEvent a e)])
+  let offers ← a.model.offers.mapM (flowEvent a)
+  let resources := a.model.capacities.map fun (name,limit,slots) =>
+    Json.mkObj [("name",toJson name),("limit",toJson limit),
+      ("members",toJson (slots.map fun (k,tag) => k ++ "." ++ tag))]
+  return (proof,Json.mkObj [("method",toJson "child substitution"),("protocol",toJson "linked"),
+    ("sizes",toJson sizes),("localStates",toJson states),("localTransitions",toJson steps),
+    ("children",.arr children),("offers",toJson offers),("deliveries",.arr links),
+    ("capacities",toJson resources)])
+
 private def flows (a b : Portable.Linked.Policy) : Check (Array Json ⊕ Change) := do
   let sizes ← flowSizes a b
+  if !Bound.linked a.model b.model then
+    if let some (_,summary) := substitution a b sizes then return .inl #[summary]
   match finiteFlows a b sizes with
   | .error why =>
     if Equivalence.Timed.check a.model b.model then return .inl #[timedSummary a.model b.model sizes]
@@ -197,6 +229,10 @@ def report (oldFile : String) (out : Check (Array Json ⊕ Change)) : CLI.Result
     let lines := checks.toList.map fun row =>
       if method == "bound model equality" then
         "The bound models agree for all typed continuations."
+      else if method == "child substitution" then
+        "Public offers and linked deliveries satisfy the child assumptions. Checked " ++
+          (row.getObjValD "localStates").compress ++ " local states and " ++
+          (row.getObjValD "localTransitions").compress ++ " local transitions across all sizes."
       else if method == "linked decision agreement" then
         "Participant decisions and scheduling agree for all elapsed times and typed continuations."
       else if method == "symbolic guards" then "The typed machines agree for every saved frame. Checked " ++

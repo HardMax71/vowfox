@@ -212,6 +212,13 @@ private def linked (a b : Portable.Linked.Policy) (process populationId : String
       fun _ _ => .inr ⟨Diff.Exact.timedSummary a.model b.model [ids.length],ok⟩
     gate ids edition before current inspect replacement
   else
+    if let some (proof,summary) := Diff.Exact.substitution a b [ids.length] then
+      if Composition.supports a.model proof.val pop then
+        let inspect : Inspect (Substitution a.model b.model) := fun _ row =>
+          if covered : Composition.supports a.model proof.val row.root then
+            .inr ⟨summary,proof.val,proof.property,covered⟩
+          else .inl (held "The saved population falls outside the child assumptions." true)
+        return ← gate ids edition before current inspect replacement
     let .ok events := Diff.Exact.flowEvents a b |
       let unknown : Inspect (fun _ : Flow.Population => False) :=
         fun _ _ => .inl (held "The input cannot be enumerated." true)

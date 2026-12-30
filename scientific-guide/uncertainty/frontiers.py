@@ -186,29 +186,27 @@ def refund_cells(root):
 def substitution(root):
     # The caller always delivers X. Deliberately weaken the participant
     # and then relax that caller assumption, holding shared capacity fixed.
+    overlay = examples.parent / "substitution"
     policies = []
     for side in ("original", "replacement"):
         folder = root / side
         shutil.copytree("docs/examples/dispatch", folder)
         flow = folder / "flow.fox"
-        text = flow.read_text()
-        for event in ("Sale.Store.Purchase", "Pack.Warehouse.Packed"):
-            text = text.replace("accept " + event, f'offer {event}(parcel = "X")')
-        flow.write_text(text)
+        # Keep the small populations for an independent exhaustive count.
+        flow.write_text((overlay / "flow.fox").read_text().split("  check 32 cases")[0] + "}\n")
         if side == "replacement":
-            packer = folder / "pack.fox"
-            source = packer.read_text().replace("      matching parcel else -> reject WrongParcel\n", "")
-            packer.write_text(source.split("contract RejectWrongParcel")[0] + """contract CollectParcel {
-  in Waiting on Warehouse.Packed
-  must commit Ready requests exactly [Transport.Collect(parcel = state.parcel)]
-}
-""")
+            shutil.copyfile(overlay / "pack.fox", folder / "pack.fox")
         policies.append(flow)
     child = [f.parent / "pack.fox" for f in policies]
     assert json.loads(call("diff", "--json", *child, code=1))["sharedRouteDecisions"] == "different"
     agreement = compare(*policies, False)
-    assert agreement["method"] == "finite closure"
-    assert [r["states"] for r in agreement["checks"]] == [3, 8]
+    assert agreement["method"] == "child substitution"
+    local, = agreement["checks"]
+    assert local["localStates"] == 5 and local["localTransitions"] == 8
+    for flow in policies:
+        exhaustive = compare(flow, flow, False)
+        assert exhaustive["method"] == "finite closure"
+        assert [r["states"] for r in exhaustive["checks"]] == [3, 8]
     for flow in policies:
         text = flow.read_text().replace('  check possible(Pack.Waiting)',
                                         '  offer Pack.Warehouse.Packed(parcel = "Y")\n  check possible(Pack.Waiting)')
@@ -221,7 +219,7 @@ def substitution(root):
         plan = pack(flow, flow.parent)
         replies = run(plan, [step[side+"Request"] for step in trace["steps"]])
         assert replies == [step[side+"Reply"] for step in trace["steps"]]
-    print("Substitution: 3 and 8 populations agree with X alone. Adding Y distinguishes the child in two steps.")
+    print("Substitution: five local states cover graphs of three and eight populations. Y separates in two calls.")
 
 
 def legacy(root):

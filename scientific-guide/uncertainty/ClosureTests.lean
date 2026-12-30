@@ -2,6 +2,7 @@ import Fox.Migration.Review
 import Fox.CLI.Diff.Journal
 import Fox.Equivalence.Alphabet
 import Fox.Equivalence.Explore
+import Fox.Equivalence.Assumptions
 
 /- Cross-check the rejecting cases of the checker itself. No search
    result, including one produced by explore, may bypass these checks. -/
@@ -91,3 +92,68 @@ end
 #check Fox.Equivalence.Timed.wake
 #check Fox.Equivalence.Timed.fromFresh
 end EquivalenceTests
+
+namespace DispatchCheck
+open Fox Fox.Flow Fox.Equivalence.Composition
+
+#check guarantee
+#check assemble
+#check fromFresh
+#check Fox.Migration.Review.substitution
+
+-- A parent can attach the same evidence without running the child again.
+-- It must still discharge every input and agree on its own resource limit.
+private def benches (m : Model) (n : Nat) :=
+  {m with capacities := [("Bench",n,[("Pack","Waiting")])]}
+
+private def reuse (a b : Model) (proof : {d : Book // check a b d}) (n : Nat) :
+    Option {d : Book // check (benches a n) (benches b n) d} := do
+  if ok : parent (benches a n) (benches b n) proof.val then
+    return ⟨proof.val, rebind (Bool.and_eq_true_iff.mp proof.property).2 rfl rfl ok⟩
+  none
+
+#eval show IO Unit from do
+  let src : System.FilePath := "docs/examples/dispatch"
+  let overlay : System.FilePath := "scientific-guide/uncertainty/substitution"
+  let flow ← IO.FS.readFile (overlay / "flow.fox")
+  let common ← [src / "types.fox",src / "sale.fox"].mapM IO.FS.readFile
+  let read := fun (dir : System.FilePath) => do
+    let pack ← IO.FS.readFile (dir / "pack.fox")
+    let .flow p ← IO.ofExcept (Portable.prepare flow (pack :: common))
+      | throw (IO.userError "expected dispatch")
+    pure p.model
+  let a ← read src
+  let b ← read overlay
+  let some proof := prove a b | throw (IO.userError "missing local proof")
+  let d := proof.val
+  let sale := summary d "Sale"
+  let pack := summary d "Pack"
+  unless ((reuse a b proof 2).isSome && (reuse a b proof 3).isSome) do
+    throw (IO.userError "shared capacities")
+  unless (!parent a (benches b 2) d) do
+    throw (IO.userError "unilateral capacity change")
+  unless (supports a d (initial a 32)) do
+    throw (IO.userError "fresh roster")
+  unless (!supports a d #[[("Sale",{}),("Pack",{state := ⟨"Waiting",[]⟩})]]) do
+    throw (IO.userError "uncovered slot")
+  -- Remove just the private Prepare input. The public offers still fit.
+  let sub := [("Sale",sale),("Pack",{pack with inputs := pack.inputs.filter (·.tag != "Warehouse.Prepare")})]
+  unless (children a b sub && a.offers.all (covers a sub) && !parent a b sub) do
+    throw (IO.userError "missing private delivery")
+  -- Omitting the sender's work hides the link from the parent check.
+  -- The independent child check must catch the omission.
+  let lost := [("Sale",{sale with outputs := []}),("Pack",pack)]
+  unless (parent a b lost && !children a b lost) do
+    throw (IO.userError "missing output")
+  let truncated := [("Sale",sale),("Pack",{pack with states := [{}]})]
+  unless (parent a b truncated && !check a b truncated) do
+    throw (IO.userError "missing state")
+  let wide := fun (m : Model) =>
+    {m with offers := ("Pack",⟨"Warehouse.Packed",[("parcel",.num (keyValue "\"Y\""))]⟩) :: m.offers}
+  unless (!parent (wide a) (wide b) d && (prove (wide a) (wide b)).isNone) do
+    throw (IO.userError "widened public input")
+  unless (!concrete {state := ⟨"Waiting",[("parcel",.num (-1))]⟩}) do
+    throw (IO.userError "negative key")
+  IO.println "Dispatch child proofs rebound at two and three benches. Incomplete evidence rejected."
+
+end DispatchCheck

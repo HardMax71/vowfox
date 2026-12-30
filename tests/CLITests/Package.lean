@@ -71,6 +71,15 @@ private def checks (archive : System.FilePath) : IO Unit := do
   let check ← packed archive #["diff", "--exact", "--json", src ++ "flow.fox", "rewrite/flow.fox"]
     (path := empty)
   expect (← parse check) <| json% {status: "equivalent", method: "linked decision agreement"}
+  for folder in ["one","two"] do
+    IO.FS.createDirAll (archive / folder)
+    for file in ["flow.fox","types.fox","sale.fox","pack.fox"] do
+      let edited := file == "flow.fox" || (file == "pack.fox" && folder == "two")
+      let dir := if edited then "substitution" else "dispatch"
+      IO.FS.writeFile (archive / folder / file) (← IO.FS.readFile (archive / "examples" / dir / file))
+  let dispatch ← packed archive #["diff", "--exact", "--json", "one/flow.fox", "two/flow.fox"]
+    (path := empty)
+  expect (← parse dispatch) <| json% {status: "equivalent", method: "child substitution"}
 
 private def standardInput (archive : System.FilePath) : IO Unit := do
   let source ← IO.FS.readFile (archive / bundled)

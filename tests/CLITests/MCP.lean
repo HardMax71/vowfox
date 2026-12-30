@@ -102,6 +102,21 @@ private def timedGuards : IO Unit := withServer fun session => do
   expect result <| json% {status: "equivalent", method: "linked decision agreement", contractsCompared: false}
   same (← get result "checks.0.cells") (Lean.toJson 2)
 
+private def substitution : IO Unit := withServer fun session => do
+  let overlay : System.FilePath := "scientific-guide/uncertainty/substitution"
+  let sales : System.FilePath := "docs/examples/dispatch"
+  let common ← ["sale.fox","types.fox"].mapM fun (file : String) => do
+    pure (file,toJson (← IO.FS.readFile (sales / file)))
+  let flow ← IO.FS.readFile (overlay / "flow.fox")
+  let project := fun dir => do
+    let pack ← IO.FS.readFile (dir / "pack.fox")
+    pure (Json.mkObj (("pack.fox",toJson pack) :: ("flow.fox",toJson flow) :: common))
+  let result ← session.call "diff" <| json% {
+    before: $(← project sales), after: $(← project overlay), entry: "flow.fox", exact: true}
+  expect result <| json% {status: "equivalent", method: "child substitution"}
+  same (← get result "checks.0.localTransitions") (Lean.toJson 8)
+  same (← get result "checks.0.deliveries.0.event.fields.parcel") "X"
+
 private def askAtLimit : IO Unit := withServer fun session => do
   let old ← IO.FS.readFile limit
   let edit := (old.replace "< 5000" "<= 5000").replace ">= 5000" "> 5000"
@@ -190,6 +205,7 @@ def mcp : List Case := [
   ("exact loop comparison", exactLoop),
   ("compare checkout dependencies", checkoutChange),
   ("timed participant decisions", timedGuards),
+  ("child substitution", substitution),
   ("ask at the limit", askAtLimit),
   ("review a live edition", reviewLive),
   ("review a promised bonus", reviewEntitlements),

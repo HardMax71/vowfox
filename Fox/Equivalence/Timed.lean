@@ -219,9 +219,9 @@ private theorem turn : turnAt a = turnAt b := by
 
 private theorem localStep : localBatch a = localBatch b := by
   funext c e
-  simp only [localBatch,cascade,cascadeWithTrace,h.turn,h.finish,h.journal,overdue,h.timers,
-    h.links,h.avoid]
-  rfl
+  have lag : overdue a = overdue b := by funext k s; simp only [overdue,h.timers]
+  simp only [localBatch,cascade,cascadeWithTrace,Cascade.rules,h.turn,h.finish,h.journal,
+    lag,h.links,h.avoid]
 
 private theorem permission : Flow.admitted a = Flow.admitted b := by
   funext p i e result

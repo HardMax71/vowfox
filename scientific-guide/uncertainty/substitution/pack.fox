@@ -1,0 +1,21 @@
+module Shipping.Pack
+import Shipping.Types { Parcel }
+source Warehouse = Prepare(parcel: Parcel) | Packed(parcel: Parcel)
+sink Transport = Collect(parcel: Parcel)
+
+process Pack by Parcel {
+  fixed parcel: Parcel
+  state Waiting | Ready
+  start Warehouse.Prepare(parcel) -> Waiting
+  in Waiting {
+    on Warehouse.Packed -> Ready emit Transport.Collect(parcel)
+  }
+  otherwise reject OutOfOrder
+}
+
+contracts complete otherwise reject OutOfOrder
+contract StartPacking { in fresh on Warehouse.Prepare must commit Waiting requests exactly [] }
+contract CollectParcel {
+  in Waiting on Warehouse.Packed
+  must commit Ready requests exactly [Transport.Collect(parcel = state.parcel)]
+}
