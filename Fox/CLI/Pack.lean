@@ -46,12 +46,41 @@ theorem load_encode (source : String) (files : List String) :
   rw [deps]
   rfl
 
-def run (path : String) (ready : Bool) : IO UInt32 := do
-  let policy ← IO.ofExcept (Json.parse (← readSource path) >>= load)
+-- Use the checked snapshot as the only source of executable data. There
+-- is no second parse of a compared bundle or second read of its path.
+def bytes (s : Snapshot) : ByteArray :=
+  ((encode s.source s.libraries).compress ++ "\n").toUTF8
+
+def against (s : Snapshot) (candidate : ByteArray) : Check Portable.Policy :=
+  if candidate == bytes s then load (encode s.source s.libraries)
+  else .error "saved plan differs from the checked source"
+
+theorem against_iff {s : Snapshot} {candidate : ByteArray} {p : Portable.Policy} :
+    against s candidate = .ok p ↔
+      candidate = bytes s ∧ Portable.prepare s.source s.libraries = .ok p := by
+  simp only [against,beq_iff_eq,load_encode]
+  split <;> simp_all
+
+-- Only the startup path chooses the worker mode. Its acknowledgement and
+-- the description both report that mode, independently of request data.
+inductive Worker where
+  | loaded (policy : Portable.Policy)
+  | rechecked (policy : Portable.Policy)
+
+def Worker.policy : Worker → Portable.Policy
+  | .loaded p | .rechecked p => p
+
+def Worker.sourceCertified : Worker → Bool
+  | .loaded _ => false
+  | .rechecked _ => true
+
+def Worker.serve (worker : Worker) (ready : Bool) : IO UInt32 := do
+  let policy := worker.policy
   let input ← IO.getStdin
   let output ← IO.getStdout
   if ready then
-    output.putStrLn (Json.mkObj [("ready",toJson true)]).compress
+    let fields := if worker.sourceCertified then [("sourceCertified",toJson true)] else []
+    output.putStrLn (Json.mkObj (("ready",toJson true) :: fields)).compress
     output.flush
   let mut code := 0
   repeat

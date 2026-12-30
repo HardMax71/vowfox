@@ -74,13 +74,12 @@ private theorem image_eq {src m : Program} (same : Source.executionImage src = S
     have good := checked.routes r hr
     exact ⟨good.feasible,good.reversible,good.coverage,good.safe,good.decision⟩
 
-theorem compiled_execution {ts m h qs}
+theorem compiled_correct {ts m h qs}
     (bound : (Source.bindTrees ts).toOption = some (Source.executionImage m,h,qs))
     (checked : Fox.Correct m) :
     ∃ src, Source.exampleProgram ts = .ok src ∧
       Prepared.machine src = Prepared.machine m ∧
-      ∀ b cs answers last, Conformance.execute (Prepared.machine m) b cs =
-        .ok (answers,last) ↔ Conformance.Trace src b cs answers last := by
+      Fox.Correct src := by
   cases ts with
   | nil => cases bound
   | cons unit libs =>
@@ -99,10 +98,20 @@ theorem compiled_execution {ts m h qs}
           | ok policy =>
             simp [resolved,compiled,built,hist,Except.toOption] at bound
             obtain ⟨eq,ok⟩ := image_eq bound.1 checked
-            refine ⟨src,?_,eq,?_⟩
-            · simp [Source.exampleProgram,Bind.bind,Except.bind,resolved,compiled]
-            · rw [← eq]
-              exact Conformance.trace_iff ok
+            refine ⟨src,?_,eq,ok⟩
+            simp [Source.exampleProgram,Bind.bind,Except.bind,resolved,compiled]
+
+theorem compiled_execution {ts m h qs}
+    (bound : (Source.bindTrees ts).toOption = some (Source.executionImage m,h,qs))
+    (checked : Fox.Correct m) :
+    ∃ src, Source.exampleProgram ts = .ok src ∧
+      Prepared.machine src = Prepared.machine m ∧
+      ∀ b cs answers last, Conformance.execute (Prepared.machine m) b cs =
+        .ok (answers,last) ↔ Conformance.Trace src b cs answers last := by
+  obtain ⟨src,compiled,eq,ok⟩ := compiled_correct bound checked
+  refine ⟨src,compiled,eq,?_⟩
+  rw [← eq]
+  exact Conformance.trace_iff ok
 
 end Fox.Plan
 

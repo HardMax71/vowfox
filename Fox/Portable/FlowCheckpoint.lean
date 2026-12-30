@@ -97,7 +97,7 @@ def attempt (m : Flow.Model) (p : Population) (x : Input) : Check Observation ×
     | .error msg => (.error msg,p)
     | .ok reply => (.ok reply,next p result)
 
-private theorem observes_commit {m p x result o} (ok : observe m p x result = .ok o) :
+theorem observes_commit {m p x result o} (ok : observe m p x result = .ok o) :
     o.committed = result.isSome := by
   simp only [observe,Bind.bind,Except.bind,Pure.pure,Except.pure] at ok
   repeat' first | split at ok | contradiction | cases ok
