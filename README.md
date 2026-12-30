@@ -29,6 +29,8 @@ To use one policy from different applications, package it once and use [`vowfox_
 JSON
 ```
 
+The source checkout adds [proof checking at startup](runtime/#check-the-policy-when-opening-it). Inspect the public inputs with `vowfox describe --source FILE.fox`. Open the approved plan and proof once, then call `decide` from [Python, Rust or Scala](runtime/clients/). The [Lean results](scientific-guide/uncertainty/decision-interface.md) cover ordinary decisions, journals and linked batches.
+
 Use `vowfox diff approved.fox candidate.fox` to see which rules now apply, even when both versions still choose the same answer. The [worked examples](runtime/examples/) cover a change to an approval limit, a shared payment allowance, conflicting reports and a cancellation race.
 
 Vowfox v0.4.0 requires [repacking existing bundles](runtime/#call-one-decision-from-any-language) as `vowfox.turn/3` because earlier flow checks could omit parenthesised child assertions. [`vowfox ask --auto`](docs/content/docs/verification/checks/commands.md#choose-the-next-question) generates questions from alternative policies. Record partial answers with their sources and keep unverified requirements visible. The [runtime](runtime/#a-bounded-clock-reading) also accepts bounded age readings and withholds a decision if the interval straddles expiry. Compare two [checkout flows](runtime/examples/#what-does-an-extra-minute-buy) with `vowfox diff` to see whether a late payment ships the order or sends it for reconciliation.

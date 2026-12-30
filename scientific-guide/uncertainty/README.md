@@ -2,7 +2,7 @@
 
 Max Azatian, 30 December 2026
 
-[Read the paper](uncertainty.pdf) · [LaTeX source](uncertainty.tex) · [Engineering assessment](assessment.md) · [Migration experiments](editions/) · [Behavioural equivalence and new case studies](frontiers.md) · [Reusable Lean results](lean-reuse.md)
+[Read the paper](uncertainty.pdf) · [LaTeX source](uncertainty.tex) · [Engineering assessment](assessment.md) · [Migration experiments](editions/) · [Behavioural equivalence and new case studies](frontiers.md) · [Reusable Lean results](lean-reuse.md) · [One decision interface](decision-interface.md)
 
 This companion to [Information and Decisions in Business Processes](../monograph/monograph.pdf) takes up the three questions in the [conclusion](../monograph/conclusion.tex). The paper uses Vowfox v0.4.0. The engineering notes also cover the subsequent work in this checkout. The published monograph, archive and historical proof dependencies have their own versions.
 

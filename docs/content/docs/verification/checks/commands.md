@@ -113,6 +113,18 @@ src=examples/deadline.fox
 ./vowfox pack "$src" --proof "$stage/proofs/Support_Deadline.lean" --against "$stage/deadline.turn"
 ```
 
+The development build can also repeat the check at startup. Keep the proof directory and matching Lean toolchain. Run the following in the same shell.
+
+```sh
+proof="$stage/proofs/Support_Deadline.lean"
+./vowfox describe --proof "$proof" "$stage/deadline.turn"
+./vowfox run --ready --proof "$proof" "$stage/deadline.turn"
+```
+
+Wait for `{"ready":true,"sourceCertified":true}` before sending requests. Stop if that greeting is missing. Plain `run --ready` trusts the plan you installed. Both modes use the same decision function. Older proof templates require recertification. The bundle format stays at `vowfox.turn/3`.
+
+Use `describe --source FILE.fox` before packing or `describe PLAN.turn` to inspect a bundle directly. The `vowfox.interface/1` reply gives typed inputs, states and outgoing requests. For a linked flow, distinguish public events from internal deliveries and respect the listed offers and populations. An event's presence alone cannot tell you whether it will commit.
+
 Deploy only the compared bytes from a successful run. Protect the file against replacement and disclosure. It contains the full source. The [proof boundary](../../semantics/code.md#what-crosses-the-application-boundary) leaves service inputs, transport and actual effects to the host.
 
 For journals send `history`, `id`, `revision` and `event`. For linked flows send the joint `history`, `cases`, `case`, `afterMs` and a qualified `event`. Begin with `history: []` and persist the returned history intact. Refusals and blocked batches leave it unchanged. The worker checks a supplied history anew on each call. Only this turn's work appears in `requests`.

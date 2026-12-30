@@ -4,7 +4,7 @@ In v0.4.0 the application opens one local worker and calls `decide` for each eve
 
 **Upgrading from v0.3.1.** Vowfox v0.4.0 uses `vowfox.turn/3`. All earlier bundles require repacking, including ordinary policies. Version 2 could miss a parenthesised local safety assertion when checking a nested flow. Recheck the approved sources, reprove affected flows, and use [the comparison below](#bind-a-plan-to-a-source-proof) before deployment. An old bundle fails before `--ready`. The format is a compatibility check. It cannot authenticate a hand-edited file. Keep the executable and approved bundle together.
 
-## Try two turns
+## Try the same retry a millisecond apart
 
 From an unpacked release run the commands below. In a source checkout run `lake build`, use `.lake/build/bin/vowfox` and prefix `examples/` with `docs/`.
 
@@ -39,15 +39,36 @@ lake exe vowfox prove --strict --out "$stage/proofs" "$src"
 lake exe vowfox pack "$src" --proof "$stage/proofs/Support_Deadline.lean" --against "$stage/deadline.turn"
 ```
 
-Only deploy the compared file from a successful run. The comparison includes the trailing newline. A changed reason, rule, timer or byte of whitespace fails. Store the approved plan with the exact source, dependencies, proof and tool revision. The runtime trusts its input path. It cannot authenticate an altered plan. A process name or the wire version alone cannot identify the approved business rules.
+Deploy only the compared bytes from a successful run. This comparison includes the trailing newline. Protect the file against replacement. **The bundle contains all source text**, including comments, examples and imports.
 
-The [bundle theorem](../Fox/CLI/Pack.lean) starts at JSON values. Loading an encoded source and its dependencies prepares the same policy as supplying them directly. The process certificate's `compiledExecution` theorem relates the source program and the prepared machine. [`ordinary_eq`](../Fox/Portable/Call.lean) covers the ordinary response including errors on parsed requests. The two paths share a codec. Test the service's own field mappings, clock and effects independently. Parsing and printing bytes, transport and the native compiler remain outside these results.
+## Check the policy when opening it
 
-**The bundle contains all source text**, including comments, examples and imported files. Use the same Vowfox build to check, pack and run it. The worker accepts structurally valid bundles without a proof check or a solver. Only load a protected file from the approval step.
+The source checkout adds an optional startup check to the v0.4.0 workflow. Continue the commands above in the same shell.
+
+```sh
+proof="$stage/proofs/Support_Deadline.lean"
+plan="$stage/deadline.turn"
+lake exe vowfox describe --proof "$proof" "$plan"
+lake exe vowfox run --ready --proof "$proof" "$plan" <<'EOF'
+{"state":"Waiting","fields":{"attempt":1},"ageMs":300001,"event":"Desk.Retry"}
+EOF
+```
+
+`run --ready --proof` prints `{"ready":true,"sourceCertified":true}` only after it has compared the exact plan, reconstructed the closed source set and checked fresh Lean proofs against the supplied certificates. Keep the participant proofs beside a linked flow's root certificate. The worker reads supplied certificates as data. It runs Lean on its own reconstruction. Use the proofs archive with its specified Lean toolchain or run inside `lake env`. Replay uses saved solver evidence. No solver or Lean subprocess runs per decision.
+
+A failed check stops startup. Never fall back to ordinary mode on failure. With an already approved, protected bundle, plain `run --ready` checks the format and loads the policy without Lean. It prints `{"ready":true}`. Both modes use the same in-memory policy throughout the session. Replacing a file has no effect on a running worker.
+
+Pin the approved certificate and its dependencies, the worker and the toolchain. A different valid certificate and matching plan can pass too. `sourceCertified` establishes the check that ran, without authenticating who approved a policy or the case data. The bundle stays at `vowfox.turn/3`. The new proof template requires a fresh `prove --strict` or `recertify --out fresh FILE.fox OLD.lean` on the same approved inputs.
+
+The [certificate contract](../Fox/Portable/DecisionProof.lean) covers the policy loaded from the checked syntax. See [the evidence and limits](../scientific-guide/uncertainty/decision-interface.md) for what follows for each reply. In particular a service must preserve the identity and provenance of a checkpoint.
+
+### Inspect the interface
+
+`vowfox describe --source FILE.fox` checks the source. `vowfox describe PLAN.turn` inspects the actual plan. Add `--proof CERTIFICATE.lean` before the plan to recheck it. Each returns a `vowfox.interface/1` inventory with the protocol, states, field types, public events and outgoing requests. For flows, consult the checked population sizes, allowed offers and internal links. A declared event may still be refused in the supplied state. The [three callers](clients/) send a request and read the complete reply. Their sources ship in `clients/` in both development archives. The Rust example requires the matching crate from this source checkout.
 
 ## Open once, decide many times
 
-Every archive contains `vowfox`, `vowfox.h` and `libvowfox.so` on Linux or `libvowfox.dylib` on macOS. Pass trusted absolute paths to `vowfox_open`. One handle owns one local subprocess. A call blocks for its reply. Use one caller at a time per handle. A null result is a startup, framing or transport failure. Close the handle and investigate before retrying. No request is automatically retried.
+Every archive contains `vowfox`, `vowfox.h` and `libvowfox.so` on Linux or `libvowfox.dylib` on macOS. Pass trusted absolute paths to `vowfox_open`. For a proof check use `vowfox_open_verified(executable, bundle, proof)` in C or `Vowfox::open_verified` in Rust. Both openers use the same `decide` call. One handle owns one local subprocess. A call blocks for its reply. Use one caller at a time per handle. A null result is a startup, framing or transport failure. Close the handle and investigate before retrying. No request is automatically retried.
 
 The library writes to the worker through a local [Unix socket pair](https://doc.rust-lang.org/std/os/unix/net/struct.UnixStream.html#sigpipe) so a disconnected worker cannot terminate the host with `SIGPIPE`. On macOS it sets [`SO_NOSIGPIPE`](https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man2/setsockopt.2.html) on the writer. It opens no listening socket and leaves the host's signal handlers alone. In a sandbox that denies socket operations, use `vowfox run` directly over standard streams.
 
@@ -73,7 +94,7 @@ let mut worker = vowfox::Vowfox::open(executable, bundle)?;
 let reply = worker.decide(r#"{"state":"fresh","event":"Desk.Ask"}"#)?;
 ```
 
-For Scala or any service with standard streams, start `vowfox run PATH.turn` once. Send a UTF-8 JSON object and a newline, flush and read one line. Repeat in order. With `--ready` the first line is `{"ready":true}` after loading. The same worker can serve unrelated cases under one policy. Keep stderr separate. For example, with Scala 3 and JDK 17 or later use the following inside a method.
+For Scala or any service with standard streams, start `vowfox run PATH.turn` once. Send a UTF-8 JSON object and a newline, flush and read one line. Repeat in order. With plain `--ready` the first line is `{"ready":true}` after loading. For `--proof` require the [verified greeting](#check-the-policy-when-opening-it). The same worker can serve unrelated cases under one policy. Keep stderr separate. For example, with Scala 3 and JDK 17 or later use the following inside a method.
 
 ```scala
 val worker = new ProcessBuilder(executable, "run", bundle)
@@ -230,7 +251,7 @@ The [worked examples](examples/) include an Integr8sCode cancellation race. The 
 Run from the repository root with Lean, Z3, stable Rust and Python 3.11 or later.
 
 ```sh
-lake build vowfox
+lake build vowfox Proofs
 cargo test --manifest-path runtime/Cargo.toml --locked
 cargo build --manifest-path runtime/Cargo.toml --release --locked
 python3 runtime/tests .lake/build/bin/vowfox --native runtime/target/release
@@ -239,4 +260,4 @@ python3 runtime/tests .lake/build/bin/vowfox
 
 Add `--list` to either Python command to inspect its suites. See [test discovery](../tests/README.md) for the file conventions.
 
-For comparison against v0.3.0 or v0.3.1, pass the earlier CLI as the second argument to `compare.py`. Distribute the [project licence](../LICENSE) and the standard library notices from `$(rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html` with the caller library. Include the [libc notice](libc-LICENSE-MIT) on macOS.
+For comparison against a previous release, pass that CLI as the second argument to `runtime/tests/compare.py`. Distribute the [project licence](../LICENSE) and the standard library notices from `$(rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html` with the caller library. Include the [libc notice](libc-LICENSE-MIT) on macOS.

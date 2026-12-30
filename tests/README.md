@@ -45,4 +45,6 @@ def main : IO Unit := do
     throw (IO.userError "unexpected delivery")
 ```
 
+[Binding](CLITests/Binding.lean) checks startup against changed plans, edited certificates and missing dependencies. [The caller check](../runtime/clients/) compares Python, Rust and Scala replies in both startup modes. It needs the additional host compilers.
+
 The [runtime commands](../runtime/README.md#build-and-verification) run the Python and native checks. A native Python suite gets both paths. Each C file in `native/` is compiled against the caller library and run. Tests that mutate a particular fixture still identify the input and the expected result in their own source.
