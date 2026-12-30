@@ -116,9 +116,16 @@ The [two-clock control](../../runtime/tests/comparison.py) opens A and B in the 
 | --- | --- | --- |
 | Rewrite the units in the handler and contract | Eligible | B still has priority and resumption reproduces its exact reply. |
 | Extend both periods to six minutes | Retained | B's immediate wake is no longer permitted. |
-| Shorten both periods to four minutes | Inconclusive | B is already overdue in both editions. The timer tables differ and no future disagreement was reproduced from this cut. |
+| Shorten both periods to four minutes | Eligible | B is already overdue in both editions. Its mandatory wake closes the last open participant and requests the same assignment. |
+| Shorten both periods and remove the assignment | Retained | B reaches the same stage, but the human receives no work. |
 
-The last row distinguishes a proof for all populations from a decision about one particular population. A future extension could restrict the proof to reachable continuations of a saved population. It would have to preserve every observable remaining time before expiry and the order of effects after expiry. Testing a finite list of delays would still leave this implication open.
+**Agreement from a saved lock.** The third proposal fails from an earlier checkpoint. An answer after 240,001 ms can reach A in the five-minute edition. The four-minute edition requires A's wake first. After A has expired in the [saved population](../../runtime/tests/review.py), only B's wake at zero delay can advance the process.
+
+The [closure proof](../../Fox/Equivalence/Pending.lean) checks every remaining delay and the winning case and alias. The scheduler rejects every other typed input without changing the saved population. The forced input must yield identical replies and successor populations. It must also reduce the number of overdue participants. Once the lock clears, this check requires every participant to have finished, all inlets to be closed and all timers to be inactive. Admission then depends only on the common input interface. This last argument reuses the [quiet-clock lemma](../../Fox/Equivalence/Linked.lean) and [host admission theorem](../../Fox/Flow/Host.lean).
+
+`Pending.soundFrom` preserves every finite continuation, including an arbitrary number of rejected attempts. `Pending.drains` shows that supplying the required wakes reaches a settled population in at most one call per initially overdue participant. [`Review.pendingReload`](../../Fox/Migration/Pending.lean) combines the first result with approval of the entire roster and a successful target save. Review itself neither consumes the pending wakes nor executes their work.
+
+The [two-job test](../../runtime/tests/review.py) leaves B and C tied. If the second job can still open, its future deadlines distinguish the editions. Once the other job is complete, the two forced wakes suffice. Shortening C's period further makes C win over B even though both still display zero remaining time. That proposal fails. This proof assumes matching input schemas and offers, and excludes linked edits. Open networks after the last wake need a different argument.
 
 ## What should the interviewer ask?
 

@@ -1,5 +1,6 @@
 import Fox.CLI.Entitlements
 import Fox.Migration.Reissue
+import Fox.Migration.Pending
 
 namespace Fox.CLI.LiveReview
 open Lean (toJson Json)
@@ -222,6 +223,18 @@ private def linked (a b : Portable.Linked.Policy) (process populationId : String
             .inr ⟨summary,proof.val,proof.property,covered⟩
           else .inl (held "The saved population falls outside the checked cases." true)
         return ← gate ids edition before current inspect replacement
+    if (Pending.pending a.model pop).isSome then
+      let g := Pending.graph a.model b.model ids.length
+      let inspect : Inspect (Closed g) := fun _ row =>
+        match explore (g.rooted row.root) with
+        | .checked states edges ok =>
+          let report := Json.mkObj [("method",toJson "pending wake closure"),
+            ("states",toJson states.length),("transitions",toJson edges)]
+          .inr ⟨report,states,ok⟩
+        | .mismatch .. => .inl (held "Could not establish agreement after pending wakes." true)
+        | .unresolved why => .inl (held why true)
+      return ← gate ids edition before current
+        (withReplay inspect a b populationId before.edition.number target) replacement
     let .ok events := Diff.Exact.flowEvents a b |
       let unknown : Inspect (fun _ : Flow.Population => False) :=
         fun _ _ => .inl (held "The input cannot be enumerated." true)

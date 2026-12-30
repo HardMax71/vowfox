@@ -40,7 +40,7 @@ def graph (a b : Flow.Model) (size : Nat) (accepted : List Delivery) : Graph Pop
   moves := moves a b accepted
   next s i := agree (call a s ⟨i.1,0,i.2⟩) (call b s ⟨i.1,0,i.2⟩)
 
-private theorem still {m : Flow.Model} {c : Case} (ok : quiet m c) (dt : Nat) :
+theorem still {m : Flow.Model} {c : Case} (ok : quiet m c) (dt : Nat) :
     Host.advance m c dt = c := by
   refine (List.map_congr_left (g := id) ?_).trans (List.map_id c)
   rintro ⟨name,⟨⟨tag,f⟩,age,stack,credits⟩⟩ mem
