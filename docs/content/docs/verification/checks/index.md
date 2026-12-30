@@ -18,17 +18,17 @@ Each [release](https://github.com/HardMax71/vowfox/releases/latest) has two arch
 
 | Archive | What it runs |
 | --- | --- |
-| `vowfox-linux-x86_64.tar.gz` | `check`, `replay`, `diff`, `decide`, `migrate`, `cases`, `pack` and the [turn runner](commands.md#run-a-checked-process), with nothing else to install |
-| `vowfox-linux-x86_64-proofs.tar.gz` | The same, and `prove`, `verify` and `generate` after you install Lean |
+| `vowfox-linux-x86_64.tar.gz` | `check`, `replay`, `diff`, `decide`, `migrate`, `cases`, `pack` and [`run`](commands.md#run-a-checked-process), with nothing else to install |
+| `vowfox-linux-x86_64-proofs.tar.gz` | The same, and `prove`, `verify`, `recertify` and `generate` after you install Lean |
 
-On Linux ARM64 or Apple silicon, replace `linux-x86_64` with `linux-arm64` or `macos-arm64`. Every archive includes Z3 and the examples. Keep the extracted directory together and run its top-level `./vowfox`.
+On Linux ARM64 or Apple silicon, replace `linux-x86_64` with `linux-arm64` or `macos-arm64`. Every archive includes Z3, the examples, `vowfox.h` and the shared caller library. Keep the extracted directory together and run its top-level `./vowfox`.
 
 Use a recent [GitHub CLI](https://cli.github.com/) to download a specific version. [Verify the release and the archive](https://cli.github.com/manual/gh_release_verify-asset) before extracting anything.
 
 ```sh
 set -e
 repo=HardMax71/vowfox
-tag=v0.3.0
+tag=v0.3.1
 file=vowfox-linux-x86_64.tar.gz
 gh release download "$tag" -R "$repo" -p "$file"
 gh release verify "$tag" -R "$repo"
