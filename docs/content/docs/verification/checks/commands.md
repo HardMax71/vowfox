@@ -240,6 +240,35 @@ Only `eligible` (exit 0) supplies a complete `replacement`. A stale snapshot, in
 
 The host binds the source and roster to the edition, authenticates the snapshot and guards pending work, clock references and every revision. Recheck all of these at publication and install the whole proposal atomically or retain the old edition. The check covers future decisions. It cannot establish how the supplied records arose or discharge outstanding work.
 
+### Check a promised change
+
+A club promises existing members one or two extra points **on every credit**. Each credit used to be worth ten points. Exact equality would reject an eleven-point credit and accept an unchanged ten-point credit. Have the business owner approve the promise separately from both editions.
+
+```fox
+migrate Club.Rewards process Grant at 1 -> 2 {
+  contract Bonus {
+    sink Ledger.Credit(points as prior)
+    ensuring next.points >= prior + 1 and next.points <= prior + 2
+  }
+}
+```
+
+Run from the repository root after `lake build vowfox`. Compare the [old process](../../../../../scientific-guide/uncertainty/entitlements/before.fox) with the [approved change](../../../../../scientific-guide/uncertainty/entitlements/approved.fox) and the [missed bonus](../../../../../scientific-guide/uncertainty/entitlements/loss.fox). Use the same [promise](../../../../../scientific-guide/uncertainty/entitlements/promise.fox) and [three-member snapshot](../../../../../scientific-guide/uncertainty/entitlements/holders.json) for both. In a packaged build the files are under `examples/entitlements`.
+
+```sh
+d=scientific-guide/uncertainty/entitlements
+.lake/build/bin/vowfox migrate --json --review "$d/holders.json" \
+  --entitlements "$d/promise.fox" "$d/before.fox" "$d/approved.fox"
+```
+
+The result is `eligible`. Replace `approved.fox` with `loss.fox` and the entire proposal is `retained`. Read `rootCaseId` and `witness.violation`. For `member-3` a late claim first triggers automatic validation. That credit rises to eleven. The second credit still pays ten. The zero-based `answerIndex` and `workIndex` locate the breach within the turn. Replay each side of `witness.steps` with its own packed process. A raw `difference` can be permitted and an identical reply can violate the promise. Use `comparisons` to see which.
+
+The file must name the module, process and both edition numbers. Give each contract a unique name and choose one declared `Int` field on a distinct sink port. The alias denotes its old value. `next.field` denotes its proposed value. Express money in a common minor unit. Changing either argument alone must be capable of changing the predicate's truth within the declared range. A constant, impossible or one-sided test fails. The direction is yours to specify. For example, a fee cap could require `next.fee <= cost`.
+
+Every occurrence must satisfy its clause. The checker preserves the remaining fields, port order and multiplicity, answer boundaries, refusal reasons, states, undo stacks and deadlines. Each clause must apply on some feasible continuation of at least one supplied case. The search for such uses starts at the saved ages and stops after 32,768 transitions. Missing evidence gives `inconclusive` and `unexercised` lists the affected clauses. A completed case can remain in the roster.
+
+This option covers ordinary processes with the same layout and a finite input alphabet within the [closure limits](#check-agreement-from-fresh). A journal, linked flow or exhausted search cannot obtain approval through this option. Without `--entitlements` the ordinary check still requires exact agreement. `contractsCompared` describes the two editions' own annotations. It remains false even when `entitlements` reports a separately checked promise. Keep the approved contract with both sources and the snapshot.
+
 ## Choose the next question
 
 This command requires a source build after v0.3.1. Suppose a client says “review refunds over fifty dollars”. One interpretation includes exactly $50. Another excludes it. Both versions below pass their own contracts. Run from the repository root with `lake build vowfox` complete.

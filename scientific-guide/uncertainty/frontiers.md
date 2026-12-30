@@ -119,7 +119,31 @@ The [live review](../../Fox/CLI/LiveReview.lean) accepts a roster independent of
 
 Ordinary cases retain their exact readings and stacks. Linked flows keep the whole ordered checkpoint. Receipt journals retain command IDs, revisions, payloads, credits and the key dictionary. Each new checkpoint is decoded before the complete proposal is returned. Replacing five minutes in a handler by 300,000 milliseconds retained a pending second wake after the first participant timed out. Editing the contract spelling too prevented the model equality proof because the linked model retains annotation syntax. That change was inconclusive.
 
-A proposal preserves the existing representation and future decisions. Its assumptions include an authentic complete roster and snapshots tied to the correct sources. Neither a stale host view nor undelivered work can be repaired here. The host checks the same roster, clock references, pending work and revisions at atomic publication. Changed rights, schema transformations and new retrospective obligations still need a separately justified relation.
+By default the review requires the existing representation and future decisions to agree. Its assumptions include an authentic complete roster and snapshots tied to the correct sources. Neither a stale host view nor undelivered work can be repaired here. The host checks the same roster, clock references, pending work and revisions at atomic publication. A deliberate change to a right needs an explicit comparison. The following experiment supplies one for a quantity in an outgoing request.
+
+### When equality breaks a promise
+
+A club promises its three existing members one or two additional points **per credit**. Each validation and each claim used to earn ten. Validation happens on demand or immediately before an arrival more than thirty minutes after opening. The [holders](entitlements/holders.json) are pending in three different tiers. The [business promise](entitlements/promise.fox) is a third input, held fixed while the proposed process varies.
+
+| Compared with [edition one](entitlements/before.fox) | Exact review | Review under the promise |
+| --- | --- | --- |
+| The unchanged process | Eligible | Retained. Even the first credit misses the increase. |
+| [Eleven on validation and twelve on claim](entitlements/approved.fox) | Retained | Eligible. Each change is within the approved interval. |
+| [Only tier three still earns ten on claim](entitlements/loss.fox) | Retained | Retained. The first permitted difference precedes the loss. |
+
+All three processes passed their own checks with 13 of 13 routes covered in each. Their source certificates verified separately. Holding the processes fixed and reducing the permitted increase to one point also rejects the second proposal. This separates who states the obligation from who writes the candidate. A checker cannot authenticate the owner's decision or infer the direction of benefit. A second example in the [regression](../../runtime/tests/entitlements.py) requires a lower fee.
+
+The successful run checked three distinct roots. Each closure contained three frames and 24 representative transitions. On the failing proposal, isolating the members gave two passes and one failure. All six orders of the current rows withheld the entire replacement. The shortest witness is one late `Desk.Claim` at age 1,800,001 ms. Its first answer gives eleven instead of ten. Its second gives ten in both editions. Stopping at the first differing reply, or accepting identical replies without testing them, would obscure the actual loss. With automatic validation removed, two calls exhibit the same result. Both witnesses replay against independently packed plans.
+
+**What is proved.** For a port with a clause, relate two requests when their names match, the distinguished integer field occurs once on each side, all other positions agree and the ordered pair of quantities satisfies the predicate. Other requests require equality. Lift this relation pointwise to ordered work, then to answers and finally to turns. Every level preserves length. A refusal retains its reason. A commit retains its state. In particular a request cannot move from a timeout answer to the following decision, even if an observer flattening both lists would see the same work.
+
+The [Lean argument](../../Fox/Migration/Entitlement.lean) keeps a common frame for both machines. It reuses the ordinary age representatives because the clause depends only on the two requests. Moving to a different age on the same side of expiry preserves both answer lists and shifts the entry readings together. Closure and induction give two defined runs with related replies, equal final frames and equal delays for any finite word over the supplied alphabet at arbitrary exact ages. [`Review.entitlements`](../../Fox/Migration/Review.lean) applies that result to every holder of an installed typed proposal. The CLI supplies the finite alphabet and checks a proposed closure at every distinct root. The command returns a read-only proposal. The theorem concerns typed models, so the result carries no independent certificate for the source, snapshots or host.
+
+**Where the promise can be empty.** The [front end](../../Fox/CLI/Entitlements.lean) requires two replayed witnesses of sensitivity within each declared range. With one input fixed, varying the other must change truth, in both directions of this test. This excludes tautologies, impossible conditions and predicates that only mention an argument syntactically. It does not assert that every old quantity admits an improved value. For example, an increase at the maximum may be impossible. Closure checks all actual occurrences.
+
+There is also a separate search for a feasible use of each clause somewhere in the roster. A holder can be finished. A holder already past expiry cannot move back to an earlier age. At each frame the search tries immediate delivery and, if still available, the first overdue millisecond. An earlier arrival at the same frame can wait until any later reading. When all three holders had already passed a deadline that cancelled their credits, the command withheld approval. One holder at exactly thirty minutes restored a possible use. The search can only withhold a result. Its 32,768-transition budget and the conservative all-ages closure can leave a safe change unresolved.
+
+**Boundary.** These are independent ordinary cases with unchanged representation, an enumerable input alphabet and one selected `Int` field per designated port. A rule about the combined value of two credits would require memory across observations. For instance, a change from ten plus ten to nine plus thirteen satisfies a two-point aggregate increase while violating the first per-credit floor. A joint office capacity, a choice of remedies, a journal correction or changed scheduling requires a different relation. The example gives no licence to substitute the per-request check for any of them.
 
 ## Is Fox adequate for a particular process?
 
@@ -137,13 +161,14 @@ Use the [reader pilot](reader-pilot.md) to prepare matched tasks for domain owne
 
 ## Reassessment after implementation
 
+The per-request experiment now distinguishes beneficial change from a lost entitlement under an independent promise. The next comparison should address timing. Today a spelling change in a linked annotation can still prevent a proof while an actual scheduling change may alter which request is issued first.
+
 | Priority | Evidence and next experiment |
 | --- | --- |
-| 1. Preserve intent across editions | The quote, seat and timer cases give three distinct reasons to withhold a release. Keep a client-approved obligation separate from the proposed answers. Next, check a changed entitlement against an explicit relation on old and new work, including a negative example where only one holder loses a right. |
-| 2. Compare different timed models | The tie test handles equal bound models and exposes sensitivity to contract syntax. First prove that erasing irrelevant annotations preserves scheduling. Then compare a restricted pair with one live clock, including expiry order and pending wakes. Matching final stages alone is insufficient. |
-| 3. Reuse child proofs under explicit assumptions | The dispatch result breaks when Y becomes admissible. Start with one shared resource and verify that the parent establishes the child’s input restriction. Reuse must fail on the widened interface. |
-| 4. Improve inconclusive comparisons | Refine impossible guard combinations with checked arithmetic exclusions. For distinct journal models preserve the common command history and receipt references. Keep a replayed difference as the acceptance criterion for a negative result. |
-| 5. Evaluate interviews with people | Run the reader pilot independently of proof development. Compare decisions, work and residual rights on held-out examples. The current synthetic tests measure filtering and search, leaving human comprehension unmeasured. |
+| 1. Compare different timed models | The tie test handles equal bound models and exposes sensitivity to contract syntax. First prove that erasing irrelevant annotations preserves scheduling. Then compare a restricted pair with one live clock, including expiry order and pending wakes. Matching final stages alone is insufficient. |
+| 2. Reuse child proofs under explicit assumptions | The dispatch result breaks when Y becomes admissible. Start with one shared resource and verify that the parent establishes the child’s input restriction. Reuse must fail on the widened interface. |
+| 3. Improve inconclusive comparisons | Refine impossible guard combinations with checked arithmetic exclusions. For distinct journal models preserve the common command history and receipt references. Keep a replayed difference as the acceptance criterion for a negative result. |
+| 4. Evaluate interviews with people | Run the reader pilot independently of proof development. Compare decisions, work and residual rights on held-out examples. The current synthetic tests measure filtering and search, leaving human comprehension unmeasured. |
 
 The experiments support keeping decision semantics, evidence and deployment separate. They give no reason to add another target-language generator, a timer service, a storage engine or a new syntax for each industry. They establish specific preservation results and counterexamples. They cannot establish that an unmentioned business obligation has been captured.
 
@@ -156,6 +181,7 @@ lake build vowfox
 lake env lean -DwarningAsError=true scientific-guide/uncertainty/ClosureTests.lean
 python3 runtime/tests/comparison.py .lake/build/bin/vowfox
 python3 runtime/tests/review.py .lake/build/bin/vowfox
+python3 runtime/tests/entitlements.py .lake/build/bin/vowfox
 python3 runtime/tests/interviews.py .lake/build/bin/vowfox
 python3 scientific-guide/uncertainty/frontiers.py
 bash scientific-guide/uncertainty/check.sh
@@ -163,12 +189,14 @@ bash scientific-guide/uncertainty/check.sh
 
 The [comparison regressions](../../runtime/tests/comparison.py) use independently packed versions of each example to replay witnesses. The [case studies](frontiers.py) run local sources and synthetic inputs. They send no work externally. The full uncertainty script includes the case studies, memory checks and earlier migration experiments.
 
-To certify the four written specifications separately, run the following in the same source checkout. Keep each resulting certificate with its input. These certificates do not certify a pair of editions or the prose descriptions.
+To reproduce the individual source proofs for the four case studies and the three rewards processes, run the following in the same checkout. Keep each certificate with its input. The migration contract is a relation between two processes and goes to `migrate --review` separately.
 
 ```sh
 set -e
 out=$(mktemp -d)
-for source in scientific-guide/uncertainty/cases/*.fox; do
+d=scientific-guide/uncertainty
+for source in "$d"/cases/*.fox "$d"/entitlements/before.fox \
+    "$d"/entitlements/approved.fox "$d"/entitlements/loss.fox; do
   dir="$out/$(basename "$source" .fox)"
   mkdir -p "$dir"
   lake env .lake/build/bin/vowfox prove --out "$dir" "$source"

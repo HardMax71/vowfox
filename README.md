@@ -35,6 +35,8 @@ Source builds after v0.3.1 require [repacking existing bundles](runtime/#call-on
 
 [`vowfox diff --exact`](docs/content/docs/verification/checks/commands.md#check-agreement-from-fresh) checks typed executions from fresh by finite closure, symbolic guard comparison or equality of bound models. The [migration example](scientific-guide/uncertainty/frontiers.md#what-if-the-saved-case-predates-both-versions) shows why a pair that passes can still disagree on existing cases. Use [`migrate --review`](docs/content/docs/verification/checks/commands.md#review-a-complete-live-population) to check the whole live population before changing editions.
 
+A promise to increase a benefit can make an unchanged payment a violation. With [`migrate --review … --entitlements RIGHTS.fox`](docs/content/docs/verification/checks/commands.md#check-a-promised-change), an owner can specify how an integer amount may change on each request. The [three-member example](scientific-guide/uncertainty/entitlements/) shows one missed bonus blocking the whole edition.
+
 For long histories, resume a [receipt journal](runtime/#resume-a-journal) or [linked flow](runtime/#resume-a-linked-flow) from a host-held checkpoint. A journal remembers which counts can be corrected. A flow remembers who holds shared capacity and which timer must fire next.
 
 If you're a coding agent, [llms.txt](https://vowfox-site.fly.dev/llms.txt) has a check you can run with one curl call. Each archive also has a [skill](https://github.com/HardMax71/vowfox/tree/main/skills/vowfox) and an [MCP server](https://github.com/HardMax71/vowfox/blob/main/integrations/vowfox_mcp.py) for agents, and the [compiler guide](https://vowfox-site.fly.dev/docs/verification/#use-a-coding-agent) shows how to set them up.
