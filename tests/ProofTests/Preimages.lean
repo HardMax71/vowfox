@@ -3,7 +3,7 @@ import Fox.CLI.Counterexample
 open Fox Fox.Migration Fox.Equivalence Fox.Migration.Preimage
 
 -- The two calls use the same field name. A wake occupies the middle slot.
-private def draft : Paths.Trial := ⟨"London",[(0,"Quote"),(300001,"after"),(0,"Discount")],.yes,none⟩
+private def draft : Paths.Trial := ⟨"London",[(0,"Quote"),(300001,"after"),(0,"Discount")],.yes,none,false⟩
 private def examplePlan : Program :=
   {name := "Plan",events := [("Quote",[("units","U")]),("Discount",[("units","U")])]}
 private def assignment : Assignment :=
@@ -69,7 +69,7 @@ def main : IO Unit := do
   let rejected ← search 4 refuseAll (model assignment)
   let exhausted ← search 0 refuseAll (model assignment)
   unless [missing,failed,forged].all (fun s => s.failed && s.attempts == 0 && s.found.isNone) &&
-      !rejected.failed && rejected.attempts == 1 && rejected.found.isNone &&
+      !rejected.failed && rejected.attempts == 1 && rejected.declined == 1 && rejected.found.isNone &&
       exhausted.queries == 0 && exhausted.found.isNone do
     throw <| IO.userError "Invalid model, exhausted budget or missing replay mishandled"
   IO.println "Substitution, work order, elapsed ages, solver failures and replay checks passed."

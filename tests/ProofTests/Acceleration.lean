@@ -7,6 +7,8 @@ open Fox Fox.Migration Fox.Equivalence Fox.Migration.Iteration
 #print axioms cut_valid
 #print axioms cut_excludes
 #print axioms Accelerate.expanded_length
+#print axioms RunPair.expanded_length
+#print axioms RunPair.intervals
 #print axioms Distinguish.refutes
 
 private def x := Expr.var "state_x"
@@ -15,6 +17,12 @@ private def x := Expr.var "state_x"
 #guard shift "x" (.op "*" x (.num 2)) == none
 #guard shift "x" (.op "+" x (.var "event_units")) == none
 #guard shift "x" (.num 0) == none
+
+private def pairWord : Distinguish.Word := [(5,.wake),(5,.undo),(5,.wake)]
+#guard (RunPair.expandBoth pairWord 0 250 261).map List.length == some 512
+#guard (RunPair.expandBoth pairWord 0 250 262).isNone
+#guard (RunPair.expandBoth pairWord 2 3 4).isNone
+#guard (RunPair.expandBoth pairWord 0 2 (10^80)).isNone
 
 private def stop := Expr.op "!=" index (.num 5)
 private def size (n : Int) : Assignment := [("loop_count",n)]
@@ -66,11 +74,47 @@ private def stackChecks (root : Paths.Node) (c : Preimage.Change) : IO Unit := d
         throw <| IO.userError "Incorrect prior frame"
       frame := undo frame
 
+-- Each run has its own payload slot. The second guard reads the end
+-- of the first and must also hold strictly between its endpoints.
+private def paired (why : String) (gap : Int) : Program :=
+  let event := Expr.var "event_units"
+  let units n := Expr.op "==" event (.num n)
+  let add n : Core.Template := ⟨"S",[("x",.add (.field "state_x") (.literal n))]⟩
+  let first := Expr.conj (units 2) (.op "<" x (.num 20))
+  let second := Expr.conj (units 7)
+    (Expr.conj (.op ">=" x (.num 20)) (.op "!=" x (.num gap)))
+  let finish := Expr.conj (units 93) (.op "==" x (.num 60))
+  { name := "pair"
+    events := ["Tick","Next","Claim"].map fun name => (name,[("units","U")])
+    routes := [⟨"S","Tick",first,.direct 1 (.commit (add 1) []),true,false,[]⟩,
+               ⟨"S","Next",second,.direct 2 (.commit (add 2) []),true,false,[]⟩,
+               ⟨"S","Claim",finish,.direct 3 (.reject why),true,false,[]⟩] }
+
+private def checkPair (root : Paths.Node) (c : Preimage.Change) : IO Unit := do
+  let verify := fun (_ : String) (w : Distinguish.Word) =>
+    if w.length == 41 && (w.take 20).all (correct "Tick" 2) &&
+        ((w.drop 20).take 20).all (correct "Next" 7) && (w.drop 40).all (correct "Claim" 93)
+    then some Lean.Json.null else none
+  let search gap ask := CLI.Counterexample.search (paired "A" gap) (paired "B" gap) c
+    #[root] 1 verify ask
+  let ok ← search 41 solveHistory
+  let hole ← search 40 solveHistory
+  let missing ← search 41 fun qs => do
+    if qs.any (·.formula.names.contains "loop_next_count") then return #[]
+    solveHistory qs
+  unless ok.found.isSome && ok.repeated == 20 && ok.secondRun == 20 && ok.expanded == 41 &&
+      hole.found.isNone && hole.attempts == 0 && !hole.failed && missing.failed &&
+      missing.attempts == 0 && [ok,hole,missing].all (fun t =>
+        t.pairQueries > 0 && t.pairQueries ≤ 32 && t.pairQueries ≤ t.loopQueries &&
+        t.loopQueries ≤ t.queries && t.queries ≤ 512) do
+    throw <| IO.userError "Two runs lost a payload, a guard or a search limit"
+
 def main : IO Unit := do
   let s : Ordinary.State := ⟨⟨"S",[("x",.num 0)]⟩,[]⟩
   let root : Paths.Node := ⟨"case",s,s,5,[],.yes⟩
   let c := Preimage.Change.templates (fun tag => ⟨tag,[("x",x)]⟩)
   stackChecks root c
+  checkPair root c
   let search verify ask := CLI.Counterexample.search (policy "A") (policy "B") c #[root] 1 verify ask
   let accept := fun (_ : String) (word : Distinguish.Word) =>
     if word.length == 21 && (word.take 20).all (correct "Tick" 2) &&
@@ -85,8 +129,8 @@ def main : IO Unit := do
     if qs.any (fun q => q.label == "migration count") then return #[]
     solveHistory qs
   unless answer.found.isSome && answer.repeated == 20 && answer.expanded == 21 &&
-      decline.found.isNone && decline.attempts == 1 && !decline.failed &&
+      decline.found.isNone && decline.attempts == 1 && decline.declined == 1 && !decline.failed &&
       [forged,missing].all (fun t => t.failed && t.loopQueries > 0 && t.attempts == 0 &&
-        t.found.isNone) do
+        t.declined == 0 && t.found.isNone) do
     throw <| IO.userError "Count, payload slots, solver validation or replay failed"
   IO.println "Counted translations, interval cuts, slot preservation and invalid proposals passed."
