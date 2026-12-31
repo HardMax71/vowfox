@@ -13,9 +13,14 @@ inductive Outcome {S I : Type} [DecidableEq S] (g : Graph S I) where
   | mismatch (path : List I) (visited edges : Nat)
   | unresolved (why : String)
 
-def explore {S I : Type} [DecidableEq S] (g : Graph S I) : Outcome g := Id.run do
+private def search {S I : Type} [DecidableEq S] (g : Graph S I) (extra : List S) : Outcome g := Id.run do
   let mut todo := #[(g.start,([] : List I))]
   let mut states := [g.start]
+  for x in extra do
+    if x ∈ states then continue
+    if todo.size ≥ stateLimit then return .unresolved s!"Exceeded {stateLimit} saved states."
+    states := x :: states
+    todo := todo.push (x,[])
   let mut edges := 0
   for i in [:stateLimit] do
     let some (s,path) := todo[i]? | break
@@ -30,5 +35,14 @@ def explore {S I : Type} [DecidableEq S] (g : Graph S I) : Outcome g := Id.run d
       todo := todo.push (t,x :: path)
   if h : g.check states then return .checked states edges h
   return .unresolved "The proposed state set failed the closure check."
+
+def explore {S I : Type} [DecidableEq S] (g : Graph S I) : Outcome g := search g []
+
+-- A path from one root need not be a witness from the others. Export
+-- only a checked closed set. The caller must still check root coverage.
+def exploreTogether {S I : Type} [DecidableEq S] (g : Graph S I) (extra : List S) :
+    Option (Nat × {states : List S // g.check states}) := do
+  let .checked states edges ok := search g extra | none
+  return (edges,⟨states,ok⟩)
 
 end Fox.Equivalence

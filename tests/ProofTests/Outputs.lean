@@ -10,6 +10,8 @@ private def sub := Expr.op "-"
 private def mul := Expr.op "*"
 private def scale (n : Int) := mul x (.num n)
 private def half := Expr.op "round_down" x (.num 2)
+private def up := Expr.op "round_up" x (.num 2)
+private def nearest := Expr.op "round_half_up" x (.num 2)
 
 -- Constants have no variables. Opaque terms and field names must share
 -- an index across the two sides, even in a different order.
@@ -22,6 +24,27 @@ private def half := Expr.op "round_down" x (.num 2)
 #guard !Affine.equal (plus x (.num 1)) x
 #guard !Affine.equal (mul x y) (mul y x)
 #guard !Affine.equal (mul half (.num 2)) x
+#guard Affine.equal (plus half up) x
+#guard Affine.equal (plus nearest (plus y half)) (plus x y)
+#guard Affine.equal (sub x half) up
+#guard Affine.equal (plus (.op "round_up" (scale 3) (.num 2))
+  (.op "round_down" (scale 3) (.num 2))) (scale 3)
+#guard !Affine.equal (plus half half) x
+#guard !Affine.equal (plus up up) x
+#guard !Affine.equal (plus half (.op "round_up" y (.num 2))) x
+#guard !Affine.equal (plus half (.op "round_up" x (.num 3))) x
+private def fraction (mode : String) (k d : Int) := Expr.op mode (scale k) (.num d)
+#guard Affine.equal (plus (.op "round_up" x (.num 3)) (fraction "round_down" 4 6)) x
+#guard Affine.equal (plus (fraction "round_up" 7 3) (fraction "round_down" 2 3)) (scale 3)
+#guard Affine.equal (plus (fraction "round_half_up" 2 5) (fraction "round_half_up" 3 5)) x
+#guard Affine.equal (plus (fraction "round_up" (-2) 5) (fraction "round_down" (-3) 5)) (scale (-1))
+#guard Affine.equal (plus (fraction "round_half_up" 2 6) (fraction "round_half_up" 4 6)) x
+#guard Affine.equal (plus (fraction "round_half_up" 10 6) (fraction "round_half_up" 7 21)) (scale 2)
+#guard Affine.equal (fraction "round_half_up" 2 8) (.op "round_half_up" x (.num 4))
+#guard Affine.equal (fraction "round_half_up" 6 12) up
+#guard !Affine.equal (plus (fraction "round_half_up" 2 8) (fraction "round_half_up" 6 8)) x
+#guard !Affine.equal (plus (fraction "round_half_up" 1 4) (fraction "round_half_up" 3 4)) x
+#guard !Affine.equal (plus (fraction "round_up" 1 3) (fraction "round_down" 3 5)) x
 #guard !Affine.equal (.op "round_down" (scale 3) (.num 2)) x
 #guard !Affine.equal (.op "round_down" (scale 0) (.num 0)) x
 #guard !Affine.equal (.op "round_up" (scale 2) (.num (-2))) (scale (-1))
@@ -61,6 +84,12 @@ private def base := offer x [pay x,pay y,pay y]
 def main : IO Unit := do
   -- Cross-check executable arithmetic against the evaluator on signed
   -- inputs on both sides of zero in all three rounding modes.
+  for i in [0:65] do
+    let ρ := [("event_amount",(i : Int) - 32)]
+    for other in [up,nearest] do
+      unless (plus half other).val ρ == x.val ρ do throw <| IO.userError "incorrect split"
+    unless ((plus half half).val ρ == x.val ρ) == (i % 2 == 0) do
+      throw <| IO.userError "wrong odd split"
   for d in [1:10] do
     for k in [-7,-2,-1,0,1,2,7] do
       for mode in roundings do
@@ -70,4 +99,22 @@ def main : IO Unit := do
         for i in [0:65] do
           let ρ := [("event_amount",(i : Int) - 32)]
           unless lhs.val ρ == rhs.val ρ do throw <| IO.userError "incorrect scaled output"
-  IO.println "Signed scaling, local equalities and ordered outputs agree"
+  for d in [2:18] do
+    for k in [1:d] do
+      let a := (k : Int)
+      let b := (d : Int) - a
+      let total := plus (fraction "round_up" a d) (fraction "round_down" (3*b) (3*d))
+      let near := plus (fraction "round_half_up" a d) (fraction "round_half_up" b d)
+      let normalized := (d / Nat.gcd k d) % 2 == 1
+      let rescaled := plus (fraction "round_half_up" (2*a) (2*d)) (fraction "round_half_up" (3*b) (3*d))
+      unless Affine.equal total x && Affine.equal near rescaled &&
+          Affine.equal near x == normalized do
+        throw <| IO.userError "missed complementary ratio"
+      for i in [0:65] do
+        let ρ := [("event_amount",(i : Int) - 32)]
+        unless total.val ρ == x.val ρ && near.val ρ == rescaled.val ρ &&
+            (!normalized || near.val ρ == x.val ρ) do
+          throw <| IO.userError "incorrect complementary ratio"
+  let ties := plus (fraction "round_half_up" 1 4) (fraction "round_half_up" 3 4)
+  unless ties.val [("event_amount",2)] == 3 do throw <| IO.userError "lost tie counterexample"
+  IO.println "Signed ratios, local equalities and ordered outputs agree"

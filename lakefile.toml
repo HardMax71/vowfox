@@ -1,5 +1,5 @@
 name = "vowfox"
-version = "0.4.0"
+version = "0.5.0"
 defaultTargets = ["vowfox"]
 testDriver = "tests"
 
@@ -10,7 +10,7 @@ globs = ["Fox.+"]
 # Generated files import these modules, and the command itself doesn't.
 [[lean_lib]]
 name = "Proofs"
-roots = ["Fox.Application.Audit", "Fox.ExtensionProof", "Fox.Flow", "Fox.Migration.Evidence", "Fox.Migration.Declared", "Fox.Migration.Population", "Fox.Migration.Rows"]
+roots = ["Fox.Application.Audit", "Fox.ExtensionProof", "Fox.Portable.DecisionProof", "Fox.Flow", "Fox.Migration.Evidence", "Fox.Migration.Declared", "Fox.Migration.Population", "Fox.Migration.Rows"]
 
 [[lean_exe]]
 name = "vowfox"

@@ -7,6 +7,12 @@ def round_half_up (x d : Int) : Int := (if x < 0 then x + (d - 1) / 2 else x + d
 
 def roundings := ["round_down", "round_up", "round_half_up"]
 
+-- At divisor two the only nonzero remainder is a tie, on either side of zero.
+theorem halves (x : Int) :
+    round_down x 2 + round_up x 2 = x ∧ round_half_up x 2 = round_up x 2 := by
+  unfold round_down round_up round_half_up
+  split <;> omega
+
 private theorem split {d : Int} (pos : 0 < d) (y : Int) : y / d * d ≤ y ∧ y < y / d * d + d := by
   exact ⟨Int.ediv_mul_le y (Int.ne_of_gt pos), by simpa [Int.add_mul] using Int.lt_ediv_add_one_mul_self y pos⟩
 
@@ -20,7 +26,7 @@ theorem round_exact (x : Int) {d : Int} (pos : 0 < d) :
     shift (d-1) (by omega) (by omega), shift (d/2) (by omega) (by omega),
     shift ((d-1)/2) (by omega) (by omega),and_self]
 
-private theorem mirror {d : Int} (pos : 0 < d) (y : Int) : (d - 1 - y) / d = -(y / d) := by
+theorem round_mirror {d : Int} (pos : 0 < d) (y : Int) : (d - 1 - y) / d = -(y / d) := by
   have left := split pos (d - 1 - y)
   have right := split pos y
   have above : ((d - 1 - y) / d + y / d) * d < 1 * d := by rw [Int.add_mul]; omega
@@ -50,7 +56,7 @@ theorem below_zero {x d : Int} (pos : 0 < d) (h : 0 < x) :
     round_half_up (-x) d = -round_half_up x d := by
   have neg : -x < 0 := by omega
   have not : ¬ x < 0 := by omega
-  simp only [round_down, round_up, round_half_up, neg, not, ite_true, ite_false, ← mirror pos]
+  simp only [round_down, round_up, round_half_up, neg, not, ite_true, ite_false, ← round_mirror pos]
   refine ⟨?_, ?_, ?_⟩ <;> congr 1 <;> omega
 
 end Fox

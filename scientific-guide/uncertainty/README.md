@@ -2,9 +2,9 @@
 
 Max Azatian, 30 December 2026
 
-[Read the paper](uncertainty.pdf) · [LaTeX source](uncertainty.tex) · [Engineering assessment](assessment.md) · [Migration experiments](editions/) · [Behavioural equivalence and new case studies](frontiers.md) · [Reusable Lean results](lean-reuse.md)
+[Read the paper](uncertainty.pdf) · [LaTeX source](uncertainty.tex) · [Engineering assessment](assessment.md) · [Migration experiments](editions/) · [Behavioural equivalence and new case studies](frontiers.md) · [Reusable Lean results](lean-reuse.md) · [One decision interface](decision-interface.md)
 
-This companion to [Information and Decisions in Business Processes](../monograph/monograph.pdf) takes up the three questions in the [conclusion](../monograph/conclusion.tex). It uses Vowfox v0.4.0. The published monograph, archive and historical proof dependencies have their own versions.
+This companion to [Information and Decisions in Business Processes](../monograph/monograph.pdf) takes up the three questions in the [conclusion](../monograph/conclusion.tex). The paper uses Vowfox v0.4.0. The engineering notes also cover the subsequent work in this checkout. The published monograph, archive and historical proof dependencies have their own versions.
 
 ## Findings
 
@@ -33,9 +33,11 @@ This companion to [Information and Decisions in Business Processes](../monograph
 | Integer comparison | [Argument](frontiers.md#when-can-we-avoid-enumerating-inputs), [partitions](../../Fox/Equivalence/Arithmetic.lean), [joint bounds](../../Fox/Equivalence/Relations.lean), [controls](ArithmeticTests.lean), [replay](../../runtime/tests/arithmetic.py) | Every admissible valuation survives. A single exceptional claim remains observable after an earlier limit change. |
 | Child substitution | [Caller assumptions](frontiers.md#when-can-a-parent-reuse-a-child-proof), [proof](../../Fox/Equivalence/Composition.lean), [dispatch](substitution/flow.fox), [tests](../../runtime/tests/composition.py) | Ordered blocks preserve paired deliveries. [Case closure](frontiers.md#what-if-two-messages-carry-the-same-parcel) handles a relay before shared admission. |
 | Timed participants | [Clock experiment](frontiers.md#what-can-change-while-a-clock-is-running), [proof](../../Fox/Equivalence/Timed.lean), [tests](../../runtime/tests/timed.py) | A change of guard and contract spelling preserves every delay. Swapping the priority of tied timers changes the order of work. |
-| Interview evidence | [Questions](../../Fox/CLI/Ask.lean), [tests](../../runtime/tests/interviews.py) | Partial confirmations filter candidates independently of proposed probes. |
-| Live continuations | [Review](../../Fox/Migration/Review.lean), [tests](../../runtime/tests/review.py) | Approval requires evidence at every supplied root, including the complete population for linked flows. |
-| Approved changes | [Promises](frontiers.md#when-equality-breaks-a-promise), [proof](../../Fox/Migration/Entitlement.lean), [tests](../../runtime/tests/entitlements.py) | A change can be required on every future credit. A single missed increase withholds the entire proposal. |
+| Interview evidence | [Questions](../../Fox/CLI/Ask.lean), [tests](../../runtime/tests/interviews.py), [reader pilot](reader-pilot.md) | Compare matched facts and unresolved disagreements by source. An unanswered question imposes no facts. Human comprehension remains unmeasured. |
+| Live continuations | [Review](../../Fox/Migration/Review.lean), [wakes](../../Fox/Equivalence/AfterWake.lean), [orders](admission.md#which-orders-still-need-the-old-rule) | Every saved root needs evidence. Fixed offers can remain after an overdue wake. A result for existing orders need not cover new orders. |
+| Private layout changes | [Conversion](../../Fox/Migration/Conversion.lean), [tests](../../runtime/tests/live_layout.py) | An ordinary case can change its representation, retaining exact ages, undo rights and public work. Reversible changes can still fail on the next step. |
+| Offline proposals | [Recheck](../../Fox/CLI/ReviewCertificate.lean), [journal proof](../../Fox/Migration/JournalCheck.lean) | Independent plans and a complete snapshot allow a reviewer to reproduce exact ordinary, journal and linked replacements. |
+| Approved changes | [Promises](frontiers.md#when-equality-breaks-a-promise), [credits](paired-credits.md), [tests](../../runtime/tests/entitlements.py) | Compare each credit, completed groups or every cumulative prefix. A single missed obligation withholds the whole proposal. |
 | Full release | [Rows.lean](../../Fox/Migration/Rows.lean) and [Extensions.lean](../../tests/ProofTests/Extensions.lean) | A supplied batch must match an independent roster, the reviewed batch and the single whole-population proposal. |
 
 ## Reproduce from the repository root

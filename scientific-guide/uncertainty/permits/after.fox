@@ -1,0 +1,39 @@
+module Council.Permits
+key Permit
+type Round = Int[1..2]
+source Office = File(round: Round) | Accept
+sink Clerk = Escalate(round: Round)
+
+process Review by Permit {
+  state Initial | Appeal | Done
+  start Office.File(round) {
+    when round == 1 -> Initial
+    else -> Appeal
+  }
+  in Initial {
+    on Office.Accept -> Done
+    after 5min -> Done emit Clerk.Escalate(round = 1)
+  }
+  in Appeal {
+    on Office.Accept -> Done
+    after 5min -> Done emit Clerk.Escalate(round = 2)
+  }
+  otherwise reject Closed
+}
+
+contracts complete otherwise reject Closed
+contract NewFile {
+  in fresh on Office.File when event.round == 1 must commit Initial requests exactly []
+}
+contract AppealFile {
+  in fresh on Office.File when event.round == 2 must commit Appeal requests exactly []
+}
+contract AcceptFile {
+  in Initial | Appeal on Office.Accept must commit Done requests exactly []
+}
+contract EscalateInitial {
+  in Initial after 5min must commit Done requests exactly [Clerk.Escalate(round = 1)]
+}
+contract EscalateAppeal {
+  in Appeal after 5min must commit Done requests exactly [Clerk.Escalate(round = 2)]
+}

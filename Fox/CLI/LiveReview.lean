@@ -1,23 +1,24 @@
 import Fox.CLI.Entitlements
 import Fox.Migration.Reissue
+import Fox.Migration.Pending
 
 namespace Fox.CLI.LiveReview
 open Lean (toJson Json)
 open Recorded Fox.Migration Fox.Migration.Cohort Fox.Migration.Review Fox.Equivalence
 
-private def held (reason : String) (pending := false) (facts := Json.mkObj []) : Result :=
+def held (reason : String) (pending := false) (facts := Json.mkObj []) : Result :=
   {text := "Keep the whole current edition. " ++ reason,
    status := if pending then "inconclusive" else "retained", code := if pending then 3 else 1,
    details := facts.setObjVal! "reason" (toJson reason)}
 
-private def required (raw : Json) (keys : List String) : Check Unit := do
+def required (raw : Json) (keys : List String) : Check Unit := do
   fieldsOnly raw keys
   for k in keys do
     unless (← raw.getObj?).contains k do throw s!"Missing {k}."
 
 -- The ordering of the rows is irrelevant for independent cases. In a linked
 -- checkpoint the external roster also binds each array position to its key.
-private def batch {S : Type} (process source : String) (ids : List String) (raw : Json)
+def batch {S : Type} (process source : String) (ids : List String) (raw : Json)
     (decode : Json → Check (String × S)) (linked := false) : Check (Rows.Batch (Row S)) := do
   fieldsOnly raw (if linked then ["edition","rows","checkpoint"] else ["edition","rows"])
   let number ← readAs raw "edition"
@@ -31,7 +32,7 @@ private def batch {S : Type} (process source : String) (ids : List String) (raw 
   if linked && pairs.map Prod.fst != ids then throw "Linked rows must follow the roster exactly."
   return ⟨⟨process,number,source⟩,pairs⟩
 
-private abbrev Inspect {S : Type} (P : S → Prop) :=
+abbrev Inspect {S : Type} (P : S → Prop) :=
   String → (row : Row S) → Result ⊕ {_summary : Json // P row.root}
 
 private def closure {S I : Type} [DecidableEq S] (graph : Graph S I)
@@ -51,7 +52,7 @@ private def closure {S I : Type} [DecidableEq S] (graph : Graph S I)
     let summary := Json.mkObj [("states",toJson states.length),("transitions",toJson edges)]
     return .inr ⟨summary,states,ok⟩
 
-private def gate {S : Type} [DecidableEq S] {P : S → Prop}
+def gate {S : Type} [DecidableEq S] {P : S → Prop}
     (ids : List String) (target : Edition) (reviewed current : Rows.Batch (Row S))
     (inspect : Inspect P) (replace : Unit → Check Json)
     (unused : Unit → Check (List String) := fun _ => .ok []) : Check Result := do
@@ -105,7 +106,7 @@ private def sampled (a b : DecisionPolicy) : Inspect (fun _ : Ordinary.State => 
     return held "A future execution differs." false (Json.mkObj [
       ("witness",c.details),("rootCaseId",toJson id)])
 
-private def ordinary (a b : DecisionPolicy) (old new : String) (contract : Option Entitlements.Contract)
+def ordinary (a b : DecisionPolicy) (old new : String) (contract : Option Entitlements.Contract)
     (ids : List String) (target : Nat) (left right : Json) : Check Result := do
   let decode := fun (row : Json) => do
     let saved ← row.getObjVal? "saved"
@@ -132,9 +133,26 @@ private def ordinary (a b : DecisionPolicy) (old new : String) (contract : Optio
     let es ← match Diff.Exact.processEvents a b with
       | .error why => return held why true
       | .ok events => pure events
-    let g := Entitlement.graph c.rules a.machine b.machine es
-    let check := closure g (Entitlements.replay a b c.rules)
-      (reason := "A future execution violates the migration contract.")
+    let running := c.rules.any (·.2.window == .running)
+    let safe := fun s : Ordinary.State =>
+      ∃ mode, Closed (Entitlement.graph c.rules a.machine b.machine es mode) (s,[])
+    let audit (summarize : Bool) : Inspect safe := fun id row =>
+      let g := Entitlement.graph c.rules a.machine b.machine es summarize
+      let verify := closure g (Entitlements.replay a b c.rules)
+        (reason := "A future execution violates the migration contract.")
+      match verify id ⟨row.revision,row.wire,(row.root,[])⟩ with
+      | .inl result => .inl result
+      | .inr proof =>
+        let summary := if running then
+            proof.val.setObjVal! "surplusBound" (if summarize then toJson Entitlement.surplusLimit else .null)
+          else proof.val
+        .inr ⟨summary,summarize,proof.property⟩
+    -- A failed lower-bound proof may simply have discarded too much
+    -- surplus. Retry with exact sums before withholding this roster.
+    let check : Inspect safe := fun id row =>
+      match audit true id row with
+      | .inl result => if running && result.code == 3 then audit false id row else .inl result
+      | .inr proof => .inr proof
     return ← gate ids edition before current check replace
       (fun _ => Entitlements.unused a.machine es c.rules current.rows)
   if h : Diff.Exact.sameMachine a.program b.program then
@@ -193,7 +211,7 @@ private def withReplay {P : Flow.Population → Prop} (inspect : Inspect P)
   return .inl (held "A future linked execution differs." false (Json.mkObj [
     ("populationId",toJson populationId),("witness",c.details)]))
 
-private def linked (a b : Portable.Linked.Policy) (process populationId : String)
+def linked (a b : Portable.Linked.Policy) (process populationId : String)
     (ids : List String) (target : Nat) (left right : Json) : Check Result := do
   if populationId.trimAscii.isEmpty then throw "Supply a populationId."
   let .ok sizes := Diff.Exact.flowSizes a b | return held "Linked interfaces or sizes differ." true
@@ -219,9 +237,40 @@ private def linked (a b : Portable.Linked.Policy) (process populationId : String
       if Composition.covered proof.val pop then
         let inspect : Inspect (Substitution a.model b.model) := fun _ row =>
           if covered : Composition.covered proof.val row.root then
+            .inr ⟨summary,proof.val,proof.property.toStable,covered⟩
+          else .inl (held "The saved population falls outside the checked cases." true)
+        return ← gate ids edition before current inspect replacement
+    if let some (count,edges,proof) := CaseClosure.live a.model b.model pop then
+      if Composition.covered proof.val pop then
+        let summary := Json.mkObj [("method",toJson "live case closure"),("sizes",toJson [pop.size]),
+          ("caseStates",toJson count),("caseTransitions",toJson edges)]
+        let inspect : Inspect (Substitution a.model b.model) := fun _ row =>
+          if covered : Composition.covered proof.val row.root then
             .inr ⟨summary,proof.val,proof.property,covered⟩
           else .inl (held "The saved population falls outside the checked cases." true)
         return ← gate ids edition before current inspect replacement
+    if a.model.accepts.isEmpty && b.model.accepts.isEmpty && !a.model.offers.isEmpty &&
+        a.model.offers.length * ids.length ≤ edgeLimit then
+      let g := AfterWake.graph a.model b.model ids.length
+      if let .checked states edges ok := explore (g.rooted pop) then
+        let summary := Json.mkObj [("method",toJson "wake and offer closure"),
+          ("states",toJson states.length),("transitions",toJson edges)]
+        let inspect : Inspect (Closed g) := fun _ row =>
+          if same : row.root = pop then .inr ⟨summary,states,same.symm ▸ ok⟩
+          else .inl (held "The live population changed." true)
+        return ← gate ids edition before current inspect replacement
+    if (Pending.pending a.model pop).isSome then
+      let g := Pending.graph a.model b.model ids.length
+      let inspect : Inspect (Closed g) := fun _ row =>
+        match explore (g.rooted row.root) with
+        | .checked states edges ok =>
+          let report := Json.mkObj [("method",toJson "pending wake closure"),
+            ("states",toJson states.length),("transitions",toJson edges)]
+          .inr ⟨report,states,ok⟩
+        | .mismatch .. => .inl (held "Could not establish agreement after pending wakes." true)
+        | .unresolved why => .inl (held why true)
+      return ← gate ids edition before current
+        (withReplay inspect a b populationId before.edition.number target) replacement
     let .ok events := Diff.Exact.flowEvents a b |
       let unknown : Inspect (fun _ : Flow.Population => False) :=
         fun _ _ => .inl (held "The input cannot be enumerated." true)
@@ -265,17 +314,25 @@ private def journalRefusal (a b : DecisionPolicy) (j k : Journal.Spec) (old new 
       remaining := remaining-limit
   return held "Journal agreement is unresolved. The bounded search found no live witness." true
 
+def readJournal (a : DecisionPolicy) (j : Journal.Spec) (old : String)
+    (ids : List String) (raw : Json) : Check (Rows.Batch (Row SavedBook)) := do
+  let edition : Nat ← readAs raw "edition"
+  batch a.program.name old ids raw fun row => do
+    let id ← readAs row "caseId"
+    let saved ← row.getObjVal? "saved"
+    let book ← Portable.Receipts.load a j ⟨id,toString edition,old⟩ saved
+    unless book.1.accepted.length == (← readAs row "revision") do
+      throw "The revision does not match the journal."
+    pure (saved.compress,book)
+
+def replacementRows (target : Nat) (issued : Table Reissue.Snapshot) : Json :=
+  let replacements := issued.map fun (id,row) =>
+    Json.mkObj [("caseId",toJson id),("revision",toJson row.revision),("saved",row.saved)]
+  Json.mkObj [("edition",toJson target),("rows",toJson replacements)]
+
 private def journals (a b : DecisionPolicy) (j k : Journal.Spec) (old new : String)
     (ids : List String) (target : Nat) (left right : Json) : Check Result := do
-  let load := fun (raw : Json) => do
-    let edition : Nat ← readAs raw "edition"
-    batch a.program.name old ids raw fun row => do
-      let id ← readAs row "caseId"
-      let saved ← row.getObjVal? "saved"
-      let book ← Portable.Receipts.load a j ⟨id,toString edition,old⟩ saved
-      unless book.1.accepted.length == (← readAs row "revision") do
-        throw "The revision does not match the journal."
-      pure (saved.compress,book)
+  let load := readJournal a j old ids
   let before ← load left
   let current ← load right
   let edition : Edition := ⟨b.program.name,target,new⟩
@@ -285,9 +342,7 @@ private def journals (a b : DecisionPolicy) (j k : Journal.Spec) (old new : Stri
       fun _ _ => .inr ⟨summary,ok⟩
     gate ids edition before current inspect fun _ => do
       let issued ← Reissue.batch b k edition current
-      let replacements := issued.map fun (id,row) =>
-        Json.mkObj [("caseId",toJson id),("revision",toJson row.revision),("saved",row.saved)]
-      return Json.mkObj [("edition",toJson target),("rows",toJson replacements)]
+      return replacementRows target issued
   else
     -- Check the roster and freshness first. A search result cannot supply
     -- evidence for approval, including when every tried reply matches.

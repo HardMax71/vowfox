@@ -1,0 +1,4 @@
+{"cases":1,"history":[],"case":1,"afterMs":0,"event":{"port":"Cart.Shop.Hold","fields":{"session":"Cart","amount":"42.00"}}}
+{"cases":1,"history":[{"case":1,"afterMs":0,"event":{"port":"Cart.Shop.Hold","fields":{"session":"Cart","amount":"42.00"}}}],"case":1,"afterMs":0,"event":{"port":"Second.Shop.Hold","fields":{"session":"Second","amount":"42.00"}}}
+{"cases":1,"history":[{"case":1,"afterMs":0,"event":{"port":"Cart.Shop.Hold","fields":{"session":"Cart","amount":"42.00"}}},{"case":1,"afterMs":0,"event":{"port":"Second.Shop.Hold","fields":{"session":"Second","amount":"42.00"}}}],"case":1,"afterMs":1800001,"event":"Cart.wake"}
+{"cases":1,"history":[{"case":1,"afterMs":0,"event":{"port":"Cart.Shop.Hold","fields":{"session":"Cart","amount":"42.00"}}},{"case":1,"afterMs":0,"event":{"port":"Second.Shop.Hold","fields":{"session":"Second","amount":"42.00"}}},{"case":1,"afterMs":1800001,"event":"Cart.wake"}],"case":1,"afterMs":0,"event":"Second.wake"}

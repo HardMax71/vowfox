@@ -1,12 +1,20 @@
 # Call one decision from any language
 
-In v0.4.0 the application opens one local worker and calls `decide` for each event. The worker runs the compiled Lean evaluator. It remembers the approved rules between calls. Your service owns case state, credentials, clocks, delivery IDs, and requests to other systems. There is no daemon, scheduler, database or generated application handler.
+Start `vowfox run` once and use the [JSON Lines protocol](protocol/). Your application supplies a case and event on stdin and reads a complete decision on stdout. The executable holds the policy in memory between calls. Your service owns case state, credentials, clocks, delivery IDs and external effects.
+
+**Moving from the v0.4.0 library.** Vowfox v0.5.0 retires the native library and language clients. Replace the old open call with a persistent subprocess, pass the same request objects and consume the same replies. The `vowfox.turn/3` bundles and ordinary `--ready` greeting still work. For a previously approved and protected plan, deploy just the executable and plan with the required licence notices. Proof-backed startup also needs the evidence, proof modules and Lean.
 
 **Upgrading from v0.3.1.** Vowfox v0.4.0 uses `vowfox.turn/3`. All earlier bundles require repacking, including ordinary policies. Version 2 could miss a parenthesised local safety assertion when checking a nested flow. Recheck the approved sources, reprove affected flows, and use [the comparison below](#bind-a-plan-to-a-source-proof) before deployment. An old bundle fails before `--ready`. The format is a compatibility check. It cannot authenticate a hand-edited file. Keep the executable and approved bundle together.
 
-## Try two turns
+| Release archive | Use |
+| --- | --- |
+| Standard | Check, pack, inspect and replay policies. Includes Z3, examples, protocol transcripts and agent tools. |
+| `-proofs` | Adds the modules for certificate verification. Install the specified Lean release. |
+| `-worker` | Deploy the same executable and licence notices. Supply your own approved `.turn` plan. Use `run` and `describe` without `--proof`. |
 
-From an unpacked release run the commands below. In a source checkout run `lake build`, use `.lake/build/bin/vowfox` and prefix `examples/` with `docs/`.
+## Try the same retry a millisecond apart
+
+From an unpacked standard or proofs archive run the commands below. In a source checkout run `lake build`, use `.lake/build/bin/vowfox` and prefix `examples/` with `docs/`.
 
 ```sh
 ./vowfox pack examples/deadline.fox > deadline.turn &&
@@ -39,61 +47,50 @@ lake exe vowfox prove --strict --out "$stage/proofs" "$src"
 lake exe vowfox pack "$src" --proof "$stage/proofs/Support_Deadline.lean" --against "$stage/deadline.turn"
 ```
 
-Only deploy the compared file from a successful run. The comparison includes the trailing newline. A changed reason, rule, timer or byte of whitespace fails. Store the approved plan with the exact source, dependencies, proof and tool revision. The runtime trusts its input path. It cannot authenticate an altered plan. A process name or the wire version alone cannot identify the approved business rules.
+Deploy only the compared bytes from a successful run. This comparison includes the trailing newline. Protect the file against replacement. **The bundle contains all source text**, including comments, examples and imports.
 
-The [bundle theorem](../Fox/CLI/Pack.lean) starts at JSON values. Loading an encoded source and its dependencies prepares the same policy as supplying them directly. The process certificate's `compiledExecution` theorem relates the source program and the prepared machine. [`ordinary_eq`](../Fox/Portable/Call.lean) covers the ordinary response including errors on parsed requests. The two paths share a codec. Test the service's own field mappings, clock and effects independently. Parsing and printing bytes, transport and the native compiler remain outside these results.
+## Check the policy when opening it
 
-**The bundle contains all source text**, including comments, examples and imported files. Use the same Vowfox build to check, pack and run it. The worker accepts structurally valid bundles without a proof check or a solver. Only load a protected file from the approval step.
+Vowfox v0.5.0 can check the policy proof before accepting the first request. Continue the commands above in the same shell.
+
+```sh
+proof="$stage/proofs/Support_Deadline.lean"
+plan="$stage/deadline.turn"
+lake exe vowfox describe --proof "$proof" "$plan"
+lake exe vowfox run --ready --proof "$proof" "$plan" <<'EOF'
+{"state":"Waiting","fields":{"attempt":1},"ageMs":300001,"event":"Desk.Retry"}
+EOF
+```
+
+`run --ready --proof` prints `{"ready":true,"sourceCertified":true}` only after it has compared the exact plan, reconstructed the closed source set and checked fresh Lean proofs against the supplied certificates. Keep the participant proofs beside a linked flow's root certificate. The worker reads supplied certificates as data. It runs Lean on its own reconstruction. Use the proofs archive with its specified Lean toolchain. In a source checkout, run inside `lake env` so the first Fox package on `LEAN_PATH` belongs to the executable’s own build. A standalone worker refuses proof startup even when launched inside another checkout. Replay uses saved solver evidence. No solver or Lean subprocess runs per decision.
+
+A failed check stops startup. Never fall back to ordinary mode on failure. With an already approved, protected bundle, plain `run --ready` checks the format and loads the policy without Lean. It prints `{"ready":true}`. Both modes use the same in-memory policy throughout the session. Replacing a file has no effect on a running worker.
+
+Pin the approved certificate and its dependencies, the worker and the toolchain. A different valid certificate and matching plan can pass too. `sourceCertified` establishes the check that ran, without authenticating who approved a policy or the case data. The bundle stays at `vowfox.turn/3`. The new proof template requires a fresh `prove --strict` or `recertify --out fresh FILE.fox OLD.lean` on the same approved inputs.
+
+The [certificate contract](../Fox/Portable/DecisionProof.lean) covers the policy loaded from the checked syntax. See [the evidence and limits](../scientific-guide/uncertainty/decision-interface.md) for what follows for each reply. In particular a service must preserve the identity and provenance of a checkpoint.
+
+### Inspect the interface
+
+`vowfox describe --source FILE.fox` checks the source. `vowfox describe PLAN.turn` inspects the actual plan. Add `--proof CERTIFICATE.lean` before the plan to recheck it. Each returns a `vowfox.interface/1` inventory with the protocol, states, field types, public events and outgoing requests. For flows, consult the checked population sizes, allowed offers and internal links. A declared event may still be refused in the supplied state. The `wireFormat` field identifies the conversation as `vowfox.jsonl/1`. The `protocol` field selects `ordinary`, `journal` or `flow`. The plan format, inventory format and business edition serve separate purposes.
 
 ## Open once, decide many times
 
-Every archive contains `vowfox`, `vowfox.h` and `libvowfox.so` on Linux or `libvowfox.dylib` on macOS. Pass trusted absolute paths to `vowfox_open`. One handle owns one local subprocess. A call blocks for its reply. Use one caller at a time per handle. A null result is a startup, framing or transport failure. Close the handle and investigate before retrying. No request is automatically retried.
+1. Start `vowfox run --ready PLAN.turn` with a protected plan or use the [proof-backed startup](#check-the-policy-when-opening-it). Require the correct greeting for the selected mode. Omit `--ready` to suppress the greeting.
+2. Write one UTF-8 JSON object followed by LF to stdin, flush, and read one complete line from stdout. Keep stderr separate. Serialise calls on each stream. The worker can serve unrelated cases under one policy.
+3. Save the complete result and ordered work. A refusal can follow a committed expiry. An `error` supplies no replacement. An interrupted or malformed reply requires host recovery before retrying.
+4. Close stdin at shutdown. The worker exits 0 after a clean stream, 1 if any row produced an error, and 2 on startup failure. Bound request sizes and worker lifetimes at the service boundary.
 
-The library writes to the worker through a local [Unix socket pair](https://doc.rust-lang.org/std/os/unix/net/struct.UnixStream.html#sigpipe) so a disconnected worker cannot terminate the host with `SIGPIPE`. On macOS it sets [`SO_NOSIGPIPE`](https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man2/setsockopt.2.html) on the writer. It opens no listening socket and leaves the host's signal handlers alone. In a sandbox that denies socket operations, use `vowfox run` directly over standard streams.
+Run the [conformance transcripts](protocol/) against your integration. The same files ship under `protocol/` in the standard and proofs archives in this build. For example, from a source checkout after building, run
 
-```c
-#include "vowfox.h"
-#include <stdio.h>
-int main(int argc, char **argv) {
-    if (argc != 3) return 2;
-    Vowfox *worker = vowfox_open(argv[1], argv[2]);
-    if (!worker) return 1;
-    const char *reply = vowfox_decide(worker, "{\"state\":\"fresh\",\"event\":\"Desk.Ask\"}");
-    int failed = reply == NULL;
-    if (reply) puts(reply);
-    vowfox_close(worker);
-    return failed;
-}
+```sh
+set -eu
+work=$(mktemp -d)
+v=.lake/build/bin/vowfox
+"$v" pack docs/examples/deadline.fox > "$work/plan.turn"
+"$v" run "$work/plan.turn" < runtime/protocol/deadline.requests.jsonl > "$work/replies.jsonl"
+diff -u runtime/protocol/deadline.replies.jsonl "$work/replies.jsonl"
 ```
-
-Keep the returned string only until the next call or close. Copy it if necessary. [Python's ctypes example](tests/native/client.py) uses the same [C interface](include/vowfox.h). Rust callers can depend on this directory and use [`Vowfox::open` and `decide`](src/lib.rs) directly.
-
-```rust
-let mut worker = vowfox::Vowfox::open(executable, bundle)?;
-let reply = worker.decide(r#"{"state":"fresh","event":"Desk.Ask"}"#)?;
-```
-
-For Scala or any service with standard streams, start `vowfox run PATH.turn` once. Send a UTF-8 JSON object and a newline, flush and read one line. Repeat in order. With `--ready` the first line is `{"ready":true}` after loading. The same worker can serve unrelated cases under one policy. Keep stderr separate. For example, with Scala 3 and JDK 17 or later use the following inside a method.
-
-```scala
-val worker = new ProcessBuilder(executable, "run", bundle)
-  .redirectError(ProcessBuilder.Redirect.INHERIT).start()
-val input = worker.outputWriter(java.nio.charset.StandardCharsets.UTF_8)
-val output = worker.inputReader(java.nio.charset.StandardCharsets.UTF_8)
-def decide(request: String): String =
-  require(!request.contains('\n') && !request.contains('\r'))
-  input.write(request)
-  input.newLine()
-  input.flush()
-  Option(output.readLine()).getOrElse(throw new java.io.EOFException())
-try println(decide("""{"state":"fresh","event":"Desk.Ask"}"""))
-finally
-  input.close()
-  output.close()
-  worker.waitFor()
-```
-
-A line with `error` is an invalid request and supplies no decision, work or replacement state. With `run` the worker continues after such a line and exits with status 1 at EOF. A business refusal is an ordinary reply. Startup errors exit with status 2. Bound request sizes and worker lifetimes at the service boundary.
 
 ## Ordinary process
 
@@ -105,7 +102,7 @@ A line with `error` is an invalid request and supplies no decision, work or repl
 
 ### A bounded clock reading
 
-Vowfox v0.4.0 accepts an inclusive age interval on an ordinary timed frame. The same worker and C function handle this request. Supply exactly one of `ageMs` and `ageRangeMs`.
+Vowfox v0.4.0 accepts an inclusive age interval on an ordinary timed frame. Supply exactly one of `ageMs` and `ageRangeMs`.
 
 ```json
 {"state":"Waiting","fields":{"attempt":1},"ageRangeMs":{"min":299997,"max":300000},"event":"Desk.Retry"}
@@ -130,27 +127,7 @@ The second reply has revision 2 and a credit of 4 for receipt `c`. Use the retur
 
 ### Resume a journal
 
-Vowfox v0.4.0 can skip execution of the old decisions. Add `scope` to the first request above or to a call with an existing committed history. The evaluator checks the history once, processes the current command and returns `checkpoint` in place of `history`. Supply that value unchanged on the next call. The same interface works through `decide`, `run` and `vowfox_decide`.
-
-The following example uses a Python callable `decide(request)` that returns the raw worker reply. It opens a job, records a count, corrects the credit from four to two and retries the original count.
-
-```python
-scope = {"caseId": "job-A", "edition": "2026.1"}
-saved = {"history": []}
-for uid, rev, port, fields in [
-    ("open", 0, "Desk.Start", {"job": "A", "total": 12}),
-    ("c", 1, "Press.Count", {"job": "A", "left": 8}),
-    ("edit", 2, "correct", {"actor": "Press", "receipt": "c", "amount": 2}),
-    ("c", 1, "Press.Count", {"job": "A", "left": 8}),
-]:
-    reply = decide({**saved, "scope": scope, "id": uid, "revision": rev,
-                    "event": {"port": port, "fields": fields}})
-    if "error" in reply:
-        raise ValueError(reply["error"])
-    saved = {"checkpoint": reply["checkpoint"]}
-assert reply["reason"] == "Duplicate" and reply["revision"] == 3
-assert reply["fields"]["left"] == 10 and reply["requests"] == []
-```
+Vowfox v0.4.0 can skip execution of the old decisions. Add `scope` to the first request above or to a call with an existing committed history. The evaluator checks the history once, processes the current command and returns `checkpoint` in place of `history`. Supply that value unchanged on the next call. For example, send `"scope":{"caseId":"job-A","edition":"2026.1"}` alongside the first line of the [printing transcript](protocol/printing.requests.jsonl). On each later line replace `history` with the latest `checkpoint` and supply the same `scope`. The correction reduces the credit from four to two. The duplicate leaves revision 3 and a balance of ten, with no new work.
 
 * Send exactly one of `history` and `checkpoint`. Omit `scope` for the original replay format. To resume, the host must supply its own nonblank `caseId` and `edition` strings each time. Obtain them from the case and deployment records independently of the checkpoint.
 * Save the checkpoint, revision and ordered work together. A refusal keeps the prior checkpoint. An `error` has no replacement. A worker restart needs only the matching plan and the saved value. Keep the original log separately for audits, policy comparisons or reconstruction.
@@ -174,28 +151,7 @@ The second purchase is `blocked` until the first parcel is packed. A blocked bat
 
 ### Resume a linked flow
 
-In v0.4.0, add `scope` with two nonblank strings, `populationId` and `edition`, to a history request. Use the same `cases` count and stable case numbering throughout. The evaluator checks the committed prefix and returns one opaque `vowfox.flow/1` checkpoint in place of `history`. Next time send the checkpoint, the same scope from the host and the next input. This works through `decide`, `run` and `vowfox_decide`.
-
-For example, the following calls use the dispatch policy and a Python callable `decide(request)` that returns the raw worker reply. The second case initially has a fresh record. It still has to wait for the first case to release the bench.
-
-```python
-scope = {"populationId": "packing-bench-7", "edition": "2026.1"}
-saved = {"history": []}
-for case, port, parcel, expected in [
-    (1, "Sale.Store.Purchase", "A", "commit"),
-    (2, "Sale.Store.Purchase", "B", "blocked"),
-    (1, "Pack.Warehouse.Packed", "A", "commit"),
-    (2, "Sale.Store.Purchase", "B", "commit"),
-]:
-    reply = decide({**saved, "scope": scope, "cases": 2, "case": case, "afterMs": 0,
-                    "event": {"port": port, "fields": {"parcel": parcel}}})
-    if "error" in reply:
-        raise ValueError(reply["error"])
-    assert reply["decision"] == expected
-    if expected == "blocked":
-        assert reply["checkpoint"] == saved["checkpoint"]
-    saved = {"checkpoint": reply["checkpoint"]}
-```
+In v0.4.0, add `scope` with two nonblank strings, `populationId` and `edition`, to a history request. Use the same `cases` count and stable case numbering throughout. The evaluator checks the committed prefix and returns one opaque `vowfox.flow/1` checkpoint in place of `history`. Next time send the checkpoint, the same scope from the host and the next input. Try the [dispatch transcript](protocol/dispatch/flow.requests.jsonl) with `"scope":{"populationId":"bench-7","edition":"2026.1"}`. Carry the returned checkpoint from case 1 to case 2. Although case 2 is fresh, its purchase is blocked while case 1 holds the bench. The blocked reply retains the same checkpoint.
 
 * Save the checkpoint with the ordered `requests`, any `pendingWake` and the host's time reference for each case. The `records` in the reply describe only the selected case. The checkpoint covers **all** cases, including undo frames, exact ages and live credits. On `blocked` keep the previous reference time. On `error` there is no replacement.
 * When `pendingWake` names a case and event, use that row with `afterMs: 0` for the next call, before any other input. The evaluator checks this priority across the population, including after a worker restart. It owns no timer or storage.
@@ -223,20 +179,16 @@ Keep v0.3.0 with historical standalone files and version 1 bundles. Repack from 
 
 ## Try a change against recorded inputs
 
-The [worked examples](examples/) include an Integr8sCode cancellation race. The same typed adapter replays five recorded scenarios and changes the result of the race when the policy changes. The example runs locally without a service, message bus or database.
+The [worked examples](examples/) include an Integr8sCode cancellation race. The executable replays five recorded scenarios. Changing the policy changes which operation wins the race. The example runs locally without a service, message bus or database.
 
 ## Build and verification
 
-Run from the repository root with Lean, Z3, stable Rust and Python 3.11 or later.
+From the repository root, use Lean and Z3 to build and check policies. The integration tests use Python 3.11 or later.
 
 ```sh
-lake build vowfox
-cargo test --manifest-path runtime/Cargo.toml --locked
-cargo build --manifest-path runtime/Cargo.toml --release --locked
-python3 runtime/tests .lake/build/bin/vowfox --native runtime/target/release
+lake build vowfox cli-tests
 python3 runtime/tests .lake/build/bin/vowfox
+lake env .lake/build/bin/cli-tests binding
 ```
 
-Add `--list` to either Python command to inspect its suites. See [test discovery](../tests/README.md) for the file conventions.
-
-For comparison against v0.3.0 or v0.3.1, pass the earlier CLI as the second argument to `compare.py`. Distribute the [project licence](../LICENSE) and the standard library notices from `$(rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html` with the caller library. Include the [libc notice](libc-LICENSE-MIT) on macOS.
+Add `--list` to the Python command to inspect its suites. See [test discovery](../tests/README.md) for the file conventions. For comparison against a previous release, pass that CLI as the second argument to `runtime/tests/compare.py`.

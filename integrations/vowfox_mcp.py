@@ -80,9 +80,19 @@ def prove(files: dict[str, str], entry: str) -> Object:
 
 
 @server.tool()
+def describe(files: dict[str, str], entry: str) -> Object:
+    """Inspect the decision interface of a fully covered process, journal or linked flow.
+    Supply the entry and its sibling .fox files. Read wireFormat, events, states and outgoing requests
+    before building a request for decide. Declarations alone do not establish which events
+    can commit in a particular state. This source check does not certify a deployed plan.
+    """
+    return run("describe", "--source", project(files, entry), projects={"project": files})
+
+
+@server.tool()
 def decide(files: dict[str, str], entry: str, request: Object, explain: bool = False) -> Object:
     """Simulates one event against a business rule, such as a refund at the limit or an answer after
-    the deadline. Set explain to include the rules and contracts for each answer.
+    the deadline. For ordinary processes only, set explain to include the rules and contracts for each answer.
     """
     return run("decide", *(["--explain"] if explain else []), project(files, entry), "--input", "input.json",
                projects={"project": files}, data={"input.json": json.dumps(request)})
@@ -116,6 +126,8 @@ def ask(candidates: list[dict[str, str]], entry: str, panel: list[Object] | None
     """Choose a question for 2 to 8 alternative file sets. Set auto to discover examples.
     Each panel row has a request and optionally an observed reply or confirmed facts
     with provenance (kind client or log and a ref). Generated replies are hypotheses.
+    Read evidenceComparison.changes for facts each alternative loses or gains
+    against the first candidate, including contradictions. Logs describe behaviour.
     A requirement with provenance is carried separately for human review.
     """
     panel = panel or []
@@ -129,10 +141,11 @@ def ask(candidates: list[dict[str, str]], entry: str, panel: list[Object] | None
 
 @server.tool()
 def review_migration(before: dict[str, str], after: dict[str, str], entry: str, snapshot: Object,
-                     entitlements: str | None = None) -> Object:
+                     entitlements: str | None = None, layout: str | None = None) -> Object:
     """Check a full roster and reviewed/current snapshots against a targetEdition.
     Supply independently approved Fox migration contract text in entitlements
-    to permit specific quantity changes. Omit it for exact agreement.
+    to permit specific quantity changes. For ordinary renames or reversible conversions,
+    supply Fox migration text in layout. Omit both for exact agreement.
     For a journal witness, start at rootCaseId and run steps in order, inserting
     retryChecks before the last step. incompatiblePost identifies an accepted edit
     the target can no longer represent. For a linked witness, rerun with the original snapshot. A failed
@@ -141,7 +154,12 @@ def review_migration(before: dict[str, str], after: dict[str, str], entry: str, 
     """
     data = {"snapshot.json": json.dumps(snapshot)}
     args = []
-    if entitlements is not None:
+    if layout is not None and entitlements is not None:
+        raise ToolError("A layout change and a payment promise require separate reviews.")
+    if layout is not None:
+        data["layout.fox"] = layout
+        args = ["--map", "layout.fox"]
+    elif entitlements is not None:
         data["rights.fox"] = entitlements
         args = ["--entitlements", "rights.fox"]
     return run("migrate", "--review", "snapshot.json", *args, project(before, entry, "before"),

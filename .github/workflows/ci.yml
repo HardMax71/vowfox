@@ -155,13 +155,7 @@ jobs:
         with:
           targets: vowfox cli-tests
           version: ${{ needs.changes.outputs.version }}
-      - name: Build and test the caller library
-        run: |
-          rustc --version
-          cargo test --locked --manifest-path runtime/Cargo.toml
-          cargo build --release --locked --manifest-path runtime/Cargo.toml
-          python3 runtime/tests .lake/build/bin/vowfox --native runtime/target/release
-      - name: Compare entry points and replay the integration
+      - name: Compare entry points and replay recorded decisions
         if: matrix.package == 'vowfox-linux-x86_64'
         run: python3 runtime/tests .lake/build/bin/vowfox
       - name: Check the uncertainty proofs and migration experiments
@@ -173,20 +167,20 @@ jobs:
           app="target/$VOWFOX_PACKAGE"
           mkdir -p "$app"/{.agents/skills,integrations,licenses,runtime/bin}
           strip -o "$app/vowfox" .lake/build/bin/vowfox
-          ext=so
-          if [[ "$RUNNER_OS" == macOS ]]; then ext=dylib; fi
-          cp runtime/target/release/libvowfox.$ext runtime/include/vowfox.h "$app"
-          mkdir -p "$app/licenses/vowfox"
-          cp "$(rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html" "$app/licenses/vowfox"
-          if [[ "$RUNNER_OS" == macOS ]]; then cp runtime/libc-LICENSE-MIT "$app/licenses/vowfox"; fi
-          cp -R LICENSE docs/examples "$app"
+          cp -R LICENSE docs/examples runtime/protocol "$app"
           cp -R scientific-guide/uncertainty/entitlements "$app/examples/"
           cp -R scientific-guide/uncertainty/cold-chain "$app/examples/"
           cp -R scientific-guide/uncertainty/substitution "$app/examples/"
           cp -R scientific-guide/uncertainty/guards "$app/examples/"
+          cp -R scientific-guide/uncertainty/permits "$app/examples/"
+          cp -R scientific-guide/uncertainty/allocation "$app/examples/"
           cp -R skills/vowfox "$app/.agents/skills"
           cp integrations/vowfox_mcp.py "$app/integrations"
           cp -R "$(lean --print-prefix)"/LICENSE* "$app/licenses"
+          # Deploy the same executable with a plan approved in CI.
+          mkdir -p "$app-worker"
+          cp -R "$app"/{vowfox,LICENSE,licenses} "$app-worker/"
+          tar -czf "$app-worker.tar.gz" -C target "$VOWFOX_PACKAGE-worker"
           cp "$(command -v z3)" "$app/runtime/bin"
           cp "$RUNNER_TEMP/z3-license" "$app/licenses/Z3"
           tar -czf "$app.tar.gz" -C target "$VOWFOX_PACKAGE"

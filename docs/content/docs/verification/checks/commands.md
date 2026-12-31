@@ -90,7 +90,7 @@ The first reply closes the case. The second queues human review. Each JSON resul
 
 ## Run a checked process
 
-Pack a fully covered process or flow once. Keep the local worker open and send one turn per line. Each request supplies its own saved state, committed history or journal checkpoint. The worker keeps the policy in memory. It never schedules a timer.
+Pack a fully covered process or flow once. Keep the local worker open and send one turn per line. Each request supplies its own saved state, committed history or checkpoint. The worker keeps the policy in memory. It never schedules a timer.
 
 ```sh
 ./vowfox pack examples/deadline.fox > deadline.turn &&
@@ -113,13 +113,34 @@ src=examples/deadline.fox
 ./vowfox pack "$src" --proof "$stage/proofs/Support_Deadline.lean" --against "$stage/deadline.turn"
 ```
 
+Vowfox v0.5.0 can also repeat the check at startup. Keep the proof directory and matching Lean toolchain. Run the following in the same shell.
+
+```sh
+proof="$stage/proofs/Support_Deadline.lean"
+./vowfox describe --proof "$proof" "$stage/deadline.turn"
+./vowfox run --ready --proof "$proof" "$stage/deadline.turn"
+```
+
+Wait for `{"ready":true,"sourceCertified":true}` before sending requests. Stop if that greeting is missing. Plain `run --ready` trusts the plan you installed. Both modes use the same decision function. Older proof templates require recertification. The bundle format stays at `vowfox.turn/3`.
+
+Use `describe --source FILE.fox` before packing or `describe PLAN.turn` to inspect a bundle directly. The `vowfox.interface/1` reply gives typed inputs, states and outgoing requests. Check `wireFormat` for the JSON Lines version (`vowfox.jsonl/1`) and `protocol` for the request shape (`ordinary`, `journal` or `flow`). For a linked flow, distinguish public events from internal deliveries and respect the listed offers and populations. An event's presence alone cannot tell you whether it will commit.
+
+In an application, start the executable once per serial stream. Send one UTF-8 JSON object and a newline to stdin, flush, and read a complete line from stdout. Leave stderr separate. An invalid request produces an `error` reply and the worker continues. At EOF it exits 1 if any line produced an error and 0 otherwise. A business refusal is an ordinary reply. Startup failure exits 2. A broken connection requires recovery by the host.
+
+To check the integration, the standard and proofs archives in this build include [sample conversations](https://github.com/HardMax71/vowfox/tree/main/runtime/protocol). Use the same input with your service and compare complete replies in order. With the plan prepared above, try
+
+```sh
+./vowfox run "$stage/deadline.turn" < protocol/deadline.requests.jsonl > "$stage/actual.jsonl"
+diff -u protocol/deadline.replies.jsonl "$stage/actual.jsonl"
+```
+
 Deploy only the compared bytes from a successful run. Protect the file against replacement and disclosure. It contains the full source. The [proof boundary](../../semantics/code.md#what-crosses-the-application-boundary) leaves service inputs, transport and actual effects to the host.
 
 For journals send `history`, `id`, `revision` and `event`. For linked flows send the joint `history`, `cases`, `case`, `afterMs` and a qualified `event`. Begin with `history: []` and persist the returned history intact. Refusals and blocked batches leave it unchanged. The worker checks a supplied history anew on each call. Only this turn's work appears in `requests`.
 
 To start a checkpoint in v0.4.0, add `"scope":{"caseId":"job-A","edition":"2026.1"}` to a journal call with `history`. For a linked flow use `"scope":{"populationId":"bench-7","edition":"2026.1"}` with the joint history. The reply replaces `history` with `checkpoint`. On the next call pass the unchanged `checkpoint`, the same `scope` and the usual input fields. Omit `history`. A refusal or blocked batch keeps the checkpoint and an error supplies no replacement.
 
-Keep `cases` and the ordered roster fixed. The flow checkpoint covers every case even though the reply shows only the selected case's records. Save the work and `pendingWake` with the checkpoint. Submit any pending wake at zero delay before other inputs. Keep the value private and protect its integrity and freshness in the host. A source change, including an import, or a new edition needs a separate migration. The [caller guide](https://github.com/HardMax71/vowfox/tree/main/runtime) covers the exact formats, clock priority, C interface and typed application example.
+Keep `cases` and the ordered roster fixed. The flow checkpoint covers every case even though the reply shows only the selected case's records. Save the work and `pendingWake` with the checkpoint. Submit any pending wake at zero delay before other inputs. Keep the value private and protect its integrity and freshness in the host. A source change, including an import, or a new edition needs a separate migration. The [integration guide](https://github.com/HardMax71/vowfox/tree/main/runtime) covers the exact formats, clock priority and replay of captured decisions.
 
 ## Compare two policies
 
@@ -215,7 +236,7 @@ A rewritten route may use up to 32 distinct predicates after normalisation. The 
 
 **Rewritten outputs.** A payment of `amount * 3 - amount * 2` always equals `amount`. Paying the saved ceiling instead only works where the guard or the declared bounds force equality. For example, at a ceiling of two and an allowed claim of one it would overpay by one. The checker compares the values of corresponding fields. It preserves field names, state and request tags, order and repeated requests.
 
-The [output check](../../../../../scientific-guide/uncertainty/frontiers.md#when-can-different-expressions-give-the-same-answer) handles addition, subtraction and multiplication by integer literals. All three rounding modes allow exact cancellation when a positive literal divisor divides a literal scale factor. Other rounded terms can cancel against identical copies. When present, `outputCells` counts the subset of `cells` that needed a proof for different expressions. It counts a combination once even if several fields changed.
+The [output check](../../../../../scientific-guide/uncertainty/frontiers.md#when-can-different-expressions-give-the-same-answer) handles addition, subtraction and multiplication by integer literals. All three rounding modes allow exact cancellation when a positive literal divisor divides a literal scale factor. For halves, `round_up` and `round_half_up` both equal the numerator minus its downward half. The [fraction proof](../../../../../Fox/Equivalence/Fractions.lean) also covers complementary shares rounded in opposite directions and complementary nearest shares with a common odd denominator after reduction. When present, `outputCells` counts the subset of `cells` that needed a proof for different expressions. It counts a combination once even if several fields changed.
 
 **Linked decision agreement.** A participant can rewrite a guard or rephrase a contract while a clock is running. Vowfox compares each participant's decisions, including errors and undo flags, using the same limits per rewritten route. It also checks the timer tables, the information used to choose clock samples, the order of roles, the links, the allowed inputs and edits, completion conditions and shared constraints. Together these checks cover every finite sequence of calls at arbitrary nonnegative delays. See the [timed example](#compare-timed-participants).
 
@@ -276,7 +297,7 @@ done
 
 For the direct link, `deliveryBlocks` groups linked messages from one decision. Each participant's `inputBlocks` gives the ordered messages it receives from each such decision or public offer. Keep repeated messages. The flat `inputs` list loses this information. Six boundary states and twelve state and block pairs suffice for all three population sizes.
 
-With [a relay](../../../../../scientific-guide/uncertainty/substitution/paired/via-relay.fox), the label comes from a second decision. The result reports `case closure`. Vowfox checks every participant in one order together before testing shared capacity. Three states (`caseStates`) and six transitions (`caseTransitions`) cover this example. The limits are 512 offers, 512 case states and 32,768 transitions.
+With [a relay](../../../../../scientific-guide/uncertainty/substitution/paired/via-relay.fox), the label comes from a second decision. The result reports `case closure`. Vowfox checks all participants in one order together. If the order alone would exceed a shared limit, its batch is blocked for every population. Otherwise both proposals must agree and the shared limit still applies across orders. Three states (`caseStates`) and six transitions (`caseTransitions`) cover this example. The limits are 512 offers, 512 case states and 32,768 transitions.
 
 Offer parcel X with label Y on both sides. The original withholds collection and the replacement issues `Collect(X)`. Vowfox must replay a difference on the public interface before reporting `changed`. A shared limit could block a proposal on both sides.
 
@@ -315,7 +336,7 @@ The first comparison reports `journal decision agreement`. Of four guard combina
 
 The second comparison exits with code 1. Replay `changes[0].probe.request` on each edition. The press can correct the referenced count under the first policy. The desk policy returns `Unauthorized`. The two `retryChecks` show why reusing the count ID would hide this change. An exact retry is a duplicate. Using that ID for the edit is a conflict. The distinguishing correction needs a fresh ID.
 
-A search miss leaves agreement open. For example, splitting `event.left` into `round_down(event.left / 2) + round_up(event.left / 2)` passes the contract check. The comparison cannot yet prove the relationship between the two roundings. It returns `inconclusive` and live review withholds the replacement.
+Splitting `event.left` into `round_down(event.left / 2) + round_up(event.left / 2)` preserves the count. Changing both modes to `round_down` loses a copy on an odd count. A third rounded up and four sixths rounded down also preserve the count. Rounding both shares to nearest works for thirds, including when written as two sixths and four sixths. A quarter and three quarters can both round up on a tie. An equivalent expression such as `round_down((event.left + event.left) / 2)` can still give `inconclusive`. Live review withholds the replacement when a search misses and no proof applies.
 
 ### Review a complete live population
 
@@ -343,9 +364,13 @@ Supply the complete independent `roster`, the snapshot you reviewed and a fresh 
 
 For a linked flow add `populationId` at the top level. Give both snapshots a single `checkpoint` and ordered `rows` with just `caseId` and `revision`. Position one corresponds to case one. Save the original checkpoint with the decimal spelling of the edition in its scope. The checker explores the whole population together and reconstructs a target checkpoint that loads to the same population. [Linked decision agreement](#compare-timed-participants) covers active clocks, including a checkpoint saved between tied expiries. Keep the pending wake and its priority with the replacement.
 
+A changed timer can pass [`pending wake closure`](../../../../../Fox/Equivalence/Pending.lean) at a saved checkpoint. For example, shortening five minutes to four leaves an already overdue wake due immediately. Review compares the remaining delays, priority and complete replies across the whole population. Each forced call must reduce the number of overdue participants. When the lock clears, every participant must be finished, with all inlets closed and no active timers. This check requires matching input schemas and offers and excludes linked edits. The replacement keeps the original pending wake. The host still sends it at zero delay.
+
+If further work remains, [`wake and offer closure`](../../../../../Fox/Equivalence/AfterWake.lean) checks every fixed offer in every case once the population has no active timers. A filing desk can therefore remain open after an overdue check. The argument covers arbitrary delays in quiet states. It excludes open input domains (`accept`), linked edits and successors that leave an active timer without a pending wake.
+
 If the proof cannot establish agreement, the reviewer can still search from the saved clocks. A linked `witness` with `start` set to `saved state` records the case, delay and event for each call. The reviewer checks both encodings internally and omits checkpoint bodies from the trace. To reproduce it, run the same review with the original snapshot and both sources. A failed search cannot authorise publication.
 
-For [child substitution](#replace-a-child-process) every participant in every saved case must fall within the checked boundary states. For [case closure](#keep-paired-deliveries-together) each complete case must belong to the checked set. One inherited record outside that set requires a separate comparison from the saved population. The reviewer withholds the whole proposal if agreement remains unresolved.
+For [child substitution](#replace-a-child-process) every participant in every saved case must fall within the checked boundary states. For [case closure](#keep-paired-deliveries-together) each complete case must belong to the checked set. If the editions differ from fresh, [`live case closure`](../../../../../scientific-guide/uncertainty/admission.md#which-orders-still-need-the-old-rule) can start from the distinct saved records instead. It still checks every case and applies shared capacity limits to the whole population. The result covers continuations of this population only. The reviewer withholds the whole proposal if agreement remains unresolved.
 
 For a standalone receipt journal use the ordinary row shape, with the entire checkpoint in `saved` and its number of accepted posts in `revision`. The scope must use the same case ID and decimal edition. After [journal agreement](#compare-receipt-journals), each proposed checkpoint must reload to the exact original book and key dictionary. Keep the entire current edition unless every row passes.
 
@@ -356,6 +381,21 @@ If `incompatiblePost` appears, `rootCaseId` identifies a case that already used 
 Only `eligible` (exit 0) supplies a complete `replacement`. A stale snapshot, invalid row or replayed difference holds back the whole proposal (exit 1). Read `witness` if present. An unsupported or unfinished comparison gives `inconclusive` (exit 3). Every result is read-only. Check changes to written requirements separately.
 
 The host binds the source and roster to the edition, authenticates the snapshot and guards pending work, clock references and every revision. Recheck all of these at publication and install the whole proposal atomically or retain the old edition. The check covers future decisions. It cannot establish how the supplied records arose or discharge outstanding work.
+
+For an ordinary process with a [state or field rename](../generated-code/migrate.md#apply-a-map-to-a-live-roster), use `migrate --review snapshot.json --map rename.fox before.fox after.fox`. This checks the change at every saved case, including the undo stack and remaining time. For a state split or a change of stored quantities, use a [versioned conversion](../generated-code/migrate.md#change-the-representation-of-a-live-case).
+
+### Recheck a replacement offline
+
+Use this for ordinary processes, standalone journals and linked flows with unchanged representations and exact future agreement. Review with `--map` or `--entitlements` cannot issue a certificate. Keep the two approved `.turn` files and the independent review snapshot. Treat the certificate as sensitive. It contains the complete source bundles and both populations.
+
+```sh
+vowfox migrate --json --review snapshot.json --certificate before.fox after.fox > proposal.json
+vowfox migrate --json --verify-review snapshot.json proposal.json before.turn after.turn
+```
+
+Only an eligible proposal produces a certificate. On the second machine, supply trusted plans and the current snapshot independently. The verifier loads the plans, checks the schemas, reconstructs the agreement from every root and repeats the whole-roster check. It recomputes every scoped replacement and compares the parsed report, including both plans and the input snapshot. The original filename is informational. The verifier never opens paths from the proposal and needs neither Z3 nor the original source directory. Use only the replacement in a successful `verified` response.
+
+Ordinary and linked reviews repeat the comparison, including bounded search where needed. Journal verification needs no search. Its [Lean checker](../../../../../Fox/Migration/JournalCheck.lean) returns a proof with each successful typed batch. It covers the roster, edition increase, exact reload and all subsequent typed posts. The [JSON interface](../../../../../Fox/CLI/ReviewCertificate.lean) relies on the reader and writer, trusted approved plans and the host's roster and snapshot. This check provides no evidence of authorship, source contract coverage or publication. Use `verify` and `pack --against` for source proofs. Recheck freshness at publication.
 
 ### Check a promised change
 
@@ -382,7 +422,11 @@ The result is `eligible`. Replace `approved.fox` with `loss.fox` and the entire 
 
 The file must name the module, process and both edition numbers. Give each contract a unique name and choose one declared `Int` field on a distinct sink port. The alias denotes its old value. `next.field` denotes its proposed value. Express money in a common minor unit. Changing either argument alone must be capable of changing the predicate's truth within the declared range. A constant, impossible or one-sided test fails. The direction is yours to specify. For example, a fee cap could require `next.fee <= cost`.
 
-Every occurrence must satisfy its clause. The checker preserves the remaining fields, port order and multiplicity, answer boundaries, refusal reasons, states, undo stacks and deadlines. Each clause must apply on some feasible continuation of at least one supplied case. The search for such uses starts at the saved ages and stops after 32,768 transitions. Missing evidence gives `inconclusive` and `unexercised` lists the affected clauses. A completed case can remain in the roster.
+By default every occurrence must satisfy its clause. In v0.5.0, an owner can instead require a sum over disjoint pairs. Write `sink Ledger.Credit(points as prior) per 2 requests` with `ensuring next.points >= prior + 2` to compare each pair of future credits for one member. The first pair begins at the migration cut. The second credit may arrive in a later turn. A lone credit has **no individual protection** under this clause and a second credit need never arrive. Each paired clause needs a feasible complete pair within one case. See the [paired example](../../../../../scientific-guide/uncertainty/paired-credits.md) for the difference between nine plus thirteen and two credits of eleven.
+
+Use `per 3 requests` for disjoint triples. Any integer group size of at least two is allowed. A [running promise](../../../../../scientific-guide/uncertainty/entitlements/running.fox) uses `sink Ledger.Credit(points as prior) per case always next.points >= prior`. It checks the cumulative total after **each** matching request, starting at zero at the cut. For a fee ceiling use `<=`. Counts and totals never cross cases or ports. For running promises the initial sensitivity test uses the single-request range. A surplus bound can prove simple floors and ceilings on repeating cycles. The checker replays a suspected loss using exact totals and retries an inconclusive summary with exact sums. [See the worked comparison](../../../../../scientific-guide/uncertainty/paired-credits.md#when-is-a-shortfall-allowed).
+
+The checker preserves the remaining fields, port order and multiplicity, answer boundaries, refusal reasons, states, undo stacks and deadlines. Each clause must apply on some feasible continuation of at least one supplied case. The search for such uses starts at the saved ages and stops after 32,768 transitions. Missing evidence gives `inconclusive` and `unexercised` lists the affected clauses. A completed case can remain in the roster.
 
 This option covers ordinary processes with the same layout and a finite input alphabet within the [closure limits](#check-agreement-from-fresh). A journal, linked flow or exhausted search cannot obtain approval through this option. Without `--entitlements` the ordinary check still requires exact agreement. `contractsCompared` describes the two editions' own annotations. It remains false even when `entitlements` reports a separately checked promise. Keep the approved contract with both sources and the snapshot.
 
@@ -438,6 +482,27 @@ Use 2 to 8 distinct file paths, each with full coverage, and at most 128 nonblan
 | `contradiction` (1) | No supplied policy matches all observations. Removing any one of the returned `conflictLines` from that subset makes it consistent. Other conflicts may remain in the full file. |
 
 The comparison assumes truthful full replies and a correct alternative in the list. It never certifies a rule. Two versions can make identical decisions while giving different guarantees. Review `diff` and the independent requirements before choosing one. Use [replay](replay.md) for a chronological log.
+
+### Trace evidence across a policy change
+
+Put the existing policy first and rerun the same panel with each proposed edit. The first file is a comparison point. It gets no preference when selecting survivors. For example, an owner asks for manual review at exactly $50 and a production log shows automatic approval. Use the two files from the refund example above.
+
+```sh
+.lake/build/bin/vowfox ask --json --input - "$old" "$tmp/over.fox" <<'JSON'
+{"request":{"state":"fresh","event":{"port":"Desk.Request","fields":{"amount":5000}}},"confirmed":{"decision":"commit","state":"Review"},"provenance":{"kind":"client","ref":"meeting 2, 14m"}}
+{"request":{"state":"fresh","event":{"port":"Desk.Request","fields":{"amount":5000}}},"confirmed":{"state":"Auto"},"provenance":{"kind":"log","ref":"run 77"}}
+JSON
+```
+
+The command exits with 1 because the observations conflict. Read `evidenceComparison.changes` even on a contradiction. The proposed edit stops matching `state` on line 1 and starts matching it on line 2. Both versions still commit. Matching the log tells you what the system did. Ask the owner which outcome the rule requires.
+
+Each entry names the candidate, input line and provenance. `lost` and `gained` list the facts that changed from true to false or vice versa. A complete raw reply counts as one fact called `observed`. Its provenance is `null` if omitted. `matchedBefore` and `matchedAfter` concern the whole observation on that line. Both can be false when one fact improves and another worsens. Look up the line in `evidence` to see the request and expected values.
+
+Read `evidenceComparison.bySource` to review all answers from one meeting or log. Each group lists its original input lines and every candidate, starting with the baseline. `unmatchedLines` includes any answer for which at least one fact fails. `lostLines` and `gainedLines` record changes relative to the baseline. A single answer can appear in both when a candidate gains one fact and loses another. Two candidates can also disagree with the same answer and show no change.
+
+The group key uses both `kind` and `ref`. A log and a client can use the same reference without becoming one source. Each unattributed observation stands on its own.
+
+All alternatives are compared, including those already eliminated. An empty change list means the supplied facts kept their truth values. They may still be false. Unanswered questions, generated hypotheses and unverified requirements contribute no facts. This comparison says nothing about changes outside the panel.
 
 ## Choose what to save
 

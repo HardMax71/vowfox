@@ -1,0 +1,4 @@
+{"state":"fresh","event":"Desk.Ask"}
+{"state":"Waiting","fields":{"attempt":1},"ageMs":300000,"event":"Desk.Retry"}
+{"state":"Waiting","fields":{"attempt":1},"ageMs":300001,"event":"Desk.Retry"}
+{"state":"Waiting","fields":{"attempt":1},"event":"Desk.Retry","ageRangeMs":{"min":299997,"max":300000}}

@@ -137,6 +137,25 @@ def route_pair(tmp, relay=False, mismatch=False):
     return paths
 
 
+def live_orders(old, new, before, mixed):
+    # The mixed parcel is a real difference from fresh. Once all 32 orders
+    # are complete, only the two distinct completed states remain.
+    events = [event(sale, case=i, parcel=k, label=k)
+              for i, k in enumerate(["X", "Y"] * 16, 1)]
+    def roster(n):
+        last, = run(before, dict(events[n-1], cases=32, scope=scope, history=events[:n-1]))
+        assert last["decision"] == "commit"
+        rows = [dict(caseId=str(i), revision=int(i <= n)) for i in range(1, 33)]
+        return dict(population(rows, checkpoint=last["checkpoint"]), populationId="orders")
+
+    check, = review(old, new, roster(32))["checks"]
+    assert check["method"] == "live case closure" and check["sizes"] == [32], check
+    assert (check["caseStates"], check["caseTransitions"]) == (2, 6), check
+    loss = review(old, new, roster(31), 1)
+    assert "checkpoint" not in json.dumps(loss)
+    assert loss["witness"]["steps"] == [dict(mixed, case=32)], loss["witness"]
+
+
 def correlated(tmp, relay):
     old, new = route_pair(tmp / "safe", relay)
     check, = compare(old, new, 0, exact=True)["checks"]
@@ -181,6 +200,8 @@ def correlated(tmp, relay):
     assert step["event"] == mixed["event"] and step["beforeReply"]["requests"] == []
     assert step["afterReply"]["requests"] == [dict(port="Pack.Transport.Collect", fields=dict(parcel="X"))]
     before, after = plan(old), plan(new)
+    if relay:
+        live_orders(old, new, before, mixed)
     raw = snapshot(before, 2, "X", label="X")
     loss = review(old, new, raw, 1)
     assert "checkpoint" not in json.dumps(loss)
@@ -194,9 +215,44 @@ def correlated(tmp, relay):
     print(check["method"], "covers 32 orders. A mixed pair replays from fresh and from a checkpoint.")
 
 
+def shared_slot(old, new):
+    # The independent Notice desk has three states, but at most one case
+    # can hold the queue. With twelve labelled orders this gives 28,672
+    # reachable populations. Previously the 512-state search gave up.
+    check, = compare(old, new, 0, exact=True)["checks"]
+    assert check["method"] == "case closure" and check["sizes"] == [1, 2, 12]
+    assert (check["caseStates"], check["caseTransitions"]) == (3, 9)
+    before, after = plan(old), plan(new)
+    receive, close = "Notice.Store.Receive", "Notice.Store.Close"
+    first, = run(before, dict(event(receive, case=12, parcel="Y"), cases=12, scope=scope, history=[]))
+    assert first["decision"] == "commit"
+    rows = [dict(caseId=str(i), revision=int(i == 12)) for i in range(1, 13)]
+    raw = dict(population(rows, checkpoint=first["checkpoint"]), populationId="orders")
+    passed = review(old, new, raw)
+    assert passed["checks"] == [dict(check, sizes=[12])]
+    probes = [q for i in range(1, 13) for q in (
+        event(sale, case=i, parcel="X", label="Y"),
+        event(receive, case=i, parcel="Y"), event(close, case=i))]
+    left = continuations(before, raw["current"], 12, probes)
+    right = continuations(after, passed["replacement"], 12, probes)
+    assert left == right and all(r["requests"] == [] for r in left)
+    assert [r["decision"] for r in left] == ["blocked"] * 35 + ["commit"]
+
+    # A proposal that fits alone can still be blocked by another order.
+    # Releasing order 12's slot lets the first order take it.
+    for bundle, batch in [(before, raw["current"]), (after, passed["replacement"])]:
+        frame = dict(cases=12, scope=dict(scope, edition=str(batch["edition"])), checkpoint=batch["checkpoint"])
+        released, = run(bundle, dict(event(close, case=12), **frame))
+        frame["checkpoint"] = released["checkpoint"]
+        accepted, = run(bundle, dict(event(receive, case=1, parcel="Y"), **frame))
+        assert accepted["decision"] == "commit"
+        assert accepted["requests"] == [dict(port="Notice.Packing.Packed", fields=dict(parcel="Y"))]
+
+
 def capacity(tmp):
-    # A local work difference is invisible if admission blocks the batch.
-    # The two intermediate roles use two units before either can finish.
+    # Sale and Relay must occupy two units in a single proposal. A separate
+    # desk can receive and close notices even when purchases always fail.
+    narrow = None
     for slots in (1, 2):
         paths = route_pair(tmp / str(slots), relay=True, mismatch=True)
         for flow in paths:
@@ -209,19 +265,25 @@ def capacity(tmp):
                 p.write_text(text)
             flow.write_text(flow.read_text().split("  offer")[0]
                 .replace("finish Confirmed", "finish Archived").replace("finish Sent", "finish Archived")
+                .replace("  link Sale.Packing.Prepare",
+                         "  use Shipping.Relay as Notice finish Archived\n  link Sale.Packing.Prepare")
                 + f"  capacity Gate {slots} when Sale.Confirmed | Relay.Sent\n"
+                + "  capacity Queue 1 when Notice.Sent\n"
                 + '  offer Sale.Store.Purchase(parcel = "X", label = "Y")\n'
-                + "  check always(not finished)\n  check 2 cases always(not Sale.Archived[2])\n}\n")
+                + '  offer Notice.Store.Receive(parcel = "Y")\n  offer Notice.Store.Close\n'
+                + "  check always(not finished)\n  check 2 cases always(not Sale.Archived[2])\n"
+                + "  check 12 cases always(not Sale.Archived[12])\n}\n")
         if slots == 1:
-            same = compare(*paths, 0, exact=True)
-            assert same["method"] == "finite closure"
-            assert [r["states"] for r in same["checks"]] == [1, 1]
+            narrow = paths[0]
+            shared_slot(*paths)
             for src in paths:
                 reply, = run(plan(src), dict(event(sale, parcel="X", label="Y"), cases=1, history=[]))
                 assert reply["decision"] == "blocked" and reply["requests"] == []
         else:
             assert witness(*paths, "work", exact=True)["steps"][0]["event"]["fields"]["label"] == "Y"
-    print("A one-unit gate masks the mismatch. A two-unit gate exposes it.")
+            step, = witness(narrow, paths[1], "work", exact=True)["steps"]
+            assert step["beforeReply"]["decision"] == "blocked" and step["afterReply"]["decision"] == "commit"
+    print("Three states and nine transitions cover twelve orders. A two-unit gate exposes the mismatch.")
 
 
 if __name__ == "__main__":

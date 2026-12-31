@@ -1,3 +1,4 @@
+import Lean.Util.Path
 import Fox.Check.Artifacts
 import Fox.Application.Flow
 import Fox.Application.Prepared
@@ -7,7 +8,10 @@ import Fox.Migration
 import Fox.CLI.Cases
 import Fox.CLI.Ask
 import Fox.CLI.Pack
+import Fox.CLI.Interface
 import Fox.CLI.LiveReview
+import Fox.CLI.ReviewCertificate
+import Fox.CLI.LiveLayout
 import Fox.CLI.FlowReplay
 
 open Fox Fox.CLI
@@ -21,14 +25,17 @@ private def usage := "./vowfox parse FILE.fox ...
 ./vowfox verify [--allow-partial | --strict] FILE.fox CERTIFICATE.lean
 ./vowfox recertify --out DIR FILE.fox OLD.lean
 ./vowfox migrate BEFORE.fox MAP.fox AFTER.fox
-./vowfox migrate --review SNAPSHOT.json|- [--entitlements RIGHTS.fox] BEFORE.fox AFTER.fox
+./vowfox migrate --review SNAPSHOT.json|- [--entitlements RIGHTS.fox | --map MAP.fox] BEFORE.fox AFTER.fox
+./vowfox migrate --json --review SNAPSHOT.json|- --certificate BEFORE.fox AFTER.fox
+./vowfox migrate --verify-review SNAPSHOT.json CERTIFICATE.json BEFORE.turn AFTER.turn
 ./vowfox replay [--strict | --exact] [--coverage] [--out DIR | --repro DIR [--redact]] FILE.fox MAP.json LOG.jsonl
 ./vowfox generate [--allow-partial | --strict] --out DIR FILE.fox
 ./vowfox extract [--against FILE.fox] FILE.lean
 ./vowfox extract --original [--out DIR] APP.proof.lean
 ./vowfox decide [--explain] [--batch] FILE.fox --input REQUEST|-
 ./vowfox pack FILE.fox [--proof CERTIFICATE.lean] [--against FILE.turn]
-./vowfox run [--ready] FILE.turn
+./vowfox describe [--proof CERTIFICATE.lean] FILE.turn | --source FILE.fox
+./vowfox run [--ready] [--proof CERTIFICATE.lean] FILE.turn
 ./vowfox ask --input PANEL.jsonl|- FIRST.fox SECOND.fox ...
 ./vowfox ask --auto [--input PANEL.jsonl|-] FIRST.fox SECOND.fox ...
 ./vowfox diff [--exact] BEFORE.fox AFTER.fox
@@ -150,14 +157,15 @@ private def help (mode : String) : String :=
     | "diff" => "Compare process decisions, contracts and deadlines, or search for a distinguishing execution of two checked flows. Exit 1 for a change, 3 if inconclusive. A bounded search never certifies equivalence. With --exact check typed executions from fresh by finite closure, symbolic guards with integer bounds, child substitution, case closure, linked or journal decision agreement or bound model equality. Requires full coverage. Review contracts and migrations separately."
     | "cases" => "Print test cases for a service you wrote yourself.\nExample: ./vowfox cases examples/refund.fox > refund.cases.json"
     | "pack" => "Bundle the source and dependencies after a strict check. Use --proof to recheck a source certificate and --against to compare a saved plan byte for byte.\nExample: ./vowfox pack examples/refund.fox > refund.turn"
-    | "run" => "Load an approved bundle once. Read one JSON request per line on stdin and flush one reply per line. --ready adds a startup acknowledgement."
+    | "describe" => "Show the wire format, typed public events, states, requests, wake times and scope. Use --source for a strict source check. This inventory does not say which calls can succeed now."
+    | "run" => "Load an approved bundle once. The vowfox.jsonl/1 protocol reads one UTF-8 JSON request per line on stdin and flushes one reply per line to stdout. Exit 1 at EOF if any row failed, 2 on startup failure. --proof rechecks the exact plan and its companion proofs with Lean before serving. --ready adds a startup acknowledgement."
     | "parse" => "Check syntax only. Use - for stdin."
     | "recertify" => "Rebuild a strict source certificate from saved solver evidence. Checks exact inputs and the new proof. Use verify to check the old certificate itself."
     | "verify" => "Have Lean recheck saved evidence without Z3."
     | "prove" => "Have Lean check all obligations. Use --out to keep the certificate."
     | "generate" => "Generate a Lean application and check its proof. Use pack and run for calls from other languages."
     | "extract" => "Recover rules from a generated Lean application. Add --against to compare with the current source. Use --original [--out DIR] APP.proof.lean for exact input files."
-    | "migrate" => "Check a rename or review the full live population for an edition change."
+    | "migrate" => "Check a rename or review the full live population for an edition change. With --review use --map to apply a checked rename or reversible conversion to every ordinary case. For exact reviews, --certificate includes both source bundles and the snapshot. Protect its contents. Recheck with --verify-review and independent inputs."
     | _ => ""
   synopsis ++ "\n" ++ detail ++ (if mode == "run" then "" else "\nAdd --json for structured results.")
 
@@ -232,6 +240,50 @@ private def checkedInputs (file : String) (proof : Option System.FilePath) (sink
       else Artifacts.verify path r.writeProof
     return (src,snap.libraries,r.program.name)
 
+-- Packaged tools pin LEAN_PATH to runtime/lib/lean in runtimeTool.
+-- For a Lake build the first Fox package on the inherited path must
+-- belong to this executable's build tree. A copied worker has no such root.
+private def requireProofModules : IO Unit := do
+  let bin ← IO.appDir
+  if ← (bin / "runtime").isDir then return
+  let localModules := bin / ".." / "lib" / "lean"
+  let paths := System.SearchPath.parse ((← IO.getEnv "LEAN_PATH").getD "")
+  if ← localModules.isDir then
+    if let some root ← Lean.SearchPath.findRootWithExt paths "olean" `Fox then
+      if (← IO.FS.realPath root) == (← IO.FS.realPath localModules) then return
+  throw <| IO.userError "inconclusive: no matching local proof modules. \
+    Get the archive with \"-proofs\" in its name or use lake env in the matching build."
+
+-- A certificate supplies input bytes and replay evidence, never executable
+-- Lean code. Resolve its closed set in isolation with the same strict
+-- verifier as pack --proof. Check that resolution preserved the entire set.
+private def openWorker (path : String) (proof : Option System.FilePath) : IO Pack.Worker := do
+  let some cert := proof | return .loaded (← IO.ofExcept (Json.parse (← readSource path) >>= Pack.load))
+  requireProofModules
+  let snap ← IO.ofExcept (Original.readOriginal (← readSource cert))
+  let policy ← IO.ofExcept (Pack.against snap (← IO.FS.readBinFile path))
+  IO.FS.withTempDir fun dir => do
+    let root := dir / "0.fox"
+    for (src,i) in (snap.source :: snap.libraries).zipIdx do
+      IO.FS.writeFile (dir / s!"{i}.fox") src
+    let (src,libs,_) ← checkedInputs root.toString (some cert) none
+    unless src == snap.source && libs == snap.libraries do
+      throw <| IO.userError "the certificate and resolved dependencies do not agree"
+  return .rechecked policy
+
+private def planArgs (args : List String) : Option (String × Option System.FilePath) := do
+  let (path,cert) ← match args with
+    | [path] => some (path,none)
+    | ["--proof",cert,path] => some (path,some cert)
+    | _ => none
+  guard (!(path :: cert.toList).any (fun s => s == "-" || s.startsWith "--"))
+  return (path,cert.map System.FilePath.mk)
+
+private def description (worker : Pack.Worker) : IO CLI.Result := do
+  let data ← IO.ofExcept (Interface.describe worker.policy)
+  let data := data.setObjVal! "sourceCertified" (toJson worker.sourceCertified)
+  return {text := data.compress, status := "described", details := data.setObjVal! "certified" (toJson false)}
+
 private def decisions (file request : String) (batch explain json : Bool) : IO UInt32 := do
   let print := printResult "decide" file (json || batch)
   let prepared ← attempt file fun sink => do
@@ -276,27 +328,46 @@ private def badArgs (json : Bool) (mode := "") : IO UInt32 := do
   else IO.eprintln msg
   return 2
 
-private def commands := ["parse","check","prove","generate","verify","extract","migrate","replay","diff","ask","decide","cases","pack","run","recertify"]
+private def commands := ["parse","check","prove","generate","verify","extract","migrate","replay","diff","ask","decide","cases","pack","run","describe","recertify"]
 
 private def execute (args : List String) (json : Bool) : IO UInt32 := do
   let mode :: rest := args | return ← badArgs json
   let usageError := badArgs json mode
   if mode == "run" then
     let ready := rest.head? == some "--ready"
-    let [path] := (if ready then rest.tail else rest) | return ← usageError
-    if json || path.startsWith "--" then return ← usageError
-    try return ← Pack.run path ready
+    let some (path,proof) := planArgs (if ready then rest.tail else rest) | return ← usageError
+    if json then return ← usageError
+    try return ← (← openWorker path proof).serve ready
     catch err =>
       IO.eprintln err
       return 2
   let output := emit mode
+  if mode == "describe" then
+    if let ["--source",file] := rest then
+      if file.startsWith "--" then return ← usageError
+      return ← output file json fun sink => do
+        let (src,libs,_) ← checkedInputs file none sink
+        description (.loaded (← IO.ofExcept (Portable.prepare src libs)))
+    let some (path,proof) := planArgs rest | return ← usageError
+    return ← output path json fun _ => do description (← openWorker path proof)
   if mode == "migrate" then
+    if let ["--verify-review",path,cert,oldPlan,newPlan] := rest then
+      if rest.tail.any (·.startsWith "--") || rest.count "-" > 1 then return ← usageError
+      return ← output path json fun _ => do
+        let read := fun (name : String) => do IO.ofExcept (Json.parse (← inputText name))
+        IO.ofExcept (ReviewCertificate.verify (← read oldPlan) (← read newPlan)
+          (← read path) (← read cert))
     if let "--review" :: path :: args := rest then
-      let (rights,files) := match args with
-        | "--entitlements" :: file :: more => (some file,more)
-        | _ => (none,args)
+      let cert := args.head? == some "--certificate"
+      if cert && !json then return ← usageError
+      let (rights,mapping,files) := match args with
+        | "--certificate" :: more => (none,none,more)
+        | "--entitlements" :: file :: more => (some file,none,more)
+        | "--map" :: file :: more => (none,some file,more)
+        | _ => (none,none,args)
       let [oldFile,newFile] := files | return ← usageError
-      if (path :: files ++ rights.toList).any (·.startsWith "--") || rest.count "-" > 1 then return ← usageError
+      if (path :: files ++ rights.toList ++ mapping.toList).any (·.startsWith "--") ||
+          rest.count "-" > 1 then return ← usageError
       return ← output path json fun sink => do
         let checked := fun file => do
           let data ← comparisonInput file sink
@@ -305,7 +376,10 @@ private def execute (args : List String) (json : Bool) : IO UInt32 := do
           pure data
         let a ← checked oldFile
         let b ← checked newFile
-        LiveReview.run a b (← IO.ofExcept (Json.parse (← inputText path))) (← rights.mapM inputText)
+        let raw ← IO.ofExcept (Json.parse (← inputText path))
+        if let some file := mapping then return LiveLayout.run a b raw (← inputText file)
+        let r ← LiveReview.run a b raw (← rights.mapM inputText)
+        if cert then IO.ofExcept (ReviewCertificate.issue a b raw r) else pure r
     let [oldFile,mapFile,newFile] := rest | return ← usageError
     return ← output mapFile json fun sink => do
       let text ← Migration.run oldFile mapFile newFile sink
@@ -416,7 +490,7 @@ private def execute (args : List String) (json : Bool) : IO UInt32 := do
       let data := Pack.encode src files
       discard <| IO.ofExcept (Pack.load data)
       if let some plan := against then
-        unless (← IO.FS.readBinFile plan) == (data.compress ++ "\n").toUTF8 do
+        unless (← IO.FS.readBinFile plan) == Pack.bytes ⟨src,files⟩ do
           throw <| IO.userError s!"saved plan {plan} differs from the checked source"
         let details := Json.mkObj [("artifact",toJson plan), ("sourceCertified",toJson proof.isSome),
           ("certified",toJson false), ("comparison",toJson "bytes")]

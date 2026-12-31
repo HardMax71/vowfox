@@ -1,0 +1,2 @@
+{"history":[],"cases":1,"case":1,"afterMs":0,"event":{"port":"Text.Editorial.Desk.Submit","fields":{"document":"d"}}}
+{"history":[{"case":1,"afterMs":0,"event":{"port":"Text.Editorial.Desk.Submit","fields":{"document":"d"}}}],"cases":1,"case":1,"afterMs":0,"event":{"port":"Text.Editorial.Reviewer.Sign","fields":{"document":"d"}}}

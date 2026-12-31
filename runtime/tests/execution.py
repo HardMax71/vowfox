@@ -6,59 +6,47 @@ import sys
 import tempfile
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
-sys.path.insert(0, str(EXAMPLES))
-from adapter import Execution, Observation, Operation, Publication, Result, Status, Work, decide
 
 
 def replay(cli: str, source: Path, changed: bool) -> None:
     traces = json.loads((EXAMPLES / "captures.json").read_text())["traces"]
-    result = Result("output\n", "", 0)
     count = 0
     with tempfile.TemporaryDirectory() as tmp:
         plan = Path(tmp) / "execution.turn"
         plan.write_bytes(subprocess.check_output([cli, "pack", source]))
         with subprocess.Popen([cli, "run", plan], text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
-            assert proc.stdin and proc.stdout
             for key, rows in traces.items():
-                execution = Execution(key, Status[rows[0]["before"].upper()])
+                state = rows[0]["before"].capitalize()
                 for index, row in enumerate(rows):
-                    op = Operation(row["op"])
-                    observation = Observation(key, op, result if op == Operation.COMPLETED else None)
-                    before = execution.status
-                    response = decide(proc.stdin, proc.stdout, before, op)
-                    sent = execution.apply(before, observation, response)
+                    before = state
+                    print(json.dumps({"state": before, "event": row["op"]}), file=proc.stdin, flush=True)
+                    reply = json.loads(proc.stdout.readline())
                     count += 1
-                    # A running execution now cancels immediately. Cases that never
-                    # request cancellation while running must still match every capture.
+                    state = reply["state"]
+                    work = reply["requests"]
+                    ports = [r["port"] for r in work]
+                    assert reply["fields"] == {} and reply["stack"] == [] and reply["wakeInMs"] is None
+                    assert all(r["fields"] == {} for r in work)
+                    if reply["decision"] == "reject":
+                        assert state == before and not ports
+                        outcome = reply["reason"]
+                        assert reply["answers"] == [dict(decision="reject", reason=outcome)]
+                    else:
+                        outcome = reply["decision"]
+                        assert outcome == "commit"
+                        assert reply["answers"] == [dict(decision=outcome, state=state, fields={}, requests=work)]
                     if changed and key in {"completion_first", "cancel_first", "timeout_first"}:
-                        assert execution.status == Status.CANCELLED and execution.result is None
+                        assert state == "Cancelled"
                         if index == 0:
-                            assert not response.refusal
-                            assert sent == [
-                                Publication(key, Work.REQUEST, Status.CANCELLED, None),
-                                Publication(key, Work.STORED, Status.CANCELLED, None),
-                            ]
-                            try:
-                                execution.apply(before, observation, response)
-                            except ValueError:
-                                pass
-                            else:
-                                raise AssertionError("accepted stale snapshot")
+                            assert outcome == "commit" and ports == ["Bus.RequestCancel", "Bus.ResultStored"]
                         else:
-                            assert not sent
-                            assert response.refusal == (None if op == Operation.REQUEST else "Ignored")
+                            assert not ports and outcome == ("commit" if row["op"] == "Api.Cancel" else "Ignored")
                         continue
-                    assert before.lower() == row["before"]
-                    assert (response.refusal or "commit") == row["fox"]
-                    assert execution.status.lower() == row["state"]
-                    assert [p.port for p in sent] == row["requests"]
-                    # Compare independently with the original calls, including the write order.
+                    assert before.lower() == row["before"] and state.lower() == row["state"]
+                    assert outcome == row["fox"] and ports == row["requests"]
                     expected = [call for call in row["calls"] if call.startswith(("stored ", "Bus."))]
-                    writes = ["stored " + execution.status.lower()] if before != execution.status else []
-                    assert writes + [p.port for p in sent] == expected
-                    for p in sent:
-                        assert (p.execution_id, p.status.lower()) == (key, row["state"])
-                        assert p.result == (result if row["state"] == "completed" else None)
+                    writes = ["stored " + state.lower()] if before != state else []
+                    assert writes + ports == expected
             proc.stdin.close()
             assert proc.wait(timeout=10) == 0
     assert len(traces) == 5 and count == 18

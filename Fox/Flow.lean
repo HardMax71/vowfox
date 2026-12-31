@@ -23,10 +23,8 @@ private def flowEvidence (src : String) (deps : List String) (standalone : Bool)
     let .ok inputs := Fox.Source.inputDeclarations (src :: deps)
       | throwError "could not reconstruct flow inputs"
     let app := if standalone then
-        let roles := v.model.roles.map fun (a,r) =>
-          (a,{r with program := {r.program with annotations := []}})
         ["def claims : Fox.Flow.Claims := " ++ (repr v.checks).pretty 10000000,
-         "def boundModel : Fox.Flow.Model := " ++ (repr {v.model with roles}).pretty 10000000]
+         "def boundModel : Fox.Flow.Model := " ++ (repr v.model).pretty 10000000]
       else []
     let zones := v.zones.toList.map fun cs =>
       "def zoneControls : Fox.Flow.Zone.Tables := " ++ (repr cs).pretty 10000000

@@ -23,7 +23,7 @@ private def count (ds : Table Domain) : Check Nat := do
     if total > payloadLimit then throw s!"A port exceeds {payloadLimit} payloads."
   return total
 
-private def checkAlphabet (schemas : List (Table Domain)) : Check Unit := do
+def checkAlphabet (schemas : List (Table Domain)) : Check Unit := do
   let mut total := 0
   for ds in schemas do
     total := total + (← count ds)
@@ -72,13 +72,16 @@ def flowEvent (p : Portable.Linked.Policy) (e : Flow.Delivery) : Option Json := 
   let r ← p.model.roles.lookup e.1
   Execution.message r.program (← p.types.lookup e.1) e.1 e.2
 
+def alphabet (p : Program) : Check (List Ordinary.Event) := do
+  let ds := p.events.filterMap fun (name,fs) =>
+    if name == "after" then none else some (Ordinary.schema p fs)
+  checkAlphabet ds
+  return Ordinary.events p
+
 def processEvents (a b : DecisionPolicy) : Check (List Ordinary.Event) := do
   unless a.program.toSchemaSet = b.program.toSchemaSet && a.machine.canUndo == b.machine.canUndo do
     throw "Process schemas or undo interfaces differ."
-  let ds := a.program.events.filterMap fun (name,fs) =>
-    if name == "after" then none else some (Ordinary.schema a.program fs)
-  checkAlphabet ds
-  return Ordinary.events a.program
+  alphabet a.program
 
 def processGraph (a b : DecisionPolicy) : Check (Graph Ordinary.State (Nat × Ordinary.Event)) := do
   return Ordinary.graph a.machine b.machine (← processEvents a b)
@@ -284,7 +287,7 @@ def report (oldFile : String) (out : Check (Array Json ⊕ Change)) (journal := 
       else if method == "case closure" then
         "Checked " ++ (row.getObjValD "caseStates").compress ++ " states and " ++
           (row.getObjValD "caseTransitions").compress ++ " transitions of one complete case. " ++
-          "The same proposals and shared limits apply across all sizes."
+          "Potentially admissible proposals agree. Shared limits still apply across all sizes."
       else if method == "journal decision agreement" then
         "The same typed posts preserve every decision, receipt and retry from the same book." ++ guardLine row
       else if method == "linked decision agreement" then

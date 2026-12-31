@@ -227,7 +227,7 @@ theorem queries_total {m as} (ok : ∀ k ∈ sizes (queries m as), Zone.Cutoff.S
   apply (Zone.Cutoff.reduce_sound m n a).1
   apply ok
   have reduced : Zone.Cutoff.reduce m (n,a) ∈ queries m as := List.mem_map_of_mem mem
-  simp only [sizes,List.isEmpty_iff,List.ne_nil_of_mem reduced,if_false,List.mem_eraseDups]
+  simp only [sizes,List.isEmpty_iff,List.ne_nil_of_mem reduced,ite_false,List.mem_eraseDups]
   exact List.mem_map_of_mem reduced
 
 theorem graph_total {m} {xs : Indexed} {as}
@@ -311,12 +311,12 @@ theorem Zone.batches_total {m as} {tables : Zone.Tables}
   have hs := safe _ cs mem
   unfold Zone.width at hv hs
   by_cases active : Zone.factored m k
-  · rw [if_pos active,Zone.symmetry_one] at hv
-    rw [if_pos active] at hs
+  · rw [ite_eq_left active,Zone.symmetry_one] at hv
+    rw [ite_eq_left active] at hs
     have sep : Zone.Independent.Local m :=
       ⟨(Zone.valid_parts hv).1, (Bool.and_eq_true_iff.mp active).2⟩
     exact Zone.Independent.total sep (fun _ h => Zone.total hv hs h) hp
-  · rw [if_neg active] at hv hs
+  · rw [ite_eq_right active] at hv hs
     cases eq : Zone.symmetry as k with
     | none => rw [eq] at hv; exact Zone.total hv hs hp
     | some pins => rw [eq] at hv; exact Zone.Orbit.total hv hs hp
@@ -347,7 +347,7 @@ theorem Zone.verified {m tables as} (valid : Zone.validate m as tables) (ok : Zo
       ⟨(Zone.valid_parts hv).1,(Bool.and_eq_true_iff.mp factored).2⟩
     have lt := of_decide_eq_true (Bool.and_eq_true_iff.mp factored).1
     exact Zone.Independent.evaluate_sound sep hv (by omega) a h
-  · simp only [Zone.answer,Zone.width,Zone.system,factored,Bool.false_eq_true,if_false] at hv h
+  · simp only [Zone.answer,Zone.width,Zone.system,factored,Bool.false_eq_true,ite_false] at hv h
     cases eq : Zone.symmetry as k with
     | none =>
       rw [eq] at hv
@@ -680,7 +680,7 @@ def Verification.certificate (v : Verification) (application : Option (String ×
   let files := v.files
   let input := String.intercalate " " ((v.source :: files).map reprStr)
   let header := match application with
-    | none => "import Fox.Flow\n" ++ options ++ "\nfox_flow " ++ input
+    | none => "import Fox.Flow\nimport Fox.Portable.DecisionProof\n" ++ options ++ "\nfox_flow " ++ input
     | some (name,text) => Proof.includeApplication name text ++ "\nfox_evidence " ++ input
   let common := [header,
     Embedding.witness (v.source :: files.eraseDups),
@@ -721,6 +721,10 @@ def Verification.certificate (v : Verification) (application : Option (String ×
   let lines := lines ++ [
     "theorem batchesTotal : ∀ k ∈ Fox.Flow.sizes claims, ∀ p, Fox.Flow.Host.Reachable boundModel k p → Fox.Flow.Host.Total boundModel p := Fox.Flow.queries_total searchTotal",
     "theorem hostVerified : Fox.Flow.HostVerified boundModel claims := Fox.Flow.queries_verified searchVerified"]
+  let lines := if application.isSome || v.checks.isEmpty then lines else lines ++ [
+    "theorem flowLoaded : (Fox.Flow.bindTrees parsed).toOption = some (boundModel,claims) := by numeric_rfl",
+    "theorem executableDecisions : Fox.Portable.Implements parsed :=\n  Fox.Portable.implementsFlow (by decide +kernel) flowLoaded hostVerified",
+    "theorem executablePolicy : Fox.Portable.Executable parsed :=\n  executableDecisions.executable (by decide +kernel)"]
   String.intercalate "\n\n" lines ++ "\n"
 
 def Verification.writeParticipants (v : Verification) (dir : System.FilePath) (reviews : Bool) : IO Unit := do

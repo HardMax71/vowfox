@@ -214,9 +214,22 @@ def outputs(old, other, core):
     other.write_text(core.replace("left = event.left)", "left = round_down(event.left * 2 / 2))"))
     assert compare(old, other, 0, exact=True)["checks"] == [check]
     assert review(old, other, raw)["checks"] == [check]
-    # A sum of two individually rounded terms needs a different theorem.
+    # The two signed halves add up even for odd amounts.
     other.write_text(core.replace("left = event.left)",
         "left = round_down(event.left / 2) + round_up(event.left / 2))"))
+    assert compare(old, other, 0, exact=True)["checks"] == [check]
+    assert review(old, other, raw)["checks"] == [check]
+    # Reduced fractions cancel across spelling differences, even in a live journal.
+    for rhs in ("round_up(event.left / 3) + round_down(event.left * 2 / 3)",
+                "round_down(event.left * 4 / 6) + round_up(event.left / 3)",
+                "round_half_up(event.left * 2 / 6) + round_half_up(event.left * 4 / 6)",
+                "round_half_up(event.left * 2 / 5) + round_half_up(event.left * 3 / 5)"):
+        other.write_text(core.replace("left = event.left)", f"left = {rhs})"))
+        assert compare(old, other, 0, exact=True)["checks"] == [check]
+        assert review(old, other, raw)["checks"] == [check]
+    # A sum under division has no literal multiplier to cancel.
+    other.write_text(core.replace("left = event.left)",
+        "left = round_down((event.left + event.left) / 2))"))
     assert compare(old, other, 3, exact=True)["method"] == "journal comparison"
     miss = compare(old, other)["changes"][-1]
     assert miss["kind"] == "journal_search" and miss["status"] == "inconclusive"
@@ -265,6 +278,28 @@ def outgoing(folder, core):
             assert result["requests"] == [dict(port="Ledger.Copy", fields=dict(left=left+n))]
     assert trace["before"]["credits"] == trace["after"]["credits"]
     print("Journal output +0 agrees. One extra copy replays from fresh and from a checkpoint.")
+
+    # Retain +1 so even a mistaken double round-down stays in the positive
+    # output domain. Both contracts pass before their decisions are compared.
+    base = paths[1]
+    split = folder / "split.fox"
+    for mode in ("up", "half_up", "down"):
+        expr = f"round_down(event.left / 2) + round_{mode}(event.left / 2) + 1"
+        split.write_text(base.read_text().replace("event.left + 1", expr))
+        call("check", "--strict", split)
+        if mode != "down":
+            compare(base, split, 0, exact=True)
+            review(base, split, population([snapshot(plans[1], "original", [start])]))
+            continue
+        compare(base, split, 1, exact=True)
+        cases = [snapshot(plans[1], name, [start]) for name in ("A", "B")]
+        held = review(base, split, population(cases), 1)
+        step, = held["witness"]["steps"]
+        left = step["event"]["fields"]["left"]
+        assert left % 2 == 1
+        assert [held["witness"][side]["requests"][0]["fields"]["left"]
+                for side in ("before", "after")] == [left + 1, left]
+    print("Signed halves agree. An odd count exposes the lost copy and holds the roster.")
 
 
 if __name__ == "__main__":

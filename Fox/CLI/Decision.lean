@@ -82,21 +82,24 @@ private def rangeJson (r : ClockWindow.Range) :=
   Json.mkObj [("min",toJson r.low),("max",toJson r.high)]
 
 private def window (raw : Json) (m : Runtime.Machine Record Record Record)
-    (s : Record) : Check (Option ClockWindow.Range) := do
+    (s : Record) : Check (Option {r : ClockWindow.Range //
+      ∃ d, m.delay s = some d ∧ r.crosses d = false}) := do
   let obj ← raw.getObj?
   unless obj.contains "ageRangeMs" do return none
   if obj.contains "ageMs" then throw "supply either $.ageMs or $.ageRangeMs"
-  let some d := m.delay s | throw "$.ageRangeMs requires a timed state"
-  let value ← raw.getObjVal? "ageRangeMs"
-  fieldsOnly value ["min","max"]
-  let low : Nat ← (readAs value "min").mapError fun _ => "$.ageRangeMs.min expects nonnegative integer milliseconds"
-  let high : Nat ← (readAs value "max").mapError fun _ => "$.ageRangeMs.max expects nonnegative integer milliseconds"
-  if h : low ≤ high then
-    let r : ClockWindow.Range := ⟨low,high,h⟩
-    if r.crosses d then
-      throw s!"inconclusive: $.ageRangeMs covers both {d} ms (on time) and {d+1} ms (expired). Supply a tighter clock reading."
-    return some r
-  else throw "$.ageRangeMs.min exceeds $.ageRangeMs.max"
+  match timer : m.delay s with
+  | none => throw "$.ageRangeMs requires a timed state"
+  | some d =>
+    let value ← raw.getObjVal? "ageRangeMs"
+    fieldsOnly value ["min","max"]
+    let low : Nat ← (readAs value "min").mapError fun _ => "$.ageRangeMs.min expects nonnegative integer milliseconds"
+    let high : Nat ← (readAs value "max").mapError fun _ => "$.ageRangeMs.max expects nonnegative integer milliseconds"
+    if h : low ≤ high then
+      let r : ClockWindow.Range := ⟨low,high,h⟩
+      if crossing : r.crosses d then
+        throw s!"inconclusive: $.ageRangeMs covers both {d} ms (on time) and {d+1} ms (expired). Supply a tighter clock reading."
+      else return some ⟨r,d,timer,Bool.eq_false_iff.mpr crossing⟩
+    else throw "$.ageRangeMs.min exceeds $.ageRangeMs.max"
 
 private def explainTurn (policy : DecisionPolicy) (s e : Record) (age : Nat)
     (answers : List Answer) (bounds : Option ClockWindow.Range) : Check Json := do
@@ -164,10 +167,20 @@ def decodeFrame (policy : DecisionPolicy) (raw : Json) : Check (Frame Record × 
     stack := stack.push previous
   return (⟨s,stack.toList⟩,keys)
 
--- Migration replay needs the answer boundaries that the wire reply flattens.
-def decideTurn (policy : DecisionPolicy) (explain : Bool) (raw : Json) :
-    Check (Json × Runtime.Turn Record Record) := do
-  let ⟨m,_,types,machine⟩ := policy
+-- An interval carries the proof needed to apply ClockWindow.uniform.
+-- These facts are erased at runtime.
+structure DecodedTurn (policy : DecisionPolicy) where
+  frame : Frame Record
+  keys : Keys
+  event : Record
+  input : Runtime.Input Record
+  age : Nat
+  bounds : Option ClockWindow.Range
+  admitted : ∀ r, bounds = some r → age = r.high ∧
+    ∃ d, policy.machine.delay frame.current = some d ∧ r.crosses d = false
+
+def decodeTurn (policy : DecisionPolicy) (raw : Json) : Check (DecodedTurn policy) := do
+  let m := policy.program
   fieldsOnly raw ["state","fields","ageMs","ageRangeMs","event","stack"]
   let (frame,keys) ← decodeFrame policy raw
   let s := frame.current
@@ -175,25 +188,39 @@ def decideTurn (policy : DecisionPolicy) (explain : Bool) (raw : Json) :
   let (tag,fields) ← eventFields raw
   let ports := ("wake",[]) :: ("undo",[]) :: m.events
   unless (ports.lookup tag).isSome do throw s!"$.event names an unknown port {tag}"
-  let (e,allKeys) ← decodeFields m types ports tag fields keys "$.event.fields"
+  let (e,allKeys) ← decodeFields m policy.types ports tag fields keys "$.event.fields"
   let input := match tag with
     | "wake" => Runtime.Input.wake
     | "undo" => Runtime.Input.undo
     | _ => Runtime.Input.event e
-  let bounds ← window raw machine s
-  let age ← if let some r := bounds then pure r.high
-    else if let some d := m.timers.lookup state then
+  if let some r ← window raw policy.machine s then
+    return ⟨frame,allKeys,e,input,r.val.high,some r.val,by
+      intro _ eq
+      cases eq
+      exact ⟨rfl,r.property⟩⟩
+  let age ← if let some d := m.timers.lookup state then
       (readAs raw "ageMs").mapError fun _ =>
         s!"{state} needs $.ageMs, the nonnegative integer milliseconds since entering {state}. " ++
         s!"The timer first expires at {d+1} ms."
     else (fallback raw "ageMs" 0).mapError fun _ => "$.ageMs expects nonnegative integer milliseconds"
-  let some t := Runtime.turn machine {frame := frame} age input | throw "invalid decision input"
-  -- ClockWindow.uniform proves the same frame and full answer list at every
-  -- admitted age. Never pass the high endpoint off as an exact clock reading.
-  let saved := bounds.map (fun r => r.after t.entered)
-  let result ← replyJson policy allKeys t.answers t.frame (age - t.entered) saved
-  if explain then return (result.setObjVal! "explanations" (← explainTurn policy s e age t.answers bounds),t)
-  return (result,t)
+  return ⟨frame,allKeys,e,input,age,none,by simp⟩
+
+def renderTurn (policy : DecisionPolicy) (explain : Bool) (q : DecodedTurn policy)
+    (t : Runtime.Turn Record Record) : Check Json := do
+  let saved := q.bounds.map (fun r => r.after t.entered)
+  let result ← replyJson policy q.keys t.answers t.frame (q.age - t.entered) saved
+  if explain then
+    let why ← explainTurn policy q.frame.current q.event q.age t.answers q.bounds
+    return result.setObjVal! "explanations" why
+  return result
+
+-- Migration replay needs the answer boundaries that the wire reply flattens.
+def decideTurn (policy : DecisionPolicy) (explain : Bool) (raw : Json) :
+    Check (Json × Runtime.Turn Record Record) := do
+  let q ← decodeTurn policy raw
+  let some t := Runtime.turn policy.machine {frame := q.frame} q.age q.input
+    | throw "invalid decision input"
+  return (← renderTurn policy explain q t,t)
 
 def decide (policy : DecisionPolicy) (explain : Bool) (raw : Json) : Check Json :=
   (decideTurn policy explain raw).map Prod.fst

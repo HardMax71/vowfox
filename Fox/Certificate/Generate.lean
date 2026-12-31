@@ -439,14 +439,22 @@ def generate (snapshot : Snapshot) (m : Program) (findings : Array Finding)
       let (text, _) := obligation proved (findings.size + seen.size - 1) {f with query := q}
       out := out ++ text
     return out
+  let workerImport := if application.isSome then "" else "import Fox.Portable.DecisionProof\n"
+  let worker := if application.isSome then "" else "
+theorem executableDecisions : Portable.Implements parsed :=
+  Portable.implementsProcess (by decide +kernel) bound verified
+
+theorem executablePolicy : Portable.Executable parsed :=
+  executableDecisions.executable (by decide +kernel)
+"
   tape (findings ++ probes) ++
-    "import Fox.ExtensionProof\n" ++ (application.map (fun x => includeApplication x.1 x.2)).getD "" ++
+    "import Fox.ExtensionProof\n" ++ workerImport ++ (application.map (fun x => includeApplication x.1 x.2)).getD "" ++
     "open Fox\nnamespace Generated\n" ++
     "set_option linter.unusedVariables false\nset_option linter.unusedSimpArgs false\n" ++
     "set_option maxHeartbeats 4000000\nset_option maxRecDepth 32768\nset_option synthInstance.maxSize 4096\n" ++
     definitions m application.isSome ++ "fox_source " ++ input ++ " using " ++ reprStr bits ++ "\n" ++
     Embedding.witness (snapshot.source :: snapshot.libraries) ++
-    proof tactic ++ obligations ++ extra ++ exampleProof m ++ journalProof m ++
+    proof tactic ++ obligations ++ extra ++ exampleProof m ++ journalProof m ++ worker ++
     (if application.isSome then applicationProof (!m.timers.isEmpty) ++ bridge m ++ runtimeProof m ++ (if m.timers.isEmpty then "" else timedProof) else "") ++ "end Generated\n"
 
 end Fox.Proof

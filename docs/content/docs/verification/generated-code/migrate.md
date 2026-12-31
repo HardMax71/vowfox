@@ -28,11 +28,63 @@ The [pricing map](../../../../examples/rates/upgrade.fox) renames `Priced(lane, 
 
 If both editions share a layout, use [`migrate --review`](../checks/commands.md#review-a-complete-live-population) with an independent roster, the reviewed snapshot and the latest snapshot. It compares future decisions from the supplied records. For linked cases it checks one complete population. The [review theorem](../../../../../Fox/Migration/Review.lean) connects each successful typed check to the roster. A rename map alone cannot supply this evidence.
 
-If the owner promised a change to an amount, supply the approved [migration contract](../checks/commands.md#check-a-promised-change) separately. It applies to each corresponding request, including requests issued during a timeout. One missed payment holds back the entire population. A promise about a cumulative balance or a shared limit needs a separate argument.
+If the owner promised a change to an amount, supply the approved [migration contract](../checks/commands.md#check-a-promised-change) separately. An individual clause applies to each corresponding request, including requests issued during a timeout. A paired clause applies to disjoint pairs beginning at the migration cut. One missed obligation holds back the entire population.
 
 Plan one change for all affected cases. Include each current record and its undo stack. Preserve the entry time, attempt IDs, delivery IDs, pending work and journal receipts. Do not replay an opening request. Check that the input still represents the complete active set. Publish the entire converted set together or keep the entire previous set active.
 
 The [Lean transport](../../../../../Fox/Migration.lean) proves that an inverse rename restores the saved data under its stated conditions. The command checks compatibility and leaves storage untouched. A change to a deadline can require a business decision about earlier entitlements even when the saved field types are identical.
+
+## Apply a map to a live roster
+
+Vowfox v0.5.0 can apply the [job rename](../../../../examples/upgrade/map.fox) to ordinary cases. Run the following from the repository root with a local build. The equivalent MCP call is `review_migration` with the map text in `layout`.
+
+```sh
+.lake/build/bin/vowfox migrate --json --review - --map docs/examples/upgrade/map.fox \
+  docs/examples/upgrade/before.fox docs/examples/upgrade/after.fox <<'JSON'
+{
+  "roster": ["A"], "targetEdition": 2,
+  "reviewed": {"edition": 1, "rows": [
+    {"caseId": "A", "revision": 4,
+     "saved": {"state": "Waiting", "fields": {"job": "J"}, "ageMs": 300000, "stack": []}}
+  ]},
+  "current": {"edition": 1, "rows": [
+    {"caseId": "A", "revision": 4,
+     "saved": {"state": "Waiting", "fields": {"job": "J"}, "ageMs": 300000, "stack": []}}
+  ]}
+}
+JSON
+```
+
+The proposed record is `Submitted` at revision 4 with the same job and age. One millisecond later the deadline expires. Resetting the age would incorrectly give the agent another five minutes. Every stored undo frame changes names under the same map. One stale revision, failed reload or unresolved comparison withholds the whole replacement.
+
+The [Lean comparison](../../../../../Fox/Migration/FrameMap.lean) checks a pure state rename structurally, including unbounded keys. It uses finite closure for a field rename, comparing the original turn after renaming its private records with the actual new turn. Work, refusal codes and timer readings must agree. Each [proposed record](../../../../../Fox/CLI/LiveLayout.lean) must decode under the new policy with the same keys and age.
+
+The [deadline test](../../../../../runtime/tests/live_layout.py) renames `Waiting(attempt)` to `Submitted(number)`. The field comparison needs an enumerable input alphabet and a finite closure within the [comparison limits](../checks/commands.md#check-agreement-from-fresh). The pricing map above passes the source check, but its full price range exceeds the live enumeration limit. The result is `inconclusive`. Combining a layout change with a different payment promise, modifying a public message or merging two states falls outside this check.
+
+## Change the representation of a live case
+
+An initial filing and an appeal used to share a state. The saved round distinguishes them. This [conversion](../../../../../scientific-guide/uncertainty/permits/split.fox) makes that distinction explicit.
+
+```fox
+migrate Council.Permits process Review at 1 -> 2 {
+  state Waiting(round) when round == 1 -> Initial
+  state Waiting(round) when round == 2 -> Appeal
+}
+```
+
+Run from the repository root with the development build.
+
+```sh
+d=scientific-guide/uncertainty/permits
+.lake/build/bin/vowfox migrate --json --review "$d/roster.json" --map "$d/split.fox" \
+  "$d/before.fox" "$d/after.fox"
+```
+
+A is still on time and B is one millisecond overdue. The proposal keeps both ages. Swap the two targets and the data can still be recovered. The next wake would send the wrong escalation. The [live comparison](../../../../../Fox/CLI/LiveLayout.lean) replays the difference from a saved case and withholds the entire proposal.
+
+The [allocation example](../../../../../scientific-guide/uncertainty/allocation/map.fox) converts `used` into `available = 4 - used`. The same calculation applies to every undo frame. The [inverse check](../../../../../Fox/Migration/Conversion.lean) requires exactly one result per valid source record and rules out any two distinct records with the same image. Omitted states keep their records. The target must decode every converted value and accept it under its invariants. The future check starts at the supplied cases, so both source policies still need their own checks.
+
+Use `at` with the reviewed and target editions for a conversion. Keep declarations, public messages, fixed fields, routing keys and undo capability unchanged. The current implementation requires declared `Int` state fields and at most 512 source records before filtering by invariants, including `fresh`. The finite public input and closure limits also apply. A conversion cannot reconstruct facts absent from the source records.
 
 ## Check future decisions and the full release in Lean
 
