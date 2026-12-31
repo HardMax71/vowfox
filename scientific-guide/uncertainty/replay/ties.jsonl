@@ -1,0 +1,2 @@
+{"key": "tie-0", "events": [{"atMs": 0, "name": "Record Goods Receipt"}, {"atMs": 0, "name": "Record Invoice Receipt"}, {"atMs": 2, "name": "Clear Invoice"}]}
+{"key": "tie-1", "events": [{"atMs": 0, "name": "Record Invoice Receipt"}, {"atMs": 0, "name": "Record Goods Receipt"}, {"atMs": 2, "name": "Clear Invoice"}]}

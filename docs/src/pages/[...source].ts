@@ -12,6 +12,7 @@ export const getStaticPaths = (async () => {
     const directory = posix.dirname("/" + id)
     const content = body?.trimStart().replace(/\]\(([^\s)]+)/g, (match, href) => {
       const url = resolveGuideLink(page, href)
+      if (url?.protocol === "https:") return "](" + url.href
       return url ? "](" + posix.relative(directory, url.pathname) + url.search + url.hash : match
     })
     const markdown = ["# " + data.title, data.description, content].filter(Boolean).join("\n\n")
@@ -24,6 +25,7 @@ export const getStaticPaths = (async () => {
     "scientific-guide/uncertainty/cold-chain/*.fox",
     "scientific-guide/uncertainty/substitution/**/*.fox",
     "scientific-guide/uncertainty/guards/*.fox",
+    "scientific-guide/uncertainty/{allocation,permits,quotes,followup,settlement}/*.{fox,json}",
   ], { cwd: ".." })
   return [
     ...pages, { params: { source: "README.md" }, props: pages.find(p => p.params.source === "get-started.md")!.props },

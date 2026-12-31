@@ -40,6 +40,19 @@ This companion to [Information and Decisions in Business Processes](../monograph
 | Approved changes | [Promises](frontiers.md#when-equality-breaks-a-promise), [credits](paired-credits.md), [tests](../../runtime/tests/entitlements.py) | Compare each credit, completed groups or every cumulative prefix. A single missed obligation withholds the whole proposal. |
 | Full release | [Rows.lean](../../Fox/Migration/Rows.lean) and [Extensions.lean](../../tests/ProofTests/Extensions.lean) | A supplied batch must match an independent roster, the reviewed batch and the single whole-population proposal. |
 
+## Release review experiments after v0.5.0
+
+| Question | Experiment | Evidence |
+| --- | --- | --- |
+| Can a rewrite delete both a requirement and its implementation? | [Late settlement](settlement/) | [Protected obligations](../../Fox/Decision/Baseline.lean) |
+| Could a new job ever reach the old prices? | [Quote, revision and limit](quotes/) | [Inductive field equalities](../../Fox/Equivalence/Invariant.lean) |
+| Did the export preserve the original values? | [Lossy export](quotes/lossy.json) | [Independent source comparison](../../Fox/Migration/Source.lean) |
+| Can a relay be checked independently of eight desks? | [Linked components](substitution/) | [Agreement of every supplied schedule](../../Fox/Equivalence/Components.lean) |
+| What if both deadlines have already passed? | [Ordinary deadlines](../../tests/ProofTests/Overdue.lean) | [First turn and later ages](../../Fox/Equivalence/Overdue.lean) |
+| Is the reminder still due after the first two wakes? | [Tied deadlines](followup/) | [Follow-up timer closure](../../Fox/Equivalence/Followup.lean) |
+| Does rewriting the fee change rounding? | [Three payment modes](../../runtime/tests/arithmetic.py) | [Ratio and exact integral comparisons](../../Fox/Equivalence/Affine.lean) |
+| How can a team test a proposed policy on real records? | [Purchasing replay](replay/) | [Reproducible counts](replay/purchasing.json) |
+
 ## Reproduce from the repository root
 
 Use the repository's Lean toolchain, Z3 and Python 3.11 or later. The experiments use the Python standard library. Run with assertions enabled.

@@ -1,0 +1,23 @@
+{
+  "events": 1595923,
+  "items": 251734,
+  "omitted": {
+    "not exactly one G, I and C": 82839,
+    "receipt cancellation": 708
+  },
+  "ordered": {
+    "GCI": 3,
+    "GIC": 154648,
+    "ICG": 14,
+    "IGC": 13515
+  },
+  "stricter": {
+    "GCI": 3,
+    "GIC": 154310,
+    "ICG": 14,
+    "IGC": 13465
+  },
+  "tied": {
+    "GIC or IGC": 7
+  }
+}
