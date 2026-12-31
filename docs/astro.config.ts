@@ -24,6 +24,7 @@ const guideLinks: RemarkPlugin = () => (tree, file) => {
   visit(tree, "link", (link, _index, parent) => {
     const url = resolveGuideLink(page, link.url)
     if (!url) return
+    if (url.origin !== page.origin) { link.url = url.href; return }
     link.url = url.pathname.replace(/\.md$/, "/") + url.search + url.hash
     if (url.pathname !== "/playground.md" || !link.title || parent?.type !== "paragraph" || parent.children.length !== 1) return
     parent.data = { hName: "fox-example", hProperties: {

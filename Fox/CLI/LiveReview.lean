@@ -1,5 +1,6 @@
 import Fox.CLI.Entitlements
 import Fox.Migration.Reissue
+import Fox.Migration.Source
 import Fox.Migration.Pending
 
 namespace Fox.CLI.LiveReview
@@ -31,6 +32,33 @@ def batch {S : Type} (process source : String) (ids : List String) (raw : Json)
     return (id,Row.mk revision wire root)
   if linked && pairs.map Prod.fst != ids then throw "Linked rows must follow the roster exactly."
   return ⟨⟨process,number,source⟩,pairs⟩
+
+-- Compare the original exported values before any decoding or conversion.
+-- Json.compress normalises object member order, retaining every array position.
+def checkSource (source raw : Json) : Check Unit := do
+  let linked := (← raw.getObj?).contains "populationId"
+  required source (if linked then ["populationId","roster","current"] else ["roster","current"])
+  let ids : List String ← readAs source "roster"
+  let supplied : List String ← readAs raw "roster"
+  unless ids == supplied do throw "The roster differs from the independent source."
+  let population ← if linked then readAs source "populationId" else pure ""
+  if linked then
+    unless population == (← readAs raw "populationId") do
+      throw "The population ID differs from the independent source."
+  let read := fun (input : Json) => do
+    let current ← input.getObjVal? "current"
+    let checkpoint ← if linked then pure (← current.getObjVal? "checkpoint").compress else pure ""
+    batch population checkpoint ids current (fun row => pure (row.compress,())) linked
+  let actual ← read source
+  let exported ← read raw
+  if h : ids.Nodup then
+    match Source.difference (Rows.roster ids h) Subtype.val actual exported with
+    | none => pure ()
+    | some .sourceKeys => throw "The independent source does not cover its roster exactly."
+    | some .currentKeys => throw "The export does not cover the independent roster exactly."
+    | some .edition => throw "The edition or checkpoint differs from the independent source."
+    | some (.value k) => throw s!"Case {k.val} differs from the independent source."
+  else throw "Duplicate case in the independent roster."
 
 abbrev Inspect {S : Type} (P : S → Prop) :=
   String → (row : Row S) → Result ⊕ {_summary : Json // P row.root}
@@ -90,8 +118,8 @@ def gate {S : Type} [DecidableEq S] {P : S → Prop}
 
 -- A bounded search can explain a refusal. Its type prevents it from
 -- authorising any replacement, even when the sampled replies all match.
-private def sampled (a b : DecisionPolicy) : Inspect (fun _ : Ordinary.State => False) :=
-  fun id row => .inl <| Id.run do
+private def sampled (a b : DecisionPolicy) (id : String) (row : Row Ordinary.State) : Result :=
+  Id.run do
     let pending := held "Symbolic equality was unresolved and this input cannot be enumerated." true
     if a.program.toSchemaSet != b.program.toSchemaSet then return pending
     let .ok saved := Json.parse row.wire | return pending
@@ -105,6 +133,20 @@ private def sampled (a b : DecisionPolicy) : Inspect (fun _ : Ordinary.State => 
     if c.kind != "execution_trace" then return pending
     return held "A future execution differs." false (Json.mkObj [
       ("witness",c.details),("rootCaseId",toJson id)])
+
+private def byFields (a b : DecisionPolicy) : Inspect (Invariant.Verified a.program b.program) :=
+  fun id row => match Diff.Exact.byFields a.program b.program row.root with
+    | some proof => .inr proof
+    | none => .inl (sampled a b id row)
+
+-- When periods change a proof can depend on the age at review. Include
+-- the age in the key used by gate, even for otherwise identical frames.
+private def dated (rows : Rows.Batch (Row Ordinary.State)) :
+    Check (Rows.Batch (Row Overdue.Saved)) := do
+  let values ← rows.rows.mapM fun (key,row) => do
+    let age ← readAs (← Json.parse row.wire) "ageMs"
+    return (key, Row.mk row.revision row.wire (row.root,age))
+  return ⟨rows.edition,values⟩
 
 def ordinary (a b : DecisionPolicy) (old new : String) (contract : Option Entitlements.Contract)
     (ids : List String) (target : Nat) (left right : Json) : Check Result := do
@@ -161,9 +203,37 @@ def ordinary (a b : DecisionPolicy) (old new : String) (contract : Option Entitl
       fun _ _ => .inr ⟨summary,(Bool.and_eq_true_iff.mp h).2⟩
     gate ids edition before current inspect replace
   else
-    let .ok graph := Diff.Exact.processGraph a b |
-      return ← gate ids edition before current (sampled a b) replace
-    gate ids edition before current (closure graph replay) replace
+    let .ok es := Diff.Exact.processEvents a b |
+      return ← gate ids edition before current (byFields a b) replace
+    let graph := Ordinary.graph (Prepared.machine a.program) (Prepared.machine b.program) es
+    let finite := closure graph replay
+    if a.program.timers != b.program.timers then
+      let m := Prepared.machine a.program
+      let n := Prepared.machine b.program
+      let inspect : Inspect (Overdue.Covered m n es) := fun id row =>
+        let saved : Row Ordinary.State := ⟨row.revision,row.wire,row.root.1⟩
+        match finite id saved with
+        | .inr proof => .inr ⟨proof.val,Overdue.ofClosed proof.property⟩
+        | .inl stop =>
+          if stop.code != 3 then .inl stop else
+          match Overdue.prove m n es row.root with
+          | some (count,edges,h) =>
+            let summary := Json.mkObj [("method",toJson "overdue first turn"),
+              ("states",toJson count),("transitions",toJson edges),("ageMs",toJson row.root.2)]
+            .inr ⟨summary,h.down⟩
+          | none =>
+            let result := sampled a b id saved
+            .inl (if result.code == 3 then stop else result)
+      return ← gate ids edition (← dated before) (← dated current) inspect replace
+    let inspect : Inspect (Covered a.program b.program es) := fun id row =>
+      match finite id row with
+      | .inr proof => .inr ⟨proof.val,.inl proof.property⟩
+      | .inl stop =>
+        if stop.code != 3 then .inl stop else
+        match byFields a b id row with
+        | .inr proof => .inr ⟨proof.val,.inr proof.property⟩
+        | .inl result => .inl (if result.code == 3 then stop else result)
+    gate ids edition before current inspect replace
 
 private def linkedWitness (a b : Portable.Linked.Policy) (row : Row Flow.Population)
     (path : List Linked.Action) : Check Json := do
@@ -256,6 +326,16 @@ def linked (a b : Portable.Linked.Policy) (process populationId : String)
         let summary := Json.mkObj [("method",toJson "wake and offer closure"),
           ("states",toJson states.length),("transitions",toJson edges)]
         let inspect : Inspect (Closed g) := fun _ row =>
+          if same : row.root = pop then .inr ⟨summary,states,same.symm ▸ ok⟩
+          else .inl (held "The live population changed." true)
+        return ← gate ids edition before current inspect replacement
+    if Followup.supported a.model b.model &&
+        (a.model.offers.length + a.model.roles.length) * ids.length ≤ edgeLimit then
+      let g := Followup.graph a.model b.model ids.length
+      if let .checked states edges ok := explore (g.rooted (Followup.start a.model pop)) then
+        let summary := Json.mkObj [("method",toJson "follow-up timer closure"),
+          ("states",toJson states.length),("transitions",toJson edges)]
+        let inspect : Inspect (Followup.Covered a.model b.model ids.length) := fun _ row =>
           if same : row.root = pop then .inr ⟨summary,states,same.symm ▸ ok⟩
           else .inl (held "The live population changed." true)
         return ← gate ids edition before current inspect replacement

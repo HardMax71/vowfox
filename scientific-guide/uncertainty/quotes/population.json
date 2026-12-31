@@ -1,0 +1,30 @@
+{
+  "roster": ["job-1"],
+  "targetEdition": 2,
+  "reviewed": {
+    "edition": 1,
+    "rows": [{
+      "caseId": "job-1",
+      "revision": 1,
+      "saved": {
+        "state": "Active",
+        "fields": {"quoted": 1, "revised": 1, "ceiling": 2},
+        "ageMs": 0,
+        "stack": []
+      }
+    }]
+  },
+  "current": {
+    "edition": 1,
+    "rows": [{
+      "caseId": "job-1",
+      "revision": 1,
+      "saved": {
+        "state": "Active",
+        "fields": {"quoted": 1, "revised": 1, "ceiling": 2},
+        "ageMs": 0,
+        "stack": []
+      }
+    }]
+  }
+}

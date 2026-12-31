@@ -22,7 +22,7 @@ The shortest example in each group includes its log line and the event that firs
 
 ## Reproduce a disagreement
 
-An invoice was cleared before the goods arrived. Which events does a developer need to see to reproduce the problem? Try the [invoice log](../../../../examples/replay/invoices.jsonl).
+The log records clearance before the goods receipt. Which events does a developer need to see to reproduce the disagreement? Try the [invoice log](../../../../examples/replay/invoices.jsonl).
 
 ```sh
 ./vowfox replay --strict --repro /tmp/invoice-repro --redact \
@@ -30,6 +30,8 @@ An invoice was cleared before the goods arrived. Which events does a developer n
 ```
 
 Replay exits with status 1. Fourteen cases have only the invoice when someone tries to clear it. Three have only the goods receipt. The new directory contains one example of each disagreement, with the original weights. Both stop at the attempt to clear the invoice.
+
+The [reproduction script and counts](../../../../../scientific-guide/uncertainty/replay/README.md) trace these four sequences to the [BPI Challenge 2019 purchasing log](https://icpmconference.org/2019/icpm-2019/contests-challenges/bpi-challenge-2019/). Of 251,734 items, 168,180 met the selection criteria and had a strict order. The proposed rule agreed with 168,163. Seven further items had simultaneous receipts. Replay excludes ties, even when both possible orders would pass. The data records when events were logged. A reviewer still needs to establish which items were subject to this rule.
 
 ```sh
 ./vowfox replay --strict /tmp/invoice-repro/model.fox \

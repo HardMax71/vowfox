@@ -1,10 +1,13 @@
 import Fox.CLI.Diff.Search
+import Fox.Syntax.Projection
+import Fox.Equivalence.Invariant
 import Fox.Equivalence.Alphabet
 import Fox.Equivalence.Explore
 import Fox.Equivalence.Timed
 import Fox.Equivalence.Journals
 import Fox.Equivalence.Assumptions
 import Fox.Equivalence.CaseClosure
+import Fox.Equivalence.Components
 import Fox.CLI.Diff.Journal
 
 /- Exact agreement on the typed public interface from fresh. The output
@@ -111,10 +114,20 @@ def symbolicSummary (a b : Program) :=
   let counts := partitions a b
   Json.mkObj ([("method",toJson "symbolic guards"),("routes",toJson counts.length)] ++ guardStats counts)
 
+def byFields (a b : Program) (s : Ordinary.State) :
+    Option {_summary : Json // Invariant.Verified a b s} := do
+  guard (Decidable.decide (a.toSchemaSet = b.toSchemaSet ∧ a.invs = b.invs))
+  let ⟨ps,ok⟩ ← Invariant.prove a b s
+  let facts := ps.map fun p => Json.mkObj [("state",toJson p.tag),
+    ("left",toJson p.left),("right",toJson p.right)]
+  let stats := Json.mkObj [("method",toJson "inductive field equalities"),("equalities", toJson facts)]
+  return ⟨stats,ps,ok⟩
+
 private def process (a b : DecisionPolicy) : Check (Array Json ⊕ Change) := do
   match finiteProcess a b with
   | .error why =>
     if sameMachine a.program b.program then return .inl #[symbolicSummary a.program b.program]
+    if let some proof := byFields a.program b.program Ordinary.start then return .inl #[proof.val]
     if a.program.toSchemaSet = b.program.toSchemaSet then
       if let .ok c := Execution.compare (.ordinary a) (.ordinary b) [0] then
         if c.kind == "execution_trace" then return .inr c
@@ -124,7 +137,7 @@ private def process (a b : DecisionPolicy) : Check (Array Json ⊕ Change) := do
 -- Compare scalar labels as tokens. Equal storage ranges alone can hide a
 -- change of currency scale or the reordering of an enumeration.
 private def literals (ts : Table Node) :=
-  ts.map fun (k,n) => (k,n.fold fun kind _ cs => if cs.isEmpty then [kind] else cs.flatten)
+  ts.map fun (k,n) => (k,n.spelling)
 
 def flowSizes (a b : Portable.Linked.Policy) : Check (List Nat) := do
   Execution.compatible a b
@@ -189,6 +202,12 @@ def substitution (a b : Portable.Linked.Policy) (sizes : List Nat) :
     ("offers",toJson offers),("capacities",toJson resources)]
   let some proof := Composition.prove a.model b.model | do
     guard (!a.model.links.isEmpty)
+    if let some (parts,proof) := Components.prove a.model b.model then
+      let groups := parts.map fun p => Json.mkObj [("participants",toJson p.participants),
+        ("states",toJson p.states),("transitions",toJson p.transitions)]
+      return (proof,Json.mkObj (common ++ [("method",toJson "component closure"),
+        ("components",toJson groups),("localStates",toJson (parts.map (·.states)).sum),
+        ("localTransitions",toJson (parts.map (·.transitions)).sum)]))
     let (states,steps,proof) ← CaseClosure.prove a.model b.model
     return (proof,Json.mkObj (common ++ [("method",toJson "case closure"),
       ("participants",toJson (Composition.names a.model)),("caseStates",toJson states),
@@ -284,6 +303,10 @@ def report (oldFile : String) (out : Check (Array Json ⊕ Change)) (journal := 
           (row.getObjValD "localTransitions").compress ++ " state and block pairs across all sizes. " ++
           "The longest input block contains " ++ (row.getObjValD "maxInputBlock").compress ++
           (if row.getObjValD "maxInputBlock" == toJson 1 then " delivery." else " deliveries.")
+      else if method == "component closure" then
+        "Checked " ++ (row.getObjValD "localStates").compress ++ " states and " ++
+          (row.getObjValD "localTransitions").compress ++ " transitions across linked components. " ++
+          "Each delivery stays in its component. Shared limits apply to the whole population."
       else if method == "case closure" then
         "Checked " ++ (row.getObjValD "caseStates").compress ++ " states and " ++
           (row.getObjValD "caseTransitions").compress ++ " transitions of one complete case. " ++
@@ -292,6 +315,11 @@ def report (oldFile : String) (out : Check (Array Json ⊕ Change)) (journal := 
         "The same typed posts preserve every decision, receipt and retry from the same book." ++ guardLine row
       else if method == "linked decision agreement" then
         "Participant decisions and scheduling agree for all elapsed times and typed continuations." ++ guardLine row
+      else if method == "inductive field equalities" then
+        let facts := ((row.getObjValD "equalities").getArr?.toOption.getD #[]).toList.map fun fact =>
+          let name := fun key => ((fact.getObjValD key).getStr?.toOption.getD "")
+          s!"{name "state"}.{name "left"} = {name "right"}"
+        "Every commit preserves " ++ String.intercalate ", " facts ++ " from fresh."
       else if method == "symbolic guards" then
         "The typed machines agree for every saved frame." ++ guardLine row
       else

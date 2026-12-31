@@ -21,13 +21,24 @@ Not when the number of parcels changes from order to order. A flow has a fixed l
 
 ## What about cases that are already open?
 
-[`migrate`](verification/generated-code/migrate.md) accepts new names for states and fields. It refuses a new state, a wider type or a changed rule. Check the complete set of affected cases before switching versions. If any case lacks a valid conversion, keep the previous version active for the whole set.
+[Review every affected case](verification/checks/commands.md#review-a-complete-live-population) before changing editions. A change that preserves all new cases can break an old one. A [layout map](verification/generated-code/migrate.md) can rename fields or express a reversible conversion. If any row fails, is missing or remains unresolved, keep the old edition active for everyone.
 
 ## How long can a process get?
 
 `check` stays quick, but the proof gets slow. We tried v0.1.0 on a made-up approval chain where each stage can pass, fail, be withdrawn or time out. With 8 stages, `check` took 2 seconds and `generate` took 3 minutes. With 16 stages it was 3 seconds and 23 minutes. The machine had 16 cores and other work to do, so take the times as rough.
 
 Use `check` while you edit. Run `prove` when the rule is ready.
+
+## What belongs in the application?
+
+| Outside Vowfox | Why | What the application does |
+| --- | --- | --- |
+| Database management and transaction isolation | A checked response has no authority over concurrent writers. | Authorise the caller, read the right revision, save the new state and work together, and reject stale writes. Use the same protection for the whole population during a cutover. |
+| Scheduling and delivery | A decision can calculate when a wake becomes due. Only the host knows whether a call happened or an external provider accepted the work. | Keep an accurate clock origin, arrange durable wake-ups, handle retries and reconcile uncertain effects. |
+| Automatic extraction of business intent | A branch in an existing service could be an obligation, a workaround or a mistake. Behaviour alone cannot tell them apart. | Start with one owner-approved decision. Supply explicit inputs and expected answers, then compare the old service on the same examples. `extract` only handles Vowfox's own Lean artefacts. |
+| Language-specific SDKs | Packaging a host client for each language would duplicate wire conversions, error handling and lifecycle choices. | Start the [same executable](verification/checks/commands.md#run-a-checked-process) from any language. Check the version and replay the [protocol transcripts](../../../runtime/protocol/README.md) through the integration. |
+
+For a new service, make the returned decision the source of the state change and ordered work. For an existing service, compare replies without performing any work first. Once the owner accepts the differences, switch the decision path and remove the old branch. A direct write or a hidden second decision can bypass this boundary.
 
 ## How does a service use the rule?
 

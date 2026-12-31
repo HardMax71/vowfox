@@ -199,18 +199,78 @@ private theorem correct (ts : List Expr) (ρ : Assignment) (e : Expr)
   · exact factored_correct ts ρ _ _ _ _ _ _ (Int.mul_one _).symm (by assumption) mem
   · exact read (mem _ rfl) ρ
 
-def equal (x y : Expr) : Bool :=
+private def linear (x y : Expr) : Bool :=
   let a := reify x
   let b := reify y
   let ts := a.atoms ++ b.atoms
   ((a.build ts).sub (b.build ts)).norm.isValidEq
 
-theorem sound {x y : Expr} (ok : equal x y) (ρ : Assignment) : x.val ρ = y.val ρ := by
+private theorem linear_sound {x y : Expr} (ok : linear x y) (ρ : Assignment) : x.val ρ = y.val ρ := by
   let ts := (reify x).atoms ++ (reify y).atoms
   have eq := of_eq_true (Int.Internal.Linear.eq_eq_true (context ts ρ)
     ((reify x).build ts) ((reify y).build ts) ok)
   rw [correct ts ρ x (fun _ h => List.mem_append_left _ h),
       correct ts ρ y (fun _ h => List.mem_append_right _ h)] at eq
   exact eq
+
+-- A sum may be divisible even when its individual terms are not.
+-- Compare the entire numerator against the proposed exact result.
+private def integral (x y : Expr) : Bool :=
+  match x with
+  | .op op a (.num d) => decide (op ∈ roundings ∧ 0 < d) && linear a (.op "*" y (.num d))
+  | _ => false
+
+private theorem integral_sound {x y : Expr} (ok : integral x y) (ρ : Assignment) :
+    x.val ρ = y.val ρ := by
+  unfold integral at ok
+  split at ok
+  · rename_i op a d
+    obtain ⟨mode,eq⟩ := Bool.and_eq_true_iff.mp ok
+    obtain ⟨mem,pos⟩ := of_decide_eq_true mode
+    have same := linear_sound eq ρ
+    have whole := scaled (x := y) (k := d) (op := op) ρ ⟨mem,pos,Int.dvd_refl d⟩
+    rw [Int.ediv_self (Int.ne_of_gt pos),Int.mul_one] at whole
+    simp only [roundings,List.mem_cons,List.not_mem_nil,or_false] at mem
+    rcases mem with rfl | rfl | rfl <;> simp only [Expr.val] at same whole ⊢ <;>
+      rw [same] <;> exact whole.symm
+  · contradiction
+
+-- Compare ratios before rounding by multiplying each side by a
+-- positive integer. No rounding operation is distributed over a sum.
+private def ratio (x y : Expr) : Bool :=
+  match x,y with
+  | .op op a (.num d),.op oq b (.num e) =>
+    decide (op = oq ∧ op ∈ roundings ∧ 0 < d ∧ 0 < e) &&
+      linear (.op "*" a (.num e)) (.op "*" b (.num d))
+  | _,_ => false
+
+private theorem ratio_sound {x y : Expr} (ok : ratio x y) (ρ : Assignment) :
+    x.val ρ = y.val ρ := by
+  unfold ratio at ok
+  split at ok
+  · rename_i op a d oq b e
+    obtain ⟨mode,eq⟩ := Bool.and_eq_true_iff.mp ok
+    obtain ⟨rfl,mem,dp,ep⟩ := of_decide_eq_true mode
+    have same : a.val ρ * e = b.val ρ * d := linear_sound eq ρ
+    simp only [roundings,List.mem_cons,List.not_mem_nil,or_false] at mem
+    rcases mem with rfl | rfl | rfl
+    · change round_down _ d = round_down _ e
+      rw [← Fractions.cancelDown _ dp ep, same, Int.mul_comm d e, Fractions.cancelDown _ ep dp]
+    · change round_up _ d = round_up _ e
+      rw [← Fractions.cancelUp _ dp ep, same, Int.mul_comm d e, Fractions.cancelUp _ ep dp]
+    · change round_half_up _ d = round_half_up _ e
+      rw [← Fractions.cancelNearest _ d ep, same, Int.mul_comm d e, Fractions.cancelNearest _ e dp]
+  · contradiction
+
+def equal (x y : Expr) : Bool :=
+  linear x y || integral x y || integral y x || ratio x y
+
+theorem sound {x y : Expr} (ok : equal x y) (ρ : Assignment) : x.val ρ = y.val ρ := by
+  simp only [equal,Bool.or_eq_true] at ok
+  rcases ok with ((h | h) | h) | h
+  · exact linear_sound h ρ
+  · exact integral_sound h ρ
+  · exact (integral_sound h ρ).symm
+  · exact ratio_sound h ρ
 
 end Fox.Equivalence.Affine

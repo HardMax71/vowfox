@@ -328,8 +328,11 @@ def symbolic(tmp):
     witness(copied, new, "work", exact=True)
     new.write_text(body.replace("value = quoted", "value = revised")
                    .replace("value = state.quoted", "value = state.revised"))
-    # Unreachable off-diagonal inputs prevent a global equality proof.
-    assert "Symbolic" in compare(copied, new, 3, exact=True)["reason"]
+    # Off-diagonal records prevent global equality. The launch rule
+    # establishes a stronger predicate on all reachable records.
+    facts, = compare(copied, new, 0, exact=True)["checks"]
+    assert facts == dict(method="inductive field equalities",
+                         equalities=[dict(state="Active", left="quoted", right="revised")])
     print("50,000 amounts covered by two guard combinations. Copied amounts checked symbolically.")
 
 

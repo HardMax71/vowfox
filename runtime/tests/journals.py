@@ -227,9 +227,16 @@ def outputs(old, other, core):
         other.write_text(core.replace("left = event.left)", f"left = {rhs})"))
         assert compare(old, other, 0, exact=True)["checks"] == [check]
         assert review(old, other, raw)["checks"] == [check]
-    # A sum under division has no literal multiplier to cancel.
+    # Normalisation now sees the doubled coefficient under division.
     other.write_text(core.replace("left = event.left)",
         "left = round_down((event.left + event.left) / 2))"))
+    assert compare(old, other, 0, exact=True)["checks"] == [check]
+    assert review(old, other, raw)["checks"] == [check]
+    # The three consecutive floors sum to x for each remainder modulo three.
+    # This identity still needs reasoning beyond the supported rewrites.
+    other.write_text(core.replace("left = event.left)",
+        "left = round_down(event.left / 3) + round_down((event.left + 1) / 3)"
+        " + round_down((event.left + 2) / 3))"))
     assert compare(old, other, 3, exact=True)["method"] == "journal comparison"
     miss = compare(old, other)["changes"][-1]
     assert miss["kind"] == "journal_search" and miss["status"] == "inconclusive"

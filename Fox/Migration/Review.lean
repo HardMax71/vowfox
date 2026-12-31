@@ -1,4 +1,6 @@
 import Fox.Migration.Rows
+import Fox.Equivalence.Invariant
+import Fox.Equivalence.Overdue
 import Fox.Equivalence.Timed
 import Fox.Equivalence.Journals
 import Fox.Migration.Entitlement
@@ -104,6 +106,47 @@ theorem symbolic {r : Roster K} {name : K → String}
     run (Ordinary.call (Prepared.machine m)) (out.records k).root xs =
       run (Ordinary.call (Prepared.machine n)) (out.records k).root xs := by
   rw [Symbolic.prepared ((approved h).2.2.2.2 k)]
+
+-- A finite input alphabet can still generate an unbounded undo stack.
+-- Different roots may therefore need different continuation proofs.
+def Covered (m n : Program) (es : List Ordinary.Event) (s : Ordinary.State) :=
+  Closed (Ordinary.graph (Prepared.machine m) (Prepared.machine n) es) s ∨ Invariant.Verified m n s
+
+theorem covered {r : Roster K} {name : K → String}
+    {a b : Rows.Batch (Row Ordinary.State)} {old target : Edition}
+    {m n : Program} {es : List Ordinary.Event}
+    {checks : List (Evidence (Covered m n es))} {out : Live K (Row Ordinary.State)}
+    (h : Rows.install r name a b (proposal old target checks) = .installed out)
+    (k : K) (xs : List (Nat × {e // e ∈ es})) :
+    run (Ordinary.onEvents (Prepared.machine m) es) (out.records k).root xs =
+      run (Ordinary.onEvents (Prepared.machine n) es) (out.records k).root xs := by
+  rcases (approved h).2.2.2.2 k with ⟨_,closed⟩ | ⟨_,ok⟩
+  · exact Ordinary.soundFrom closed xs
+  · let narrow := fun x : Nat × {e // e ∈ es} => (x.1,x.2.val)
+    exact (run_map _ narrow _ _).trans ((Invariant.sound ok _).trans (run_map _ narrow _ _).symm)
+
+theorem inductiveReview {r : Roster K} {name : K → String}
+    {a b : Rows.Batch (Row Ordinary.State)} {old target : Edition}
+    {m n : Program} {checks : List (Evidence (Invariant.Verified m n))}
+    {out : Live K (Row Ordinary.State)}
+    (h : Rows.install r name a b (proposal old target checks) = .installed out)
+    (k : K) (xs : List (Nat × Ordinary.Event)) :
+    run (Ordinary.call (Prepared.machine m)) (out.records k).root xs =
+      run (Ordinary.call (Prepared.machine n)) (out.records k).root xs := by
+  obtain ⟨_,ok⟩ := (approved h).2.2.2.2 k
+  exact Invariant.sound ok xs
+
+theorem elapsed {r : Roster K} {name : K → String}
+    {a b : Rows.Batch (Row Overdue.Saved)} {old target : Edition}
+    {m n : Ordinary.Model} {es : List Ordinary.Event}
+    {checks : List (Evidence (Overdue.Covered m n es))} {out : Live K (Row Overdue.Saved)}
+    (h : Rows.install r name a b (proposal old target checks) = .installed out)
+    (k : K) (xs : List (Nat × {e // e ∈ es})) :
+    Overdue.wakeIn m (out.records k).root = Overdue.wakeIn n (out.records k).root ∧
+    run (Overdue.step m es) (out.records k).root xs =
+      run (Overdue.step n es) (out.records k).root xs :=
+  let covered := (approved h).2.2.2.2 k
+  ⟨Overdue.remaining covered,Overdue.soundFrom covered xs⟩
 
 theorem timed {r : Roster K} {name : K → String}
     {a b : Rows.Batch (Row Flow.Population)} {old target : Edition}

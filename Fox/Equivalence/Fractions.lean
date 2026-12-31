@@ -15,6 +15,22 @@ private theorem truncate (a : Int) {d : Int} (pos : 0 < d) :
     exact eq
   rw [round_down,ite_eq_right h,Int.tdiv_eq_ediv_of_nonneg (by omega)]
 
+theorem cancelDown (x : Int) {d g : Int} (dp : 0 < d) (gp : 0 < g) :
+    round_down (x*g) (d*g) = round_down x d := by
+  rw [truncate _ (Int.mul_pos dp gp), truncate _ dp, Int.mul_tdiv_mul_of_pos_left _ _ gp]
+
+theorem cancelUp (x : Int) {d g : Int} (dp : 0 < d) (gp : 0 < g) :
+    round_up (x*g) (d*g) = round_up x d := by
+  have shift (y : Int) {b : Int} (p : 0 < b) : (y + (b-1)) / b = -(-y / b) := by
+    rw [show y + (b-1) = b-1-(-y) from by omega, round_mirror p]
+  unfold round_up
+  by_cases h : x < 0
+  · rw [ite_eq_left (Int.mul_neg_of_neg_of_pos h gp), ite_eq_left h,
+        Int.mul_ediv_mul_of_pos_left _ _ gp]
+  · have nn := Int.mul_nonneg (Int.not_lt.mp h) (Int.le_of_lt gp)
+    rw [ite_eq_right (Int.not_lt.mpr nn),ite_eq_right h,shift _ (Int.mul_pos dp gp),
+        shift _ dp,← Int.neg_mul, Int.mul_ediv_mul_of_pos_left _ _ gp]
+
 def atom (x : Expr) (k d : Int) : Expr :=
   let g : Int := Int.gcd k d
   .op "round_down" (.op "*" x (.num (k/g))) (.num (d/g))

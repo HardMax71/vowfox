@@ -54,15 +54,10 @@ def supports (a : Flow.Model) (d : Book) (p : Population) :=
 
 variable {a b : Flow.Model} {d : Book} {c : Case} {k : String} {p : Population}
 
-private theorem fixed (ok : children a b d) (hc : fits a d c) :
-    Flow.normalize c = c := by
-  simp only [fits,Bool.and_eq_true,decide_eq_true_eq,List.all_eq_true] at hc
+theorem normalize_concrete (hc : ∀ z ∈ c, concrete z.2) : Flow.normalize c = c := by
   apply (List.map_congr_left (g := id) ?_).trans (List.map_id c)
   rintro ⟨k,s⟩ mem
-  have hk : k ∈ names a := hc.1 ▸ List.mem_map.mpr ⟨(k,s),mem,rfl⟩
-  have localOk := List.all_eq_true.mp ok k hk
-  have hx : concrete s := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp
-    (Bool.and_eq_true_iff.mp localOk).2 s (hc.2 (k,s) mem))).1
+  have hx := hc (k,s) mem
   simp only [concrete,Bool.and_eq_true,List.isEmpty_iff,List.all_eq_true] at hx
   have fields : s.state.fields.map (fun (j,v) =>
       (j,Expr.num (Key.normalize (liveKeys c) (v.val [])))) = s.state.fields := by
@@ -74,6 +69,16 @@ private theorem fixed (ok : children a b d) (hc : fits a d c) :
   simp only [id_eq,hx.1,List.map_nil,fields]
   exact congrArg (fun stack => (k,{s with stack})) hx.1.symm
 
+
+private theorem fixed (ok : children a b d) (hc : fits a d c) :
+    Flow.normalize c = c := by
+  simp only [fits,Bool.and_eq_true,decide_eq_true_eq,List.all_eq_true] at hc
+  apply normalize_concrete
+  rintro ⟨k,s⟩ mem
+  have hk : k ∈ names a := hc.1 ▸ List.mem_map.mpr ⟨(k,s),mem,rfl⟩
+  have localOk := List.all_eq_true.mp ok k hk
+  exact (Bool.and_eq_true_iff.mp (List.all_eq_true.mp
+    (Bool.and_eq_true_iff.mp localOk).2 s (hc.2 (k,s) mem))).1
 
 private structure Valid (a b : Flow.Model) (d : Book) : Prop extends Context a b where
   publicInput : ∀ e ∈ a.offers, covers a d e
@@ -105,12 +110,6 @@ private theorem rest : Pending a b d c [] ↔ fits a d c := by
 namespace Valid
 variable (h : Valid a b d)
 include h
-
-private theorem sameRules : Cascade.rules a = Cascade.rules b := by
-  have lag : overdue a = overdue b := by
-    funext j x
-    simp only [overdue,timers h.left,timers h.right]
-  simp only [Cascade.rules,h.finish,h.journal,lag,h.links,h.avoid]
 
 private theorem extend {q more} (hc : Pending a b d c q) (ok : coversBlock a d more) :
     Pending a b d c (q ++ more) := by
@@ -146,27 +145,51 @@ private theorem step {e : Record} {tail : List Delivery} (hc : Pending a b d c (
   · subst j; simpa [project] using rest
   · simpa [project,eq,Ne.symm eq] using hc.ready (j,v) old
 
-private def safe (a : Flow.Model) (d : Book) (reply : Cascade.Reply) : Prop :=
-  ∀ batch trace, reply = .ok (some batch,trace) → fits a d batch.population[0]!
+end Valid
 
-private theorem done {u : Cascade.Pending} (hc : Pending a b d u.current u.queue) :
-    safe a d (Cascade.complete a.avoid u) := by
+-- Different local checks justify the same execution. They must cover the
+-- initial queue, match every turn including its ordered work, and establish
+-- the case invariant again when the real cascade drains.
+structure Agreement (a b : Flow.Model) (P : Case → Bool) (R : Case → List Delivery → Prop) : Prop
+    extends Context a b where
+  start : ∀ {c e}, P c → e ∈ a.offers → R c [e]
+  step : ∀ {c k e tail}, R c ((k,e)::tail) →
+    ∃ answer, turnAt a c (k,e) = .ok answer ∧ turnAt b c (k,e) = .ok answer ∧
+      ∀ t ws, answer = .commit t ws → ∀ out,
+        R (c.map fun (j,v) => (j,if j == k then t else v))
+          (Cascade.route a.links k ws tail out).1
+  rest : ∀ {c}, R c [] → P (Flow.normalize c)
+
+namespace Agreement
+variable {P : Case → Bool} {R : Case → List Delivery → Prop} (h : Agreement a b P R)
+include h
+
+private theorem sameRules : Cascade.rules a = Cascade.rules b := by
+  have lag : overdue a = overdue b := by
+    funext j x
+    simp only [overdue,timers h.left,timers h.right]
+  simp only [Cascade.rules,h.finish,h.journal,lag,h.links,h.avoid]
+
+private def safe (P : Case → Bool) (reply : Cascade.Reply) : Prop :=
+  ∀ batch trace, reply = .ok (some batch,trace) → P batch.population[0]!
+
+private theorem done {u : Cascade.Pending} (hc : R u.current u.queue) :
+    safe P (Cascade.complete a.avoid u) := by
   intro batch trace eq
   simp only [Cascade.complete,Bind.bind,Except.bind,Pure.pure,Except.pure] at eq
   repeat' first | split at eq | contradiction
   cases eq
   have empty : u.queue = [] := List.isEmpty_iff.mp (by assumption)
   rw [empty] at hc
-  have saved := rest.mp hc
-  simpa [fixed h.all saved] using saved
+  exact h.rest hc
 
 private def loop (m : Flow.Model) (expiry : Bool) (u : Cascade.Pending) (n : Nat) :=
   Cascade.run (Cascade.rules m) (turnAt m) false expiry u
     (fun _ => turnAt m u.current u.queue.head!) n
 
 private theorem simulation (expiry : Bool) (n : Nat) (u : Cascade.Pending)
-    (hc : Pending a b d u.current u.queue) :
-    loop a expiry u n = loop b expiry u n ∧ safe a d (loop a expiry u n) := by
+    (hc : R u.current u.queue) :
+    loop a expiry u n = loop b expiry u n ∧ safe P (loop a expiry u n) := by
   induction n generalizing u with
   | zero =>
     simp only [loop,Cascade.run,← h.sameRules]
@@ -198,13 +221,13 @@ private theorem simulation (expiry : Bool) (n : Nat) (u : Cascade.Pending)
         simp only [loop,← h.sameRules] at ih
         exact ih _ (step t outs rfl u.work)
 
-private theorem proposal {e} (hc : fits a d c) (he : covers a d e) :
+private theorem proposal {e} (hc : P c) (he : e ∈ a.offers) :
     localBatch a c e = localBatch b c e ∧
-    ∀ z, localBatch a c e = .ok (some z) → fits a d z.population[0]! := by
+    ∀ z, localBatch a c e = .ok (some z) → P z.population[0]! := by
   let u : Cascade.Pending := {current := c,queue := [e]}
-  have sim := h.simulation (e.2.tag == "after") 256 u (h.extend (rest.mpr hc) he)
+  have sim := h.simulation (e.2.tag == "after") 256 u (h.start hc he)
   change (loop a _ u 256).map Prod.fst = (loop b _ u 256).map Prod.fst ∧
-    ∀ z, (loop a _ u 256).map Prod.fst = .ok (some z) → fits a d z.population[0]!
+    ∀ z, (loop a _ u 256).map Prod.fst = .ok (some z) → P z.population[0]!
   refine ⟨congrArg (Except.map Prod.fst) sim.1,?_⟩
   intro z eq
   cases hx : loop a (e.2.tag == "after") u 256 with
@@ -214,11 +237,19 @@ private theorem proposal {e} (hc : fits a d c) (he : covers a d e) :
     simp [hx,Except.map] at eq
     exact sim.2 z trace (eq ▸ hx)
 
-end Valid
+theorem stable : Stable a b P :=
+  ⟨h.toContext,fun hc he => ofRaw h.toContext (h.proposal hc he)⟩
+
+end Agreement
 
 theorem locality (ok : check a b d) : Local a b (fits a d) := by
   have h := valid ok
-  refine ⟨⟨h.toContext,fun hc he => ofRaw h.toContext (h.proposal hc (h.publicInput _ he))⟩,?_⟩
+  have agreement : Agreement a b (fits a d) (Pending a b d) := by
+    refine ⟨h.toContext,fun hc he => h.extend (rest.mpr hc) (h.publicInput _ he),h.step,?_⟩
+    intro t hp
+    have saved := rest.mp hp
+    rwa [fixed h.all saved]
+  refine ⟨agreement.stable,?_⟩
   simp only [blank,fits,names,List.map_map,Function.comp_def,decide_true,Bool.true_and,List.all_map,
     List.all_eq_true]
   intro r hr

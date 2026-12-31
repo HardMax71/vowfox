@@ -1,5 +1,6 @@
 import Lean.Util.Path
 import Fox.Check.Artifacts
+import Fox.Decision.Baseline
 import Fox.Application.Flow
 import Fox.Application.Prepared
 import Fox.Application.Original
@@ -21,13 +22,14 @@ private def version := "Vowfox development"
 
 private def usage := "./vowfox parse FILE.fox ...
 ./vowfox check [--strict] [--verbose] [--out DIR] FILE.fox|DIR|- ...
+./vowfox check --against APPROVED.fox CANDIDATE.fox
 ./vowfox prove [--allow-partial | --strict] [--verbose] [--out DIR] FILE.fox ...
 ./vowfox verify [--allow-partial | --strict] FILE.fox CERTIFICATE.lean
 ./vowfox recertify --out DIR FILE.fox OLD.lean
 ./vowfox migrate BEFORE.fox MAP.fox AFTER.fox
-./vowfox migrate --review SNAPSHOT.json|- [--entitlements RIGHTS.fox | --map MAP.fox] BEFORE.fox AFTER.fox
-./vowfox migrate --json --review SNAPSHOT.json|- --certificate BEFORE.fox AFTER.fox
-./vowfox migrate --verify-review SNAPSHOT.json CERTIFICATE.json BEFORE.turn AFTER.turn
+./vowfox migrate --review SNAPSHOT.json|- [--against SOURCE.json] [--entitlements RIGHTS.fox | --map MAP.fox] BEFORE.fox AFTER.fox
+./vowfox migrate --json --review SNAPSHOT.json|- [--against SOURCE.json] --certificate BEFORE.fox AFTER.fox
+./vowfox migrate --verify-review SNAPSHOT.json [--against SOURCE.json] CERTIFICATE.json BEFORE.turn AFTER.turn
 ./vowfox replay [--strict | --exact] [--coverage] [--out DIR | --repro DIR [--redact]] FILE.fox MAP.json LOG.jsonl
 ./vowfox generate [--allow-partial | --strict] --out DIR FILE.fox
 ./vowfox extract [--against FILE.fox] FILE.lean
@@ -150,7 +152,7 @@ private def runFile (mode file source : String) (out : Option System.FilePath)
 private def help (mode : String) : String :=
   let synopsis := ((usage.splitOn "\n").find? (·.startsWith ("./vowfox " ++ mode ++ " "))).getD usage
   let detail := match mode with
-    | "check" => "Directories include processes and flows recursively. Use --strict for complete coverage.\nExample: ./vowfox check --strict --json examples/dispatch"
+    | "check" => "Directories include processes and flows recursively. Use --strict for complete coverage. Use --against to strictly check both editions and require unchanged obligations.\nExample: ./vowfox check --strict --json examples/dispatch"
     | "replay" => "Use --strict to reject exclusions. --exact also requires a concrete outcome and requests on every event. --coverage lists untested branches per process or flow participant.\n--repro writes failing cases, mapping and source to a new directory. --redact replaces log identifiers only.\nExample: ./vowfox replay --exact examples/limit.fox examples/replay/limit.json examples/replay/limit.jsonl"
     | "decide" => "Supply state, fields, event and ageMs for timed states. For bounded elapsed time use ageRangeMs with min and max. For journals and flows use history or checkpoint. Supply scope with edition and caseId (journal) or populationId (flow) to receive or resume a checkpoint. Use wake to poll a timer. --explain identifies rules for ordinary processes. --batch reads independent JSON lines and returns one result per line.\nExample: echo '{\"state\":\"Waiting\",\"ageMs\":300001,\"event\":\"AI.Answer\"}' | ./vowfox decide examples/handoff.fox --input -"
     | "ask" => "Compare 2 to 8 checked policies on at most 128 independent JSON lines. Use --auto to generate questions. Supply request with optional observed (complete reply) or confirmed facts and provenance. Choose the next question to minimise the worst-case count on this panel. Exit 1 for conflicting evidence, 3 if remaining candidates cannot be distinguished."
@@ -165,7 +167,7 @@ private def help (mode : String) : String :=
     | "prove" => "Have Lean check all obligations. Use --out to keep the certificate."
     | "generate" => "Generate a Lean application and check its proof. Use pack and run for calls from other languages."
     | "extract" => "Recover rules from a generated Lean application. Add --against to compare with the current source. Use --original [--out DIR] APP.proof.lean for exact input files."
-    | "migrate" => "Check a rename or review the full live population for an edition change. With --review use --map to apply a checked rename or reversible conversion to every ordinary case. For exact reviews, --certificate includes both source bundles and the snapshot. Protect its contents. Recheck with --verify-review and independent inputs."
+    | "migrate" => "Check a rename or review the full live population for an edition change. With --against compare the entire export with an independent roster and current snapshot. With --review use --map to apply a checked rename or reversible conversion to every ordinary case. For exact reviews, --certificate includes both source bundles and the snapshot. Protect its contents. Recheck with --verify-review and independent inputs."
     | _ => ""
   synopsis ++ "\n" ++ detail ++ (if mode == "run" then "" else "\nAdd --json for structured results.")
 
@@ -351,13 +353,19 @@ private def execute (args : List String) (json : Bool) : IO UInt32 := do
     let some (path,proof) := planArgs rest | return ← usageError
     return ← output path json fun _ => do description (← openWorker path proof)
   if mode == "migrate" then
-    if let ["--verify-review",path,cert,oldPlan,newPlan] := rest then
-      if rest.tail.any (·.startsWith "--") || rest.count "-" > 1 then return ← usageError
+    let reference := fun (args : List String) => match args with
+      | "--against" :: src :: more => (some src,more)
+      | _ => (none,args)
+    let read := fun (name : String) => do IO.ofExcept (Json.parse (← inputText name))
+    if let "--verify-review" :: path :: args := rest then
+      let (source,files) := reference args
+      let [cert,oldPlan,newPlan] := files | return ← usageError
+      if (path :: files ++ source.toList).any (·.startsWith "--") || rest.count "-" > 1 then return ← usageError
       return ← output path json fun _ => do
-        let read := fun (name : String) => do IO.ofExcept (Json.parse (← inputText name))
         IO.ofExcept (ReviewCertificate.verify (← read oldPlan) (← read newPlan)
-          (← read path) (← read cert))
+          (← read path) (← read cert) (← source.mapM read))
     if let "--review" :: path :: args := rest then
+      let (source,args) := reference args
       let cert := args.head? == some "--certificate"
       if cert && !json then return ← usageError
       let (rights,mapping,files) := match args with
@@ -366,7 +374,7 @@ private def execute (args : List String) (json : Bool) : IO UInt32 := do
         | "--map" :: file :: more => (none,some file,more)
         | _ => (none,none,args)
       let [oldFile,newFile] := files | return ← usageError
-      if (path :: files ++ rights.toList ++ mapping.toList).any (·.startsWith "--") ||
+      if (path :: files ++ source.toList ++ rights.toList ++ mapping.toList).any (·.startsWith "--") ||
           rest.count "-" > 1 then return ← usageError
       return ← output path json fun sink => do
         let checked := fun file => do
@@ -374,12 +382,18 @@ private def execute (args : List String) (json : Bool) : IO UInt32 := do
           if let .inl r := data then
             requireCoverage sink (processInfo r) file r.coverageIssues false
           pure data
+        let raw ← read path
+        if let some file := source then
+          if let .error why := LiveReview.checkSource (← read file) raw then
+            let stop := LiveReview.held why
+            return {stop with details := stop.details.mergeObj (Json.mkObj
+              [("sourceCompared",toJson false),("installed",toJson false)])}
         let a ← checked oldFile
         let b ← checked newFile
-        let raw ← IO.ofExcept (Json.parse (← inputText path))
-        if let some file := mapping then return LiveLayout.run a b raw (← inputText file)
-        let r ← LiveReview.run a b raw (← rights.mapM inputText)
-        if cert then IO.ofExcept (ReviewCertificate.issue a b raw r) else pure r
+        let r ← if let some file := mapping then pure (LiveLayout.run a b raw (← inputText file))
+          else LiveReview.run a b raw (← rights.mapM inputText)
+        let r := {r with details := r.details.setObjVal! "sourceCompared" (toJson source.isSome)}
+        if cert then IO.ofExcept (ReviewCertificate.issue a b raw r source.isSome) else pure r
     let [oldFile,mapFile,newFile] := rest | return ← usageError
     return ← output mapFile json fun sink => do
       let text ← Migration.run oldFile mapFile newFile sink
@@ -520,6 +534,22 @@ private def execute (args : List String) (json : Bool) : IO UInt32 := do
   if (strict && !certified && !["check","replay"].contains mode) ||
       (partialOK && (!certified || strict)) || (exact && mode != "replay") then return ← usageError
   let rest := ((rest.erase "--strict").erase "--allow-partial").erase "--exact"
+  if mode == "check" && rest.contains "--against" then
+    let ["--against",approved,file] := rest | return ← usageError
+    if [approved,file].any (·.startsWith "--") || rest.count "-" > 1 then return ← usageError
+    return ← output file json fun sink => do
+      let (src,libs,_) ← checkedInputs approved none sink
+      let (next,files,_) ← checkedInputs file none sink
+      let change ← IO.ofExcept (Baseline.difference ⟨src,libs⟩ ⟨next,files⟩)
+      let details := Json.mkObj [("approvedFile",toJson approved),("strict",toJson true),
+        ("obligationsUnchanged",toJson change.isNone),("certified",toJson false)]
+      if let some reason := change then
+        return {
+          text := "Review the changed obligation. " ++ reason
+          code := 1
+          status := "changed"
+          details := details.setObjVal! "reason" (toJson reason)}
+      return {text := "Both editions passed strict checks. Protected obligations are unchanged.",details}
   if mode == "verify" then
     let [file,cert] := rest | return ← usageError
     if rest.any (·.startsWith "--") then return ← usageError

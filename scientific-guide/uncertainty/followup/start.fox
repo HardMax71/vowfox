@@ -1,0 +1,13 @@
+module Test.Join
+key Ticket
+source Desk = Open
+sink Queue = First | Second
+process Join by Ticket {
+  state Opened
+  start Desk.Open -> Opened emit Queue.First emit Queue.Second
+  otherwise reject AlreadyOpen
+}
+contracts complete otherwise reject AlreadyOpen
+contract Open {
+  in fresh on Desk.Open must commit Opened requests exactly [Queue.First, Queue.Second]
+}

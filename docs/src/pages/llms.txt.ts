@@ -15,6 +15,8 @@ export const GET: APIRoute = async ({ site }) => {
 
 Use it for approval limits, refunds, deadlines, retries, handoffs and duplicate events. Use vowfox pack and vowfox run to call the same Lean evaluator from any language. The bundle contains the full source. Use vowfox cases to test an existing service.
 
+When changing an existing rule, preserve a separate approved revision and its imports. Compare typed executions from fresh with vowfox diff --exact and open cases with vowfox migrate --review. Keep the entire old edition if a case is missing, disagrees or remains unresolved. Check command help for check --against and migrate --review SNAPSHOT --against SOURCE in post-v0.5.0 builds. The host owns transaction isolation, atomic publication, clocks and external work.
+
 ## Try it with one call
 
 A shop wants a person to review every refund of $50 or more. The rule below says \`amount <= 5000\` (in cents) where it needs \`<\`.

@@ -36,6 +36,12 @@ def run (f : Step S X O) (s : S) : List X → Option (List O × S)
     let (os,u) ← run f t xs
     return (o :: os,u)
 
+theorem run_map {Y : Type} (f : Step S X O) (g : Y → X) (s : S) (ys : List Y) :
+    run (fun t y => f t (g y)) s ys = run f s (ys.map g) := by
+  induction ys generalizing s with
+  | nil => rfl
+  | cons y ys ih => simp only [List.map_cons, run, ih]
+
 /-- Both versions must supply exactly the same observation and saved
     state. Two failures cannot establish agreement on a public input. -/
 def agree [DecidableEq S] [DecidableEq O] (a b : Option (O × S)) : Option S :=
@@ -54,10 +60,10 @@ theorem agreed [DecidableEq S] [DecidableEq O] {a b : Option (O × S)} {t}
 
 /-- This proof has no bound on word length. The concrete instance must
     justify every input (including times absent from the finite graph). -/
-theorem continuation {a b : Step S X O} {states : List S}
-    (step : ∀ s ∈ states, ∀ x, a s x = b s x ∧
-      ∀ o t, a s x = some (o,t) → t ∈ states)
-    {s} (hs : s ∈ states) (xs : List X) : run a s xs = run b s xs := by
+theorem continuationOn {a b : Step S X O} {P : S → Prop}
+    (step : ∀ s, P s → ∀ x, a s x = b s x ∧
+      ∀ o t, a s x = some (o,t) → P t)
+    {s} (hs : P s) (xs : List X) : run a s xs = run b s xs := by
   induction xs generalizing s with
   | nil => rfl
   | cons x xs ih =>
@@ -68,5 +74,11 @@ theorem continuation {a b : Step S X O} {states : List S}
       obtain ⟨o,t⟩ := v
       simp only [Bind.bind,Option.bind]
       rw [ih ((step s hs x).2 o t h)]
+
+theorem continuation {a b : Step S X O} {states : List S}
+    (step : ∀ s ∈ states, ∀ x, a s x = b s x ∧
+      ∀ o t, a s x = some (o,t) → t ∈ states)
+    {s} (hs : s ∈ states) (xs : List X) : run a s xs = run b s xs :=
+  continuationOn (P := fun t => t ∈ states) step hs xs
 
 end Fox.Equivalence

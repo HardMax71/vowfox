@@ -75,6 +75,86 @@ def certificate(tmp, old, new, raw, expected, protocol):
     return cert, b, verify
 
 
+def independent_source(tmp, old, new, raw):
+    data = tmp / "export.json"
+    src = tmp / "source.json"
+    reference = {k: raw[k] for k in ("roster", "populationId", "current") if k in raw}
+    src.write_text(json.dumps(reference))
+    data.write_text(json.dumps(raw))
+    approved, candidate = tmp / "from.turn", tmp / "to.turn"
+    approved.write_text(call("pack", old))
+    candidate.write_text(call("pack", new))
+    args = ("migrate", "--json", "--review", data, "--against", src)
+    cert = json.loads(call(*args, "--certificate", old, new))
+    assert cert["sourceCompared"] and not cert["installed"]
+    verify = ("migrate", "--json", "--verify-review", data)
+    plans = ("-", approved, candidate)
+    result = json.loads(call(*verify, "--against", src, *plans, rows=[cert]))
+    assert result["sourceCompared"] and result["status"] == "verified"
+    call(*verify, *plans, rows=[cert], code=1)
+
+    def rejected(control, cause):
+        src.write_text(json.dumps(control))
+        failure = json.loads(call(*args, old, new, code=1))
+        assert not failure["installed"] and failure["status"] == "retained"
+        assert "replacement" not in failure and cause in failure["reason"], failure
+        check = json.loads(call(*verify, "--against", src, *plans, rows=[cert], code=1))
+        assert "replacement" not in check
+
+    rejected(dict(reference, roster=[]), "roster")
+    for field in ("revision", "duplicate", "edition"):
+        altered = deepcopy(reference)
+        current = altered["current"]
+        first = current["rows"][0]
+        if field == "revision":
+            first["revision"] += 1
+        elif field == "duplicate":
+            current["rows"].append(first)
+        else:
+            current["edition"] += 1
+        rejected(altered, {"revision": first["caseId"], "duplicate": "roster", "edition": "edition"}[field])
+    if "populationId" in raw:
+        rejected(dict(reference, populationId="other"), "population ID")
+        rejected(dict(reference, current=dict(reference["current"], checkpoint={})), "checkpoint")
+    elif old.name == "quote.fox":
+        # The export rounded away the old ceiling on both copies of the saved job.
+        for key in ("ceiling", "ageMs", "stack"):
+            original = deepcopy(reference)
+            row = original["current"]["rows"][0]
+            if key == "ceiling":
+                row["saved"]["fields"][key] += 1
+            elif key == "ageMs":
+                row["saved"][key] += 1
+            else:
+                row["saved"][key] = [dict(state="Done",fields={})]
+            rejected(original, row["caseId"])
+
+
+def wide_quotes(tmp):
+    folder = guide / "quotes"
+    approved, candidate = folder / "quote.fox", folder / "revision.fox"
+    method = "inductive field equalities"
+    for top in (179, 10000):
+        a, b = tmp / "a.fox", tmp / "b.fox"
+        for original, copy in [(approved, a), (candidate, b)]:
+            copy.write_text(original.read_text().replace("10000", str(top)))
+        fresh = json.loads(call("diff", "--exact", "--json", a, b))
+        assert fresh["method"] == method and len(fresh["checks"][0]["equalities"]) == 3
+        assert fresh["contractsCompared"] is False
+    legacy = json.loads((folder / "population.json").read_text())
+    bad = review(approved, candidate, legacy, code=1)
+    assert bad["rootCaseId"] == "job-1" and bad["witness"]["difference"] == "work"
+    assert len(bad["witness"]["steps"]) == 2
+    raw = population([case("other", "Active", quoted=7, revised=7, ceiling=7)])
+    good = review(approved, candidate, raw)
+    assert good["checks"][0]["method"] == method
+    certificate(tmp, approved, candidate, raw, good, "ordinary")
+    independent_source(tmp, approved, candidate, raw)
+    both = population(raw["current"]["rows"] + legacy["current"]["rows"])
+    assert review(approved, candidate, both, code=1)["rootCaseId"] == "job-1"
+    print("Inductive comparison accepted wide quotes and retained the entire mixed roster.")
+
+
 def inherited(tmp):
     old = guide / "cases/legacy.fox"
     new = tmp / "updated.fox"
@@ -143,6 +223,25 @@ def timers():
     print("One closure covers three independent ages, preserving each exact reading.")
 
 
+def ordinary_overdue(tmp):
+    old = Path("docs/examples/handoff.fox")
+    new = tmp / "short.fox"
+    new.write_text(old.read_text().replace("5min", "4min"))
+    late = case("expired", "Waiting", 300001)
+    last = case("on time", "Waiting", 300000)
+    jobs = population([late, case("complete", "Done", 7)])
+    good = review(old, new, jobs)
+    assert good["checks"][0]["method"] == "overdue first turn"
+    assert good["checks"][0]["ageMs"] == 300001
+    certificate(tmp, old, new, jobs, good, "ordinary")
+    # Dedupe on frame alone would approve one ordering of the same two rows.
+    for rows in ([late, last], [last, late]):
+        stopped = review(old, new, population(rows), 1)
+        assert stopped["rootCaseId"] == "on time"
+        assert stopped["witness"]["steps"][0]["afterMs"] == 0
+    print("A changed period requires distinct proofs for identical records at different ages.")
+
+
 def pending_wake(tmp):
     source = Path("docs/examples/handoff.fox").read_text()
     old, new = tmp / "early/flow.fox", tmp / "equal/flow.fox"
@@ -201,6 +300,7 @@ def pending_wake(tmp):
     result = review(old, new, raw)
     assert result["checks"] == [dict(method="pending wake closure", states=2, transitions=1)]
     certificate(tmp, old, new, raw, result, "linked")
+    independent_source(tmp, old, new, raw)
     earlier = dict(population([dict(caseId="A", revision=1)], checkpoint=prior), populationId="clock")
     step, = review(old, new, earlier, 1)["witness"]["steps"]
     assert step["afterMs"] == 240001 and step["difference"] == "availability"
@@ -365,6 +465,7 @@ def receipts(tmp):
         rows.append(dict(caseId=name, revision=2, saved=prior["checkpoint"]))
     raw = population(rows)
     out = review(old, new, raw)
+    independent_source(tmp, old, new, raw)
     for oldrow, newrow in zip(rows, out["replacement"]["rows"]):
         replies = []
         for plan, row, edition in zip(plans, (oldrow, newrow), ("1", "2")):
@@ -423,10 +524,12 @@ def linked(tmp):
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as folder:
+        wide_quotes(Path(folder))
         inherited(Path(folder))
         amounts(Path(folder))
         timers()
         linked(Path(folder))
+        ordinary_overdue(Path(folder))
         pending_wake(Path(folder))
         pending_population(Path(folder))
         filing(Path(folder))

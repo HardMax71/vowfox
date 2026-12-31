@@ -1,6 +1,6 @@
 ---
 title: Find the case your rules get wrong
-description: Vowfox is a language and compiler for business processes, from AI handoffs and code merges to the factory floor. Write the rule and the outcome you expect, and it shows you a case where they disagree.
+description: A refund limit changed. Which open claims get a different answer? Vowfox checks written business rules, compares two versions and shows the events that make them disagree.
 template: splash
 prev: false
 next: false
@@ -16,6 +16,11 @@ hero:
 <section class="asks">
 
 ## What else can go wrong?
+
+### Release reviews
+
+- [Two policies agree on new jobs. Which old job would get a different price?](docs/verification/checks/commands.md#review-a-complete-live-population)
+- [Which 17 invoice histories would this rule stop?](docs/verification/checks/replay.md#reproduce-a-disagreement) <small>BPI Challenge</small>
 
 ### AI and support
 
@@ -52,6 +57,7 @@ Private rules stay on your computer. There are [builds for Linux and Apple silic
 | Command | What it does |
 | --- | --- |
 | [`vowfox check`](docs/verification/checks/commands.md) | Finds a case where the rule and the expected outcome disagree. |
+| [`vowfox diff --exact`](docs/verification/checks/commands.md#check-agreement-from-fresh) | Compares decisions from fresh and reports the limits of the check. |
 | [`vowfox replay`](docs/verification/checks/replay.md) | Runs a log of past work through the rule and shows where the answers differ. |
 | [`vowfox prove`](docs/verification/lean/certificates.md) | Saves a proof that Lean, a separate proof checker, has accepted. |
 | [`vowfox run`](docs/verification/checks/commands.md#run-a-checked-process) | Reads one decision per line and returns the state and work to save. |

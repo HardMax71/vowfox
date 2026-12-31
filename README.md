@@ -35,7 +35,7 @@ Use `vowfox diff approved.fox candidate.fox` to see which rules now apply, even 
 
 Vowfox v0.4.0 requires [repacking existing bundles](runtime/#call-one-decision-from-any-language) as `vowfox.turn/3` because earlier flow checks could omit parenthesised child assertions. [`vowfox ask --auto`](docs/content/docs/verification/checks/commands.md#choose-the-next-question) generates questions from alternative policies. Record partial answers with their sources and keep unverified requirements visible. The [runtime](runtime/#a-bounded-clock-reading) also accepts bounded age readings and withholds a decision if the interval straddles expiry. Compare two [checkout flows](runtime/examples/#what-does-an-extra-minute-buy) with `vowfox diff` to see whether a late payment ships the order or sends it for reconciliation.
 
-[`vowfox diff --exact`](docs/content/docs/verification/checks/commands.md#check-agreement-from-fresh) checks typed executions from fresh by finite closure, [integer guard comparison](scientific-guide/uncertainty/frontiers.md#when-can-we-avoid-enumerating-inputs) with [output equality](scientific-guide/uncertainty/frontiers.md#when-can-different-expressions-give-the-same-answer), [child substitution](docs/content/docs/verification/checks/commands.md#replace-a-child-process), [case closure](docs/content/docs/verification/checks/commands.md#keep-paired-deliveries-together), [linked decision agreement](docs/content/docs/verification/checks/commands.md#compare-timed-participants), [journal decision agreement](docs/content/docs/verification/checks/commands.md#compare-receipt-journals) or equality of bound models. The [migration example](scientific-guide/uncertainty/frontiers.md#what-if-the-saved-case-predates-both-versions) shows why a pair that passes can still disagree on existing cases. Use [`migrate --review`](docs/content/docs/verification/checks/commands.md#review-a-complete-live-population) to check the whole live population before changing editions.
+[`vowfox diff --exact`](docs/content/docs/verification/checks/commands.md#check-agreement-from-fresh) asks whether new cases behave alike. A job that predates both editions can have a different answer. [Review the live population](docs/content/docs/verification/checks/commands.md#review-a-complete-live-population) before switching. Publish the entire replacement atomically or keep the entire old edition.
 
 A promise to increase a benefit can make an unchanged payment a violation. With [`migrate --review … --entitlements RIGHTS.fox`](docs/content/docs/verification/checks/commands.md#check-a-promised-change), an owner can specify how an integer amount may change on each request. The [three-member example](scientific-guide/uncertainty/entitlements/) shows one missed bonus blocking the whole edition.
 
@@ -46,6 +46,26 @@ If you're a coding agent, [llms.txt](https://vowfox-site.fly.dev/llms.txt) has a
 [Information and Decisions in Business Processes](scientific-guide/) studies what a process must remember to make the right decision. Chapter 11 works through seven Vowfox programs and their proofs. The [follow-up study](scientific-guide/uncertainty/) answers the book’s closing questions for explicit models of clock error, memory and policy discovery. The [engineering assessment](scientific-guide/uncertainty/assessment.md) traces the implications for Vowfox.
 
 For verification work, start with the [theorem reuse guide](CONTRIBUTING.md). Use `lake test` for the proofs and `lake test -- --list` to see the discovered suites. The [testing guide](tests/README.md) covers CLI, protocol and package checks.
+
+## Try a release review
+
+Start with the [invoice replay](scientific-guide/uncertainty/replay/). The v0.5.0 archive includes four weighted event sequences from the BPI Challenge 2019 purchasing log. A proposed clearance rule disagrees with 17 of 168,180 strictly ordered items. Replay shows the first conflicting event. The purchasing team would have to explain why it happened.
+
+### In development after v0.5.0
+
+Use a [source build](docs/content/docs/verification/checks/index.md#build-from-source) for these examples. They cover separate questions about one change.
+
+| Question | Check |
+| --- | --- |
+| Did the edit remove an alert and quietly change its contract? | [Protect the approved obligations](scientific-guide/uncertainty/settlement/) with `check --against`. |
+| Can a 10,000-value quote policy be checked from fresh? | [Compare fields that always agree](scientific-guide/uncertainty/quotes/) and [rounded totals](runtime/tests/arithmetic.py). |
+| Did the export lose the old spending limit twice? | [Compare a separate source](scientific-guide/uncertainty/quotes/#two-snapshots-can-lose-the-same-value) with `migrate --review … --against`. |
+| Can two connected desks share a bench with other cases? | [Check groups of participants](scientific-guide/uncertainty/substitution/) while enforcing capacity across the whole population. |
+| Can a deadline change after both clocks expire? | [Check the first turn](Fox/Equivalence/Overdue.lean) and [the next two reminders](scientific-guide/uncertainty/followup/). |
+
+## What the application owns
+
+Vowfox evaluates the supplied facts. The application stores the result, serialises competing changes, schedules wake-ups and delivers work. These require the application's transaction and failure guarantees. Automatic extraction of policy from application code is outside the project. Observed behaviour alone cannot identify what the owner meant to require. There are no maintained language-specific SDKs. The [executable protocol](runtime/protocol/) lets each team use its own types and process management. See the [integration boundary](docs/content/docs/scope.md#what-belongs-in-the-application).
 
 ## Changes in v0.5.0
 

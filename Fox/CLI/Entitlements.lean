@@ -70,7 +70,7 @@ def bind (a b : Report) (raw : Json) (source : String) : Check Contract := do
     let rule : Clause := ⟨label,field,test,window⟩
     rules ← insert c rules port rule
     queries := (queries.push (sensitive range rule "oldValue")).push (sensitive range rule "newValue")
-    let tokens := (c.one "expr").fold fun k _ children => if children.isEmpty then [k] else children.flatten
+    let tokens := (c.one "expr").spelling
     let condition := (String.intercalate " " tokens).replace "next . " "next."
     let clause := Json.mkObj [("name",toJson label),("port",toJson port),("field",toJson field),
       ("prior",toJson prior),("ensuring",toJson condition)]

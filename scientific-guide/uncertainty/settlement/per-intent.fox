@@ -1,0 +1,35 @@
+module Store.OncePerIntent
+key OrderIntent
+source Store = PaidHere | PaidElsewhere
+source Provider = Settled
+sink Ops = NoteUnexpectedCharge | SignalReview
+
+process Reconcile by OrderIntent {
+  state Here | Elsewhere | Flagged
+  start Store.PaidHere -> Here
+  start Store.PaidElsewhere -> Elsewhere
+  in Here { on Provider.Settled -> Here }
+  in Elsewhere {
+    on Provider.Settled -> Flagged emit Ops.NoteUnexpectedCharge emit Ops.SignalReview
+  }
+  in Flagged { on Provider.Settled -> Flagged }
+  otherwise reject OutOfOrder
+}
+
+contracts complete otherwise reject OutOfOrder
+contract RememberHere {
+  in fresh on Store.PaidHere must commit Here requests exactly []
+}
+contract RememberElsewhere {
+  in fresh on Store.PaidElsewhere must commit Elsewhere requests exactly []
+}
+contract OrdinaryConfirmation {
+  in Here on Provider.Settled must commit Here requests exactly []
+}
+contract ConflictingConfirmation {
+  in Elsewhere on Provider.Settled
+  must commit Flagged requests exactly [Ops.NoteUnexpectedCharge, Ops.SignalReview]
+}
+contract AlreadySignalled {
+  in Flagged on Provider.Settled must commit Flagged requests exactly []
+}

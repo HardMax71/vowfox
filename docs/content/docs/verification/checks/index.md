@@ -40,7 +40,7 @@ cd "${file%.tar.gz}"
 ./vowfox check examples/limit.fox examples/handoff.fox
 ```
 
-For `prove`, `verify`, `generate`, `pack --proof`, `extract --original` and the development commands `run --proof` and `describe --proof`, set `file` to the archive with `-proofs` in its name. Install [Elan](https://lean-lang.org/install/) and run `elan toolchain install "$(cat lean-toolchain)"` from the extracted directory. `./vowfox` selects that toolchain, and proofs then run offline.
+For `prove`, `verify`, `generate`, `pack --proof`, `extract --original`, `run --proof` and `describe --proof`, set `file` to the archive with `-proofs` in its name. Install [Elan](https://lean-lang.org/install/) and run `elan toolchain install "$(cat lean-toolchain)"` from the extracted directory. `./vowfox` selects that toolchain, and proofs then run offline.
 
 The included Z3 needs macOS 13.3 or a Linux with libstdc++ and glibc 2.27, or glibc 2.38 on ARM64 (Ubuntu 24.04 or Debian 13). On an older system, delete `runtime/bin/z3` and put your own [Z3](https://github.com/Z3Prover/z3/releases) on your PATH.
 

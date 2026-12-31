@@ -63,10 +63,18 @@ def project(files: dict[str, str], entry: str, folder: str = "project") -> str:
 
 
 @server.tool()
-def check(files: dict[str, str], entry: str, strict: bool = True) -> Object:
+def check(files: dict[str, str], entry: str, strict: bool = True,
+          approved: dict[str, str] | None = None) -> Object:
     """Checks a business rule (refund limit, approval, timeout, retry, handoff) against its expected
     outcomes and finds an input where they disagree. Takes Fox source by filename with its imports.
+    For a handler rewrite supply approved from a separately protected revision, with the same entry
+    and its own imports. This strictly checks both inputs and rejects changed obligations.
     """
+    if approved is not None:
+        if not strict:
+            raise ToolError("A protected comparison requires strict checks.")
+        return run("check", "--against", project(approved, entry, "approved"), project(files, entry),
+                   projects={"approved": approved, "project": files})
     return run("check", *(["--strict"] if strict else []), project(files, entry),
                projects={"project": files})
 
@@ -141,8 +149,10 @@ def ask(candidates: list[dict[str, str]], entry: str, panel: list[Object] | None
 
 @server.tool()
 def review_migration(before: dict[str, str], after: dict[str, str], entry: str, snapshot: Object,
-                     entitlements: str | None = None, layout: str | None = None) -> Object:
+                     entitlements: str | None = None, layout: str | None = None,
+                     source: Object | None = None) -> Object:
     """Check a full roster and reviewed/current snapshots against a targetEdition.
+    For an independent check, supply source with roster, current and, for flows, populationId.
     Supply independently approved Fox migration contract text in entitlements
     to permit specific quantity changes. For ordinary renames or reversible conversions,
     supply Fox migration text in layout. Omit both for exact agreement.
@@ -162,6 +172,9 @@ def review_migration(before: dict[str, str], after: dict[str, str], entry: str, 
     elif entitlements is not None:
         data["rights.fox"] = entitlements
         args = ["--entitlements", "rights.fox"]
+    if source is not None:
+        data["source.json"] = json.dumps(source)
+        args = ["--against", "source.json", *args]
     return run("migrate", "--review", "snapshot.json", *args, project(before, entry, "before"),
                project(after, entry, "after"), projects={"before": before, "after": after}, data=data)
 
