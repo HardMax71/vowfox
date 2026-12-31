@@ -5,7 +5,7 @@
 
 <p align="center">
   <a href="https://github.com/HardMax71/vowfox/releases/latest"><img src="https://img.shields.io/github/v/release/HardMax71/vowfox?filter=v*&amp;label=Vowfox&amp;color=e55011" alt="Latest Vowfox release"></a>
-  <a href="https://github.com/HardMax71/vowfox/releases/tag/monograph-v1.0"><img src="https://img.shields.io/badge/monograph-v1.0-466781" alt="Monograph v1.0"></a>
+  <a href="https://github.com/HardMax71/vowfox/releases/tag/monograph-v1.1"><img src="https://img.shields.io/badge/monograph-v1.1-466781" alt="Monograph v1.1"></a>
   <a href="https://github.com/HardMax71/vowfox/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/HardMax71/vowfox/ci.yml?branch=main&amp;label=build" alt="Build status"></a>
 </p>
 

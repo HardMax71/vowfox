@@ -8,7 +8,7 @@ mathematics.
 
 Vowfox is a language for specifying and executing decisions in a
 business process. The author of this book also wrote Vowfox.
-We use version 0.2.0, available at
+The source certificates use version 0.2.0, available at
 \href{https://github.com/HardMax71/vowfox/tree/b4db920fed6efdab995425366ae2d8ff35c3eba3}{\port{github.com/HardMax71/vowfox}}
 (revision \port{b4db920f}). A process has a key identifying the case, a set of input variants,
 possible states with typed fields and a vocabulary of work requests.
@@ -22,11 +22,11 @@ manual on axioms} explains how to inspect the assumptions on which
 a theorem depends. Names such as \port{Imported.result} refer to
 theorems in the accompanying proof files.
 
-The PDF includes all seven programs as attachments.
+The PDF includes the seven programs from this version as attachments.
 Table~\ref{tab:sizes} lists the three versions of the deadline monitor.
 The programs, proofs and book sources are available individually
 or together in \port{monograph.zip} at\newline
-{\small\url{https://github.com/HardMax71/vowfox/tree/monograph-v1.0/scientific-guide}}.
+{\small\url{https://github.com/HardMax71/vowfox/tree/monograph-v1.1/scientific-guide}}.
 
 \section{Invoice approvals and handoffs}
 
@@ -416,7 +416,7 @@ Result & Lean declaration & Scope\\
 \ref{prop:transfer} & \port{Released.drive\_correct} & \(D=20\)\\
 \ref{prop:marked} & \port{Progress.finite\_response} & Cycle test\\
 \ref{cor:recurrence} & --- & Paper\\
-\ref{prop:pausebudget} & --- & Paper\\
+\ref{prop:pausebudget} & \port{PauseBudget.crossing} & Tick count\\
 \ref{prop:age} & \port{TurnTime.traces} & One age\\
 \ref{prop:remaining} & \port{Cost.criterion} & General\\
 \ref{th:closuretime} & \port{PhaseStudy.result} & Two stages\\
@@ -433,8 +433,13 @@ Result & Lean declaration & Scope\\
 \ref{th:migrate} & \port{Migration.criterion} & General\\
 \ref{th:active} & \port{ActiveMigration.criterion} & General\\
 \ref{prop:copies} & --- & Paper\\
+\ref{prop:serial} & --- & Paper\\
 \ref{prop:notice} & \port{Migration.result} & \(D=20\)\\
 \ref{th:retain} & \port{Retention.criterion} & Existence\\
+\ref{th:fixedcode} & \port{FixedEncoder.dominates} & Safe thresholds\\
+\ref{prop:weighted} & --- & Paper\\
+\ref{prop:five} & \port{FiveDeadlines.lower} & Weighted bound\\
+\ref{th:draws} & --- & Paper\\
 \ref{prop:loans} & \port{LoanStudy.result} & General\\
 \end{longtable}
 \endgroup
@@ -487,8 +492,19 @@ For Proposition~\ref{prop:hidden-counter}, \port{Limit.constant\_iff}
 checks the constant candidate. The reduction from halting is on paper.
 For Theorem~\ref{th:keys}, \port{History.Tight.sharp} gives the
 matching lower bound. The ranking in Proposition~\ref{prop:marked}
-is covered by \port{Progress.finite\_criterion}. The age proof in Lean, \port{TurnTime.traces} in
-\port{expressibility/proofs/Time.lean}, covers one age, which may be reset or retained. The text also treats copying ages.
+is covered by \port{Progress.finite\_criterion}.
+
+For the clock in Proposition~\ref{prop:pausebudget}, the proof of
+\port{PauseBudget.bound} counts distinct paused ticks. The crossing
+test compares two successive readings. The text identifies the first
+crossing with completion when no earlier stop intervenes.
+The checked example \port{PauseBudget.overlap\_control} compares
+two schedules with the same number and duration of pauses. Only the
+schedule covering two distinct ticks attains the upper bound.
+
+Theorem \port{TurnTime.traces} in \port{expressibility/proofs/Time.lean}
+uses one age. A step can reset it or keep it. The text also allows a
+step to copy one age into another.
 For Theorem~\ref{th:closuretime} the checked durations are two and
 four milliseconds. The proof of sharpness for the corresponding
 graph is \port{Escalation.attains}. The text treats arbitrary chains.
@@ -515,6 +531,18 @@ instead treats keys and histories in Theorem~\ref{th:keys}. Theorem~\ref{th:reta
 gives an existence criterion. Its minimum alphabet formula is derived
 in the text. The circulation proof is in \port{catalogue/LoanStudy.lean}.
 
+% Keep the two finite coding examples with the scope of their proofs.
+\newpage
+For Theorem~\ref{th:fixedcode}, \port{FixedEncoder.safe} and
+\port{FixedEncoder.dominates} replace the symbol at each reading by
+the one most recently introduced. They check safety and preservation
+of every safe release. The group count and the code construction
+are on paper. In the four-deadline example \port{FourDeadlines.lower}
+and \port{FourDeadlines.attainable} check the optimum. For
+Proposition~\ref{prop:five}, Lean checks the weighted lower bound
+on all binary tables of seven readings and the scaled upper bound
+in \port{FiveDeadlines.upper}. The averaging argument is in the text.
+
 The proofs use the Lean semantics. Separate experiments test the
 released executable. The client must recognise the histories, and the
 application must supply the declared observations one input at a time
@@ -522,3 +550,46 @@ per case, respect each decision and carry out its work. For recovery the applica
 together. If delivery can be retried after a lost acknowledgement, the system
 also needs a way to recognise work already performed. The application remains responsible for
 waking timers and installing a migration atomically.
+
+\section{An invoice rule against a purchasing log}\label{sec:replay}
+
+The proofs concern specified replies. How well do those replies
+describe what a purchasing office actually records? For this separate
+experiment we used the
+\href{https://github.com/HardMax71/vowfox/releases/tag/v0.5.0}{version
+0.5.0 executable} and the public purchasing log of the
+\href{https://icpmconference.org/2019/icpm-2019/contests-challenges/bpi-challenge-2019/}{BPI Challenge 2019}.
+The log distinguishes several kinds of purchase. We deliberately
+test one proposed rule across them. An invoice may be cleared once
+both the goods receipt and the invoice receipt have been recorded,
+in either order.
+
+Write \(G\) for recording the goods receipt, \(I\) for recording the
+invoice receipt and \(C\) for clearing the invoice. Each line item
+starts a separate case. Of \(251\,734\) items, \(82\,839\) had a missing
+or repeated occurrence of at least one of the three activities. We excluded
+another \(708\) with cancellations of a receipt. In seven more the
+two receipts shared a timestamp. Both orders give the same decision
+for those seven, but we kept them out of the ordered comparison.
+
+The remaining \(168\,180\) items give four words. The rule accepts
+\(154\,648\) occurrences of \(GIC\) and \(13\,515\) of \(IGC\).
+At the second letter it refuses \(14\) occurrences of \(ICG\)
+and three of \(GCI\). An order query on the records gives the
+same count. Replaying the words also identifies the missing receipt
+at the first refusal. The projection preserves order only. It
+provides no test of elapsed time.
+
+What should the office ask about an \(ICG\) record? If a later entry
+can report an earlier delivery, the time of recording may be the wrong
+observation. If some items need no goods receipt, the rule may need
+the kind of purchase as an input. Both explanations fit the word.
+A disagreement alone establishes neither a late delivery nor an
+improper payment.
+
+The \href{https://doi.org/10.4121/uuid:d06aff4b-79f0-45e6-8ec8-e19730c248f1}{dataset
+of B.~F. van Dongen, 4TU.Centre for Research Data}, supplies the
+records. The archive contains the projection and counts. The
+executable distribution supplies the rule, event mapping and four
+weighted words. The earlier source certificates make no claim
+about this executable or the interpretation of the log.

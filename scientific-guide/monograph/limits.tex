@@ -91,16 +91,22 @@ pause. At most \(p\) pauses are permitted, each covering at most
 
 \begin{proposition}\label{prop:pausebudget}
 If ticks recur, the process finishes by tick \(D+pt\).
-This bound is sharp if all \(p\) pauses of length \(t\) can be taken
-before the first counted event and no earlier finish is required.
+On a run allowed to continue until the \(D\)th counted event, equality
+holds if and only if pauses cover \(pt\) distinct ticks among the
+first \(D+pt-1\).
 \end{proposition}
 
 \begin{proof}
-The union of all paused intervals covers at most \(pt\) ticks, even
-if intervals overlap. By tick \(D+pt\), at least \(D\) ticks have
-counted unless the process finished earlier. The stated schedule consumes all \(pt\) paused ticks
-and then all \(D\) counted ticks.
+Let \(U(k)\) count the distinct ticks covered by pauses through tick
+\(k\). The clock reads \(k-U(k)\) and increases by at most one at each
+tick. As \(U(k)\le pt\), it reaches \(D\) by tick \(D+pt\) unless the
+process has already finished. One tick earlier its reading is less
+than \(D\) precisely when \(U(D+pt-1)=pt\).
 \end{proof}
+
+Take \(D=1\), \(p=2\) and \(t=1\). If both pauses can occur only
+at tick one, the latest finish is tick two. If they can cover ticks
+one and two separately, the process can last until tick three.
 
 In the monitor of Chapter~\ref{ch:monitor}, the word
 \[
@@ -171,26 +177,20 @@ actual intervals, since capping can understate it.
 
 \section{From observation to a bound on closure}
 
-Suppose observations occur at nondecreasing integer times, starting
-at zero and tending to infinity if the process stays open. Consecutive
-observations are at most \(g\) units apart, with integer \(g\ge1\).
-An observation may occur without a business input, and a successful
-turn may return a business refusal. For a timer that stays armed, the first observed
-expiry comes by age \(d+g\), since the preceding observation has age
-at most \(d\). Unit steps through age \(d\) and then a gap of \(g\)
-attain equality.
+Let observations start at zero, with integer gaps in \([0,g]\),
+\(g\ge1\), and diverge in time if the case stays open. A check may
+lack a business input or return a refusal. A timer that stays armed
+expires visibly by age \(d+g\), since the preceding check has age at
+most \(d\). Unit steps through \(d\) and a gap of \(g\) attain equality.
 
 To extend such bounds to several stages, label each transition with
 its elapsed cost \(h\), a nonnegative integer. The state contains enough history to determine the next legal steps,
 and closure is terminal. Let \(B(x)\) be a finite nonnegative
 integer budget from each state \(x\).
 
-Writing the edge inequality as \(r(y)-r(x)\le-h\) gives the
-standard potential argument for difference constraints~\cite{clrs}.
-The bound on path costs lets us construct the least possible budget
-directly.
+The difference constraints \(r(y)-r(x)\le-h\) give the usual
+potential argument~\cite{clrs} and determine the least budget.
 
-\filbreak
 \begin{proposition}[Remaining budget]\label{prop:remaining}
 Every finite path from each \(x\) has cost at most \(B(x)\) if and
 only if some nonnegative integer function \(r\le B\) satisfies
@@ -255,15 +255,12 @@ intervals and restart exactly at age \(d_m\).
 \end{proof}
 
 \begin{example}[A limit on seat holds]
-Suppose the theatre now releases a held seat on the first observation
-strictly after nine minutes, with a maximum gap of two minutes.
-The patron may renew once, resetting the age. The sharp bound is
-\(9+9+2=20\) minutes. A renewal at minute nine, checks through minute
-eighteen and a final check at minute twenty attain it. The hold now ends even if the patron
-never returns, so a late visitor may lose the offer.
+The theatre checks at least every two minutes and releases a seat
+at the first check strictly after nine minutes. One renewal resets
+the age. Renew at minute nine, check every minute through minute
+eighteen, then at minute twenty. This attains the bound of
+\(9+9+2=20\) minutes. It depends on the theatre making the checks.
 \end{example}
-
-Even this bound depends on another participant observing the clock.
 
 \chapter{Decisions across offices}\label{ch:offices}
 
@@ -566,6 +563,16 @@ and hence finitely many families to test. Equivalently, the deletion
 procedure of Corollary~\ref{cor:messages} applies with the edge
 test above and a single common entry block.
 \end{proof}
+
+The order of choices matters. One simulator must give its messages
+as the requests arrive. For each history there must then exist a
+private path giving those messages. To see the distinction, suppose
+a service silently guesses the second input bit before acknowledging
+the first request. Its second step is defined only for the guessed
+bit, and both steps send the same acknowledgement. The simulator can
+always acknowledge. Each two-step history has a matching private
+path, yet no choice of the private guess on the first step works for
+both continuations.
 
 Consider two hidden scenarios, each permitting a nonempty subset
 of the four binary words of length two. Both turns allow writes.

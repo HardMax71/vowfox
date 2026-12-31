@@ -66,6 +66,13 @@ any two of these cases and fail on the third. The office has to
 reject the proposed map before applying it to any case.
 \end{example}
 
+Suppose instead that two identified passengers each need the last
+seat. Each passenger has a unique acceptable seat, yet the pair has
+no acceptable assignment. In this example the unit of choice is the
+whole passenger list. Apply Theorem~\ref{th:migrate} to lists, using
+the observation of the list and the set of seating plans that meet
+all claims without assigning a seat twice.
+
 \section{Choosing the observation}
 
 Theorem~\ref{th:migrate} takes an observation \(h\) as given. Sometimes
@@ -159,6 +166,63 @@ destination. A single class needs no requests.
 For the sealed submission no test on one copy recovers the exact
 medium. Two fresh copies suffice. Request an image preview on one and
 an audio preview on the other. Two negative replies identify text.
+
+\subsection*{Returning to a copy}
+
+Some offices allow an examiner to open several copies of a file and
+alternate between them. Others close each copy as soon as the next
+one opens. Call the latter procedure \emph{serial}. Both procedures
+start each copy from the original record. A request changes only the
+copy addressed. How many more copies can a serial procedure need?
+
+\begin{proposition}[Serial inspection]\label{prop:serial}
+Let \(N\ge1\) be the number of cases in Proposition~\ref{prop:copies}. If a finite adaptive procedure
+can find an acceptable destination using at most \(r\) copies on
+each branch, a serial procedure can do so with at most
+\(r\lceil\log_2 N\rceil\) copies. For each \(m\ge1\) there is a
+problem with \(N=2^{2m}\) cases and two possible destinations that
+takes two copies in parallel and at least \(m\) serially.
+\end{proposition}
+\begin{proof}
+Suppose \(s>1\) cases remain. Plan a branch of the given procedure
+starting from the root, choosing at each step a reply that retains
+as many of these cases as possible. Stop at a leaf or when at most
+\(s/2\) remain. For each copy used, write down the requests to that
+copy in order. Run each resulting word on a separate fresh copy,
+one word at a time. Independence and determinism let us read the
+replies back in the planned order.
+
+If the plan succeeds, we have either a destination or at most half
+as many cases. Otherwise keep the replies up to and including the
+first disagreement in the planned order. At that node the planned
+reply kept at least as many cases as the observed reply. Their
+classes are disjoint, so the latter keeps at most \(s/2\). Discard
+the copies and repeat on the survivors. A known singleton needs no
+further inspection. Each round uses at most \(r\) copies.
+
+For the lower bound let a case be a binary word of length \(2m\).
+Its last bit specifies the destination. On opening a copy, choose
+either the odd positions or the even positions. The odd copy gives
+bit one immediately. The even copy replies zero and waits for a
+guess of bit one. Thereafter, to read the next position \(j\) on
+the chosen track, supply bit \(j-1\). A correct guess returns bit
+\(j\). A wrong guess, an invalid request or exhaustion of the track
+leaves the copy replying zero for ever, starting with that reply.
+Alternating between two copies reveals every bit.
+
+Against a serial procedure maintain a fixed prefix, keeping every
+completion possible. On the current copy, answer from that prefix
+until the first request involving a new bit. If the examiner guesses
+that bit, fix it to defeat the guess. If the copy reveals it, fix
+its value. The next advance on that copy now requires a guess of
+the following unassigned bit, which can again be defeated. Thus a
+copy fixes at most two new bits. With fewer than \(m\) copies both
+destinations are still possible.
+\end{proof}
+
+The comparison counts copies alone. Running all the words on the
+planned branch can cost many requests that the original procedure
+would have avoided.
 
 \section{The notice that the old program cannot infer}
 
@@ -318,6 +382,8 @@ it will be erased.
 The initialisation assumption matters. Adding the capped count to
 a running library does not reconstruct past loans. The office must
 first solve the migration problem for the initial value of the field.
+
+\input{deadline}
 
 \section{Specifying the target sets}
 

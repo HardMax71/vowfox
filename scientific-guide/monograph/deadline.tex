@@ -1,0 +1,262 @@
+\section{Recording an age before the deadline is known}\label{sec:encoder}
+
+A permit office holds applications until a waiting period has passed.
+An old terminal stores one symbol per application, then discards its
+clock reading. The rule for releasing the applications will be settled
+later. The office may question the rule maker, but it cannot change the
+symbols already stored. What does it gain by asking another question?
+What would it have gained by keeping a larger record?
+
+Let \(n,u,K\) be positive integers and \(h\) a nonnegative integer. The last timely age is an unknown
+integer \(d\) between \(0\) and \(n-1\). The true age \(t\) and the
+clock error \(b\) are integers with
+\[
+  0\le t<n+u,\qquad 0\le b\le u.
+\]
+The terminal encodes \(x=t+b\) in an alphabet of size \(K\). The office
+can ask at most \(h\) successive questions of the form
+\emph{Is age \(q\) late?} Each asks whether \(q>d\). The questions
+concern the policy alone and may depend on previous answers. The
+same interview serves all applications. Its leaf and the stored symbol
+determine the decision.
+
+Release is forbidden when \(t\le d\). A \emph{miss} occurs when
+\(t>d\) and the office withholds release. Count missed pairs \((t,b)\)
+separately for each deadline. At \(d=1\) and \(u=1\), for instance,
+a reading of two can mean a timely age of one or a late age of two.
+Even a perfect record of the reading cannot prevent the miss in the
+second case.
+
+Write \(L=2^h\), \(C=u(u+1)/2\) and \([z]_+=\max(0,z)\). For an
+integer budget \(B\ge0\), define
+\[
+ c=\left[1+\left\lfloor\frac{B-C}{u+1}\right\rfloor\right]_+,
+ \qquad
+ a=\left[1-u+\left\lfloor\frac B{u+1}\right\rfloor\right]_+ .
+\]
+
+\begin{theorem}[A record fixed in advance]\label{th:fixedcode}
+There is a deterministic choice of code, questions and safe decision
+rule incurring at most \(B\) misses at every deadline if and only if
+\[
+    n\le Lc \qquad\text{and}\qquad n\le (K-1)c+a .
+\]
+\end{theorem}
+\begin{proof}
+For each deadline let \(\theta\) be the smallest reading at which
+the office releases, or \(\infty\) if it never releases. A finite
+\(\theta\) is the first appearance of the symbol stored there. An
+earlier appearance would give the same decision. The symbol at zero
+is always unsafe to release. Hence at most \(K-1\) finite values of
+\(\theta\) occur, and the interview allows at most \(L\) values in all.
+
+Group the deadlines by \(\theta\). In a group with finite threshold
+let \(m\) and \(M\) be the least and greatest deadlines. At \(M\),
+every reading up to \(M+u\) is consistent with a timely case. Hence
+\(\theta>M+u\). At \(m\), all pairs satisfying
+\(m<t\le M+u-b\) are missed. Their number is
+\[
+ \sum_{b=0}^u(M-m+u-b)=C+(u+1)(M-m).
+\]
+Thus at most \(c\) deadlines fit. In the group with no release, the
+loss at its least deadline \(m\) is \((n+u-1-m)(u+1)\), allowing at
+most \(a\) deadlines. Since \(a\le c\), both inequalities follow.
+
+Conversely, divide the deadlines in order into groups of size at most
+\(c\). If \(L<K\), at most \(L\) ordinary groups suffice. If \(L\ge K\),
+use at most \(K-1\) ordinary groups, reserving any excess deadlines for
+a last group of size at most \(a\) with no release. For each ordinary
+group ending at \(M\), release exactly when \(x\ge M+u+1\). The
+losses just counted are attained at the least deadline in each group.
+
+Split the readings at these finite thresholds. One symbol per interval
+of readings suffices, using at most \(K\) symbols. To find the group,
+split the list of groups as evenly as possible. Ask whether the first
+age of the right half is late. A positive answer picks the left half.
+Repeating on the chosen half takes at most \(h\) questions in all.
+\end{proof}
+
+For four deadlines and \(u=1\), two symbols and one question suffice
+for four misses. Store whether \(x\ge3\), ask whether age two is late
+and release when both answers are yes. The four counts are
+\(3,1,4,2\). Even learning the exact deadline cannot improve the worst
+count with this alphabet. If the code could be chosen \emph{after}
+learning the deadline, one bit reporting \(x\ge d+2\) would give just
+one miss for every deadline. That bit refers to a different question
+for each deadline.
+
+\subsection*{Unequal costs}
+
+Assign a nonnegative cost \(w_d(t,b)\) to each miss and allow a budget
+\(B_d\) for each deadline. Even a timely pair of weight zero must be
+protected. For each \(d\) take the set \(I_d\) of integer thresholds
+from \(d+u+1\) through \(n+u\) satisfying
+\[
+       \sum_{t>d,\ t+b<\theta} w_d(t,b)\le B_d .
+\]
+Include \(\infty\) if withholding throughout meets the budget.
+These sets are intervals in the ordered set of possible thresholds,
+since the cost is nondecreasing. An empty interval rules out a solution.
+
+\begin{proposition}[Weighted misses]\label{prop:weighted}
+Suppose every \(I_d\) is nonempty. Choose the smallest remaining right
+endpoint and remove all intervals containing it. Repeat until none
+remain. If the procedure selects \(f\) finite points and \(s\) points
+in all, a deterministic solution exists exactly when
+\(f+1\le K\) and \(s\le L\).
+\end{proposition}
+\begin{proof}
+Take the first releases in the proof of Theorem~\ref{th:fixedcode}.
+Replace each finite threshold above \(n+u\) by \(n+u\), which is safe
+for every deadline. Releasing at and above each finite threshold can
+only decrease cost. We now have a point in every interval, within both
+bounds on the number of points.
+
+The intervals whose right endpoints are chosen are pairwise disjoint.
+Those ending at finite points require distinct finite points. Thus
+the usual interval algorithm~\cite{pierce} minimises both counts here.
+Assign each deadline to the first chosen point at least \(d+u+1\).
+It lies in \(I_d\), since some chosen point lies there. As the lower
+endpoints increase, the assigned points cannot decrease. Hence the
+groups are consecutive and the construction of
+Theorem~\ref{th:fixedcode} applies.
+\end{proof}
+
+\section{When the offices share a random choice}\label{sec:lottery}
+
+Suppose the terminal and the office can agree in advance on a random
+choice of code and interview. The deadline is fixed knowing the law of
+this choice, before the draw. The draw is independent of the deadline,
+age and clock error. Every draw must be safe. We minimise the largest,
+over deadlines, of the expected loss. This measures the cost of limited
+information. Whether a public office may use such a rule is a separate
+question.
+
+Take \(n=5\), \(u=1\), \(K=2\) and \(h=1\), with unit costs.
+For a cut \(k\), store whether \(x\ge k\) and ask whether age \(k-1\)
+is late. Release only if both answers are yes. Table~\ref{tab:cuts}
+gives the loss of each cut and a distribution on cuts.
+
+\begin{table}[htbp]
+\caption{Misses at five deadlines and probabilities of the cuts}\label{tab:cuts}
+\centering
+\begin{tabular}{c|rrrrr|c}
+\hline
+Cut & \(d=0\) & \(1\) & \(2\) & \(3\) & \(4\) & Probability\\
+\hline
+2&1&8&6&4&2&\(70/315\)\\
+3&3&1&6&4&2&\(90/315\)\\
+4&5&3&1&4&2&\(126/315\)\\
+5&7&5&3&1&2&\(29/315\)\\
+6&9&7&5&3&1&\(0\)\\
+\hline
+\end{tabular}
+\end{table}
+
+\begin{proposition}[Five deadlines]\label{prop:five}
+The least worst expected loss is \(391/105\). If the question must
+be fixed before the draw, the optimum is \(5\), as it is for a
+deterministic policy.
+\end{proposition}
+\begin{proof}
+With a fixed question, at least three deadlines share a leaf. Their
+span forces at least \(1+2\cdot2=5\) misses at the smallest of them
+for every draw. Cut four attains five.
+
+The distribution in Table~\ref{tab:cuts} gives expected loss \(391/105\)
+at each of the first four deadlines and two at the last. For the reverse
+inequality weight the deadlines by \((35,10,18,42,0)/105\).
+The first four rows each have weighted cost \(391/105\). Cut six
+and withholding everywhere cost more.
+
+To see why these few rows suffice, fix the draw. Two symbols give
+at most one finite first release across all deadlines. If one exists,
+reduce it to six if larger. Using this cut whenever safe and releasing
+at every reading from the cut onwards can only reduce the loss at
+each deadline. The resulting rule is exactly the corresponding row.
+Thus every draw incurs at least the stated weighted cost. Averaging
+over draws gives a lower bound on the worst expected loss.
+\end{proof}
+
+If the rule maker chooses the deadline after seeing the draw, the
+value returns to five. In the original order of choices even the
+number of equally likely draws matters. After replacing each draw by
+a row as in the proof, an optimal distribution uses only the first
+four rows. The expected losses in the first four columns must all
+equal the optimum, since the four weights are positive. Subtracting
+successive columns gives
+\(9p_2=7p_3=5p_4=2\), where \(p_k\) is the probability of cut \(k\).
+This leaves \(p_5=29/315\). Its reduced denominator forces at least
+315 equally likely draws.
+
+\subsection*{A test for arbitrary budgets}
+
+Return to nonnegative costs. Index the deadlines in reverse by
+\(i=n-d\), and the cuts by \(r=n+u+1-\theta\). Thus the finite
+cuts safe at \(i\) are \(1,\ldots,i\). Index zero denotes no release.
+Among the selected cuts use the largest safe index or zero if none
+is safe. Write \(C_i\) for the loss at cut \(i\), and
+\(\Delta_{ir}\ge0\) for the saving in moving from cut \(r-1\) to
+cut \(r\) at deadline \(i\). Let \(B_i\) be its expected loss budget
+in this indexing.
+
+A draw can use at most \(q=\min(L,K-1)\) finite cuts. If \(L<K\),
+we may require it to include index one. Indeed, without that cut the
+deadline \(i=1\) needs a leaf with no release. Replacing that option
+by cut one is safe everywhere and uses at most \(L\le K-1\) finite
+cuts. If \(L\ge K\), there is always room for the extra leaf.
+Conversely, for any set of cuts satisfying these restrictions the
+best safe indices form consecutive groups. The construction in
+Theorem~\ref{th:fixedcode} realises those groups. As in
+Proposition~\ref{prop:weighted}, the replacement of an arbitrary
+rule by thresholds can only improve its losses.
+
+For unit costs there is a useful comparison with pricing under
+uncertainty~\cite{price}. Put \(v_i=i-1+u/2\) for \(i\ge1\) and
+\(v_0=0\). If the best safe index is \(s\), the loss is
+\(C+(u+1)(v_i-v_s)\). For \(s>0\) this follows by counting the
+\(i-s\) extra missed ages at each offset. At \(s=0\) it counts all
+\((i+u-1)(u+1)\) late pairs. With one offered cut, the difference
+\(v_i-v_s\) is the revenue forgone by a seller with zero cost who
+offers one price to a buyer of value \(v_i\). A price above that
+value gives no sale.
+
+\begin{theorem}[Shared draws]\label{th:draws}
+Set \(P_0=0\). For \(i=1,\ldots,n\), take the least
+\(P_i\ge P_{i-1}\) satisfying
+\[
+  C_i+\sum_{r=1}^i\Delta_{ir}[1-P_i+P_{r-1}]_+\le B_i .
+\]
+When \(L<K\), prescribe \(P_1=1\) and test the inequality there.
+The budgets are feasible exactly when every step succeeds and
+\(P_n\le q\). For \(m\ge1\) equally likely draws the same test
+applies with all \(P_i\) restricted to multiples of \(1/m\).
+\end{theorem}
+\begin{proof}
+Consider any feasible distribution in the form just described.
+Let \(S_i\) be the sum of the inclusion probabilities of indices
+one through \(i\), with \(S_0=0\). The saving \(\Delta_{ir}\)
+is realised whenever a cut in \([r,i]\) is selected. In the
+sum of successive savings this term is included only in that event. By the
+union bound, the probability of missing that interval is at least
+\([1-S_i+S_{r-1}]_+\). Hence the \(S_i\) satisfy the displayed
+inequalities. Decreasing earlier sums can only relax the current
+inequality. Induction gives \(P_i\le S_i\), and \(S_n\le q\).
+
+Conversely, a successful step has \(C_i\le B_i\), and the choice
+\(P_{i-1}+1\) would then suffice. The left side is continuous, so
+the least feasible value exists and the increment is at most one.
+Use the shifted grid of Bertsimas, Teo and Vohra~\cite{rounding}.
+Choose \(U\) uniformly in \([0,1)\) and select index \(r\) when
+\([P_{r-1},P_r)\) contains an integer translate of \(U\).
+At most \(\lceil P_n\rceil\le q\) indices are selected. When
+\(P_1=1\) the first is certain.
+
+The adjacent intervals for \(r,\ldots,i\) form
+\([P_{r-1},P_i)\). Its projection modulo one has length
+\(\min(1,P_i-P_{r-1})\), the probability of realising the saving.
+Thus all the lower bounds on loss are attained simultaneously.
+For the discrete version use \(U=0,1/m,\ldots,(m-1)/m\) with equal
+probabilities. The endpoints lie on the same grid, so the half-open
+intervals give exactly the same probability formula.
+\end{proof}
