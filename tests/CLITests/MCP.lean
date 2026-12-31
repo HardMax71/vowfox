@@ -244,6 +244,19 @@ private def reviewLayout : IO Unit := withServer fun session => do
   let reply ← session.call "review_migration" args
   same (← get reply "replacement.rows.0.saved") <| json% {
     state: "Submitted", fields: {job: "J"}, ageMs: 300000, stack: []}
+  let modDir : System.FilePath := "scientific-guide/uncertainty/instalments"
+  let old ← IO.FS.readFile (modDir / "filing-1.fox")
+  let manual ← IO.FS.readFile (modDir / "manual.fox")
+  let split ← IO.FS.readFile (modDir / "split.fox")
+  let saved := json% {state: "Waiting", fields: {round: 1, left: 7787}, ageMs: 299990, stack: []}
+  let cut := json% {edition: 1, rows: [{caseId: "A", revision: 3, saved: $saved}]}
+  let timed ← session.call "review_migration" <| json% {
+    before: {"job.fox": $old}, after: {"job.fox": $manual}, entry: "job.fox", layout: $split,
+    snapshot: {roster: ["A"], reviewed: $cut, current: $cut, targetEdition: 2,
+      callGapMs: {min: 1, max: 1}}}
+  expect timed <| json% {status: "retained", installed: false, callGapMs: {min: 1, max: 1}}
+  same (← get timed "witness.steps.10.afterMs") (Lean.toJson 1)
+  same (← get timed "witness.steps.10.beforeRequest.ageMs") (Lean.toJson 300000)
   let both := args.setObjVal! "entitlements" (.str layout)
   let refused ← session.request "tools/call" <| json% {name: "review_migration", arguments: $both}
   expect refused <| json% {isError: true}
