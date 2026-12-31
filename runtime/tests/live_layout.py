@@ -153,7 +153,7 @@ def guarded(folder):
     out = mapped(old, mapping, new, raw)
     assert out["replacement"]["rows"] == [case("A", "Initial", 300000, left=3),
                                            case("B", "Appeal", 300001, left=2)]
-    assert [r["states"] for r in out["checks"]] == [5, 4]
+    assert all(r["method"] == "symbolic partition" for r in out["checks"])
     assert all(r["recovery"] == "guarded" for r in out["checks"])
     first, second = raw["current"]["rows"]
     stale = dict(raw, current=dict(edition=1, rows=[first, dict(second, revision=6)]))
@@ -198,9 +198,25 @@ def guarded(folder):
     step, = mapped(left, mapping, right, raw, 1)["witness"]["steps"]
     assert step["event"]["port"] == "Office.Contest"
     assert (step["beforeReply"]["wakeInMs"], step["afterReply"]["wakeInMs"]) == (1, 300001)
-    # One large closure is enough to withhold the replacement.
+    # A stable partition works even when explicit closure is too large.
     big = population([first, case("L", "Waiting", left=10000, round=2)])
-    assert "512" in mapped(old, mapping, new, big, 3)["reason"]
+    out = mapped(old, mapping, new, big)
+    assert out["checks"][1]["method"] == "symbolic partition"
+    assert out["replacement"]["rows"][1] == case("L", "Appeal", left=10000)
+    # Also widen the public inlet. The remaining proof cannot enumerate
+    # either its 20,002 typed submissions or the 10,001 possible balances.
+    def inlet(text):
+        text = text.replace("File(round: Round)", "File(round: Round, amount: Units)")
+        code, terms = text.replace("File(round)", "File(round, amount)").split("contracts complete", 1)
+        return (code.replace("left = 10000", "left = amount") + "contracts complete" +
+                terms.replace("left = 10000", "left = event.amount"))
+    left.write_text(inlet(old.read_text()))
+    right.write_text(inlet(new.read_text()))
+    assert mapped(left, mapping, right, big)["replacement"] == out["replacement"]
+    # From fresh either round can be chosen. A single unresolved frame
+    # must withhold the otherwise completely verified replacement.
+    open_case = population([first, case("L", "fresh")])
+    assert "512" in mapped(old, mapping, new, open_case, 3)["reason"]
     print("Both instalment branches recover their records. One unresolved case holds the whole roster.")
 
 

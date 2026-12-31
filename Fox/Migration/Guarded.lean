@@ -16,10 +16,10 @@ def choices (rules : Rules) (s : Record) : Choices :=
   if s.tag == "fresh" || applicable.isEmpty then [(.yes,s)] else
     applicable.map fun r => (read s false r.condition,put s false r.target)
 
-private def results (xs : Choices) (ρ : Assignment) :=
+def results (xs : Choices) (ρ : Assignment) :=
   (xs.filter fun a => a.1.holds ρ).map fun a => a.2.evaluate ρ
 
-private theorem from_source (rules : Rules) (s : Record) (ρ : Assignment) :
+theorem from_source (rules : Rules) (s : Record) (ρ : Assignment) :
     results (choices rules s) ρ = Conversion.select rules (s.evaluate ρ) := by
   have empty : Tail false ρ [] := fun _ => rfl
   simp only [Conversion.select,choices,show (s.evaluate ρ).tag = s.tag from rfl]

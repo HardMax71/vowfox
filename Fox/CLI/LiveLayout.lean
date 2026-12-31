@@ -1,6 +1,6 @@
 import Fox.CLI.LiveReview
 import Fox.CLI.Conversion
-import Fox.Migration.LiveStages
+import Fox.Migration.Partition
 import Fox.Migration
 
 namespace Fox.CLI.LiveLayout
@@ -238,7 +238,22 @@ private def evaluate (left right : Report) (raw : Json) (source : String) : Chec
           return {r with details := r.details.setObjVal! "guardedTemplate" (toJson true)}
       if ok : Guarded.check a.program b.program rules then
         let f := Guarded.forward rules
-        return ← compareFrames a b f ids target prior current (.guarded a.program b.program rules ok)
+        let image := Partition.image a.program rules
+        let result ← assess {a with machine := a.program.runtime} {b with machine := b.program.runtime}
+            image ids target prior current (fun _ => True) fun _ row =>
+          let p := Partition.propose a.program rules row.root.frame
+          if valid : Partition.verify a.program b.program rules p &&
+              Partition.acceptsRoot a.program rules p row.root.frame then
+            let summary := Json.mkObj [("method",toJson "symbolic partition"),
+              ("recovery",toJson "guarded"),("stages",toJson (p.map Prod.fst))]
+            .inr ⟨summary,Partition.safe (Bool.and_eq_true_iff.mp valid).1
+              (Bool.and_eq_true_iff.mp valid).2⟩
+          else .inl (LiveReview.held "No closed partition for this frame." true)
+        if result.code != 3 then return result
+        if (Diff.Exact.alphabet a.program).isOk then
+          return ← compareFrames a b f ids target prior current (.guarded a.program b.program rules ok)
+        return ← assess a b f ids target prior current (fun _ => True) fun _ _ =>
+          .inl (explainWide a b f current)
       if let some issue := Conversion.refute a b rules then
         return LiveReview.held issue
       return LiveReview.held ("No symbolic conversion proof. Private records: " ++ why) true

@@ -56,31 +56,49 @@ private theorem selection (r : Row) (ρ : Assignment) :
     match xs with
     | [] | [_] | _::_::_ => rfl
 
-def compatible (f : Templates) (a b : Row) : Bool :=
+-- A domain can use a field that the destination now stores in its
+-- stage name. Compare membership under the persistent source guard.
+private def equivalent (active x y : Expr) :=
+  Aligned.equal x y || (decide (active ≠ .yes) &&
+    Symbolic.compareArms [(x,.reject "")] [(y,.reject "")] active)
+
+private theorem equivalent_sound {active x y} (ok : equivalent active x y) {ρ}
+    (valid : active.Holds ρ) : x.holds ρ = y.holds ρ := by
+  rcases Bool.or_eq_true_iff.mp ok with aligned | symbolic
+  · exact congrArg (· == (1 : Int)) (Aligned.sound aligned ρ)
+  have both := Symbolic.selected (Bool.and_eq_true_iff.mp symbolic).2 ρ (beq_iff_eq.mpr valid)
+  cases l : x.holds ρ <;> cases r : y.holds ρ <;>
+    simp [Symbolic.select,Guards.correct,l,r] at both ⊢
+
+def compatibleOn (active : Expr) (f : Templates) (a b : Row) : Bool :=
   let t := f a.state
   decide (b.state = t.tag ∧ b.event = a.event ∧ b.reversible = a.reversible) &&
-    privateOnly t && Aligned.equal a.domain (read t true b.domain) &&
-    (decide (a.domain = .no) || Symbolic.compareArms (pushRules f a) (pullRules t b) a.domain)
+    privateOnly t && equivalent active a.domain (read t true b.domain) &&
+    (decide (a.domain = .no) || Symbolic.compareArms (pushRules f a) (pullRules t b) (active.conj a.domain))
 
-private theorem row {f a b} (ok : compatible f a b) (s e : Record) (st : a.state = s.tag) :
+abbrev compatible := compatibleOn .yes
+
+theorem rowOn {active f a b} (ok : compatibleOn active f a b) (s e : Record) (st : a.state = s.tag)
+    (enabled : active.Holds (s.assignment "state" ++ e.assignment "event")) :
     select ((Coordinates.apply f s).assignment "state" ++ e.assignment "event") b =
       (select (s.assignment "state" ++ e.assignment "event") a).map
         (Simulation.answer (Coordinates.apply f)) := by
-  simp only [compatible,Bool.and_eq_true] at ok
+  simp only [compatibleOn,Bool.and_eq_true] at ok
   rw [selection,selection,Coordinates.apply,← st,← isolate ok.1.1.2 s e]
-  have dom := Aligned.sound ok.1.2 (s.assignment "state" ++ e.assignment "event")
-  rw [read_val (events s e)] at dom
-  have hh : a.domain.holds (s.assignment "state" ++ e.assignment "event") =
+  have hh := equivalent_sound ok.1.2 enabled
+  unfold Expr.holds at hh
+  rw [read_val (events s e)] at hh
+  rw [← show a.domain.holds (s.assignment "state" ++ e.assignment "event") =
       b.domain.holds (((f a.state).evaluate (s.assignment "state" ++ e.assignment "event")).assignment
-        "state" ++ e.assignment "event") := congrArg (· == (1 : Int)) dom
-  rw [← hh]
+        "state" ++ e.assignment "event") from hh]
   cases valid : a.domain.holds (s.assignment "state" ++ e.assignment "event") with
   | false => rfl
   | true =>
     simp only [ite_true]
     rcases Bool.or_eq_true_iff.mp ok.2 with empty | compared
     · simp [of_decide_eq_true empty, Expr.holds, Expr.no, Expr.val] at valid
-    have eq := Symbolic.selected compared (s.assignment "state" ++ e.assignment "event") valid
+    have eq := Symbolic.selected compared (s.assignment "state" ++ e.assignment "event")
+      (beq_iff_eq.mpr ((Expr.conj_holds ..).mpr ⟨enabled,beq_iff_eq.mp valid⟩))
     rw [pushResults,pullResults (events s e)] at eq
     rw [← eq]
     match results a (s.assignment "state" ++ e.assignment "event") with
@@ -115,7 +133,7 @@ private theorem matchRows (inj : Function.Injective (tag f)) {xs ys} (ok : paire
     | cons b ys =>
       obtain ⟨both,rest⟩ := Bool.and_eq_true_iff.mp ok
       have h := both
-      simp only [compatible,Bool.and_eq_true,decide_eq_true_eq] at h
+      simp only [compatible,compatibleOn,Bool.and_eq_true,decide_eq_true_eq] at h
       have st : b.state = tag f a.state := h.1.1.1.1
       simp only [lookup,List.find?_cons,st,h.1.1.1.2.1,eq_tag inj]
       split
@@ -130,14 +148,14 @@ theorem agrees (inj : Function.Injective (tag f)) (ok : check f m n) :
     change (lookup _ (tag f s.tag) e.tag).bind _ = ((lookup _ s.tag e.tag).bind _).map _
     rcases matchRows inj (Bool.and_eq_true_iff.mp ok).2 s.tag e.tag with ⟨x,y⟩ | ⟨a,b,x,y,st,h⟩
     · rw [x,y]; rfl
-    · rw [x,y]; exact row h s e st
+    · rw [x,y]; exact rowOn h s e st (Expr.yes_holds _)
   reversible s e := by
     rw [reverse_flag,reverse_flag,← RouteMap.find,← RouteMap.find]
     change ((lookup _ (tag f s.tag) e.tag).map Row.reversible).getD false =
       ((lookup _ s.tag e.tag).map Row.reversible).getD false
     rcases matchRows inj (Bool.and_eq_true_iff.mp ok).2 s.tag e.tag with ⟨x,y⟩ | ⟨a,b,x,y,_,h⟩
     · rw [x,y]
-    · simp only [compatible,Bool.and_eq_true,decide_eq_true_eq] at h
+    · simp only [compatible,compatibleOn,Bool.and_eq_true,decide_eq_true_eq] at h
       rw [x,y]; exact h.1.1.1.2.2
   stage s t := eq_tag inj s.tag t.tag
   canUndo := (of_decide_eq_true (Bool.and_eq_true_iff.mp ok).1).2
