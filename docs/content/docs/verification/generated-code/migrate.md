@@ -30,6 +30,8 @@ If both editions share a layout, use [`migrate --review`](../checks/commands.md#
 
 If the owner promised a change to an amount, supply the approved [migration contract](../checks/commands.md#check-a-promised-change) separately. An individual clause applies to each corresponding request, including requests issued during a timeout. A paired clause applies to disjoint pairs beginning at the migration cut. A [running floor](../checks/commands.md#a-running-floor-on-a-repeating-cycle) protects the cumulative amount after every credit. Each case begins with zero surplus at the cut. One missed obligation holds back the entire population.
 
+When review finds a late loss by repeating a cycle, `witness.creditNumber` counts matching credits from one. The failing credit can occur before the final answer in a call. Inspect `witness.violation` and the comparisons on the last step. The [worked example](../../../../../scientific-guide/uncertainty/boundaries.md#when-can-review-explain-a-late-loss) loses a point on expiry and regains it on the claim that follows.
+
 Plan one change for all affected cases. Include each current record and its undo stack. Preserve the entry time, attempt IDs, delivery IDs, pending work and journal receipts. Do not replay an opening request. Check that the input still represents the complete active set. Publish the entire converted set together or keep the entire previous set active.
 
 The [Lean transport](../../../../../Fox/Migration.lean) proves that an inverse rename restores the saved data under its stated conditions. The command checks compatibility and leaves storage untouched. A change to a deadline can require a business decision about earlier entitlements even when the saved field types are identical.

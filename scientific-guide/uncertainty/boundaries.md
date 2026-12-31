@@ -116,11 +116,43 @@ In [a second experiment](entitlements/debits.py), validation pays an extra $40n+
 | 8 | 9 | 54 | 320 | Credit 9 |
 | 24 | 25 | 150 | 960 | Credit 25 |
 
-All three positive cases permit a full replacement. Each control loses exactly one point. Now give the member 1,000 extra points once and let each claim cost one point forever. The 1,001st credit brings the totals to 50,050 each. At credit 1,002 they are 50,100 and 50,099. Direct replay of both packed policies establishes this loss. The command reaches its 512-state limit first and returns `inconclusive` without a witness or replacement. The obstacle here is finding a sufficiently long explanation.
+All three positive cases permit a full replacement. Each control loses exactly one point.
+
+### When can review explain a late loss?
+
+Give the member 1,000 extra points once and let each claim cost one point forever. The 1,001st credit brings the totals to 50,050 each. At credit 1,002 they are 50,100 and 50,099. Direct replay of both packed policies establishes this loss. The previous command (`29f1d92`) stopped at 512 saved states. The development build now returns the complete history and withholds the whole proposal.
+
+**Why the clock matters.** A proof of safety can check a larger set of ages than a particular member can still reach. That larger set cannot justify a counterexample. In [the timed experiment](entitlements/late.py), validation must happen by 1,000 ms. It gives the member 600 extra points. Each expiry costs three points against the old policy. A claim restores two and starts the next period. An expiry and its claim can occur in a single turn.
+
+| Saved age | First input | Later inputs | Live result |
+| ---: | --- | --- | --- |
+| 1,000 ms | Validate immediately | 599 claims at intervals of 11 ms | Retained on credit 1,198 |
+| 1,001 ms | Expiry closes the case before validation | The cycle cannot be entered | Inconclusive, no witness |
+
+After 598 claims the member is two points ahead. The next expiry brings the totals to 59,900 and 59,899. The same turn ends at 59,950 and 59,951. Comparing only the final reply totals would miss the loss. [The experiment](entitlements/late.py) constructs every request independently, runs both packed editions and checks all 1,199 credit comparisons. An expired case remains unresolved because the universal proof still considers the earlier age.
+
+**Finding a schedule.** After the ordinary checks are inconclusive, [cycle search](../../Fox/Migration/Entitlement/Cycle.lean) starts at the member’s actual frame, undo stack and elapsed age. It tries each admitted input immediately and, where possible, at the first overdue millisecond. [`Overdue.step`](../../Fox/Equivalence/Overdue.lean) adds a nonnegative delay and subtracts the time of the last stage change. A repeated vertex must restore the age as well as the entire frame. Both editions must produce compatible turns. Each edge stores its delay, event, net change and lowest intermediate change. The graph admits at most 512 timed vertices and 32,768 attempted moves.
+
+[The clock tests](../../tests/ProofTests/Loss.lean) vary four entry deadlines, seven starting ages, four periods and three initial gains. All 336 combinations agree with the arithmetic of the example, including period zero and ages of $10^{30}$ ms. In the live cases the planned waits are one millisecond beyond the period. Shortening each such wait by one millisecond prevents expiry on the first attempt and removes the loss from that history. A refused attempt can still leave elapsed time on the clock.
+
+[The difference solver](../../Fox/Application/Placement.lean) can return a checked negative cycle. The search joins a path from the saved case to that cycle and repeats it until a turn dips below zero. For parallel moves with the same endpoints, the least net gain leaves the smallest surplus for the rest of the path. Switching between such moves keeps the same subsequent delays feasible. Every intermediate credit is checked again.
+
+**Checking the answer.** [`Loss.sound`](../../Fox/Migration/Entitlement/Loss.lean) concerns a particular sequence of delays and admitted events. Both runs must exist from the supplied case. The checker reads the two ordered streams independently. It establishes equal lengths, the two cumulative amounts at the reported position, strict loss there and the absence of an earlier loss. [`Honours.floor`](../../Fox/Migration/Entitlement.lean) then rules out compliance. The proof uses no premise about how a cycle was found. [The command](../../Fox/CLI/Entitlements.lean) also rebuilds both requests at every step. It requires the replay to fail in the final turn at that same credit and with those same totals. Only this extra search reports `witness.creditNumber`, counting from one. The ordinary witness fields keep their meanings.
+
+**How far a witness can go.** Expansion stops at 4,096 calls, including the path to the cycle. This limit is independent of the number of credits, graph size and ordinary search budget.
+
+| Extra points | Available cost per claim | First failing call on the indicated path | Review |
+| ---: | ---: | ---: | --- |
+| 4,094 | 1 | 4,096 | Retained |
+| 4,095 | 1 | 4,097 | Inconclusive |
+| 999,950 | 1 | 999,952 | Inconclusive |
+| 5,000 | 1 or 3 | 1,668 using the larger cost | Retained in both declaration orders |
+
+Originally the last experiment missed the loss with the one-point debit listed first. Both events leave the same timed record. Choosing the three-point debit on that hop recovers the shorter explanation. Distinct routes to the cycle and separate cycles can still compete. The search tries one cycle and one route, so the first failure on the returned history need not be the shortest possible witness. A long report includes every complete turn. The call budget alone gives no byte limit. An unresolved search returns no witness or replacement.
 
 ### How often does a small bound discard a proof?
 
-The [two-vertex sweep](entitlements/surplus.py) assigns each of four possible directed edges either no edge or one of −40, −20, 0, 20 and 40. Trying both roots gives 2,592 rooted graphs. Two independent procedures enumerate candidate lower bounds and check actual walks. They agree on all graphs. Of 768 safe graphs, 32 have a walk of at most four credits on which a clamp of 32 reports an apparent deficit. The [Lean test](../../tests/ProofTests/Potential.lean) builds two executable models for each graph and compares the proposed and checked table with direct enumeration of walks. It accepts exactly the same 768 graphs. These are counts of abstract graphs, never an estimate of the proportion of customers affected.
+The [two-vertex sweep](entitlements/surplus.py) assigns each of four possible directed edges either no edge or one of −40, −20, 0, 20 and 40. Trying both roots gives 2,592 rooted graphs. Two independent procedures enumerate candidate lower bounds and check actual walks. They agree on all graphs. Of 768 safe graphs, 32 have a walk of at most four credits on which a clamp of 32 reports an apparent deficit. The [Lean test](../../tests/ProofTests/Potential.lean) builds two executable models for each graph and compares the proposed and checked table with direct enumeration of walks. It accepts exactly the same 768 graphs. An independent check for a self-loop at either reachable vertex or a negative round trip identifies 1,664 graphs with a reachable negative cycle. The cycle finder agrees on every graph and every returned history refutes the floor. The remaining 160 unsafe graphs have no such cycle. Ordinary search remains necessary. These are counts of abstract graphs, never an estimate of the proportion of customers affected.
 
 | First loss | First credit | Second | Third | Fourth | None |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -166,8 +198,8 @@ The [reader study](reader-pilot.md) remains a protocol. No reader outcomes or ev
 
 ## Order of further work
 
-1. **Explain late losses.** A negative cycle in a graph of representative ages suggests a path. Require a feasible concrete prefix, a repeatable schedule from the supplied age, and exact replay through the first failing credit. The 1,002-credit example above should produce a witness. A mathematically similar cycle that needs time to go backwards must never produce one. Keep the 512-state limit for ordinary closure.
-2. **Measure and improve path scheduling.** Preserve separate measurements for a genuine missed case, a redirection to source coverage, a solver failure and a concrete replay failure. Compare the current reservation with interleaved ordinary and counted paths on identical question budgets. Include several distinct roots, many irrelevant loops, a long ordinary witness and two independent runs. Admit a second count only if it preserves shared payloads, intermediate guard checks, actual delay and the expansion cap.
+1. **Measure and improve path scheduling.** Preserve separate measurements for a genuine missed case, a redirection to source coverage, a solver failure and a concrete replay failure. Compare the current reservation with interleaved ordinary and counted paths on identical question budgets. Include several distinct roots, many irrelevant loops, a long ordinary witness and two independent runs. Admit a second count only if it preserves shared payloads, intermediate guard checks, actual delay and the expansion cap.
+2. **Compare competing loss explanations.** Measure how often an affordable cycle is hidden by a more expensive route to a different vertex. Test a breadth-first prefix against one that minimises the accumulated surplus. Require concrete replay and account for the full size of a stored witness. The same timed vertex permits comparing parallel debits today.
 3. **Support time-consuming loops with an explicit scope.** Start with a fixed delay per repetition, one deadline and no reset. Cross-check all starts and counts on a small discrete horizon. Widen to bounded intervals only when every returned witness has a concrete joint schedule. Add fairness only for a separately stated liveness property.
 4. **Increase assurance at the boundary of each proof.** Check construction of the proposed machine and wire encoding separately from path search. For shared resources, require an independence or admission theorem before decomposing the population. For snapshots and external work, document the evidence the host must supply. A proof about legal inputs cannot establish their provenance.
 5. **Validate the human assumptions independently.** Use the [reader protocol](reader-pilot.md) and a frozen comparison problem. Do not rank language features by solver throughput alone. If readers miss the same condition despite correct machine results, change the expression of that condition and repeat the withheld exercise.
@@ -183,14 +215,16 @@ d=scientific-guide/uncertainty
 lake env .lake/build/bin/tests acceleration
 lake env .lake/build/bin/tests preimages
 lake env .lake/build/bin/tests potential
+lake env .lake/build/bin/tests loss
 python3 -B runtime/tests/acceleration.py "$v"
 python3 -B runtime/tests/preimages.py "$v"
 lake env lean -DwarningAsError=true "$d/Potential.lean"
 python3 -B "$d/entitlements/cycles.py" "$v"
 python3 -B "$d/entitlements/debits.py" "$v"
+python3 -B "$d/entitlements/late.py" "$v"
 python3 -B "$d/entitlements/surplus.py"
 ```
 
-To check the earlier results, pass the executable built at `b93d126` to `cycles.py` with `--baseline`.
+To check the earlier results, pass the executable built at `b93d126` to `cycles.py` with `--baseline`. Use `29f1d92` with `--baseline` for `debits.py` and `late.py`. These baselines differ because the first change established safety and the second found late counterexamples.
 
 The [counted-run tests](../../tests/ProofTests/Acceleration.lean) inspect seven successive undo frames on both sides, check the reversible cap and inject a forged huge count, a missing solver response and a verifier that declines the proposed word. The [runtime suite](../../runtime/tests/acceleration.py) checks full replies on both packed policies, including saved stages, age, pending wakes, ordered requests and undo frames. The accompanying comparison archive contains the exact inputs, both sets of reports and a replay driver for the table. The checks concern the named builds and solver, without a claim about search performance in production.

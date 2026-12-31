@@ -300,12 +300,16 @@ including zero. A turn from $s$ to $t$ requires $p(s)+m\ge0$ and
 $p(s)+D\ge p(t)$. The first inequality protects intermediate credits.
 The second carries the guarantee across turns, including silent ones.
 
-For a single running floor, the Lean checker starts each case at zero
-and runs both policies on every admitted input at representative ages.
-It checks each credit in order before retaining the successor bound.
-Equality of deadlines permits transport to every elapsed age.
-Induction on continuations gives the prefix inequality for each
-reviewed case, independently of how the bounds were found.
+For a single floor the Lean checker starts at zero and checks each
+credit before retaining the successor bound. It runs both policies
+on all admitted inputs at representative ages. Equal deadlines give
+the extension to every age. Induction on continuations then yields
+the prefix inequality for each case.
+
+A refutation must replay the same delays and events from the saved
+age. If the first credit gains $1{,}000$ units and each later one loses
+one, the first deficit occurs at credit $1{,}002$. Expiry can bar the
+first payment, invalidating the witness.
 
 \newpage
 \section{A history must fit a single timeline}
