@@ -95,15 +95,53 @@ Two [injected failures](../../tests/ProofTests/Preimages.lean) exercise differen
 
 Let the balance be 7,840. A payment removes two units above 7,800 and one unit thereafter. Acceptance differs at 7,773. Solving only for the final balance permits many answers to $2k+h=67$. The two guards must also hold throughout their respective runs. They force $k=20$ and $h=27$. A refusal at 7,790 passes both endpoint tests but invalidates the second run at index ten.
 
-[The pair search](../../Fox/Migration/RunPair.lean) uses two adjacent slots for irreversible translations with distinct increments. Both preserve the current age. The second begins in the mapped records after the first. Each slot fixes its own payload. The final step can expose a direct difference, such as a commitment against a refusal, or a conditional difference during expiry. Both counts, earlier inputs and the final payload share one assignment. `intervals` applies the single-run lemma twice. Expanding the later slot first preserves the indices of earlier payloads. `expanded_length` bounds the resulting word, including its ordinary prefix and final observation. A separate expiry control puts all 47 payments at 300,000 ms, then changes the work requested by the wake at 300,001 ms. The two packed editions issue different escalation rounds.
+[The pair search](../../Fox/Migration/RunPair.lean) uses two adjacent slots for irreversible translations with distinct increments. Both keep the stage clock running. The original comparison allows consecutive calls at one age. The second begins in the mapped records after the first. Each slot fixes its own payload. The final step can expose a direct difference, such as a commitment against a refusal, or a conditional difference during expiry. Both counts, earlier inputs and the final payload share one assignment. `intervals` applies the single-run lemma twice. Expanding the later slot first preserves the indices of earlier payloads. `expanded_length` bounds the resulting word, including its ordinary prefix and final observation. A separate expiry control puts all 47 payments at 300,000 ms, then changes the work requested by the wake at 300,001 ms. The two packed editions issue different escalation rounds.
 
 At each eligible level the search considers up to eight first runs, eight continuations per run and 32 final trials per continuation. At most 32 of the 512 questions go to pairs. Pair proposals get one checked assignment each. The single-run shortening and refinement procedure does not apply to pairs. A missed model, separated runs, two reversible runs or a highly branching prefix can still defeat the search.
 
 ### Search limits and possible regressions
 
 * The search uses eight slots, up to 512 expanded calls and at most 64 repetitions inside a reversible run. The separate budget for concrete attempts is 512, including direct samples. Conditions and saved field expressions use the 4,096-node history limit. No byte or wall-clock bound follows from these counts.
-* Giving one path a question can displace another. Neither the order nor a shortest explanation is guaranteed. Shared payloads within a run cannot describe arbitrary changes of input, and elapsed time between repetitions remains outside this model.
+* Giving one path a question can displace another. Neither the order nor a shortest explanation is guaranteed. Shared payloads within a run cannot describe arbitrary changes of input. The gap below is common to the case, so a separate rate for each port needs a different assumption.
 * These measurements concern wide live record conversions. The default differential search, linked flows, journals and source coverage have their own bounds. No failed search establishes agreement.
+
+### How much time can a run consume?
+
+An office has 10 ms left. It needs ten payments followed by acceptance. With a 1 ms gap, the payments can arrive at offsets 0 through 9 and acceptance at 10. A clerk with only 9 ms can finish the payments but cannot submit that timely acceptance. With 8 ms even the payments no longer fit. The distinction between calls and gaps matters when a counterexample is used to hold a release.
+
+The [review input](instalments/call-gap.json) puts `callGapMs` beside `roster`. Its two natural numbers `min` and `max` specify an inclusive interval $[\ell,u]$ for **every consecutive pair of public calls** in the proposed history of a case. Setting $\ell=u$ gives a fixed delay. The first call can wait any nonnegative time after the cut. Wakes and undo count as calls. An expiry and the following message within one turn share a single arrival. Nothing in this input forces the host to deliver a message.
+
+**An isolated run.** Suppose a stage has age $a$ and deadline $d$. For $k\ge1$ timely calls without a reset, the exact condition is
+
+$$
+a+(k-1)\ell\le d.
+$$
+
+Every admissible schedule has its last call at least this late. Delivering immediately and using each minimum gap attains the bound. [`Timing.limit_iff`](../../Fox/Migration/Timing.lean) proves both directions with the expansion cap included. A zero minimum leaves the call cap intact if the case is still timely. [Single runs](../../Fox/Migration/Accelerate.lean) use this bound while choosing counts. [Two adjacent runs](../../Fox/Migration/RunPair.lean) must also fit their combined count, since the change of rate does not reset the clock. A prefix, subsequent acceptance or expiry may impose additional constraints.
+
+**One schedule through the whole word.** Write $t_0=0$ at the cut and require $t_1\ge0$. For subsequent calls require $\ell\le t_i-t_{i-1}\le u$. If $j$ is the last reset, the age at call $i$ is $t_i-t_j$, with the saved age added only before the first reset. A timely call requires age at most $d$. A proposed expiry requires age at least $d+1$. The search also preserves positive ages used to distinguish clock resets. At age zero a reset and an unchanged clock can look identical. Where the deadline permits, a positive representative on the same side of expiry identifies the reset for the next constraint. If only age zero is possible, both origins give the same reading.
+
+The existing [placement solver](../../Fox/Application/Placement.lean) supplies a common assignment, a checked negative cycle, or no verdict. In a first experiment the integer constraints omitted $t_1\ge0$. With deadline 0 and saved age 1 they allowed a pre-cut delivery. The subsequent natural-time check refused to use it but could not classify the contradiction. The explicit constraint closes this gap.
+
+[`Timing.verify`](../../Fox/Migration/Timing.lean) reconstructs the clock from the exact delays and each actual reply. It checks the side of expiry at every step. `Evidence.complete` shows that pairing delays and events drops neither the last call nor any earlier input. `Evidence.sound` ties the actual gaps and saved-age execution to [`Distinguish.refutes`](../../Fox/Migration/Distinguish.lean). A [separate replay](../../Fox/CLI/LiveLayout.lean) rebuilds the public requests for both policies. The direct samples and finite layout comparisons also respect the supplied gaps. All reported witnesses must replay. The model-to-constraint translation and the JSON encoding have no general correctness theorem here.
+
+**A reset can make the upper bound decisive.** Filing starts a fresh 10 ms deadline. Seven payments must precede an expired wake. With exactly 1 ms between deliveries the wake is only 8 ms after filing, regardless of how long the clerk waited before filing. Allowing 1 to 2 ms gives the observed gaps $1,1,1,1,1,2,2,2$. Payment seven arrives at 9 ms and the wake at 11 ms. Moving only the last call fails because it would need too large a gap. For a clock already running at the cut, the first wait can matter. At age 299,980 ms a wait of 11 ms followed by ten unit gaps puts the tenth payment at 300,000 ms and the wake at 300,001 ms.
+
+**Checks.** The [Lean grid](../../tests/ProofTests/Timing.lean) uses deadlines 0 through 5, all ten gap intervals with endpoints between 0 and 3, six payment lengths, two final observations and eight starts. Seven starts use saved ages 0 through 6. The eighth resets the clock by filing from an initial age of $10^{60}$. Direct enumeration of permitted gaps and the checked placement agree on all 5,760 cases, including 2,304 fixed-gap cases. There are 1,754 replayed differences and 4,006 inconsistent clock systems. The test rejects an unknown verdict, even when enumeration finds no schedule.
+
+The [public tests](../../runtime/tests/gaps.py) run both packed policies and reconstruct each request using the preceding reply. These are selected examples from the checks.
+
+| Initial condition | Gap in ms | Final observation |
+| --- | ---: | --- |
+| Ten payments, age 299,990 | 1 | Acceptance differs at 300,000 ms |
+| Ten payments, age 299,991 | 1 | Proposed acceptance is too late |
+| Ten payments, age 299,992 | 0 | All eleven calls fit at the same age |
+| Twenty double and 27 single payments, age 299,953 | 1 | Acceptance differs at 300,000 ms |
+| Same rates, age 299,954 | 1 | Timely acceptance fails to fit. In the changed escalation example the wake differs at 300,001 ms |
+| Undo restores a balance of 7,785 at age 299,987 | 1 | Undo keeps the stage age. Twelve payments and acceptance fit |
+| 511 payments, age 299,489 | 1 | Call 512 differs at 300,000 ms |
+
+Without `callGapMs`, the 12 comparison fixtures returned identical JSON values on the revised build and `a043f23`. Adding the gap preserved seven witnesses and ruled out four previously returned histories. One overdue case remained inconclusive. `noSchedule` counts proposed clock systems proved inconsistent. `clockUnknown` records failures to establish a clock verdict. `replayDeclined` counts failures of concrete verification. The counters concern attempted symbolic proposals, excluding counts pruned before replay. A missed history supplies no permission to replace any case. The gap does not enter the proof of preservation, the independent roster check or the snapshots issued to the host.
 
 ### Why these techniques
 
@@ -218,7 +256,7 @@ A more permissive relation would pair multiple new records with an old one. That
 | Question | Existing evidence | Boundary and next discriminating experiment |
 | --- | --- | --- |
 | Who owns the timer? | [Clock windows](../../Fox/Application/ClockWindow.lean) and [overdue comparisons](../../Fox/Equivalence/Overdue.lean) | The caller supplies ages or intervals. Vowfox computes the decision and next wake. A sleeping host can miss the whole interval. Test a host trace with a restarted timer and a delayed retry against the saved stage age. |
-| Can repeated actions consume time? | Counted calls preserve one age. [Scheduling](../../Fox/Application/Schedules.lean) and [placement](../../Fox/Application/Placement.lean) reason about elapsed times in observed histories. | Try ten payments requiring at least 1 ms separation with 8 ms left. A zero-delay summary would invent a trace. Add delay constraints only with a proof covering resets and the last on-time instant. |
+| Can repeated actions consume time? | [One interval between calls](#how-much-time-can-a-run-consume) covers fixed gaps, a later wake and resets. | A common gap cannot describe a payment rail limited to one submission per second and an immediate in-process acceptance. A port-specific model would have to retain the last matching arrival across intervening calls. |
 | Can the reviewer infer the actual order? | [Joint schedules](observations.md) distinguish impossible, possible and necessary outcomes under the supplied observations. | Missing correlations between clocks can change the answer. Preserve shared offsets, explicit ties and predecessor evidence. Collect an independent order or report ambiguity. |
 | Do local checks compose? | [Case admission](admission.md) uses exact changes in each case's contribution to a capacity. [Components](../../Fox/Equivalence/Components.lean) compare independent parts. | A common queue, credit pool, key or deadline can couple two otherwise separate children. Compare local proofs against a joint finite model with a tie and a second wake. |
 | Is the child guaranteed to finish? | [Pending wakes](../../Fox/Equivalence/Pending.lean) and [timed follow-ups](followup/) compare future responses on covered behaviours. | A proof about finite continuations cannot force the next input. Require an explicit fairness or deadline premise and try a trace with a perpetually enabled child whose wake is never delivered. |
@@ -243,9 +281,8 @@ The [reader study](reader-pilot.md) remains a protocol. No reader outcomes or ev
 
 ## Order of further work
 
-1. **Support time-consuming loops with an explicit scope.** Start with a fixed delay per repetition, one deadline and no reset. Cross-check all starts and counts on a small discrete horizon. Widen to bounded intervals only when every returned witness has a concrete joint schedule. Add fairness only for a separately stated liveness property.
-2. **Increase assurance at the boundary of each proof.** Check construction of the proposed machine and wire encoding separately from path search. For shared resources, require an independence or admission theorem before decomposing the population. For snapshots and external work, document the evidence the host must supply. A proof about legal inputs cannot establish their provenance.
-3. **Validate the human assumptions independently.** Use the [reader protocol](reader-pilot.md) and a frozen comparison problem. Do not rank language features by solver throughput alone. If readers miss the same condition despite correct machine results, change the expression of that condition and repeat the withheld exercise.
+1. **Increase assurance at the boundary of each proof.** Check construction of the proposed machine and wire encoding separately from path search. For shared resources, require an independence or admission theorem before decomposing the population. For snapshots and external work, document the evidence the host must supply. A proof about legal inputs cannot establish their provenance.
+2. **Validate the human assumptions independently.** Use the [reader protocol](reader-pilot.md) and a frozen comparison problem. Do not rank language features by solver throughput alone. If readers miss the same condition despite correct machine results, change the expression of that condition and repeat the withheld exercise.
 
 ### Reproduce
 
@@ -255,10 +292,12 @@ Use the repository's pinned Lean toolchain and Z3. The controls generate tempora
 lake build vowfox tests
 v=.lake/build/bin/vowfox
 d=scientific-guide/uncertainty
+lake env .lake/build/bin/tests timing
 lake env .lake/build/bin/tests acceleration
 lake env .lake/build/bin/tests preimages
 lake env .lake/build/bin/tests potential
 lake env .lake/build/bin/tests loss
+python3 -B runtime/tests/gaps.py "$v"
 python3 -B runtime/tests/acceleration.py "$v"
 python3 -B runtime/tests/preimages.py "$v"
 python3 -B runtime/tests/scheduling.py "$v" --full

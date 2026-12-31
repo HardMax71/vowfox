@@ -110,6 +110,12 @@ The [tests](../../tests/ProofTests/Acceleration.lean) and `Potential.lean` print
 
 For two [counted translations](../../Fox/Migration/RunPair.lean), expand the later slot first. `Option.bind_eq_some_iff` recovers the intermediate word. Lean's `exact?` finds `Accelerate.expanded_length` for each successful expansion. Apply it twice, using the existence of the later slot to justify subtraction. The two guards use `Iteration.checked_iff` on the same assignment with independent bounds. [Tests](../../tests/ProofTests/Acceleration.lean) give three ports the same argument name and distinct values. Excluding a single interior value breaks a candidate that still satisfies both endpoints. These lemmas establish lengths and interval checks. `Distinguish.refutes` and concrete replay still decide whether the policies differ.
 
+## Elapsed gaps in a proposed history
+
+The [timing argument](../../Fox/Migration/Timing.lean) reuses the ordinary [clock range](../../Fox/Application/ClockWindow.lean), [clock origins](../../Fox/Application/Schedules.lean) and [placement solver](../../Fox/Application/Placement.lean). `Origin.le_iff` and `Bound.flip` give the two sides of the deadline, including the first expired millisecond. `Nat.le_div_iff_mul_le` and `Nat.mul_le_mul_right` convert the count bound to the last on-time arrival. The zero minimum case needs no division.
+
+`Follows` tracks actual frame and clock updates on a proposed word. Its shape proof lets `List.map_fst_zip` and `List.map_snd_zip` recover both projections of the exact deliveries sent for encoding. `Distinguish.refutes` supplies the refutation. This leaves no need for a second clock solver. The [small grid](../../tests/ProofTests/Timing.lean) compares schedules to direct enumeration, including one case in which omitting the lower bound on the first arrival would leave the solver undecided.
+
 ## Counterexamples from a saved age
 
 For the [surplus calculation](../../Fox/Migration/Entitlement/Potential.lean), summarise a list by its net change and least prefix including zero. `List.foldlRecOn` shows that the least prefix never exceeds the net. `List.foldl_append` and `List.foldl_hom` then transport the second batch to the first batch’s ending balance. The resulting `changes_append` proves `lower_surplus` for an arbitrary common suffix. This avoids an additional recursion over payment histories.

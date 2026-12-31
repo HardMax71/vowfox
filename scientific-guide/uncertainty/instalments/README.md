@@ -31,6 +31,16 @@ The resulting relation is closed under turns. In particular a late call can firs
 
 One arithmetic detail is essential. On the second arm the old program returns the event's round and the inverse returns 2. The guard says the round is between 1 and 2 and differs from 1. [The proof](../../../Fox/Equivalence/Relations.lean) considers one representative per relevant comparison region on that integer expression. The [controls](../../../tests/ProofTests/Branches.lean) show why increasing the upper bound to 3 or excluding a value of another field cannot force 2.
 
+## How long can the payments take?
+
+In [this review](call-gap.json) the office requires 1 ms between calls. Case A has 7,787 units left. Ten payments and acceptance use exactly ten gaps. Run the following in the same shell.
+
+```sh
+"$v" migrate --json --review "$d/call-gap.json" --map "$d/split.fox" "$d/filing-1.fox" "$d/manual.fox"
+```
+
+At 300,000 ms acceptance is still timely. The new policy refuses with `Manual` and both records stay on the original edition. Move A's age from 299,990 to 299,991 in both snapshots. The same calls would now put acceptance beyond the deadline. The reviewer returns `inconclusive`. The [timing experiment](../boundaries.md#how-much-time-can-a-run-consume) also tests a wake that has to wait longer than a payment.
+
 ## Evidence and limits
 
 The [independent control](filings.py) packs both ordinary decisions and checks their full replies using a separate conversion written in Python. This deliberately enumerates the base filings for comparison after the symbolic decision. It plays no role in approval. See the [counts](filings.json).
