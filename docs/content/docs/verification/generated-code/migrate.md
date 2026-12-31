@@ -165,18 +165,21 @@ Suppose filing 778 units records a balance of 7,780. Each payment removes one un
 
 A counted run repeats one input at the same age. Both rules must keep their stages, and each field must change by a fixed integer amount, possibly zero. The checker tests both rules and the mapped results at **every** repetition. A refusal halfway through can invalidate a proposed count. The checker validates the expanded sequence on [both typed machines](../../../../../Fox/Migration/Distinguish.lean) and replays the concrete requests, including all undo frames. An expiry after a run takes its own step.
 
+A change in the payment rate can require [two successive runs](../../../../../runtime/tests/scheduling.py). Start at 7,840. Pay two units at a time down to 7,800, then one at a time down to 7,773. The reviewer tries both counts together. Twenty payments followed by twenty-seven more and a refused acceptance give 48 concrete calls. This search covers two adjacent irreversible runs with different increments and a final observable difference. Each run has its own fixed input. Both use the same age.
+
 For `search.method` equal to `symbolic paths`, read the report as follows.
 
 | Field | Meaning |
 | --- | --- |
-| `depthTried` | Deepest symbolic level reached, up to eight. One slot can stand for a counted run. |
-| `queries` | Total questions, up to 512. This includes `loopQueries` when the checker tries counts. |
+| `depthTried` | Deepest symbolic level reached, up to eight. Each counted run takes one slot. |
+| `queries` | Total questions, up to 512. Add `ordinaryQueries` and `loopQueries` (zero when absent). Up to 32 of the latter can be `pairQueries` for two runs. |
 | `refinements` | Extra constraints tried after an intermediate decision failed. |
-| `repeatedSteps`, `expandedSteps` | Calls in the chosen run and total calls proposed for replay. Read `witness.steps` for the first observed difference. |
+| `repeatedSteps` or `repeatedRuns` | Length of one run or the two lengths in order. `expandedSteps` gives the total calls proposed for replay. |
+| `replayDeclined` | Number of symbolic proposals that failed concrete verification. Read `witness.steps` for a confirmed difference. |
 
 A word can expand to 512 calls. A reversible run is capped at 64 repetitions because each reply includes the growing stack. Search considers at most 512 distinct saved roots and tries at most 512 concrete paths including direct samples. Equal snapshots can share search work. Every ID and revision must still pass roster review.
 
-A search can miss a branch, exhaust its budget or fail to obtain a model. `solverFailed` flags an unsuccessful solver exchange. An inconclusive review exits with code 3 and supplies no replacement. A reported witness blocks the whole proposal even if only one case differs.
+When many cases compete, the search divides questions among prefixes and gives priority to visible differences such as a changed refusal reason. A search can miss a branch, exhaust its budget or fail to obtain a model. `solverFailed` flags an unsuccessful solver exchange. An inconclusive review exits with code 3 and supplies no replacement. A reported witness blocks the whole proposal even if only one case differs.
 
 ## Check future decisions and the full release in Lean
 

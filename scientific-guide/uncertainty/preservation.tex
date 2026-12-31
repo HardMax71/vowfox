@@ -229,11 +229,13 @@ For any proposed run ending at $7{,}773$, the fourth payment from the end
 must start at $7{,}777$ and the third at $7{,}776$. The same obstruction
 therefore recurs at a different index as the filing increases.
 
-The universal test is familiar from
-\href{https://www.kroening.com/papers/fmsd2015.pdf}{loop acceleration}.
-In this application the test includes agreement of the mapped outcomes.
-A failed proposal can exclude many counts. Failure to find a proposal
-proves nothing about the remaining histories.
+For two successive translations, apply the
+\href{https://www.kroening.com/papers/fmsd2015.pdf}{acceleration}
+test to the second starting at $x+kv$, under the same assignment.
+Suppose payment removes two units above $7{,}800$ and one thereafter.
+From $7{,}840$ to $7{,}773$ the equation $2k+h=67$ admits many solutions.
+The guards force $k=20$ and $h=27$. A refusal at $7{,}790$ would still
+pass the endpoint tests for both runs.
 
 \subsection*{Returning to the actual case}
 A reversible step pushes its previous record. For a suffix with at most
@@ -300,16 +302,16 @@ including zero. A turn from $s$ to $t$ requires $p(s)+m\ge0$ and
 $p(s)+D\ge p(t)$. The first inequality protects intermediate credits.
 The second carries the guarantee across turns, including silent ones.
 
-For a single floor the Lean checker starts at zero and checks each
-credit before retaining the successor bound. It runs both policies
-on all admitted inputs at representative ages. Equal deadlines give
-the extension to every age. Induction on continuations then yields
-the prefix inequality for each case.
+The checker tests every credit on all admitted inputs at representative
+ages. Equal deadlines extend the check to all ages. Induction on
+continuations yields the prefix inequality for each case.
 
-A refutation must replay the same delays and events from the saved
-age. If the first credit gains $1{,}000$ units and each later one loses
-one, the first deficit occurs at credit $1{,}002$. Expiry can bar the
-first payment, invalidating the witness.
+To find a loss, compare paths to the same record, stack and age.
+Suppose the shorter path has surplus $s\le t$ and a suffix defeats
+the other path. Its least partial sum $m$ satisfies $s+m\le t+m<0$.
+The same timed suffix therefore suffices. Replay checks every credit
+from the actual saved age. A gain of $1{,}000$ followed by unit losses
+first fails at credit $1{,}002$, provided expiry permits the calls.
 
 \newpage
 \section{A history must fit a single timeline}
