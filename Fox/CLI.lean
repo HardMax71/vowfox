@@ -170,7 +170,7 @@ private def help (mode : String) : String :=
     | "prove" => "Have Lean check all obligations. Use --out to keep the certificate."
     | "generate" => "Generate a Lean application and check its proof. Use pack and run for calls from other languages."
     | "extract" => "Recover rules from a generated Lean application. Add --against to compare with the current source. Use --original [--out DIR] APP.proof.lean for exact input files."
-    | "migrate" => "Check a rename or review the full live population for an edition change. With --against compare the entire export with an independent roster and current snapshot. With --review use --map to apply a checked rename or reversible conversion to every ordinary case. For exact reviews, --certificate includes both source bundles and the snapshot. Protect its contents. Recheck with --verify-review and independent inputs."
+    | "migrate" => "Check a rename or review the full live population for an edition change. With --against compare the entire export with an independent roster and current snapshot. With --review use --map to apply a checked rename or reversible conversion to every ordinary case. Optional callGapMs with min and max bounds the time between calls in a mapped witness. For exact reviews, --certificate includes both source bundles and the snapshot. Protect its contents. Recheck with --verify-review and independent inputs."
     | _ => ""
   synopsis ++ "\n" ++ detail ++ (if mode == "run" then "" else "\nAdd --json for structured results.")
 

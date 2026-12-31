@@ -78,8 +78,18 @@ def prepareDecision (r : Report) : Check DecisionPolicy := do
   let root ← r.snapshot.surface
   return ⟨m,root,Scalar.literalTypes root,m.runtime⟩
 
-private def rangeJson (r : ClockWindow.Range) :=
+def rangeJson (r : ClockWindow.Range) :=
   Json.mkObj [("min",toJson r.low),("max",toJson r.high)]
+
+def millisecondRange (raw : Json) (key : String) : Check ClockWindow.Range := do
+  let value ← raw.getObjVal? key
+  fieldsOnly value ["min","max"]
+  let low : Nat ← (readAs value "min").mapError fun _ =>
+    s!"$.{key}.min expects nonnegative integer milliseconds"
+  let high : Nat ← (readAs value "max").mapError fun _ =>
+    s!"$.{key}.max expects nonnegative integer milliseconds"
+  if h : low ≤ high then return ⟨low,high,h⟩
+  else throw s!"$.{key}.min exceeds $.{key}.max"
 
 private def window (raw : Json) (m : Runtime.Machine Record Record Record)
     (s : Record) : Check (Option {r : ClockWindow.Range //
@@ -90,16 +100,10 @@ private def window (raw : Json) (m : Runtime.Machine Record Record Record)
   match timer : m.delay s with
   | none => throw "$.ageRangeMs requires a timed state"
   | some d =>
-    let value ← raw.getObjVal? "ageRangeMs"
-    fieldsOnly value ["min","max"]
-    let low : Nat ← (readAs value "min").mapError fun _ => "$.ageRangeMs.min expects nonnegative integer milliseconds"
-    let high : Nat ← (readAs value "max").mapError fun _ => "$.ageRangeMs.max expects nonnegative integer milliseconds"
-    if h : low ≤ high then
-      let r : ClockWindow.Range := ⟨low,high,h⟩
-      if crossing : r.crosses d then
-        throw s!"inconclusive: $.ageRangeMs covers both {d} ms (on time) and {d+1} ms (expired). Supply a tighter clock reading."
-      else return some ⟨r,d,timer,Bool.eq_false_iff.mpr crossing⟩
-    else throw "$.ageRangeMs.min exceeds $.ageRangeMs.max"
+    let r ← millisecondRange raw "ageRangeMs"
+    if crossing : r.crosses d then
+      throw s!"inconclusive: $.ageRangeMs covers both {d} ms (on time) and {d+1} ms (expired). Supply a tighter clock reading."
+    else return some ⟨r,d,timer,Bool.eq_false_iff.mpr crossing⟩
 
 private def explainTurn (policy : DecisionPolicy) (s e : Record) (age : Nat)
     (answers : List Answer) (bounds : Option ClockWindow.Range) : Check Json := do

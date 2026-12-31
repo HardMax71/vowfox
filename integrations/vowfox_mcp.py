@@ -158,6 +158,9 @@ def review_migration(before: dict[str, str], after: dict[str, str], entry: str, 
     Supply independently approved Fox migration contract text in entitlements
     to permit specific quantity changes. For ordinary renames or reversible conversions,
     supply Fox migration text in layout. Omit both for exact agreement.
+    With layout, optional snapshot.callGapMs has integer min and max bounds
+    between public calls in a witness. The first call may wait from the cut.
+    These bounds cannot authorise a replacement.
     For a journal witness, start at rootCaseId and run steps in order, inserting
     retryChecks before the last step. incompatiblePost identifies an accepted edit
     the target can no longer represent. For a linked witness, rerun with the original snapshot. A failed

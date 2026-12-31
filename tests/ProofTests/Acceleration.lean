@@ -94,7 +94,7 @@ private def checkPair (root : Paths.Node) (c : Preimage.Change) : IO Unit := do
   let verify := fun (_ : String) (w : Distinguish.Word) =>
     if w.length == 41 && (w.take 20).all (correct "Tick" 2) &&
         ((w.drop 20).take 20).all (correct "Next" 7) && (w.drop 40).all (correct "Claim" 93)
-    then some Lean.Json.null else none
+    then Except.ok Lean.Json.null else Except.error Timing.Failure.replay
   let search gap ask := CLI.Counterexample.search (paired "A" gap) (paired "B" gap) c
     #[root] 1 verify ask
   let ok ← search 41 solveHistory
@@ -118,9 +118,9 @@ def main : IO Unit := do
   let search verify ask := CLI.Counterexample.search (policy "A") (policy "B") c #[root] 1 verify ask
   let accept := fun (_ : String) (word : Distinguish.Word) =>
     if word.length == 21 && (word.take 20).all (correct "Tick" 2) &&
-        (word.drop 20).all (correct "Claim" 93) then some Lean.Json.null else none
+        (word.drop 20).all (correct "Claim" 93) then Except.ok Lean.Json.null else Except.error Timing.Failure.replay
   let answer ← search accept solveHistory
-  let decline ← search (fun _ _ => none) solveHistory
+  let decline ← search (fun _ _ => .error .replay) solveHistory
   let forged ← search accept fun qs => do
     if qs.any (fun q => q.formula.names.contains "loop_count") then
       return qs.map fun q => ⟨q,true,size (10^80)⟩

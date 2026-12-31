@@ -61,15 +61,19 @@ def main : IO Unit := do
   let root : Paths.Node := ⟨"id",Ordinary.start,Ordinary.start,0,[],.yes⟩
   let search budget verify ask :=
     CLI.Counterexample.search (refuse "A") (refuse "B") (.guarded []) #[root] budget verify ask
-  let refuseAll := fun (_ : String) (_ : Distinguish.Word) => (none : Option Lean.Json)
+  let refuseAll := fun (_ : String) (_ : Distinguish.Word) => (Except.error Timing.Failure.replay : Except Timing.Failure Lean.Json)
   let missing ← search 4 refuseAll (fun _ => pure #[])
   let failed ← search 4 refuseAll (fun _ => throw (IO.userError "unknown"))
   let model (values : Assignment) : Ask := fun qs => pure (qs.map fun q => Finding.mk q true values)
   let forged ← search 4 refuseAll (model [])
   let rejected ← search 4 refuseAll (model assignment)
+  let empty ← search 4 (fun _ _ => .error .noSchedule) (model assignment)
+  let unknown ← search 4 (fun _ _ => .error .unknown) (model assignment)
   let exhausted ← search 0 refuseAll (model assignment)
   unless [missing,failed,forged].all (fun s => s.failed && s.attempts == 0 && s.found.isNone) &&
       !rejected.failed && rejected.attempts == 1 && rejected.declined == 1 && rejected.found.isNone &&
+      empty.noSchedule == 1 && unknown.clockUnknown == 1 &&
+      [empty,unknown].all (fun s => s.declined == 0 && s.attempts == 1 && !s.failed && s.found.isNone) &&
       exhausted.queries == 0 && exhausted.found.isNone do
     throw <| IO.userError "Invalid model, exhausted budget or missing replay mishandled"
   IO.println "Substitution, work order, elapsed ages, solver failures and replay checks passed."

@@ -14,6 +14,8 @@ structure Search where
   attempts : Nat := 0
   failed : Bool := false
   declined : Nat := 0
+  noSchedule : Nat := 0
+  clockUnknown : Nat := 0
   found : Option (String × Json) := none
   loopQueries : Nat := 0
   pairQueries : Nat := 0
@@ -27,6 +29,8 @@ def Search.summary (s : Search) := Json.mkObj ([
   ("maxQueries",toJson maxNodes), ("depthTried",toJson s.depth),
   ("ordinaryQueries",toJson (s.queries-s.loopQueries)), ("replayDeclined",toJson s.declined),
   ("maxSteps",toJson maxSteps), ("solverFailed",toJson s.failed)] ++
+  (if s.noSchedule == 0 && s.clockUnknown == 0 then [] else [
+    ("noSchedule",toJson s.noSchedule),("clockUnknown",toJson s.clockUnknown)]) ++
   (if s.loopQueries == 0 then [] else [
     ("loopQueries",toJson s.loopQueries), ("refinements",toJson s.refinements),
     ("maxExpandedSteps",toJson Accelerate.maxCalls),
@@ -38,7 +42,7 @@ def Search.summary (s : Search) := Json.mkObj ([
     ("repeatedSteps",toJson s.repeated), ("expandedSteps",toJson s.expanded)]))
 
 private abbrev Explore := StateT Search IO
-private abbrev Verify := String → Distinguish.Word → Option Json
+private abbrev Verify := String → Distinguish.Word → Except Timing.Failure Json
 
 private def Search.stopped (s : Search) (remaining : Nat) :=
   s.failed || s.found.isSome || s.queries ≥ maxNodes || s.attempts ≥ remaining
@@ -62,10 +66,12 @@ private def solveBatch (ask : Ask) (qs : Array Query) (loop : Bool) :
 private def replay (verify : Verify) (owner : String) (word : Distinguish.Word)
     (repeated := 0) (secondRun := 0) : Explore Unit := do
   modify fun s => {s with attempts := s.attempts+1}
-  if let some proof := verify owner word then
+  match verify owner word with
+  | .ok proof =>
     modify fun s => {s with found := some (owner,proof), repeated, secondRun, expanded := word.length}
-  else
-    modify fun s => {s with declined := s.declined+1}
+  | .error .noSchedule => modify fun s => {s with noSchedule := s.noSchedule+1}
+  | .error .unknown => modify fun s => {s with clockUnknown := s.clockUnknown+1}
+  | .error .replay => modify fun s => {s with declined := s.declined+1}
 
 private def counted (m : Program) (verify : Verify) (ask : Ask) (span : Accelerate.Span)
     (t : Paths.Trial) (values : Assignment) : Explore Unit := do
@@ -172,7 +178,7 @@ private def adjacent (m n : Program) (c : Preimage.Change)
     replay verify j.trial.owner word k h
 
 private def explore (m n : Program) (c : Preimage.Change) (roots : Array Paths.Node)
-    (remaining : Nat) (verify : Verify) (ask : Ask) : Explore Unit := do
+    (remaining : Nat) (verify : Verify) (ask : Ask) (gap : Nat) : Explore Unit := do
   let mut ordinary : Array (Marked Paths.Node) := roots.map (none,·)
   let mut seeds := #[]
   let mut countedPaths := #[]
@@ -203,7 +209,7 @@ private def explore (m n : Program) (c : Preimage.Change) (roots : Array Paths.N
     else if more then
       for (_,p) in ordinary do
         if seeds.size ≥ maxNodes then break
-        seeds := seeds ++ Accelerate.seeds m n c p maxSteps (maxNodes-seeds.size)
+        seeds := seeds ++ Accelerate.seeds m n c p maxSteps (maxNodes-seeds.size) (gap := gap)
       let budget := if seeds.isEmpty then maxNodes-s.queries else
         min (maxNodes-reserve-plain) (maxNodes-s.queries)
       let jobs := level m n c ordinary budget
@@ -212,7 +218,7 @@ private def explore (m n : Program) (c : Preimage.Change) (roots : Array Paths.N
     else return
 
 def search (m n : Program) (c : Preimage.Change) (roots : Array Paths.Node)
-    (remaining : Nat) (verify : Verify) (ask : Ask := solveHistory) : IO Search := do
-  return (← (explore m n c roots remaining verify ask).run {}).2
+    (remaining : Nat) (verify : Verify) (ask : Ask := solveHistory) (gap := 0) : IO Search := do
+  return (← (explore m n c roots remaining verify ask gap).run {}).2
 
 end Fox.CLI.Counterexample

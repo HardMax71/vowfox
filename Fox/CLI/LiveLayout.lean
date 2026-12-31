@@ -1,4 +1,5 @@
 import Fox.CLI.Counterexample
+import Fox.Migration.Timing
 import Fox.CLI.LiveReview
 import Fox.CLI.Conversion
 import Fox.Migration.Partition
@@ -77,11 +78,29 @@ private def assess (a b : DecisionPolicy) (f : Map) (ids : List String) (target 
     let issued ← Reissue.traverse (issue b f) current.rows
     return LiveReview.replacementRows target.number issued
 
+private abbrev Gap := Option ClockWindow.Range
+
+-- The gap is a constraint on witnesses only. Neither the preservation
+-- proofs nor the population gate depend on this input.
+private def scheduled (gap : Gap) (a b : DecisionPolicy) (f : Map) (s : Stored)
+    (path : Distinguish.Word) : Except Timing.Failure (List Diff.Execution.Input) := do
+  let some r := gap | do
+    let some inputs := Diff.Exact.ordinaryWord a path s.frame s.age | throw .replay
+    return inputs
+  if path.length > Accelerate.maxCalls then throw .unknown
+  let waits ← Timing.propose r a.machine s.frame s.age path
+  let some evidence := Timing.verify r a.machine b.machine f s.frame s.age path waits | throw .replay
+  evidence.deliveries.mapM fun (dt,_,e) => do
+    let some event := Diff.Exact.ordinaryEvent a e | throw .replay
+    return ⟨0,dt,event⟩
+
 -- Search uses representative ages. Replay from the supplied age, which
 -- may already be past one of those representatives. Never report a
 -- hypothetical earlier delivery as a breach at the cut.
-private def comparePath (a b : DecisionPolicy) (f : Map) (row : Row Stored)
+private def comparePath (gap : Gap) (a b : DecisionPolicy) (f : Map) (row : Row Stored)
     (inputs : List Diff.Execution.Input) : Check (Json ⊕ Option Nat) := do
+  if let some r := gap then
+    unless Timing.allowed r (inputs.map (·.delay)) do throw "Call gap outside the supplied range."
   let root := row.root
   let start := root.frame.current
   let leftDelay := a.machine.delay start
@@ -109,9 +128,9 @@ private def comparePath (a b : DecisionPolicy) (f : Map) (row : Row Stored)
     pos := advanced
   return .inr pos.1.pending.getNat?.toOption
 
-private def replay (a b : DecisionPolicy) (f : Map) (row : Row Stored)
+private def replay (gap : Gap) (a b : DecisionPolicy) (f : Map) (row : Row Stored)
     (inputs : List Diff.Execution.Input) : Check Json := do
-  let .inl witness ← comparePath a b f row inputs | throw "No breach on replay."
+  let .inl witness ← comparePath gap a b f row inputs | throw "No breach on replay."
   return witness
 
 private inductive Recovery where
@@ -137,7 +156,7 @@ private def Recovery.summary (recovery : Recovery) (f : Map) (states : List Ordi
     guard (all fun r => Decidable.decide (g (f r) = r))
     return [("method",toJson "layout closure"),("recovery",toJson "symbolic")]
 
-private def compareFrames (a b : DecisionPolicy) (f : Map) (ids : List String) (target : Edition)
+private def compareFrames (gap : Gap) (a b : DecisionPolicy) (f : Map) (ids : List String) (target : Edition)
     (prior current : Rows.Batch (Row Stored)) (recovery : Recovery := .rename)
     (front : Frontier a.machine b.machine f := .empty) : Check Result := do
   let .ok es := Diff.Exact.alphabet a.program |
@@ -155,8 +174,12 @@ private def compareFrames (a b : DecisionPolicy) (f : Map) (ids : List String) (
     | .unresolved why => return .inl (LiveReview.held why true)
     | .mismatch path .. =>
       let pending := LiveReview.held "The mapped turns do not close at this saved case." true
-      let some inputs := Diff.Exact.ordinaryWord a path row.root.frame row.root.age | return .inl pending
-      let .ok witness := replay a b f row inputs | return .inl pending
+      let inputs ← match scheduled gap a b f row.root path with
+        | .ok inputs => pure inputs
+        | .error .noSchedule => return .inl (LiveReview.held
+            "The proposed history has no schedule within the supplied call gaps." true)
+        | .error _ => return .inl pending
+      let .ok witness := replay gap a b f row inputs | return .inl pending
       return .inl (LiveReview.held "Future turns differ after conversion." false
         (Json.mkObj [("rootCaseId",toJson id),("witness",witness)]))
 
@@ -192,21 +215,22 @@ private def samples (a b : DecisionPolicy) (f : Map) (current : Table (Row Store
         if out.size ≥ payloadLimit then return out
   return out
 
-private def synthesise (a b : DecisionPolicy) (c : Preimage.Change)
+private def synthesise (gap : Gap) (a b : DecisionPolicy) (c : Preimage.Change)
     (current : Table (Row Stored)) (remaining : Nat) : IO Counterexample.Search := do
   let roots := current.toArray.map fun (id,row) =>
     let s := row.root
     Paths.Node.mk id s.frame (Simulation.frame c.move s.frame) s.age [] .yes
-  Counterexample.search a.program b.program c roots remaining fun id word => do
-    let row ← current.lookup id
+  Counterexample.search a.program b.program c roots remaining (gap := gap.elim 0 (·.low)) fun id word => do
+    let some row := current.lookup id | throw .replay
     let s := row.root
-    guard (Distinguish.separates a.machine b.machine c.move s.frame s.age word)
-    let inputs ← Diff.Exact.ordinaryWord a word s.frame s.age
-    (replay a b c.move row inputs).toOption
+    if gap.isNone && !Distinguish.separates a.machine b.machine c.move s.frame s.age word then
+      throw .replay
+    let inputs ← scheduled gap a b c.move s word
+    (replay gap a b c.move row inputs).mapError fun _ => .replay
 
 -- Try inexpensive concrete calls and their pending wakes first. Give
 -- symbolic replay a turn even when a wide port fills the entire queue.
-private def explainWide (a b : DecisionPolicy) (c : Preimage.Change)
+private def explainWide (gap : Gap) (a b : DecisionPolicy) (c : Preimage.Change)
     (batch : Rows.Batch (Row Stored)) : IO Result := do
   let current := representatives batch
   let mut queue := samples a b c.move current
@@ -218,14 +242,16 @@ private def explainWide (a b : DecisionPolicy) (c : Preimage.Change)
       let some (id,row,inputs) := queue[i]? | break
       i := i+1
       tried := tried+1
-      match comparePath a b c.move row inputs with
+      match comparePath gap a b c.move row inputs with
       | .ok (.inl witness) => return difference id witness
       | .ok (.inr (some due)) =>
         if inputs.length == 1 && queue.size < payloadLimit then
-          queue := queue.push (id,row,inputs ++ [⟨0,due,toJson "wake"⟩])
+          let wait := gap.elim due fun g => max g.low due
+          if gap.all (wait ≤ ·.high) then
+            queue := queue.push (id,row,inputs ++ [⟨0,wait,toJson "wake"⟩])
       | _ => pure ()
     if limit < payloadLimit then
-      let result ← synthesise a b c current (payloadLimit-tried)
+      let result ← synthesise gap a b c current (payloadLimit-tried)
       tried := tried + result.attempts
       stats := Json.mkObj [("search",result.summary.setObjVal! "roots" (toJson current.length))]
       if let some (id,witness) := result.found then
@@ -235,16 +261,16 @@ private def explainWide (a b : DecisionPolicy) (c : Preimage.Change)
 
 -- Enforce the roster, edition and freshness gate before any search.
 -- No outcome of the search supplies evidence for installation.
-private def investigate (a b : DecisionPolicy) (c : Preimage.Change) (ids : List String)
+private def investigate (gap : Gap) (a b : DecisionPolicy) (c : Preimage.Change) (ids : List String)
     (target : Edition) (prior current : Rows.Batch (Row Stored)) : ExceptT String IO Result := do
   let stop : LiveReview.Inspect (fun _ : Stored => False) :=
     fun _ _ => .inl (LiveReview.held "No continuation proof." true)
   let result ← LiveReview.gate ids target prior current stop fun _ =>
     throw "Search cannot authorise a replacement."
   if result.code != 3 then return result
-  liftM (explainWide a b c current)
+  liftM (explainWide gap a b c current)
 
-private def symbolic (left right : DecisionPolicy) (ids : List String) (target : Edition)
+private def symbolic (gap : Gap) (left right : DecisionPolicy) (ids : List String) (target : Edition)
     (prior current : Rows.Batch (Row Stored)) (rows : Representation.Rows) :
     Option (ExceptT String IO Result) := do
   let a := {left with machine := left.program.runtime}
@@ -271,14 +297,14 @@ private def symbolic (left right : DecisionPolicy) (ids : List String) (target :
     -- Cases within the same stage may have different remaining rights.
     if (Diff.Exact.alphabet a.program).isOk then
       let g := Coordinates.apply (Representation.backward a.program rows)
-      return liftExcept <| compareFrames a b f ids target prior current (.symbolic g)
-    return investigate a b (.templates (Representation.forward rows)) ids target prior current
+      return liftExcept <| compareFrames gap a b f ids target prior current (.symbolic g)
+    return investigate gap a b (.templates (Representation.forward rows)) ids target prior current
   none
 
 -- When one old stage can split during a continuation, compare the
 -- target routes through the inverse. Each target commit must come back
 -- through the declared forward map and preserve the clock reset test.
-private def branches (a b : DecisionPolicy) (rules : Guarded.Rules)
+private def branches (gap : Gap) (a b : DecisionPolicy) (rules : Guarded.Rules)
     (_recovery : Guarded.check a.program b.program rules)
     (ids : List String) (target : Edition) (prior current : Rows.Batch (Row Stored)) :
     ExceptT String IO (Option Result) := do
@@ -293,11 +319,11 @@ private def branches (a b : DecisionPolicy) (rules : Guarded.Rules)
         if ok : Branches.acceptsRoot a.program rules tags row.root.frame then
           .inr ⟨report,Branches.safe valid ok⟩
         else .inl (LiveReview.held "A saved frame fails the branch check." true)
-    if result.code == 3 then return some (← explainWide a b (.guarded rules) current)
+    if result.code == 3 then return some (← explainWide gap a b (.guarded rules) current)
     return some result
   return none
 
-private def evaluate (left right : Report) (raw : Json) (source : String) : ExceptT String IO Result := do
+private def evaluate (gap : Gap) (left right : Report) (raw : Json) (source : String) : ExceptT String IO Result := do
   LiveReview.required raw ["roster","targetEdition","reviewed","current"]
   let ids ← readAs raw "roster"
   let a := { (← prepareDecision left) with machine := left.program.runtime }
@@ -317,11 +343,11 @@ private def evaluate (left right : Report) (raw : Json) (source : String) : Exce
     if let .error why := Conversion.supported a b then return LiveReview.held why true
     let rules ← Conversion.parse a.program b.program mapping
     if let some rows := Conversion.templates a.program rules then
-      if let some result := symbolic a b ids target prior current rows then return ← result
+      if let some result := symbolic gap a b ids target prior current rows then return ← result
     let schemas := a.program.states.map fun (_,fs) => Ordinary.schema a.program fs
     if let .error why := Diff.Exact.checkAlphabet schemas then
       if let some rows := Conversion.common a.program rules then
-        if let some result := symbolic a b ids target prior current rows then
+        if let some result := symbolic gap a b ids target prior current rows then
           let r ← result
           return {r with details := r.details.setObjVal! "guardedTemplate" (toJson true)}
       if ok : Guarded.check a.program b.program rules then
@@ -339,21 +365,21 @@ private def evaluate (left right : Report) (raw : Json) (source : String) : Exce
           else .inl (LiveReview.held "No closed partition for this frame." true)
         if result.code != 3 then return result
         if (Diff.Exact.alphabet a.program).isOk then
-          let finite ← compareFrames a b image ids target prior current
+          let finite ← compareFrames gap a b image ids target prior current
             (.guarded a.program b.program rules ok) (Partition.frontier a.program b.program rules)
           if finite.code != 3 then return finite
-          return (← branches a b rules ok ids target prior current).getD finite
-        if let some result ← branches a b rules ok ids target prior current then return result
-        return ← investigate a b (.guarded rules) ids target prior current
+          return (← branches gap a b rules ok ids target prior current).getD finite
+        if let some result ← branches gap a b rules ok ids target prior current then return result
+        return ← investigate gap a b (.guarded rules) ids target prior current
       if let some issue := Conversion.refute a b rules then
         return LiveReview.held issue
       return LiveReview.held ("No symbolic conversion proof. Private records: " ++ why) true
     let plan ← Conversion.compile a b rules
     if let .error _ := Diff.Exact.alphabet a.program then
       if ok : Guarded.check a.program b.program rules then
-        if let some result ← branches a b rules ok ids target prior current then return result
-        return ← investigate a b (.guarded rules) ids target prior current
-    return ← compareFrames a b (Migration.Conversion.forward plan.rows) ids target prior current (.finite plan)
+        if let some result ← branches gap a b rules ok ids target prior current then return result
+        return ← investigate gap a b (.guarded rules) ids target prior current
+    return ← compareFrames gap a b (Migration.Conversion.forward plan.rows) ids target prior current (.finite plan)
   let layout ← Migration.plan a.root mapping b.root
   let rename := tags layout.states
   if layout.fields.all (fun (_,fs) => fs.all fun (u,v) => u == v) &&
@@ -365,13 +391,20 @@ private def evaluate (left right : Report) (raw : Json) (source : String) : Exce
       return ← assess a b f ids target prior current (fun _ => True) fun _ row =>
         .inr ⟨summary,structural law row.root.frame⟩
   let rows := a.program.states.map fun (k,fs) => (k,layout.record (Coordinates.source k fs))
-  if let some result := symbolic a b ids target prior current rows then return ← result
-  liftExcept <| compareFrames a b layout.record ids target prior current
+  if let some result := symbolic gap a b ids target prior current rows then return ← result
+  liftExcept <| compareFrames gap a b layout.record ids target prior current
+
+private def withTiming (a b : Report) (raw : Json) (mapping : String) : ExceptT String IO Result := do
+  let obj ← raw.getObj?
+  unless obj.contains "callGapMs" do return ← evaluate none a b raw mapping
+  let gap ← millisecondRange raw "callGapMs"
+  let result ← evaluate (some gap) a b (.obj (obj.erase "callGapMs")) mapping
+  return {result with details := result.details.setObjVal! "callGapMs" (rangeJson gap)}
 
 def run (before after : LiveReview.Input) (raw : Json) (mapping : String) : IO Result := do
   let r ← match before,after with
     | .inl a,.inl b => do
-      match ← (evaluate a b raw mapping).run with
+      match ← (withTiming a b raw mapping).run with
       | .ok result => pure result
       | .error msg => pure (LiveReview.held msg)
     | _,_ => pure (LiveReview.held "Live layout changes require ordinary processes." true)

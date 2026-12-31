@@ -1,6 +1,7 @@
 import Fox.Migration.Iteration
+import Fox.Migration.Timing
 
-/- Search one counted run of the same ordinary call at the same age.
+/- Search one counted run of the same ordinary call before expiry.
    Prefix and suffix use the ordinary path explorer. Only the diagnostic
    proposal uses a bounded view of the stack. Replay sees every frame. -/
 namespace Fox.Migration.Accelerate
@@ -77,7 +78,7 @@ private def candidate (c : Change) (p : Paths.Node) (name : String) (saved cap :
   return (⟨p.events.length,body,cap,motion⟩,{p with left,right,events,condition})
 
 def seeds (m n : Program) (c : Change) (p : Paths.Node) (steps limit : Nat)
-    (k : Expr := count) :
+    (k : Expr := count) (gap : Nat := 0) :
     Array (Span × Paths.Node) := Id.run do
   let mut out := #[]
   let timer := m.timers.lookup p.left.current.tag
@@ -91,7 +92,9 @@ def seeds (m n : Program) (c : Change) (p : Paths.Node) (steps limit : Nat)
       | continue
     if x.reversible != y.reversible then continue
     let saved := if x.reversible then steps - p.events.length - 1 else 0
-    let cap := if x.reversible then maxReversible else maxCalls - p.events.length - 1
+    let room := if x.reversible then maxReversible else maxCalls - p.events.length - 1
+    let cap := Timing.limit gap p.age room timer
+    if cap < max 2 saved then continue
     for u in x.rules do
       if out.size ≥ limit then break
       let some l := translation p.left.current u | continue
