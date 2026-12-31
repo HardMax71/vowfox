@@ -51,7 +51,9 @@ def run(command: str, *args: str, projects: dict[str, dict[str, str]],
             result = json.loads(output)
         except ValueError:
             raise ToolError("Invalid response. Check VOWFOX_BIN and the Vowfox version.") from None
-        if proc.returncode != result["exitCode"] or proc.returncode not in (0, 1, 3):
+        invalid_history = command == "replay" and "--history" in args and result.get("status") == "invalid"
+        expected = (0, 1, 2, 3) if invalid_history else (0, 1, 3)
+        if proc.returncode != result["exitCode"] or proc.returncode not in expected:
             raise ToolError("Unexpected Vowfox response. Check the installed version.")
         return result
 
@@ -191,6 +193,18 @@ def replay(files: dict[str, str], entry: str, mapping: Object, log: str,
                project(files, entry), "map.json", "log.jsonl",
                projects={"project": files}, data={"map.json": json.dumps(mapping),
                "log.jsonl": log})
+
+
+@server.tool()
+def replay_history(files: dict[str, str], entry: str, history: str) -> Object:
+    """Check up to 12 completed calls on one ordinary case. Pass the JSON text with
+    initial, calls and optional links. Give each id, event, fromMs, toMs and either the
+    full observed reply or confirmed facts. Times start at the initial snapshot.
+    An ambiguous history has both a matching and a contrary schedule. Do not execute
+    the proposed work. Use redacted data.
+    """
+    return run("replay", "--history", project(files, entry), "history.json",
+               projects={"project": files}, data={"history.json": history})
 
 
 if __name__ == "__main__":

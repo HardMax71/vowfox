@@ -60,7 +60,7 @@ private def listTools : IO Unit := withServer fun session => do
   let tools ← items (← session.request "tools/list" (json% {})) "tools"
   let names ← tools.mapM (string · "name")
   require (names.toList.mergeSort ==
-    ["ask", "check", "decide", "describe", "diff", "prove", "replay", "review_migration"])
+    ["ask", "check", "decide", "describe", "diff", "prove", "replay", "replay_history", "review_migration"])
     s!"unexpected tools {names}"
 
 private def checkAndProve (tool status : String) : IO Unit := withServer fun session => do
@@ -317,6 +317,16 @@ private def replayProcess : IO Unit := withServer fun session => do
   let covered ← session.call "replay" <| request.mergeObj <| json% {coverage: true}
   expect covered <| json% {branchCoverage: {covered: 2}}
 
+private def replayHistory : IO Unit := withServer fun session => do
+  let src ← IO.FS.readFile "docs/examples/deadline.fox"
+  let invoke := fun (data : String) => session.call "replay_history" <| json% {
+    files: {"deadline.fox": $src}, entry: "deadline.fox", history: $data}
+  let result ← invoke (← IO.FS.readFile "docs/examples/replay/race.json")
+  expect result <| json% {status: "ambiguous", possible: true, universal: false}
+  for key in ["matching","contrary"] do
+    require ((← items result key).size == 2) s!"incomplete {key} schedule"
+  expect (← invoke "{}") <| json% {status: "invalid", exitCode: 2}
+
 private def replayFlow : IO Unit := withServer fun session => do
   let mut files := []
   for file in ← System.FilePath.readDir "docs/examples/dispatch" do
@@ -359,6 +369,7 @@ def mcp : List Case := [
   ("refuse partial or missing source descriptions", refusedDescription),
   ("decision at the limit", decisionAtLimit),
   ("replay a process", replayProcess),
+  ("replay overlapping calls", replayHistory),
   ("replay a flow", replayFlow)
 ] ++ ["../escape.fox", "/outside.fox", "--help", "data.lean"].map fun name =>
   (s!"invalid filename {name}", invalidFilename name)

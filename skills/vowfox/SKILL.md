@@ -22,6 +22,8 @@ vowfox prove --json --out evidence examples/limit.fox
 vowfox verify --json examples/limit.fox evidence/Shop_Limit.lean
 ```
 
+For overlapping calls on one ordinary case, check `vowfox replay --help` for `--history`. Use `vowfox replay --history FILE.fox HISTORY.json --json` or MCP `replay_history`. Supply a redacted initial record and all completed calls. Preserve known precedence and clock differences in `links`. A single `matching` schedule proves possibility only. Show both schedules for `ambiguous`. Distinguish invalid inputs and exhausted search from a contrary observation. Never dispatch work from a replay.
+
 Use `vowfox diff --json OLD.fox NEW.fox` before accepting a process change. Review lost coverage, old contract violations, deadline changes and schema changes. Check `sharedRouteDecisions` separately from scope and permission changes. Show the previous expected answer before changing an example. A hypothetical reply can still be blocked by another clause. Both `work_trace` and `execution_trace` start from fresh. A one-step witness can be unreachable. If a new operation moves money, ask whether it shares an existing allowance. Use replay and proofs for histories and flows.
 
 For two flows pass each entry with its own dependencies to `diff`. Inspect `status` before interpreting exit 1. Replay each `execution_trace` against its own pair of bundles. For `availability` show the owner the priority wakes and ordered work in `afterScheduling` when available. An unavailable input is a scheduling or admission constraint. Never present it as a business refusal. An `inconclusive` search leaves equivalence open. Keep the approved baseline and review migrations separately.
