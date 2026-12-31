@@ -137,6 +137,8 @@ private def verifies (start a b : Nat) (ids : List Nat) (claim : Bool) :=
 #print axioms Restricted.safe
 #print axioms Partition.image_eq
 #print axioms Partition.safe
+#print axioms FrameMap.checkedPrefix
+#print axioms Partition.frontier
 #print axioms Partition.roundTrip
 #print axioms Guarded.agrees
 #print axioms Guarded.sound

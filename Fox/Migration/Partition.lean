@@ -169,6 +169,16 @@ theorem safe (ok : verify m n rs p) {s} (root : acceptsRoot m rs p s) :
     accepts_sound (Bool.and_eq_true_iff.mp (List.all_eq_true.mp root r h)).1
   exact ⟨each _ List.mem_cons_self,fun _ h => each _ (List.mem_cons_of_mem _ h)⟩
 
+-- Finite exploration can cross a branch point before it finds an
+-- inductive region. Stop only at frames with the very same image map.
+def frontier (m n : Program) (rs : Guarded.Rules) :
+    FrameMap.Frontier m.runtime n.runtime (image m rs) where
+  covers s :=
+    let plan := propose m rs s
+    verify m n rs plan && acceptsRoot m rs plan s
+  sound s h := safe (p := propose m rs s) (Bool.and_eq_true_iff.mp h).1
+    (Bool.and_eq_true_iff.mp h).2
+
 -- Combine the two checks for an admitted frame. Every accessible undo
 -- record is recovered, even if its value is absent from the current state.
 theorem roundTrip (ok : Guarded.check m n rs) {s} (root : acceptsRoot m rs p s)

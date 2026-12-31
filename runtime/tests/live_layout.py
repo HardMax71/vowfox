@@ -213,10 +213,22 @@ def guarded(folder):
     left.write_text(inlet(old.read_text()))
     right.write_text(inlet(new.read_text()))
     assert mapped(left, mapping, right, big)["replacement"] == out["replacement"]
-    # From fresh either round can be chosen. A single unresolved frame
-    # must withhold the otherwise completely verified replacement.
+    # From fresh, either round is possible. Cross the filing step and
+    # prove a closed region at both successors, without a 10,000-step walk.
     open_case = population([first, case("L", "fresh")])
-    assert "512" in mapped(old, mapping, new, open_case, 3)["reason"]
+    pending = mapped(old, mapping, new, open_case)
+    assert pending["checks"][1]["symbolicRoots"] == 2
+    assert pending["checks"][1]["states"] == 3
+    assert pending["replacement"]["rows"][1] == case("L", "fresh")
+    # Proving the first branch says nothing about a faulty second one.
+    held = mapped(old, mapping, bad, open_case, 1)
+    assert held["rootCaseId"] == "L"
+    path = held["witness"]["steps"]
+    assert path[0]["event"]["fields"]["round"] == 2
+    assert path[-1]["beforeReply"]["requests"] != path[-1]["afterReply"]["requests"]
+    # A wider inlet blocks enumeration. No partial movement, even though
+    # the waiting case has its own proof.
+    assert "unresolved" in mapped(left, mapping, right, open_case, 3)["reason"]
     print("Both instalment branches recover their records. One unresolved case holds the whole roster.")
 
 

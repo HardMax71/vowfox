@@ -131,18 +131,20 @@ private def Recovery.summary (recovery : Recovery) (f : Map) (states : List Ordi
     return [("method",toJson "layout closure"),("recovery",toJson "symbolic")]
 
 private def compareFrames (a b : DecisionPolicy) (f : Map) (ids : List String) (target : Edition)
-    (prior current : Rows.Batch (Row Stored)) (recovery : Recovery := .rename) :
-    Check Result := do
+    (prior current : Rows.Batch (Row Stored)) (recovery : Recovery := .rename)
+    (front : Frontier a.machine b.machine f := .empty) : Check Result := do
   let .ok es := Diff.Exact.alphabet a.program |
     return LiveReview.held "The layout needs a finite public input alphabet." true
   assess a b f ids target prior current (· ∈ es) fun id row => Id.run do
-    match explore ((FrameMap.graph a.machine b.machine f es).rooted row.root.frame) with
+    match explore ((FrameMap.graph a.machine b.machine f es front).rooted row.root.frame) with
     | .checked states edges h =>
       let some method := recovery.summary f states |
         return .inl (LiveReview.held "A reachable frame is outside the conversion domain." true)
-      let report := Json.mkObj (method ++
+      let covered := states.countP front.covers
+      let extra := if covered == 0 then [] else [("symbolicRoots",toJson covered)]
+      let report := Json.mkObj (method ++ extra ++
         [("states",toJson states.length),("transitions",toJson edges)])
-      return .inr ⟨report,FrameMap.checked h⟩
+      return .inr ⟨report,FrameMap.checkedPrefix h⟩
     | .unresolved why => return .inl (LiveReview.held why true)
     | .mismatch path .. =>
       let pending := LiveReview.held "The mapped turns do not close at this saved case." true
@@ -239,8 +241,9 @@ private def evaluate (left right : Report) (raw : Json) (source : String) : Chec
       if ok : Guarded.check a.program b.program rules then
         let f := Guarded.forward rules
         let image := Partition.image a.program rules
-        let result ← assess {a with machine := a.program.runtime} {b with machine := b.program.runtime}
-            image ids target prior current (fun _ => True) fun _ row =>
+        let a := {a with machine := a.program.runtime}
+        let b := {b with machine := b.program.runtime}
+        let result ← assess a b image ids target prior current (fun _ => True) fun _ row =>
           let p := Partition.propose a.program rules row.root.frame
           if valid : Partition.verify a.program b.program rules p &&
               Partition.acceptsRoot a.program rules p row.root.frame then
@@ -251,7 +254,8 @@ private def evaluate (left right : Report) (raw : Json) (source : String) : Chec
           else .inl (LiveReview.held "No closed partition for this frame." true)
         if result.code != 3 then return result
         if (Diff.Exact.alphabet a.program).isOk then
-          return ← compareFrames a b f ids target prior current (.guarded a.program b.program rules ok)
+          return ← compareFrames a b image ids target prior current
+            (.guarded a.program b.program rules ok) (Partition.frontier a.program b.program rules)
         return ← assess a b f ids target prior current (fun _ => True) fun _ _ =>
           .inl (explainWide a b f current)
       if let some issue := Conversion.refute a b rules then
