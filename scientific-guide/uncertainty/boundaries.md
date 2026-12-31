@@ -123,7 +123,7 @@ Every admissible schedule has its last call at least this late. Delivering immed
 
 The existing [placement solver](../../Fox/Application/Placement.lean) supplies a common assignment, a checked negative cycle, or no verdict. In a first experiment the integer constraints omitted $t_1\ge0$. With deadline 0 and saved age 1 they allowed a pre-cut delivery. The subsequent natural-time check refused to use it but could not classify the contradiction. The explicit constraint closes this gap.
 
-[`Timing.verify`](../../Fox/Migration/Timing.lean) reconstructs the clock from the exact delays and each actual reply. It checks the side of expiry at every step. `Evidence.complete` shows that pairing delays and events drops neither the last call nor any earlier input. `Evidence.sound` ties the actual gaps and saved-age execution to [`Distinguish.refutes`](../../Fox/Migration/Distinguish.lean). A [separate replay](../../Fox/CLI/LiveLayout.lean) rebuilds the public requests for both policies. The direct samples and finite layout comparisons also respect the supplied gaps. All reported witnesses must replay. The model-to-constraint translation and the JSON encoding have no general correctness theorem here.
+[`Timing.verify`](../../Fox/Migration/Timing.lean) reconstructs the clock from the exact delays and each actual reply. It checks the side of expiry at every step. `Evidence.complete` shows that pairing delays and events drops neither the last call nor any earlier input. `Evidence.sound` ties the actual gaps and saved-age execution to [`Distinguish.refutes`](../../Fox/Migration/Distinguish.lean). A [separate replay](../../Fox/CLI/LiveLayout.lean) rebuilds the public requests for both policies. The direct samples and finite layout comparisons also respect the supplied gaps. All reported witnesses must replay. The following results connect the clock constraints and the returned JSON objects to this typed check.
 
 **A reset can make the upper bound decisive.** Filing starts a fresh 10 ms deadline. Seven payments must precede an expired wake. With exactly 1 ms between deliveries the wake is only 8 ms after filing, regardless of how long the clerk waited before filing. Allowing 1 to 2 ms gives the observed gaps $1,1,1,1,1,2,2,2$. Payment seven arrives at 9 ms and the wake at 11 ms. Moving only the last call fails because it would need too large a gap. For a clock already running at the cut, the first wait can matter. At age 299,980 ms a wait of 11 ms followed by ten unit gaps puts the tenth payment at 300,000 ms and the wake at 300,001 ms.
 
@@ -142,6 +142,36 @@ The [public tests](../../runtime/tests/gaps.py) run both packed policies and rec
 | 511 payments, age 299,489 | 1 | Call 512 differs at 300,000 ms |
 
 Without `callGapMs`, the 12 comparison fixtures returned identical JSON values on the revised build and `a043f23`. Adding the gap preserved seven witnesses and ruled out four previously returned histories. One overdue case remained inconclusive. `noSchedule` counts proposed clock systems proved inconsistent. `clockUnknown` records failures to establish a clock verdict. `replayDeclined` counts failures of concrete verification. The counters concern attempted symbolic proposals, excluding counts pruned before replay. A missed history supplies no permission to replace any case. The gap does not enter the proof of preservation, the independent roster check or the snapshots issued to the host.
+
+### Does the printed history match the checked path?
+
+A permit office receives a filing for 7,777 units and then an acceptance request. Round one puts the new record in `Initial`, round two in `Appeal`. The old policy accepts both. The new one refuses both with `Manual`. Checking only the last answer would let an appeal stand in for the initial filing. The [test](../../tests/ProofTests/LiveTrace.lean) changes the first payload while keeping the two delays and the refusal fixed. Each history replays separately. Neither can stand in for the other.
+
+Even comparing **all replies** can miss a timing change. Start in `fresh` at age 17 ms and file after 3 ms. Repeat at saved age 18 ms. The two requests have ages 20 and 21 ms respectively. Filing starts a new stage in each run, so both replies carry age zero. An acceptance 1 ms later gives the same second reply in both runs. The checker accepts each history at its own root and declines a replay that starts the two editions at different ages.
+
+**Clock constraints.** Fix the old machine, the entire saved frame including undo, its age, and a word of events with representative ages. For each event, preserve the side of expiry and require a positive age if the representative is positive. Positivity distinguishes a clock reset from a same-stage commit. A zero representative permits both zero and positive readings on the same side of expiry.
+
+Write $t_i$ for nonnegative integer delivery times and $t_0$ for the cut. The [definition `Fits`](../../Fox/Migration/Timing/Constraints.lean) checks that the times are nondecreasing. After the first delivery it checks both gap bounds. Each call adds $t_i-t_{i-1}$ to the age returned by the preceding turn. This definition uses the actual machine, without the constraint builder's clock origins.
+
+For every matrix $Z$ successfully built for that word, `constraints_iff` proves
+
+$$
+t \models Z \quad\Longleftrightarrow\quad \mathrm{Fits}(t).
+$$
+
+The induction relates the previous age to $t_k-t_j$ plus the initial age carried by the current origin $j$. For one step `window_iff` reads the bounds. A positive probe on the chosen side of expiry determines the next frame and whether the clock resets. If the deadline is zero and the call timely, every permitted reading is zero. Then the next age is zero either way. This is the exceptional case in `probe_call`. With the new origin the induction applies to the remaining deliveries.
+
+It follows that `propose_sound` gives an actual timeline starting at zero. Conversely `noSchedule` excludes every timeline for this word and its required clock readings. A failed probe, an unknown solver result or a failed second-policy replay carries no such conclusion. No result asserts that the search considered all possible words.
+
+**Requests and replies.** [Replay](../../Fox/CLI/LiveTrace.lean) starts at the saved frame and its proposed image. Each request must decode to the expected frame, an exact age and a common event. For matching turns the next pair of requests is built from the two actual replies. The first different mapped turn or deadline ends this comparison. An initial deadline difference has zero calls.
+
+[`schedule_sound`](../../Fox/CLI/LiveTrace/Proof.lean) starts with a successful return from the function used for a timed proposal. Assume both machines are the reference runtimes of their programs. The theorem supplies a feasible timeline and an `Exact` witness. Reading the reported `beforeRequest` and `afterRequest` values back with their respective decoders recovers the **same complete list** of (gap, age, event) triples. The two `Reply` values of each row are those returned by the corresponding prepared decisions. A proof of `Fox.Correct` for a program additionally gives `Answers.conforms`, which connects each such decision to the source turn relation. The comparison refutes preservation at the supplied root.
+
+This result uses strict equality of typed records, including field order. An injected noncanonical record with the fields in reverse order still distinguishes the machines. Encoding it as an object and reading it back restores schema order. The checker declines that proposal. It also declines an extra wake after a genuine disagreement. The shorter prefix would refute preservation, but would leave one proposed delivery unaccounted for. Direct samples and paths without a supplied range share the checked replay. They have no claim about an externally supplied schedule.
+
+**Independent checks.** On 75,000 fixed placements, direct arithmetic and the emitted inequalities agreed. There were 879 feasible placements. The grid includes tied and backwards times, a zero deadline, a reset on filing and a same-stage payment. On 12 example populations with and without a gap, the 24 parsed reports agreed with `ef58c64`. Eighteen contained witnesses. Running the 766 requests in those witnesses through separately packed policies reproduced all 766 replies.
+
+The proof concerns parsed request and reply objects for the specified programs and map. It makes no claim that arbitrary bytes survive transport, that a source file was faithfully parsed, that the supplied map expresses the intended conversion, or that a host installed or ran the named programs. The [public tests](../../runtime/tests/gaps.py) exercise packing and line transport separately.
 
 ### Why these techniques
 
@@ -281,7 +311,7 @@ The [reader study](reader-pilot.md) remains a protocol. No reader outcomes or ev
 
 ## Order of further work
 
-1. **Increase assurance at the boundary of each proof.** Check construction of the proposed machine and wire encoding separately from path search. For shared resources, require an independence or admission theorem before decomposing the population. For snapshots and external work, document the evidence the host must supply. A proof about legal inputs cannot establish their provenance.
+1. **Increase assurance at the boundary of each proof.** The [timed report proof](#does-the-printed-history-match-the-checked-path) starts from two programs and a map. Next, connect the decoded records to the hypotheses of [`Guarded.sound`](../../Fox/Migration/Guarded.lean) and [`Conversion.undo`](../../Fox/Migration/Conversion.lean). Check each undo frame as well as the current record. The selected guard must be unique. For shared resources, require an independence or admission theorem before decomposing the population. For snapshots and external work, document the evidence the host must supply. A proof about legal inputs cannot establish their provenance.
 2. **Validate the human assumptions independently.** Use the [reader protocol](reader-pilot.md) and a frozen comparison problem. Do not rank language features by solver throughput alone. If readers miss the same condition despite correct machine results, change the expression of that condition and repeat the withheld exercise.
 
 ### Reproduce
@@ -293,6 +323,7 @@ lake build vowfox tests
 v=.lake/build/bin/vowfox
 d=scientific-guide/uncertainty
 lake env .lake/build/bin/tests timing
+lake env .lake/build/bin/tests livetrace
 lake env .lake/build/bin/tests acceleration
 lake env .lake/build/bin/tests preimages
 lake env .lake/build/bin/tests potential

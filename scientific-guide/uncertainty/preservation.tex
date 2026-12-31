@@ -127,7 +127,7 @@ is refused. One millisecond later the previous round escalates first and
 the next filing succeeds. Both editions agree in all eighteen trials.
 
 \newpage
-\section{Which earlier inputs distinguish two editions?}
+\section{Which earlier inputs distinguish two editions?}\label{sec:replay}
 
 An invoice may depend on the amount quoted several decisions
 earlier. Testing the invoice on an arbitrary record can suggest a
@@ -174,10 +174,15 @@ discrepancy gives a contradiction.
 \end{proof}
 
 The Lean proof \code{Distinguish.refutes} is independent of the search.
-In nine variants of the invoice rule, direct enumeration gave the same
-quote and discount as symbolic search. Starting with each quote already
-fixed one unit lower, the search found no discrepancy. This negative
-result alone cannot establish preservation.
+In nine variants direct enumeration confirmed the proposed quote and
+discount. Lowering each saved quote by one gave no discrepancy, which
+alone cannot establish preservation.
+
+Two different filings may lead to the same refusal. To identify which
+filing was tested, decode the requests on both sides. For a timed
+proposal, \code{LiveTrace.schedule\_sound} recovers the entire sequence
+of gaps, ages and events and identifies each reply with the decision
+of the corresponding prepared program.
 
 A bound can hide a genuine difference. Suppose an integer filing $x$
 stores $10x$ and each payment subtracts one unit. If acceptance changes
@@ -486,9 +491,14 @@ for two incompatible answers. For $0,\ldots,n$ with $n\ge1$ the minimum
 online is $n+1$ codes, though two suffice today.
 
 \subsection*{What the proofs establish}
-The criteria concern typed decisions. Finite tables still require encodable
-states, guards and replies. The notes \code{observations.md} and \code{boundaries.md} in
-\code{scientific-guide/uncertainty} give the Lean results, sources and
-reproduction commands. The proofs do not cover the entire command-line
-search, parsing, the authority of an input or the installation transaction.
+For a fixed migration path, keep each call on its chosen side of
+expiry and preserve any required positive age. Under these assumptions
+\code{Timing.constraints\_iff} identifies the solutions of the generated
+inequalities with the schedules obtained by advancing the clock from
+each reply. The result on requests in Section~\ref{sec:replay} starts with parsed
+objects and assumes the two reference runtimes. Neither result proves
+coverage of the search, correctness of parsing, authenticity of the
+inputs or atomic installation. See \code{observations.md} and
+\code{boundaries.md} in \code{scientific-guide/uncertainty} for the
+proofs, sources and reproduction commands.
 \end{document}

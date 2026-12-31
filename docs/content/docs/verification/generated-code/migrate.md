@@ -175,9 +175,9 @@ For `search.method` equal to `symbolic paths`, read the report as follows.
 | `queries` | Total questions, up to 512. Add `ordinaryQueries` and `loopQueries` (zero when absent). Up to 32 of the latter can be `pairQueries` for two runs. |
 | `refinements` | Extra constraints tried after an intermediate decision failed. |
 | `repeatedSteps` or `repeatedRuns` | Length of one run or the two lengths in order. `expandedSteps` gives the total calls proposed for replay. |
-| `noSchedule` | Proposed paths whose clock constraints are inconsistent. This only rules out those proposals. |
+| `noSchedule` | Proposals that cannot fit the specified gaps, expiry choices and required positive ages. Other histories may fit. |
 | `clockUnknown` | Proposals for which the clock checker did not return a verdict. Both timing counts are omitted when zero. |
-| `replayDeclined` | Number of symbolic proposals that failed concrete verification. Read `witness.steps` for a confirmed difference. |
+| `replayDeclined` | Proposals that failed verification, including a different decoded input or an incomplete timed replay. Only `witness.steps` shows a confirmed difference. |
 
 A word can expand to 512 calls. A reversible run is capped at 64 repetitions because each reply includes the growing stack. Search considers at most 512 distinct saved roots and tries at most 512 concrete paths including direct samples. Equal snapshots can share search work. Every ID and revision must still pass roster review.
 
@@ -200,6 +200,14 @@ Case A starts at age 299,990 ms with 7,787 units. Ten payments leave 7,777. At a
 * The first `afterMs` is the wait from the cut. It can be zero or longer than the maximum gap. Every later `afterMs` must fit the supplied range, including undo and wake. Both editions receive the same delays.
 * A stage change can reset `ageMs`. It never removes the gap before the next call. The [clock checker](../../../../../Fox/Migration/Timing.lean) places all calls together, then replays them from the saved age. A payment at the deadline is timely. Expiry starts one millisecond later.
 * The range limits which **witnesses** the checker may report. Approval still requires the full preservation proof. A failed timing search cannot approve a migration. The host supplies the range and schedules deliveries. `--against` checks the roster and current snapshot, without attesting to the range.
+
+### What the witness establishes
+
+Two filings can both lead to a `Manual` refusal. One might be a first filing and the other an appeal. To tell which one triggered the refusal, read the first `beforeRequest` and `afterRequest`. Their saved states can have different names. Both policies must read the same event and age, and each must see its expected state, fields and undo stack.
+
+For a proposed path with `callGapMs`, Vowfox checks every delivery against the original timed sequence. A replay that stops early or changes a field cannot confirm that proposal. A separate difference at the starting deadline needs no calls and shows `beforeMs` and `afterMs`.
+
+The [Lean proof](../../../../../Fox/CLI/LiveTrace/Proof.lean) connects the request and reply objects in each step to the prepared decision function for the two programs. It assumes the programs used for review and deployment agree. The host still needs to establish which bundles were installed, whether the snapshot is current and whether the timing bounds hold.
 
 ## Check future decisions and the full release in Lean
 

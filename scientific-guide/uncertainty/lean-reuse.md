@@ -116,6 +116,14 @@ The [timing argument](../../Fox/Migration/Timing.lean) reuses the ordinary [cloc
 
 `Follows` tracks actual frame and clock updates on a proposed word. Its shape proof lets `List.map_fst_zip` and `List.map_snd_zip` recover both projections of the exact deliveries sent for encoding. `Distinguish.refutes` supplies the refutation. This leaves no need for a second clock solver. The [small grid](../../tests/ProofTests/Timing.lean) compares schedules to direct enumeration, including one case in which omitting the lower bound on the first arrival would leave the solver undecided.
 
+The [clock compiler](../../Fox/Migration/Timing/Constraints.lean) uses `Flow.Zone.sat_append` for conjunction and `Ordinary.transport` to transfer a successful positive probe to a different age on the same side of expiry. `Placement.Origin.elapsed` works from the actual turn, whereas the builder updates the origin using the probe. `probe_call` proves the exact post-age needed to bridge the two, including the zero-only case. A separate [75,000-placement check](../../tests/ProofTests/Timing.lean) evaluates the emitted inequalities directly.
+
+## From mapped turns to public requests
+
+[`Diff.Execution.replay_sound`](../../Fox/CLI/Diff/Execution.lean) already tracks both wires, but its final comparison uses unequal replies. A state rename makes that test insufficient. [`LiveTrace`](../../Fox/CLI/LiveTrace.lean) reuses the same `Frame.request` and `advance`. It retains the frame map in the comparison, and uses `Distinguish.refutes` after recovering both typed calls. The gap, age, payload and order of each decoded delivery must agree with the timing evidence.
+
+The [report proof](../../Fox/CLI/LiveTrace/Proof.lean) uses `List.toList_toArray` for the steps and definitional reduction for the fixed JSON keys. It requires no general equality principle for JSON objects. [`Portable.ordinary_eq`](../../Fox/Portable/Call.lean) identifies the prepared decision with its reference runtime. [`OrdinaryProof.decide_iff`](../../Fox/Portable/OrdinaryProof.lean) adds the source interpretation only under a correctness hypothesis. The [two-round example](../../tests/ProofTests/LiveTrace.lean) audits the dependencies of both results. No new library or solver is needed.
+
 ## Counterexamples from a saved age
 
 For the [surplus calculation](../../Fox/Migration/Entitlement/Potential.lean), summarise a list by its net change and least prefix including zero. `List.foldlRecOn` shows that the least prefix never exceeds the net. `List.foldl_append` and `List.foldl_hom` then transport the second batch to the first batch’s ending balance. The resulting `changes_append` proves `lower_surplus` for an arbitrary common suffix. This avoids an additional recursion over payment histories.
