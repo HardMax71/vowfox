@@ -47,6 +47,28 @@ Checking ActiveMigration.lean
 'ActiveMigration.criterion' depends on axioms: [propext, Classical.choice, Quot.sound]
 Checking Retention.lean
 'Retention.criterion' depends on axioms: [propext, Classical.choice, Quot.sound]
+Checking PauseBudget.lean
+'PauseBudget.bound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'PauseBudget.crossing' depends on axioms: [propext, Classical.choice, Quot.sound]
+'PauseBudget.overlap_control' does not depend on any axioms
+Checking Joint.lean
+Checking FixedEncoder.lean
+'FixedEncoder.threshold' depends on axioms: [propext, Classical.choice, Quot.sound]
+'FixedEncoder.monotone' depends on axioms: [propext, Classical.choice, Quot.sound]
+'FixedEncoder.safe' depends on axioms: [propext, Classical.choice, Quot.sound]
+'FixedEncoder.dominates' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Joint.must_wait' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Joint.twice_count' depends on axioms: [propext, Classical.choice, Quot.sound]
+Checking FourDeadlines.lean
+'FourDeadlines.lower' depends on axioms: [propext, Classical.choice, Quot.sound]
+'FourDeadlines.upper_safe' depends on axioms: [propext, Classical.choice, Quot.sound]
+'FourDeadlines.upper_counts' does not depend on any axioms
+'FourDeadlines.attainable' depends on axioms: [propext, Classical.choice, Quot.sound]
+Checking FiveDeadlines.lean
+'FiveDeadlines.lower' depends on axioms: [propext, Classical.choice]
+'FiveDeadlines.safe' depends on axioms: [propext, Classical.choice, Quot.sound]
+'FiveDeadlines.upper' depends on axioms: [propext, Classical.choice, Quot.sound]
+'FiveDeadlines.weights' does not depend on any axioms
 Checking Study_Loans.lean
 Checking LoanStudy.lean
 'LoanStudy.single' depends on axioms: [propext, Classical.choice, Quot.sound]
@@ -452,28 +474,42 @@ Released timer agrees on all 180 probes, including ordered answers and exact age
 
 All requested checks passed.
 
+$ python3 -B validation/fixed_encoder.py
+Matched 120 grid cases and 6 extra table cases
+n=4 u=1
+K  h=0  h=1  h=2
+1    8    8    8
+2    7    4    4
+3    7    3    3
+4    7    3    2
+5    7    3    1
+
+$ python3 -B validation/lottery_check.py
+Optimum 391/105 lottery [(Fraction(29, 315), (5,)), (Fraction(2, 5), (4,)), (Fraction(2, 7), (3,)), (Fraction(2, 9), (2,))]
+Deadline distribution 1/3 2/21 6/35 2/5 0
+320 unrestricted games agree with exact primal and dual certificates
+
 Separate checks of the PDF and attachments
 ==========================================
 
-PDF produced by pdfLaTeX with the AMS book class.
+The PDF was produced by pdfLaTeX with the AMS book class.
 No LaTeX warnings, unresolved references, missing characters or box warnings.
-82 pages. All text is at least 74.8 pt from the page edge.
-Navigation includes the contents, all eleven chapters, the evidence appendix and bibliography.
-Every page rendered at 72 dpi with identical red, green and blue values at every pixel.
-All fonts are embedded.
-All 477 named internal link and outline references lead to existing pages.
-The language and proof assistant are named only in the contents and Chapter 11.
-The title page links to CC BY 4.0. The archive address in Chapter 11 links to the monograph-v1.0 tag.
-The title page links to the author by email. Chapter 11 links to the Vowfox revision used in the study.
-All 82 pages have content. There are no blank facing pages.
-All 55 external bibliography entries are cited. No author or software self-citations.
-All 12 tables have distinct numbers, descriptive captions above the content and nearby in-text references.
-The List of Tables bookmark and contents link open page vi. Each listed title and page matches its linked caption.
-All 100 contents entries agree with their destination pages.
-The reading guide occupies page viii and the symbols page ix. Part 4 contains Chapter 11. Appendix A has its own bookmark.
-All 22 links in Table I match the numbered results printed at their destinations.
-All internal section references identify the correct chapter. Named result types agree with the source environments.
-All 52 result numbers in Table 11.3 match their linked statements. The original numbering is unchanged.
-The logs include dependency reports for 189 distinct declarations, including all 64 proof declarations named in Chapter 11.
-The new figure has a working reference. The UseFee contract, reading guide, symbol list and closing section each fit on one page.
+All 88 pages contain text. The smallest measured margin is 74.6 pt or more.
+All 27 fonts are embedded. Every page rendered in greyscale at 72 dpi.
+All 409 named links and 100 bookmarks point to existing pages.
+The 98 visible contents entries and 13 List of Tables entries agree with their destination pages.
+The reading guide occupies page viii. All 23 result links match their statements.
+The list of symbols occupies page ix. Part 4 contains Chapter 11. Appendix A has its own bookmark.
+All 57 entries in Table 11.3 match their linked results.
+All 58 bibliography entries are cited.
+The logs report dependencies for 206 distinct declarations.
 Seven PDF attachments extracted. Each is byte-identical to its .fox source.
+
+Separate replay using the standard Vowfox v0.5.0 release
+========================================================
+
+The purchasing projection verified the compressed input and the four release weights.
+The projection matches uncertainty/replay/purchasing.json.
+$ ./vowfox replay --strict --json examples/replay/invoices.fox examples/replay/invoices.json examples/replay/invoices.jsonl
+Exit 1. Of 168180 items, 168163 agree. Clearance precedes one receipt in 17 items.
+The ordered projection cannot establish whether the underlying payments were correct.

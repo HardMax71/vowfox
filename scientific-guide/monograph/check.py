@@ -132,10 +132,13 @@ def proofs(runtime):
         dependencies = ("ClockModel", "Study_CompactClock", "ClockStudy")
         chapters = ("Refinement", "ClockRefinement", "Identification",
                     "OpenCase", "Released", "Migration", "History",
-                    "ActiveMigration", "Retention")
+                    "ActiveMigration", "Retention", "PauseBudget",
+                    "Joint", "FixedEncoder", "FourDeadlines", "FiveDeadlines")
         loans = ("Study_Loans", "LoanStudy")
         for src in dependencies + chapters + loans:
             cwd = LAB if src in dependencies else ROOT / "catalogue" if src in loans else ROOT
+            if src == "Joint":
+                cwd = ROOT.parent / "uncertainty"
             print(f"Checking {src}.lean", flush=True)
             out = run("lean", "-s65536", "-DwarningAsError=true", "-R", ".",
                       "-o", str(Path(work) / (src + ".olean")), "./" + src + ".lean",
