@@ -205,13 +205,7 @@ def guarded(folder):
     assert out["replacement"]["rows"][1] == case("L", "Appeal", left=10000)
     # Also widen the public inlet. The remaining proof cannot enumerate
     # either its 20,002 typed submissions or the 10,001 possible balances.
-    def inlet(text):
-        text = text.replace("File(round: Round)", "File(round: Round, amount: Units)")
-        code, terms = text.replace("File(round)", "File(round, amount)").split("contracts complete", 1)
-        return (code.replace("left = 10000", "left = amount") + "contracts complete" +
-                terms.replace("left = 10000", "left = event.amount"))
-    left.write_text(inlet(old.read_text()))
-    right.write_text(inlet(new.read_text()))
+    left, right = guide / "filing-1.fox", guide / "filing-2.fox"
     assert mapped(left, mapping, right, big)["replacement"] == out["replacement"]
     # From fresh, either round is possible. Cross the filing step and
     # prove a closed region at both successors, without a 10,000-step walk.
@@ -226,10 +220,12 @@ def guarded(folder):
     path = held["witness"]["steps"]
     assert path[0]["event"]["fields"]["round"] == 2
     assert path[-1]["beforeReply"]["requests"] != path[-1]["afterReply"]["requests"]
-    # A wider inlet blocks enumeration. No partial movement, even though
-    # the waiting case has its own proof.
-    assert "unresolved" in mapped(left, mapping, right, open_case, 3)["reason"]
-    print("Both instalment branches recover their records. One unresolved case holds the whole roster.")
+    # The wider port precludes explicit prefix exploration. It now has
+    # a proof through the inverse on both destination stages.
+    expanded = mapped(left, mapping, right, open_case)
+    assert expanded["replacement"] == pending["replacement"]
+    assert all(c["method"] == "symbolic branches" for c in expanded["checks"])
+    print("Both instalment branches recover their records, including after a new filing.")
 
 
 def wide(folder):

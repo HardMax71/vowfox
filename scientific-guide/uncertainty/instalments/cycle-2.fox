@@ -1,0 +1,112 @@
+module Council.Instalments
+key Permit
+type Round = Int[1..3]
+type Units = Int[0..10000]
+source Office = File(round: Round, amount: Units) | Accept | Pay | Settle
+sink Clerk = Escalate(round: Round)
+
+process Review by Permit {
+  state Initial(left: Units) | Appeal(left: Units) | Round3(left: Units) | Done
+  start Office.File(round, amount) {
+    when round == 1 -> Initial(left = amount)
+    when round == 2 -> Appeal(left = amount)
+    else -> Round3(left = amount)
+  }
+  in Initial(left) {
+    on Office.Settle -> Initial(left = 0)
+    on Office.Pay {
+      when left > 0 -> Initial(left = left - 1)
+      else -> reject Paid
+    }
+    on Office.Accept -> Done
+    after 5min -> Done emit Clerk.Escalate(round = 1)
+  }
+  in Appeal(left) {
+    on Office.Settle -> Appeal(left = 0)
+    on Office.Pay {
+      when left > 0 -> Appeal(left = left - 1)
+      else -> reject Paid
+    }
+    on Office.Accept -> Done
+    after 5min -> Done emit Clerk.Escalate(round = 2)
+  }
+  in Round3(left) {
+    on Office.Settle -> Round3(left = 0)
+    on Office.Pay {
+      when left > 0 -> Round3(left = left - 1)
+      else -> reject Paid
+    }
+    on Office.Accept -> Done
+    after 5min -> Done emit Clerk.Escalate(round = 3)
+  }
+  in Done {
+    on Office.File(round, amount) {
+      when round == 1 -> Initial(left = amount)
+      when round == 2 -> Appeal(left = amount)
+      else -> Round3(left = amount)
+    }
+  }
+  otherwise reject Closed
+}
+
+contracts complete otherwise reject Closed
+contract NewFile {
+  in fresh on Office.File when event.round == 1 must commit Initial(left = event.amount) requests exactly []
+}
+contract AppealFile {
+  in fresh on Office.File when event.round == 2 must commit Appeal(left = event.amount) requests exactly []
+}
+contract Round3File {
+  in fresh on Office.File when event.round == 3 must commit Round3(left = event.amount) requests exactly []
+}
+contract AcceptFile {
+  in Initial | Appeal | Round3 on Office.Accept must commit Done requests exactly []
+}
+contract EscalateInitial {
+  in Initial after 5min must commit Done requests exactly [Clerk.Escalate(round = 1)]
+}
+contract EscalateAppeal {
+  in Appeal after 5min must commit Done requests exactly [Clerk.Escalate(round = 2)]
+}
+contract EscalateRound3 {
+  in Round3 after 5min must commit Done requests exactly [Clerk.Escalate(round = 3)]
+}
+contract PayInitial {
+  in Initial on Office.Pay when state.left > 0
+  must commit Initial(left = state.left - 1) requests exactly []
+}
+contract PaidInitial {
+  in Initial on Office.Pay when state.left == 0 must reject Paid
+}
+contract PayAppeal {
+  in Appeal on Office.Pay when state.left > 0
+  must commit Appeal(left = state.left - 1) requests exactly []
+}
+contract PaidAppeal {
+  in Appeal on Office.Pay when state.left == 0 must reject Paid
+}
+contract PayRound3 {
+  in Round3 on Office.Pay when state.left > 0
+  must commit Round3(left = state.left - 1) requests exactly []
+}
+contract PaidRound3 {
+  in Round3 on Office.Pay when state.left == 0 must reject Paid
+}
+contract SettleInitial {
+  in Initial on Office.Settle must commit Initial(left = 0) requests exactly []
+}
+contract SettleAppeal {
+  in Appeal on Office.Settle must commit Appeal(left = 0) requests exactly []
+}
+contract SettleRound3 {
+  in Round3 on Office.Settle must commit Round3(left = 0) requests exactly []
+}
+contract RepeatNewFile {
+  in Done on Office.File when event.round == 1 must commit Initial(left = event.amount) requests exactly []
+}
+contract RepeatAppealFile {
+  in Done on Office.File when event.round == 2 must commit Appeal(left = event.amount) requests exactly []
+}
+contract RepeatRound3File {
+  in Done on Office.File when event.round == 3 must commit Round3(left = event.amount) requests exactly []
+}
