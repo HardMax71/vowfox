@@ -101,15 +101,15 @@ private theorem window_iff (r : Range) (m : Ordinary.Model) (s : Ordinary.State)
   rw [window,sat_append,sat_append,wait,side,positive]
   simp only [and_assoc,and_comm]
 
-private theorem probe_call {m : Ordinary.Model} {s : Ordinary.State} {e hint answer u now}
-    (call : Ordinary.call m s (probe (m.delay s.current) hint,e) = some (answer,u))
+private theorem probe_cases {m : Ordinary.Model} {s : Ordinary.State} {hint now : Nat}
     (side : Timed.due m.delay s.current now = Timed.due m.delay s.current hint) :
-    ∃ actual, Ordinary.call m s (now,e) = some (actual,u) ∧
-      now-actual.2 = if answer.2 = 0 then now else 0 := by
-  let k := probe (m.delay s.current) hint
-  by_cases pos : 0 < k
-  · have eq : Timed.due m.delay s.current hint = Timed.due m.delay s.current k := by
-      unfold k probe
+    let k := probe (m.delay s.current) hint
+    (0 < k ∧ Timed.due m.delay s.current now = Timed.due m.delay s.current k) ∨
+      (now = 0 ∧ k = 0) := by
+  by_cases pos : 0 < probe (m.delay s.current) hint
+  · have eq : Timed.due m.delay s.current hint =
+        Timed.due m.delay s.current (probe (m.delay s.current) hint) := by
+      unfold probe
       split
       · rename_i h
         simp only [Timed.due,h.1]
@@ -121,15 +121,48 @@ private theorem probe_call {m : Ordinary.Model} {s : Ordinary.State} {e hint ans
           simp
           omega
       · rfl
-    refine ⟨_,Ordinary.transport call pos (side.trans eq),?_⟩
+    exact .inl ⟨pos,side.trans eq⟩
+  · have only : hint = 0 ∧ m.delay s.current = some 0 := by
+      unfold probe at pos
+      split at pos <;> simp_all
+    exact .inr ⟨by simpa [Timed.due,only.1,only.2] using side, by omega⟩
+
+private theorem probe_call {m : Ordinary.Model} {s : Ordinary.State} {e hint answer u now}
+    (call : Ordinary.call m s (probe (m.delay s.current) hint,e) = some (answer,u))
+    (side : Timed.due m.delay s.current now = Timed.due m.delay s.current hint) :
+    ∃ actual, Ordinary.call m s (now,e) = some (actual,u) ∧
+      now-actual.2 = if answer.2 = 0 then now else 0 := by
+  rcases probe_cases (s := s) side with ⟨pos,same⟩ | ⟨zero,eq⟩
+  · refine ⟨_,Ordinary.transport call pos same,?_⟩
     simp [Ordinary.shift]
     split <;> simp_all
-  · have only : hint = 0 ∧ m.delay s.current = some 0 := by
-      unfold k probe at pos
-      split at pos <;> simp_all
-    have zero : now = 0 := by simpa [Timed.due,only.1,only.2] using side
-    rw [zero]
-    exact ⟨answer,by simpa [probe,only.1,only.2] using call,by simp⟩
+  · rw [zero]
+    exact ⟨answer,by rwa [eq] at call,by simp⟩
+
+-- The builder is partial, but any actual execution in the specified
+-- clock regions supplies a successful probe at every step.
+private theorem build_exists {r m s k age path t}
+    (fits : Fits r m t s age k path) (o : Origin) :
+    ∃ z, build r m s k o path = some z := by
+  induction path generalizing s age k o with
+  | nil => exact ⟨[],rfl⟩
+  | cons x path ih =>
+    obtain ⟨hint,e⟩ := x
+    rw [Fits] at fits
+    obtain ⟨_,_,_,side,answer,u,hit,tail⟩ := fits
+    let now := age + (t (k+1) - t k)
+    have frame : (Ordinary.call m s (probe (m.delay s.current) hint,e)).map Prod.snd =
+        (Ordinary.call m s (now,e)).map Prod.snd := by
+      rcases probe_cases (s := s) side with ⟨pos,same⟩ | ⟨zero,eq⟩
+      · unfold Ordinary.call
+        rw [ClockWindow.turn_retime m s e pos now same]
+        simp only [Option.map_map]
+        rfl
+      · rw [show now = 0 from zero,eq]
+    rw [show Ordinary.call m s (now,e) = _ from hit,Option.map_some] at frame
+    obtain ⟨⟨response,v⟩,call,rfl⟩ := Option.map_eq_some_iff.mp frame
+    obtain ⟨rest,h⟩ := ih tail (o.next (k+1) (response.2 == 0))
+    simp [build,call,h]
 
 private theorem build_iff {r m s k o path z}
     (made : build r m s k o path = some z) (t : Nat → Nat)
@@ -173,6 +206,16 @@ theorem constraints_iff {r m s age path z}
     Sat z (fun i => (t i : Int)) ↔ Fits r m t s age 0 path := by
   change Sat z (coords t) ↔ _
   simpa [Origin.age] using build_iff made t (Nat.le_refl _)
+
+theorem compile_iff (r m s age path) (t : Nat → Nat) :
+    (∃ z, constraints r m s age path = some z ∧ Sat z (fun i => (t i : Int))) ↔
+      Fits r m t s age 0 path := by
+  constructor
+  · rintro ⟨_,made,sat⟩
+    exact (constraints_iff made t).mp sat
+  · intro fit
+    obtain ⟨z,made⟩ := build_exists fit ⟨0,age⟩
+    exact ⟨z,made,(constraints_iff made t).mpr fit⟩
 
 theorem propose_sound {r m s age path waits}
     (ok : propose r m s age path = .ok waits) :

@@ -7,6 +7,7 @@ open Fox Fox.Migration Fox.Equivalence Fox.ClockWindow
 #print axioms Timing.between_iff
 #print axioms Timing.deadline_iff
 #print axioms Timing.constraints_iff
+#print axioms Timing.compile_iff
 #print axioms Timing.propose_sound
 #print axioms Timing.noSchedule
 #print axioms Timing.Evidence.complete
@@ -50,6 +51,13 @@ private def verifies (age : Nat) (ds : List Nat) :=
 #guard !verifies 4 [0,1,1]
 #guard !verifies 5 [0,1]
 #guard (Timing.verify one (policy 5 "A") (policy 5 "A") id active 4 price [0,1]).isNone
+
+-- Undo is disabled on both machines. No sequence of arrival times
+-- can make this a valid turn, and there is no matrix to solve.
+#guard (Timing.constraints gap (policy 5 "A") active 0 [(0,.undo)]).isNone
+#guard match Timing.propose gap (policy 5 "A") active 0 [(0,.undo)] with
+  | .error .replay => true
+  | _ => false
 
 -- With a reset the upper bound also matters. An earlier gap must grow
 -- to make the final wake possible. Waiting longer before Start cannot help.

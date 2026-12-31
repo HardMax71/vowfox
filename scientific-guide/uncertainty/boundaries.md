@@ -161,7 +161,9 @@ $$
 
 The induction relates the previous age to $t_k-t_j$ plus the initial age carried by the current origin $j$. For one step `window_iff` reads the bounds. A positive probe on the chosen side of expiry determines the next frame and whether the clock resets. If the deadline is zero and the call timely, every permitted reading is zero. Then the next age is zero either way. This is the exceptional case in `probe_call`. With the new origin the induction applies to the remaining deliveries.
 
-It follows that `propose_sound` gives an actual timeline starting at zero. Conversely `noSchedule` excludes every timeline for this word and its required clock readings. A failed probe, an unknown solver result or a failed second-policy replay carries no such conclusion. No result asserts that the search considered all possible words.
+The builder itself can fail. For example, an undo on a machine without undo has no turn to probe. Could the builder lose a real execution this way? `compile_iff` proves that every timeline satisfying `Fits` produces a matrix that accepts it. The key step is that an actual call and the probe reach the same successor frame. This also covers a reset whose returned age happens to be zero.
+
+It follows that `propose_sound` gives an actual timeline starting at zero. Conversely `noSchedule` excludes every timeline for this word and its required clock readings. The CLI counts failure to construct a turn under `replayDeclined`, separately from inconsistent inequalities. An unknown solver result or an unsuccessful second-policy replay settles no general timing question. No result asserts that the search considered all possible words.
 
 **Requests and replies.** [Replay](../../Fox/CLI/LiveTrace.lean) starts at the saved frame and its proposed image. Each request must decode to the expected frame, an exact age and a common event. For matching turns the next pair of requests is built from the two actual replies. The first different mapped turn or deadline ends this comparison. An initial deadline difference has zero calls.
 
