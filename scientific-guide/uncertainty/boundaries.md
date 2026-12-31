@@ -4,7 +4,7 @@
 
 A filing of 778 stores 7,780 units. Seven payments later a clerk tries to accept it. The old rule commits. The candidate refuses with `Manual`. The policies agree on the first eight calls, so a search that stops there cannot explain why the roster should stay put.
 
-There are two different decisions to justify. One concrete difference can stop a release. To approve a release we need agreement on every admitted continuation from **every** reviewed case, under the stated preservation contract. The first experiment improves the explanation when a proof fails. The second isolates a class of payment promises for which a stronger proof is possible.
+There are two different decisions to justify. One concrete difference can stop a release. To approve a release we need agreement on every admitted continuation from **every** reviewed case, under the stated preservation contract. The first experiment improves the explanation when a proof fails. The second proves a running payment promise even when exact totals keep growing.
 
 ## Finding a late difference
 
@@ -76,14 +76,14 @@ A full replay of the seven positive fixtures contained 921 calls and 1,842 packe
 
 A club promises that the new cumulative credit will never fall below the old one after migration. The old rule pays 50 on validation and 50 on a claim. A claim returns the member to pending, so the cycle can repeat. The candidate pays $x$ and then 10. Either validation or expiry can issue the first credit. An overdue claim can issue **both credits in one turn**. Check the promise after each request.
 
-| First new credit | Surplus changes | Live review from pending | Graph argument |
+| First new credit | Surplus changes | Before (`b93d126`) | With checked bounds |
 | ---: | --- | --- | --- |
-| 89 | +39, −40 | Retained, 99 against 100 | Loss on the second credit |
-| 90 | +40, −40 | Inconclusive at 512 states | Safe, net zero |
-| 92 | +42, −40 | Inconclusive at 512 states | Safe, net positive |
-| 92, first member active | −40 first | Retained, 10 against 50 | Wrong starting stage for the certificate |
+| 89 | +39, −40 | Retained | Retained, 99 against 100 |
+| 90 | +40, −40 | Inconclusive at 512 states | Eligible, two frames per member |
+| 92 | +42, −40 | Inconclusive at 512 states | Eligible, two frames per member |
+| 92, first member active | −40 first | Retained | Retained, 10 against 50 |
 
-[The production check](../../Fox/CLI/LiveReview.lean) first keeps at most 32 units of favourable surplus. It discards too much to pay a subsequent cost of 40. Replaying with exact sums protects against reporting a false loss. Exact graph closure then carries two unbounded totals, even on the net-zero cycle. Simply increasing 32 transfers the same problem to another policy.
+The earlier check could keep 32 units of favourable surplus, too little to pay the subsequent cost of 40. Replaying the apparent loss with exact sums prevented a false alarm. Exact closure then carried two unbounded totals, even on the net-zero cycle. Increasing 32 would transfer the same problem to another policy.
 
 ### A certificate per vertex
 
@@ -93,14 +93,34 @@ Assume a graph with one edge for each matched credit. Preserve order inside turn
 
 This is the universal-path special case of a weighted safety problem. [Energy games](https://arxiv.org/pdf/2307.08442) also allow a player to choose moves. A migration reviewer cannot choose which legal customer input arrives. A finite graph permits shortest-path search. A reachable negative cycle eventually loses any finite credit. A negative path without a cycle already disproves the zero-credit guarantee. [CSLib Frontier's Bellman–Ford results](https://www.cslib.io/cslib-frontier/CslibFrontier/Algorithms/Lean/BellmanFord/Basic.html) cover signed weights, shortest distances and reachable negative cycles. Those theorems are candidates for reuse. Verifying a proposed vector of inequalities needs no trusted shortest-path implementation.
 
-**Why review still says inconclusive.** The proof takes the graph as input. The [executable experiment](entitlements/cycles.py) checks 216 packed replies on three tiers, two stages, three ages, three inputs and four policies. This samples how the two stages correspond to credits. It does not derive the graph from all admitted events, prove source correspondence, certify an executable graph checker or supply evidence for every member. A first implementation should reuse [`Entitlement.next`, `entries` and `allAges`](../../Fox/Migration/Entitlement.lean) and preserve the independent [whole-roster gate](../../Fox/CLI/LiveReview.lean). The age argument currently refers to a particular tracked graph. It needs to be factored out or reproved for the new graph.
+### From a saved case to a proof
 
-The floor proof does not cover arbitrary relations between totals, transfers between members or promises about groups of several credits. A ceiling reverses the weight mathematically. Its connection to the executable predicate would need its own proof. An empty contract or a clause with no exercise remains a separate validation issue.
+The [live check](../../Fox/CLI/LiveReview.lean) first tries a table of bounds for **one** clause of the form `per case always next.points >= prior`. Each row describes a saved frame including its fields and undo stack. Every member starts with zero surplus, whatever the stage at the cut. No earlier payment can fund a later loss.
 
+1. [Discover frames](../../Fox/Migration/Entitlement/Potential.lean) by running both editions on the same input and representative age. `Entitlement.next` compares the resulting frames, answer boundaries, refusals and ordered work under the declared exception. For a turn from $s$ to $t$, let $d_i$ be the sum of its first $i$ credit changes. Include $d_0=0$. Let $D$ be its final change and $m$ its least $d_i$.
+2. Propose natural bounds with $p(r)=0$, $p(t)-p(s)\le D$ and $0-p(s)\le m$. The first inequality carries the obligation across a silent turn too. The second pays for every intermediate loss, even when the turn ends ahead. These are difference constraints, so [the existing clock solver](../../Fox/Application/Placement.lean) can supply the numbers.
+3. [Check the table](../../Fox/Migration/Entitlement/Potential.lean) against both machines again. The initial row must cover the empty balance. Every move must lead to a covered successor. [`account_totals`](../../Fox/Migration/Entitlement/Accounting.lean) checks each credit in order before weakening the resulting surplus to the next bound. The proof uses no assumption about the completeness of discovery or the correctness of the proposed inequalities.
+4. [`allAges`](../../Fox/Migration/Entitlement.lean) transports the checked decisions to every natural elapsed age using the common deadline. `Potential.sound` gives paired runs on every finite continuation over the supplied event alphabet. `Honours.floor` reads both streams independently and gives equal lengths and the prefix inequality for each index. [`Review.entitlements`](../../Fox/Migration/Review.lean) applies the continuation guarantee at each reviewed root. The command separately checks roster identity, revisions and feasible use of every clause before returning one read-only proposal.
+
+The [replay](entitlements/cycles.py) checks 216 packed replies per build across three tiers, two stages, three ages, three inputs and four policies. Both safe candidates now pass with 18 representative moves per member and `maxCreditBound` of 40. The bound is the largest lower bound in the table. The member who enters active with 42 still owns the other two points. Placing an already active member last, after two successful checks, still withholds the full proposal. A pending case already past expiry can receive both credits in one turn.
+
+An unsuccessful search for a table is inconclusive on its own. The command can still try a capped summary and exact totals. A refusal to migrate on the grounds of a loss requires a concrete replay. Ceilings, multiple clauses, group promises and other predicates retain their existing checks. The theorem concerns typed models and their declared events. It cannot certify the input files, the completeness of the supplied roster, installation or payments by a provider.
+
+### Can one credit finance several claims?
+
+In [a second experiment](entitlements/debits.py), validation pays an extra $40n+3$. Each of the next $n$ claims costs 40 relative to the old policy. The last claim returns the member to pending. For a negative control reduce the extra payment to $40n-1$.
+
+| Claims per cycle | Frames per member | Moves | Largest lower bound | First loss in control |
+| ---: | ---: | ---: | ---: | ---: |
+| 2 | 3 | 18 | 80 | Credit 3 |
+| 8 | 9 | 54 | 320 | Credit 9 |
+| 24 | 25 | 150 | 960 | Credit 25 |
+
+All three positive cases permit a full replacement. Each control loses exactly one point. Now give the member 1,000 extra points once and let each claim cost one point forever. The 1,001st credit brings the totals to 50,050 each. At credit 1,002 they are 50,100 and 50,099. Direct replay of both packed policies establishes this loss. The command reaches its 512-state limit first and returns `inconclusive` without a witness or replacement. The obstacle here is finding a sufficiently long explanation.
 
 ### How often does a small bound discard a proof?
 
-The [two-vertex sweep](entitlements/surplus.py) assigns each of four possible directed edges either no edge or one of −40, −20, 0, 20 and 40. Trying both roots gives 2,592 rooted graphs. Two independent procedures enumerate candidate lower bounds and check actual walks. They agree on all graphs. Of 768 safe graphs, 32 have a walk of at most four credits on which a clamp of 32 reports an apparent deficit. Production replay and fallback can still recover. These are counts of abstract graphs, never an estimate of the proportion of customers affected.
+The [two-vertex sweep](entitlements/surplus.py) assigns each of four possible directed edges either no edge or one of −40, −20, 0, 20 and 40. Trying both roots gives 2,592 rooted graphs. Two independent procedures enumerate candidate lower bounds and check actual walks. They agree on all graphs. Of 768 safe graphs, 32 have a walk of at most four credits on which a clamp of 32 reports an apparent deficit. The [Lean test](../../tests/ProofTests/Potential.lean) builds two executable models for each graph and compares the proposed and checked table with direct enumeration of walks. It accepts exactly the same 768 graphs. These are counts of abstract graphs, never an estimate of the proportion of customers affected.
 
 | First loss | First credit | Second | Third | Fourth | None |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -146,7 +166,7 @@ The [reader study](reader-pilot.md) remains a protocol. No reader outcomes or ev
 
 ## Order of further work
 
-1. **Certify running floors on a finite graph.** Highest priority because both the zero and positive cycles defeat existing closure and have two-vertex certificates. Start with one port and one running floor. Derive all legal edges and intermediate credits from the actual paired turns, check a proposed potential in Lean and lift it to the whole roster. Require both safe cycles to pass, the 89 case and the wrong live root to fail, and a dropped intermediate credit to invalidate the certificate. Keep all other contracts on the existing path.
+1. **Explain late losses.** A negative cycle in a graph of representative ages suggests a path. Require a feasible concrete prefix, a repeatable schedule from the supplied age, and exact replay through the first failing credit. The 1,002-credit example above should produce a witness. A mathematically similar cycle that needs time to go backwards must never produce one. Keep the 512-state limit for ordinary closure.
 2. **Measure and improve path scheduling.** Preserve separate measurements for a genuine missed case, a redirection to source coverage, a solver failure and a concrete replay failure. Compare the current reservation with interleaved ordinary and counted paths on identical question budgets. Include several distinct roots, many irrelevant loops, a long ordinary witness and two independent runs. Admit a second count only if it preserves shared payloads, intermediate guard checks, actual delay and the expansion cap.
 3. **Support time-consuming loops with an explicit scope.** Start with a fixed delay per repetition, one deadline and no reset. Cross-check all starts and counts on a small discrete horizon. Widen to bounded intervals only when every returned witness has a concrete joint schedule. Add fairness only for a separately stated liveness property.
 4. **Increase assurance at the boundary of each proof.** Check construction of the proposed machine and wire encoding separately from path search. For shared resources, require an independence or admission theorem before decomposing the population. For snapshots and external work, document the evidence the host must supply. A proof about legal inputs cannot establish their provenance.
@@ -162,11 +182,15 @@ v=.lake/build/bin/vowfox
 d=scientific-guide/uncertainty
 lake env .lake/build/bin/tests acceleration
 lake env .lake/build/bin/tests preimages
+lake env .lake/build/bin/tests potential
 python3 -B runtime/tests/acceleration.py "$v"
 python3 -B runtime/tests/preimages.py "$v"
 lake env lean -DwarningAsError=true "$d/Potential.lean"
 python3 -B "$d/entitlements/cycles.py" "$v"
+python3 -B "$d/entitlements/debits.py" "$v"
 python3 -B "$d/entitlements/surplus.py"
 ```
+
+To check the earlier results, pass the executable built at `b93d126` to `cycles.py` with `--baseline`.
 
 The [counted-run tests](../../tests/ProofTests/Acceleration.lean) inspect seven successive undo frames on both sides, check the reversible cap and inject a forged huge count, a missing solver response and a verifier that declines the proposed word. The [runtime suite](../../runtime/tests/acceleration.py) checks full replies on both packed policies, including saved stages, age, pending wakes, ordered requests and undo frames. The accompanying comparison archive contains the exact inputs, both sets of reports and a replay driver for the table. The checks concern the named builds and solver, without a claim about search performance in production.

@@ -288,20 +288,24 @@ of cycles. The same bounds work when validation pays $90$. At $89$ the
 first pair loses one unit. Starting instead in the active stage with no
 surplus, even the first policy loses $40$ on an immediate claim.
 
-Remembering only $32$ units of surplus blocks the proof of the second
-edge. Keeping both exact sums can require infinitely many states, even
-when the difference returns to zero after each pair. The two inequalities
-avoid either cost. On a finite graph they can be checked independently
-of how the proposed bounds were obtained. One can use
-\href{https://www.cslib.io/cslib-frontier/CslibFrontier/Algorithms/Lean/BellmanFord/Basic.html}{Bellman--Ford}
-to compute minimum path weights. A reachable negative cycle eventually
-spends any finite surplus. A negative path without a cycle can already
-violate the guarantee.
+Remembering only $32$ units blocks the second edge. Keeping both exact
+sums may require infinitely many states even when the surplus repeatedly
+returns to zero. On a finite graph one can propose bounds by
+\href{https://www.cslib.io/cslib-frontier/CslibFrontier/Algorithms/Lean/BellmanFord/Basic.html}{Bellman--Ford}.
+A reachable negative cycle eventually spends any finite surplus.
 
-The Lean criterion applies to the supplied graph. To rely on it for a
-release, a further argument must connect each reachable decision to its
-ordered edges, including any intermediate credits. A test of selected
-calls cannot discharge that obligation.
+\subsection*{Checking a whole turn}
+Let $D$ be the total change in a turn and $m$ its least partial sum,
+including zero. A turn from $s$ to $t$ requires $p(s)+m\ge0$ and
+$p(s)+D\ge p(t)$. The first inequality protects intermediate credits.
+The second carries the guarantee across turns, including silent ones.
+
+For a single running floor, the Lean checker starts each case at zero
+and runs both policies on every admitted input at representative ages.
+It checks each credit in order before retaining the successor bound.
+Equality of deadlines permits transport to every elapsed age.
+Induction on continuations gives the prefix inequality for each
+reviewed case, independently of how the bounds were found.
 
 \newpage
 \section{A history must fit a single timeline}
