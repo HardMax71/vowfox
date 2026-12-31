@@ -1,3 +1,4 @@
+import Fox.CLI.Counterexample
 import Fox.CLI.LiveReview
 import Fox.CLI.Conversion
 import Fox.Migration.Partition
@@ -159,48 +160,93 @@ private def compareFrames (a b : DecisionPolicy) (f : Map) (ids : List String) (
       return .inl (LiveReview.held "Future turns differ after conversion." false
         (Json.mkObj [("rootCaseId",toJson id),("witness",witness)]))
 
--- A wide, recoverable conversion can fail the step comparison. Try
--- concrete inputs at the supplied age, on the boundary and just after.
--- No return value of this function can authorise a replacement.
-private def explainWide (a b : DecisionPolicy) (f : Map) (current : Rows.Batch (Row Stored)) :
-    Result := Id.run do
+private def difference (id : String) (witness : Json) (extra := Json.mkObj []) :=
+  LiveReview.held "Future turns differ after conversion." false
+    (extra.mergeObj (Json.mkObj [("rootCaseId",toJson id),("witness",witness)]))
+
+-- The population gate checks every ID. Only the diagnostic search
+-- shares work, and only for identical frames, keys and ages.
+private def representatives (batch : Rows.Batch (Row Stored)) : Table (Row Stored) := Id.run do
+  let mut seen := []
+  let mut out := #[]
+  for entry in batch.rows do
+    if entry.2.root ∈ seen then continue
+    seen := entry.2.root :: seen
+    out := out.push entry
+    if out.size ≥ Diff.Execution.maxNodes then break
+  return out.toList
+
+private def samples (a b : DecisionPolicy) (f : Map) (current : Table (Row Stored)) :
+    Array (String × Row Stored × List Diff.Execution.Input) := Id.run do
   let alphabet := Diff.Execution.events (.ordinary a) ++ Diff.Execution.events (.ordinary b)
-  let mut tried := 0
-  let mut follow := #[]
-  for (id,row) in current.rows do
+  let mut out := #[]
+  for (id,row) in current do
     let age := row.root.age
     let root := row.root.frame.current
-    -- A boundary such as available = 3751 need not occur as a literal in
-    -- either policy. Try both coordinate systems before generic inputs.
     let near := Diff.Execution.savedEvents a root ++ Diff.Execution.savedEvents b (f root)
-    let events := ((toJson "wake" :: toJson "undo" :: near) ++ alphabet).take 512
+    let events := ((toJson "wake" :: toJson "undo" :: near) ++ alphabet).take payloadLimit
     let more := (a.machine.delay root).toList.flatMap fun d => [d-age,d+1-age]
     for wait in (0 :: more).eraseDups do
       for event in events.eraseDups do
-        if tried ≥ 512 then break
-        tried := tried+1
-        let x : Diff.Execution.Input := ⟨0,wait,event⟩
-        match comparePath a b f row [x] with
-        | .ok (.inl witness) =>
-          return LiveReview.held "Future turns differ after conversion." false
-            (Json.mkObj [("rootCaseId",toJson id),("witness",witness)])
-        | .ok (.inr (some due)) => follow := follow.push (id,row,x,due)
-        | _ => pure ()
-    if tried ≥ 512 then break
-  -- A filing can agree immediately but address the reminder to the
-  -- wrong review round. Rebuild both calls from the original saved age.
-  for (id,row,x,due) in follow do
-    if tried ≥ 512 then break
-    tried := tried+1
-    if let .ok witness := replay a b f row [x,⟨0,due,toJson "wake"⟩] then
-      return LiveReview.held "Future turns differ after conversion." false
-        (Json.mkObj [("rootCaseId",toJson id),("witness",witness)])
+        out := out.push (id,row,[⟨0,wait,event⟩])
+        if out.size ≥ payloadLimit then return out
+  return out
+
+private def synthesise (a b : DecisionPolicy) (c : Preimage.Change)
+    (current : Table (Row Stored)) (remaining : Nat) : IO Counterexample.Search := do
+  let roots := current.toArray.map fun (id,row) =>
+    let s := row.root
+    Paths.Node.mk id s.frame (Simulation.frame c.move s.frame) s.age [] .yes
+  Counterexample.search a.program b.program c roots remaining fun id word => do
+    let row ← current.lookup id
+    let s := row.root
+    guard (Distinguish.separates a.machine b.machine c.move s.frame s.age word)
+    let inputs ← Diff.Exact.ordinaryWord a word s.frame s.age
+    (replay a b c.move row inputs).toOption
+
+-- Try inexpensive concrete calls and their pending wakes first. Give
+-- symbolic replay a turn even when a wide port fills the entire queue.
+private def explainWide (a b : DecisionPolicy) (c : Preimage.Change)
+    (batch : Rows.Batch (Row Stored)) : IO Result := do
+  let current := representatives batch
+  let mut queue := samples a b c.move current
+  let mut i := 0
+  let mut tried := 0
+  let mut stats := Json.mkObj []
+  for limit in [payloadLimit / 2, payloadLimit] do
+    while i < queue.size && tried < limit do
+      let some (id,row,inputs) := queue[i]? | break
+      i := i+1
+      tried := tried+1
+      match comparePath a b c.move row inputs with
+      | .ok (.inl witness) => return difference id witness
+      | .ok (.inr (some due)) =>
+        if inputs.length == 1 && queue.size < payloadLimit then
+          queue := queue.push (id,row,inputs ++ [⟨0,due,toJson "wake"⟩])
+      | _ => pure ()
+    if limit < payloadLimit then
+      let result ← synthesise a b c current (payloadLimit-tried)
+      tried := tried + result.attempts
+      stats := Json.mkObj [("search",result.summary.setObjVal! "roots" (toJson current.length))]
+      if let some (id,witness) := result.found then
+        return difference id witness (stats.setObjVal! "attempts" (toJson tried))
   return LiveReview.held "Records round-trip but future agreement is unresolved." true
-    (Json.mkObj [("attempts",toJson tried)])
+    (stats.setObjVal! "attempts" (toJson tried))
+
+-- Enforce the roster, edition and freshness gate before any search.
+-- No outcome of the search supplies evidence for installation.
+private def investigate (a b : DecisionPolicy) (c : Preimage.Change) (ids : List String)
+    (target : Edition) (prior current : Rows.Batch (Row Stored)) : ExceptT String IO Result := do
+  let stop : LiveReview.Inspect (fun _ : Stored => False) :=
+    fun _ _ => .inl (LiveReview.held "No continuation proof." true)
+  let result ← LiveReview.gate ids target prior current stop fun _ =>
+    throw "Search cannot authorise a replacement."
+  if result.code != 3 then return result
+  liftM (explainWide a b c current)
 
 private def symbolic (left right : DecisionPolicy) (ids : List String) (target : Edition)
     (prior current : Rows.Batch (Row Stored)) (rows : Representation.Rows) :
-    Option (Check Result) := do
+    Option (ExceptT String IO Result) := do
   let a := {left with machine := left.program.runtime}
   let b := {right with machine := right.program.runtime}
   if ok : Representation.check a.program b.program rows then
@@ -208,7 +254,7 @@ private def symbolic (left right : DecisionPolicy) (ids : List String) (target :
       ("templates",toJson rows.length),("routes",toJson a.program.routes.length)]
     let f := Coordinates.apply (Representation.forward rows)
     let law := Representation.agrees ok
-    return assess a b f ids target prior current (fun _ => True) fun _ row =>
+    return liftExcept <| assess a b f ids target prior current (fun _ => True) fun _ row =>
       .inr ⟨summary,structural law row.root.frame⟩
   if Representation.exact a.program b.program rows then
     let f := Coordinates.apply (Representation.forward rows)
@@ -216,7 +262,7 @@ private def symbolic (left right : DecisionPolicy) (ids : List String) (target :
     -- policies for closure before ignoring any difference beyond it.
     let stages := LiveStages.discover a.program (current.rows.map fun r => r.2.root.frame)
     if ok : LiveStages.verify a.program b.program rows stages then
-      return assess a b f ids target prior current (fun _ => True) fun _ row =>
+      return liftExcept <| assess a b f ids target prior current (fun _ => True) fun _ row =>
         if root : LiveStages.acceptsRoot rows stages row.root.frame then
           let summary := Json.mkObj [("method",toJson "symbolic live stages"),
             ("stages",toJson stages),("templates",toJson rows.length)]
@@ -225,9 +271,8 @@ private def symbolic (left right : DecisionPolicy) (ids : List String) (target :
     -- Cases within the same stage may have different remaining rights.
     if (Diff.Exact.alphabet a.program).isOk then
       let g := Coordinates.apply (Representation.backward a.program rows)
-      return compareFrames a b f ids target prior current (.symbolic g)
-    return assess a b f ids target prior current (fun _ => True) fun _ _ =>
-      .inl (explainWide a b f current)
+      return liftExcept <| compareFrames a b f ids target prior current (.symbolic g)
+    return investigate a b (.templates (Representation.forward rows)) ids target prior current
   none
 
 -- When one old stage can split during a continuation, compare the
@@ -236,21 +281,23 @@ private def symbolic (left right : DecisionPolicy) (ids : List String) (target :
 private def branches (a b : DecisionPolicy) (rules : Guarded.Rules)
     (_recovery : Guarded.check a.program b.program rules)
     (ids : List String) (target : Edition) (prior current : Rows.Batch (Row Stored)) :
-    Check (Option Result) := do
+    ExceptT String IO (Option Result) := do
   let f := Guarded.forward rules
   let roots := current.rows.map fun r => Simulation.frame f r.2.root.frame
   let tags := LiveStages.discover b.program roots
   if valid : Branches.check a.program b.program rules tags then
     let report := Json.mkObj [("method",toJson "symbolic branches"),
       ("recovery",toJson "guarded"),("stages",toJson tags)]
-    return some (← assess {a with machine := a.program.runtime} {b with machine := b.program.runtime}
+    let result ← liftExcept <| assess {a with machine := a.program.runtime} {b with machine := b.program.runtime}
       f ids target prior current (fun _ => True) fun _ row =>
         if ok : Branches.acceptsRoot a.program rules tags row.root.frame then
           .inr ⟨report,Branches.safe valid ok⟩
-        else .inl (explainWide a b f current))
+        else .inl (LiveReview.held "A saved frame fails the branch check." true)
+    if result.code == 3 then return some (← explainWide a b (.guarded rules) current)
+    return some result
   return none
 
-private def evaluate (left right : Report) (raw : Json) (source : String) : Check Result := do
+private def evaluate (left right : Report) (raw : Json) (source : String) : ExceptT String IO Result := do
   LiveReview.required raw ["roster","targetEdition","reviewed","current"]
   let ids ← readAs raw "roster"
   let a := { (← prepareDecision left) with machine := left.program.runtime }
@@ -278,7 +325,6 @@ private def evaluate (left right : Report) (raw : Json) (source : String) : Chec
           let r ← result
           return {r with details := r.details.setObjVal! "guardedTemplate" (toJson true)}
       if ok : Guarded.check a.program b.program rules then
-        let f := Guarded.forward rules
         let image := Partition.image a.program rules
         let a := {a with machine := a.program.runtime}
         let b := {b with machine := b.program.runtime}
@@ -298,8 +344,7 @@ private def evaluate (left right : Report) (raw : Json) (source : String) : Chec
           if finite.code != 3 then return finite
           return (← branches a b rules ok ids target prior current).getD finite
         if let some result ← branches a b rules ok ids target prior current then return result
-        return ← assess a b f ids target prior current (fun _ => True) fun _ _ =>
-          .inl (explainWide a b f current)
+        return ← investigate a b (.guarded rules) ids target prior current
       if let some issue := Conversion.refute a b rules then
         return LiveReview.held issue
       return LiveReview.held ("No symbolic conversion proof. Private records: " ++ why) true
@@ -307,8 +352,7 @@ private def evaluate (left right : Report) (raw : Json) (source : String) : Chec
     if let .error _ := Diff.Exact.alphabet a.program then
       if ok : Guarded.check a.program b.program rules then
         if let some result ← branches a b rules ok ids target prior current then return result
-        return ← assess a b (Guarded.forward rules) ids target prior current (fun _ => True)
-          fun _ _ => .inl (explainWide a b (Guarded.forward rules) current)
+        return ← investigate a b (.guarded rules) ids target prior current
     return ← compareFrames a b (Migration.Conversion.forward plan.rows) ids target prior current (.finite plan)
   let layout ← Migration.plan a.root mapping b.root
   let rename := tags layout.states
@@ -322,15 +366,16 @@ private def evaluate (left right : Report) (raw : Json) (source : String) : Chec
         .inr ⟨summary,structural law row.root.frame⟩
   let rows := a.program.states.map fun (k,fs) => (k,layout.record (Coordinates.source k fs))
   if let some result := symbolic a b ids target prior current rows then return ← result
-  compareFrames a b layout.record ids target prior current
+  liftExcept <| compareFrames a b layout.record ids target prior current
 
-def run (before after : LiveReview.Input) (raw : Json) (mapping : String) : Result :=
-  let r := match before,after with
-    | .inl a,.inl b => match evaluate a b raw mapping with
-      | .ok result => result
-      | .error msg => LiveReview.held msg
-    | _,_ => LiveReview.held "Live layout changes require ordinary processes." true
-  {r with details := r.details.mergeObj (Json.mkObj [("scope",toJson "supplied live population"),
+def run (before after : LiveReview.Input) (raw : Json) (mapping : String) : IO Result := do
+  let r ← match before,after with
+    | .inl a,.inl b => do
+      match ← (evaluate a b raw mapping).run with
+      | .ok result => pure result
+      | .error msg => pure (LiveReview.held msg)
+    | _,_ => pure (LiveReview.held "Live layout changes require ordinary processes." true)
+  return {r with details := r.details.mergeObj (Json.mkObj [("scope",toJson "supplied live population"),
     ("installed",toJson false),("certified",toJson false),("contractsCompared",toJson false)])}
 
 end Fox.CLI.LiveLayout

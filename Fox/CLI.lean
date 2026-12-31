@@ -393,7 +393,7 @@ private def execute (args : List String) (json : Bool) : IO UInt32 := do
               [("sourceCompared",toJson false),("installed",toJson false)])}
         let a ← checked oldFile
         let b ← checked newFile
-        let r ← if let some file := mapping then pure (LiveLayout.run a b raw (← inputText file))
+        let r ← if let some file := mapping then LiveLayout.run a b raw (← inputText file)
           else LiveReview.run a b raw (← rights.mapM inputText)
         let r := {r with details := r.details.setObjVal! "sourceCompared" (toJson source.isSome)}
         if cert then IO.ofExcept (ReviewCertificate.issue a b raw r source.isSome) else pure r
