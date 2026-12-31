@@ -1,5 +1,6 @@
 import Fox.Migration.Rows
 import Fox.Equivalence.Invariant
+import Fox.Equivalence.Overdue
 import Fox.Equivalence.Timed
 import Fox.Equivalence.Journals
 import Fox.Migration.Entitlement
@@ -134,6 +135,18 @@ theorem inductiveReview {r : Roster K} {name : K → String}
       run (Ordinary.call (Prepared.machine n)) (out.records k).root xs := by
   obtain ⟨_,ok⟩ := (approved h).2.2.2.2 k
   exact Invariant.sound ok xs
+
+theorem elapsed {r : Roster K} {name : K → String}
+    {a b : Rows.Batch (Row Overdue.Saved)} {old target : Edition}
+    {m n : Ordinary.Model} {es : List Ordinary.Event}
+    {checks : List (Evidence (Overdue.Covered m n es))} {out : Live K (Row Overdue.Saved)}
+    (h : Rows.install r name a b (proposal old target checks) = .installed out)
+    (k : K) (xs : List (Nat × {e // e ∈ es})) :
+    Overdue.wakeIn m (out.records k).root = Overdue.wakeIn n (out.records k).root ∧
+    run (Overdue.step m es) (out.records k).root xs =
+      run (Overdue.step n es) (out.records k).root xs :=
+  let covered := (approved h).2.2.2.2 k
+  ⟨Overdue.remaining covered,Overdue.soundFrom covered xs⟩
 
 theorem timed {r : Roster K} {name : K → String}
     {a b : Rows.Batch (Row Flow.Population)} {old target : Edition}

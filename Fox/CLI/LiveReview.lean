@@ -118,8 +118,8 @@ def gate {S : Type} [DecidableEq S] {P : S → Prop}
 
 -- A bounded search can explain a refusal. Its type prevents it from
 -- authorising any replacement, even when the sampled replies all match.
-private def sampled (a b : DecisionPolicy) : Inspect (fun _ : Ordinary.State => False) :=
-  fun id row => .inl <| Id.run do
+private def sampled (a b : DecisionPolicy) (id : String) (row : Row Ordinary.State) : Result :=
+  Id.run do
     let pending := held "Symbolic equality was unresolved and this input cannot be enumerated." true
     if a.program.toSchemaSet != b.program.toSchemaSet then return pending
     let .ok saved := Json.parse row.wire | return pending
@@ -137,9 +137,16 @@ private def sampled (a b : DecisionPolicy) : Inspect (fun _ : Ordinary.State => 
 private def byFields (a b : DecisionPolicy) : Inspect (Invariant.Verified a.program b.program) :=
   fun id row => match Diff.Exact.byFields a.program b.program row.root with
     | some proof => .inr proof
-    | none => match sampled a b id row with
-      | .inl r => .inl r
-      | .inr impossible => False.elim impossible.property
+    | none => .inl (sampled a b id row)
+
+-- When periods change a proof can depend on the age at review. Include
+-- the age in the key used by gate, even for otherwise identical frames.
+private def dated (rows : Rows.Batch (Row Ordinary.State)) :
+    Check (Rows.Batch (Row Overdue.Saved)) := do
+  let values ← rows.rows.mapM fun (key,row) => do
+    let age ← readAs (← Json.parse row.wire) "ageMs"
+    return (key, Row.mk row.revision row.wire (row.root,age))
+  return ⟨rows.edition,values⟩
 
 def ordinary (a b : DecisionPolicy) (old new : String) (contract : Option Entitlements.Contract)
     (ids : List String) (target : Nat) (left right : Json) : Check Result := do
@@ -200,6 +207,24 @@ def ordinary (a b : DecisionPolicy) (old new : String) (contract : Option Entitl
       return ← gate ids edition before current (byFields a b) replace
     let graph := Ordinary.graph (Prepared.machine a.program) (Prepared.machine b.program) es
     let finite := closure graph replay
+    if a.program.timers != b.program.timers then
+      let m := Prepared.machine a.program
+      let n := Prepared.machine b.program
+      let inspect : Inspect (Overdue.Covered m n es) := fun id row =>
+        let saved : Row Ordinary.State := ⟨row.revision,row.wire,row.root.1⟩
+        match finite id saved with
+        | .inr proof => .inr ⟨proof.val,Overdue.ofClosed proof.property⟩
+        | .inl stop =>
+          if stop.code != 3 then .inl stop else
+          match Overdue.prove m n es row.root with
+          | some (count,edges,h) =>
+            let summary := Json.mkObj [("method",toJson "overdue first turn"),
+              ("states",toJson count),("transitions",toJson edges),("ageMs",toJson row.root.2)]
+            .inr ⟨summary,h.down⟩
+          | none =>
+            let result := sampled a b id saved
+            .inl (if result.code == 3 then stop else result)
+      return ← gate ids edition (← dated before) (← dated current) inspect replace
     let inspect : Inspect (Covered a.program b.program es) := fun id row =>
       match finite id row with
       | .inr proof => .inr ⟨proof.val,.inl proof.property⟩

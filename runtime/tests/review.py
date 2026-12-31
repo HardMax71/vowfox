@@ -223,6 +223,25 @@ def timers():
     print("One closure covers three independent ages, preserving each exact reading.")
 
 
+def ordinary_overdue(tmp):
+    old = Path("docs/examples/handoff.fox")
+    new = tmp / "short.fox"
+    new.write_text(old.read_text().replace("5min", "4min"))
+    late = case("expired", "Waiting", 300001)
+    last = case("on time", "Waiting", 300000)
+    jobs = population([late, case("complete", "Done", 7)])
+    good = review(old, new, jobs)
+    assert good["checks"][0]["method"] == "overdue first turn"
+    assert good["checks"][0]["ageMs"] == 300001
+    certificate(tmp, old, new, jobs, good, "ordinary")
+    # Dedupe on frame alone would approve one ordering of the same two rows.
+    for rows in ([late, last], [last, late]):
+        stopped = review(old, new, population(rows), 1)
+        assert stopped["rootCaseId"] == "on time"
+        assert stopped["witness"]["steps"][0]["afterMs"] == 0
+    print("A changed period requires distinct proofs for identical records at different ages.")
+
+
 def pending_wake(tmp):
     source = Path("docs/examples/handoff.fox").read_text()
     old, new = tmp / "early/flow.fox", tmp / "equal/flow.fox"
@@ -510,6 +529,7 @@ if __name__ == "__main__":
         amounts(Path(folder))
         timers()
         linked(Path(folder))
+        ordinary_overdue(Path(folder))
         pending_wake(Path(folder))
         pending_population(Path(folder))
         filing(Path(folder))
