@@ -29,7 +29,7 @@ Pack an approved policy once. Your application starts [`vowfox run`](runtime/), 
 JSON
 ```
 
-The source checkout adds [proof checking at startup](runtime/#check-the-policy-when-opening-it). Inspect the public inputs with `vowfox describe --source FILE.fox`. For an already checked plan, deploy the `-worker` archive and the `.turn` file. The archive contains only the executable and licence notices. The application owns the integration. Test it against the [JSON Lines contract and transcripts](runtime/protocol/). The [Lean results](scientific-guide/uncertainty/decision-interface.md) cover ordinary decisions, journals and linked batches.
+Vowfox v0.5.0 adds [proof checking at startup](runtime/#check-the-policy-when-opening-it). Inspect the public inputs with `vowfox describe --source FILE.fox`. For an already checked plan, deploy the `-worker` archive and the `.turn` file. The archive contains only the executable and licence notices. The application owns the integration. Test it against the [JSON Lines contract and transcripts](runtime/protocol/). The [Lean results](scientific-guide/uncertainty/decision-interface.md) cover ordinary decisions, journals and linked batches.
 
 Use `vowfox diff approved.fox candidate.fox` to see which rules now apply, even when both versions still choose the same answer. The [worked examples](runtime/examples/) cover a change to an approval limit, a shared payment allowance, conflicting reports and a cancellation race.
 
@@ -47,6 +47,8 @@ If you're a coding agent, [llms.txt](https://vowfox-site.fly.dev/llms.txt) has a
 
 For verification work, start with the [theorem reuse guide](CONTRIBUTING.md). Use `lake test` for the proofs and `lake test -- --list` to see the discovered suites. The [testing guide](tests/README.md) covers CLI, protocol and package checks.
 
-## In development after v0.4.0
+## Changes in v0.5.0
 
-The source checkout adds [reversible changes to saved records](docs/content/docs/verification/generated-code/migrate.md#change-the-representation-of-a-live-case), [offline review](docs/content/docs/verification/checks/commands.md#recheck-a-replacement-offline) and [promises across groups or cumulative totals](scientific-guide/uncertainty/paired-credits.md). It can prove more cases involving overdue timers, complementary rounded fractions and [shared limits on live orders](scientific-guide/uncertainty/admission.md). `ask` also reports which confirmed facts each candidate gains or loses relative to the first file.
+**Breaking change.** The executable replaces the native library and supported host clients. [Move to JSON Lines](runtime/) with your existing `vowfox.turn/3` plans. The new `describe` command reports the wire version and the types a policy accepts.
+
+Vowfox v0.5.0 adds [reversible changes to saved records](docs/content/docs/verification/generated-code/migrate.md#change-the-representation-of-a-live-case), [offline review](docs/content/docs/verification/checks/commands.md#recheck-a-replacement-offline) and [promises across groups or cumulative totals](scientific-guide/uncertainty/paired-credits.md). It can prove more cases involving overdue timers, complementary rounded fractions and [shared limits on live orders](scientific-guide/uncertainty/admission.md). `ask` also reports which confirmed facts each candidate gains or loses relative to the first file.

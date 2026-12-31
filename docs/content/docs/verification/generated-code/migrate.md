@@ -36,7 +36,7 @@ The [Lean transport](../../../../../Fox/Migration.lean) proves that an inverse r
 
 ## Apply a map to a live roster
 
-The source checkout after v0.4.0 can apply the [job rename](../../../../examples/upgrade/map.fox) to ordinary cases. Run the following from the repository root with a local build. The equivalent MCP call is `review_migration` with the map text in `layout`.
+Vowfox v0.5.0 can apply the [job rename](../../../../examples/upgrade/map.fox) to ordinary cases. Run the following from the repository root with a local build. The equivalent MCP call is `review_migration` with the map text in `layout`.
 
 ```sh
 .lake/build/bin/vowfox migrate --json --review - --map docs/examples/upgrade/map.fox \

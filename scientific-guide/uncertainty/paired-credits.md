@@ -8,7 +8,7 @@ A club used to give ten points on validation and ten on claim. A new edition giv
 | [Nine and thirteen](entitlements/rebalanced.fox) | Retained on the first credit | Eligible because $9 + 13 = 20 + 2$ |
 | [Eleven and ten for tier three](entitlements/loss.fox) | Retained on the second credit | Retained because $11 + 10 < 20 + 2$ |
 
-Source builds after v0.4.0 support the following contract.
+Vowfox v0.5.0 supports the following contract.
 
 ```fox
 migrate Club.Rewards process Grant at 1 -> 2 {

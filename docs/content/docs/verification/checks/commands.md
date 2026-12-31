@@ -113,7 +113,7 @@ src=examples/deadline.fox
 ./vowfox pack "$src" --proof "$stage/proofs/Support_Deadline.lean" --against "$stage/deadline.turn"
 ```
 
-The development build can also repeat the check at startup. Keep the proof directory and matching Lean toolchain. Run the following in the same shell.
+Vowfox v0.5.0 can also repeat the check at startup. Keep the proof directory and matching Lean toolchain. Run the following in the same shell.
 
 ```sh
 proof="$stage/proofs/Support_Deadline.lean"
@@ -422,7 +422,7 @@ The result is `eligible`. Replace `approved.fox` with `loss.fox` and the entire 
 
 The file must name the module, process and both edition numbers. Give each contract a unique name and choose one declared `Int` field on a distinct sink port. The alias denotes its old value. `next.field` denotes its proposed value. Express money in a common minor unit. Changing either argument alone must be capable of changing the predicate's truth within the declared range. A constant, impossible or one-sided test fails. The direction is yours to specify. For example, a fee cap could require `next.fee <= cost`.
 
-By default every occurrence must satisfy its clause. In source builds after v0.4.0, an owner can instead require a sum over disjoint pairs. Write `sink Ledger.Credit(points as prior) per 2 requests` with `ensuring next.points >= prior + 2` to compare each pair of future credits for one member. The first pair begins at the migration cut. The second credit may arrive in a later turn. A lone credit has **no individual protection** under this clause and a second credit need never arrive. Each paired clause needs a feasible complete pair within one case. See the [paired example](../../../../../scientific-guide/uncertainty/paired-credits.md) for the difference between nine plus thirteen and two credits of eleven.
+By default every occurrence must satisfy its clause. In v0.5.0, an owner can instead require a sum over disjoint pairs. Write `sink Ledger.Credit(points as prior) per 2 requests` with `ensuring next.points >= prior + 2` to compare each pair of future credits for one member. The first pair begins at the migration cut. The second credit may arrive in a later turn. A lone credit has **no individual protection** under this clause and a second credit need never arrive. Each paired clause needs a feasible complete pair within one case. See the [paired example](../../../../../scientific-guide/uncertainty/paired-credits.md) for the difference between nine plus thirteen and two credits of eleven.
 
 Use `per 3 requests` for disjoint triples. Any integer group size of at least two is allowed. A [running promise](../../../../../scientific-guide/uncertainty/entitlements/running.fox) uses `sink Ledger.Credit(points as prior) per case always next.points >= prior`. It checks the cumulative total after **each** matching request, starting at zero at the cut. For a fee ceiling use `<=`. Counts and totals never cross cases or ports. For running promises the initial sensitivity test uses the single-request range. A surplus bound can prove simple floors and ceilings on repeating cycles. The checker replays a suspected loss using exact totals and retries an inconclusive summary with exact sums. [See the worked comparison](../../../../../scientific-guide/uncertainty/paired-credits.md#when-is-a-shortfall-allowed).
 

@@ -2,11 +2,11 @@
 
 Start `vowfox run` once and use the [JSON Lines protocol](protocol/). Your application supplies a case and event on stdin and reads a complete decision on stdout. The executable holds the policy in memory between calls. Your service owns case state, credentials, clocks, delivery IDs and external effects.
 
-**Moving from the v0.4.0 library.** This checkout retires the native library and language clients. Replace the old open call with a persistent subprocess, pass the same request objects and consume the same replies. The `vowfox.turn/3` bundles and ordinary `--ready` greeting still work. For a previously approved and protected plan, deploy just the executable and plan with the required licence notices. Proof-backed startup also needs the evidence, proof modules and Lean.
+**Moving from the v0.4.0 library.** Vowfox v0.5.0 retires the native library and language clients. Replace the old open call with a persistent subprocess, pass the same request objects and consume the same replies. The `vowfox.turn/3` bundles and ordinary `--ready` greeting still work. For a previously approved and protected plan, deploy just the executable and plan with the required licence notices. Proof-backed startup also needs the evidence, proof modules and Lean.
 
 **Upgrading from v0.3.1.** Vowfox v0.4.0 uses `vowfox.turn/3`. All earlier bundles require repacking, including ordinary policies. Version 2 could miss a parenthesised local safety assertion when checking a nested flow. Recheck the approved sources, reprove affected flows, and use [the comparison below](#bind-a-plan-to-a-source-proof) before deployment. An old bundle fails before `--ready`. The format is a compatibility check. It cannot authenticate a hand-edited file. Keep the executable and approved bundle together.
 
-| Development archive | Use |
+| Release archive | Use |
 | --- | --- |
 | Standard | Check, pack, inspect and replay policies. Includes Z3, examples, protocol transcripts and agent tools. |
 | `-proofs` | Adds the modules for certificate verification. Install the specified Lean release. |
@@ -51,7 +51,7 @@ Deploy only the compared bytes from a successful run. This comparison includes t
 
 ## Check the policy when opening it
 
-The source checkout adds an optional startup check to the v0.4.0 workflow. Continue the commands above in the same shell.
+Vowfox v0.5.0 can check the policy proof before accepting the first request. Continue the commands above in the same shell.
 
 ```sh
 proof="$stage/proofs/Support_Deadline.lean"

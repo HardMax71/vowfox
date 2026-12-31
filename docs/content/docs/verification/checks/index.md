@@ -14,7 +14,7 @@ If you already have `vowfox`, [check a refund claim](commands.md), [read a diagn
 
 ## Install Vowfox
 
-The [v0.4.0 release](https://github.com/HardMax71/vowfox/releases/tag/v0.4.0) has standard and proofs archives. The development build also produces a worker archive for services that already have an approved plan.
+The [v0.5.0 release](https://github.com/HardMax71/vowfox/releases/tag/v0.5.0) includes standard and proofs archives, plus a worker archive for services that already have an approved plan.
 
 | Archive | What it runs |
 | --- | --- |
@@ -29,7 +29,7 @@ Use a recent [GitHub CLI](https://cli.github.com/) to download a specific versio
 ```sh
 set -e
 repo=HardMax71/vowfox
-tag=v0.4.0
+tag=v0.5.0
 file=vowfox-linux-x86_64.tar.gz
 gh release download "$tag" -R "$repo" -p "$file"
 gh release verify "$tag" -R "$repo"
@@ -67,7 +67,7 @@ Version 0.3.1 replaced standalone Python, Scala and Rust targets and the separat
 
 Vowfox v0.4.0 requires `vowfox.turn/3`. Version 2 could omit parenthesised child safety assertions during checking. The worker trusts the prior check, so it refuses old bundles before signalling readiness. Recheck all approved sources, reprove affected parent flows, then [pack and compare](commands.md#run-a-checked-process) with the new toolchain. This includes repacking ordinary policies. Editing the format string would skip the check.
 
-In the development build, applications integrate through [JSON Lines](commands.md#run-a-checked-process). If you used the v0.4.0 native library, start `vowfox run --ready PLAN.turn` instead and exchange the same request and reply objects over standard streams. Try the paired transcripts under `protocol/` in the archive. Keep the proof distribution and Lean for `--proof` startup.
+In v0.5.0, applications integrate through [JSON Lines](commands.md#run-a-checked-process). If you used the v0.4.0 native library, start `vowfox run --ready PLAN.turn` instead and exchange the same request and reply objects over standard streams. Try the paired transcripts under `protocol/` in the archive. Keep the proof distribution and Lean for `--proof` startup.
 
 Keep the [original verifier](https://github.com/HardMax71/vowfox/releases) for historical artefacts. `verify` still checks matching v0.3.0 proofs. To bring compatible older source evidence forward, use `recertify` in a new directory. If inputs or proof obligations changed, use `prove` and review the new result.
 
@@ -93,7 +93,7 @@ Agents with shell access can use [JSON output](results.md#read-json-output) dire
 
 The first run downloads the Python dependencies. The tools accept source text by filename. For example, call `check` with `entry` set to `limit.fox` and `files` mapping that name to the file contents. Include sibling dependencies. Each call runs in a fresh temporary directory with a 90-second limit. `check` defaults to strict coverage, `prove` discards its temporary certificate, `diff` takes separate before and after file sets, `decide` returns proposed work and `replay` requires exact observations. Pass the original JSON Lines text as `log` to preserve decimal places. Keep customer data out of prompts and use redacted cases.
 
-In the development build call `describe(files, entry)` first to find the public events, field constraints and outgoing requests. Call `decide` on the same sources to see which branch applies. Only ordinary processes support `explain`. An MCP simulation does not establish which policy a service loaded.
+In v0.5.0 call `describe(files, entry)` first to find the public events, field constraints and outgoing requests. Call `decide` on the same sources to see which branch applies. Only ordinary processes support `explain`. An MCP simulation does not establish which policy a service loaded.
 
 Vowfox v0.4.0 also exposes [`ask`](commands.md#choose-the-next-question). Pass `candidates` as a list of file maps with the same `entry` name, and `panel` as a list of request objects wrapped in `{"request": ...}`. Set `auto` to discover questions without a panel. A request can carry an `observed` raw reply or `confirmed` facts with provenance. The [`review_migration`](commands.md#review-a-complete-live-population) tool takes `before`, `after`, `entry` and the complete `snapshot` object. For an [approved quantity change](commands.md#check-a-promised-change), pass the Fox source text in `entitlements`. Omit the argument for exact agreement. The tool never writes to the host. Paths in the result start at `candidate1/`. Use the server and binary from the same checkout.
 
