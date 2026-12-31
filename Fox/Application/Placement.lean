@@ -49,6 +49,14 @@ private def propose (n : Nat) (z : Matrix) :
     if !changed then break
   return .inr points
 
+-- Expose the checked cycle for callers that need its individual edges.
+-- The predecessor chain can continue past the first return to the root.
+def negativeCycle? (n : Nat) (z : Matrix) : Option Matrix := do
+  let .inl (root,path) := propose n z | none
+  let cycle := path.take (path.findIdx (·.i == root) + 1)
+  guard (negative z root root 0 cycle)
+  return cycle
+
 def solve (n : Nat) (z : Matrix) : Feasibility z :=
   match propose n z with
   | .inl (i,path) =>

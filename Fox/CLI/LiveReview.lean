@@ -179,11 +179,12 @@ def ordinary (a b : DecisionPolicy) (old new : String) (contract : Option Entitl
     let running := c.rules.any (·.2.window == .running)
     let safe := fun s : Ordinary.State =>
       ∃ mode, Closed (Entitlement.graph c.rules a.machine b.machine es mode) (s,[])
+    let breach := "A future execution violates the migration contract."
     let audit (summarize : Bool) : Inspect safe := fun id row =>
       let mode : Entitlement.Mode := if summarize then .capped else .exact
       let g := Entitlement.graph c.rules a.machine b.machine es mode
       let verify := closure g (Entitlements.replay a b c.rules)
-        (reason := "A future execution violates the migration contract.")
+        (reason := breach)
       match verify id ⟨row.revision,row.wire,(row.root,[])⟩ with
       | .inl result => .inl result
       | .inr proof =>
@@ -202,9 +203,15 @@ def ordinary (a b : DecisionPolicy) (old new : String) (contract : Option Entitl
           return .inr ⟨summary,.potential table,Entitlement.Potential.checked ok⟩
       -- Infeasible bounds alone never establish an actual loss. Keep
       -- the old search and require exact replay for any counterexample.
-      match audit true id row with
-      | .inl result => return if running && result.code == 3 then audit false id row else .inl result
-      | .inr proof => return .inr proof
+      let summary := audit true id row
+      let .inl result := summary | return summary
+      if !running || result.code != 3 then return summary
+      let exactResult := audit false id row
+      if let .inl pending := exactResult then
+        if pending.code == 3 then
+          if let some witness := Entitlements.lateLoss a b c.rules es row then
+            return .inl (held breach false (Json.mkObj [("rootCaseId",toJson id),("witness",witness)]))
+      return exactResult
     return ← gate ids edition before current check replace
       (fun _ => Entitlements.unused a.machine es c.rules current.rows)
   if h : Diff.Exact.sameMachine a.program b.program then
