@@ -1,5 +1,5 @@
 import Fox.CLI.Counterexample
-import Fox.Migration.Timing
+import Fox.CLI.LiveTrace
 import Fox.CLI.LiveReview
 import Fox.CLI.Conversion
 import Fox.Migration.Partition
@@ -80,57 +80,35 @@ private def assess (a b : DecisionPolicy) (f : Map) (ids : List String) (target 
 
 private abbrev Gap := Option ClockWindow.Range
 
--- The gap is a constraint on witnesses only. Neither the preservation
--- proofs nor the population gate depend on this input.
-private def scheduled (gap : Gap) (a b : DecisionPolicy) (f : Map) (s : Stored)
-    (path : Distinguish.Word) : Except Timing.Failure (List Diff.Execution.Input) := do
-  let some r := gap | do
-    let some inputs := Diff.Exact.ordinaryWord a path s.frame s.age | throw .replay
-    return inputs
-  if path.length > Accelerate.maxCalls then throw .unknown
-  let waits ← Timing.propose r a.machine s.frame s.age path
-  let some evidence := Timing.verify r a.machine b.machine f s.frame s.age path waits | throw .replay
-  evidence.deliveries.mapM fun (dt,_,e) => do
-    let some event := Diff.Exact.ordinaryEvent a e | throw .replay
-    return ⟨0,dt,event⟩
+private def start (b : DecisionPolicy) (f : Map) (row : Row Stored) :
+    Check Diff.Execution.Position := do
+  return (⟨← Json.parse row.wire,#[],.null⟩,⟨← encode b (move f row.root),#[],.null⟩)
 
--- Search uses representative ages. Replay from the supplied age, which
--- may already be past one of those representatives. Never report a
--- hypothetical earlier delivery as a breach at the cut.
+-- The same replay checks direct samples, finite paths and solver proposals.
+-- The first request comes from the actual saved row on each side.
 private def comparePath (gap : Gap) (a b : DecisionPolicy) (f : Map) (row : Row Stored)
     (inputs : List Diff.Execution.Input) : Check (Json ⊕ Option Nat) := do
   if let some r := gap then
     unless Timing.allowed r (inputs.map (·.delay)) do throw "Call gap outside the supplied range."
   let root := row.root
-  let start := root.frame.current
-  let leftDelay := a.machine.delay start
-  let rightDelay := b.machine.delay (f start)
-  if leftDelay != rightDelay then
-    return .inl <| Json.mkObj [("steps",.arr #[]),("difference",toJson "deadline"),
-      ("beforeMs",toJson leftDelay),("afterMs",toJson rightDelay)]
-  let pair : Diff.Execution.Pair := ⟨.ordinary a,.ordinary b,0⟩
-  let mut pos : Diff.Execution.Position := (⟨← Json.parse row.wire,#[],.null⟩,
-    ⟨← encode b (move f root),#[],.null⟩)
-  let mut steps := #[]
-  for x in inputs do
-    let left := pos.1.request x
-    let right := pos.2.request x
-    let (before,l) ← decideTurn a false left
-    let (after,r) ← decideTurn b false right
-    let wire : Diff.Execution.Row := ⟨x,left,right,.ok before,.ok after⟩
-    let same := Decidable.decide (project f (Ordinary.observe l) = Ordinary.observe r)
-    let timed := a.machine.delay l.frame.current == b.machine.delay r.frame.current
-    let reason := if !same then "mapped turn" else if !timed then "deadline" else "none"
-    steps := steps.push ((Diff.Execution.stepJson pair wire).setObjVal! "difference" (toJson reason))
-    if !same || !timed then
-      return .inl <| Json.mkObj [("steps",.arr steps),("difference",toJson reason)]
-    let some advanced := Diff.Execution.advance pos wire | throw "Cannot advance replay."
-    pos := advanced
-  return .inr pos.1.pending.getNat?.toOption
+  match ← LiveTrace.replay a b f root.frame root.age (← start b f row) inputs with
+  | .pending wake => return .inr wake
+  | .found _ rows why _ => return .inl (LiveTrace.report a b f root.frame rows why)
 
-private def replay (gap : Gap) (a b : DecisionPolicy) (f : Map) (row : Row Stored)
-    (inputs : List Diff.Execution.Input) : Check Json := do
-  let .inl witness ← comparePath gap a b f row inputs | throw "No breach on replay."
+-- Timing constrains a diagnostic path only. Neither the preservation
+-- proofs nor the population gate depend on this input.
+private def scheduled (gap : Gap) (a b : DecisionPolicy) (f : Map) (row : Row Stored)
+    (path : Distinguish.Word) : Except Timing.Failure Json := do
+  let s := row.root
+  let some r := gap | do
+    let some inputs := Diff.Exact.ordinaryWord a path s.frame s.age | throw .replay
+    let .ok (.inl witness) := comparePath none a b f row inputs | throw .replay
+    return witness
+  if path.length > Accelerate.maxCalls then throw .unknown
+  let waits ← Timing.propose r a.machine s.frame s.age path
+  let some ev := Timing.verify r a.machine b.machine f s.frame s.age path waits | throw .replay
+  let .ok pos := start b f row | throw .replay
+  let some witness := LiveTrace.timed a b pos ev | throw .replay
   return witness
 
 private inductive Recovery where
@@ -174,12 +152,11 @@ private def compareFrames (gap : Gap) (a b : DecisionPolicy) (f : Map) (ids : Li
     | .unresolved why => return .inl (LiveReview.held why true)
     | .mismatch path .. =>
       let pending := LiveReview.held "The mapped turns do not close at this saved case." true
-      let inputs ← match scheduled gap a b f row.root path with
-        | .ok inputs => pure inputs
+      let witness ← match scheduled gap a b f row path with
+        | .ok witness => pure witness
         | .error .noSchedule => return .inl (LiveReview.held
             "The proposed history has no schedule within the supplied call gaps." true)
         | .error _ => return .inl pending
-      let .ok witness := replay gap a b f row inputs | return .inl pending
       return .inl (LiveReview.held "Future turns differ after conversion." false
         (Json.mkObj [("rootCaseId",toJson id),("witness",witness)]))
 
@@ -225,8 +202,7 @@ private def synthesise (gap : Gap) (a b : DecisionPolicy) (c : Preimage.Change)
     let s := row.root
     if gap.isNone && !Distinguish.separates a.machine b.machine c.move s.frame s.age word then
       throw .replay
-    let inputs ← scheduled gap a b c.move s word
-    (replay gap a b c.move row inputs).mapError fun _ => .replay
+    scheduled gap a b c.move row word
 
 -- Try inexpensive concrete calls and their pending wakes first. Give
 -- symbolic replay a turn even when a wide port fills the entire queue.
