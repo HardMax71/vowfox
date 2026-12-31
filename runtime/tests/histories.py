@@ -174,21 +174,76 @@ def timed(tmp):
         clock("c", 1, 2, ready, decision="commit")], links=[
             dict(before="a", after="c", minMs=1, maxMs=1), dict(before="b", after="c")])
     total += compare(src, plan, correlated)
-    late = history(src, correlated, "ambiguous")["contrary"]
-    assert [(s["id"], s["atMs"]) for s in late] == [("b", 0), ("a", 1), ("c", 2)]
-    for size in (7, 9, 13):
+    contrary = history(src, correlated, "ambiguous")["contrary"]
+    assert [(s["id"], s["atMs"]) for s in contrary] == [("b", 0), ("a", 1), ("c", 2)]
+    for missing in (dict(late, answers=[{}]), dict(late, requests=[{"port": "People.Assign"}]),
+                    dict(late, requests=[{"port": "Unknown", "fields": {}}])):
+        history(src, dict(sample, calls=[dict(row, observed=missing)]), "invalid")
+    for size in (9, 64, 256):
         log = dict(initial=fresh, calls=[clock(str(i), 0, 0, "wake", decision="idle") for i in range(size)])
-        if size == 7:
-            result = history(src, log, "consistent")
-            assert result["reused"] and result["regions"] < 1000
-            replayed(log, result, plan)
-            continue
-        report = history(src, log, "inconclusive")
-        assert "universal" not in report and "possible" not in report
-        if size == 9:
-            assert report["matching"] and report["regions"] == report["regionLimit"]
-            replayed(log, report, plan)
+        result = history(src, log, "consistent")
+        assert result["simultaneous"] == size and not result["regions"]
+        replayed(log, result, plan)
+    flexible = dict(log, calls=[dict(c, toMs=10**12) for c in log["calls"]])
+    assert history(src, flexible, "consistent")["stable"] == 256
+    too_many = dict(log, calls=log["calls"] + [clock("extra", 0, 0, "wake", decision="idle")])
+    report = history(src, too_many, "inconclusive")
+    assert "universal" not in report and "possible" not in report
+    # A shared instant can still have multiple outcomes, including a
+    # reset. A correction to just one observation must defeat the shortcut.
+    both = dict(initial=fresh, calls=[clock("a", 9, 9, "Desk.Ask", decision="commit"),
+                                     clock("b", 9, 9, "Desk.Ask", decision="reject")])
+    total += compare(src, plan, both)
+    assert history(src, both, "ambiguous")["simultaneous"] == 0
+    batch(src, plan, flexible, both, too_many)
     print(total, "concrete timed schedules agree with symbolic replay.")
+
+
+def batch(src, plan, good, mixed, too_many):
+    no = dict(initial=fresh, calls=[clock("a", 0, 0, "wake", decision="commit")])
+    for extra, status in ((good, "consistent"), (no, "inconsistent"),
+                          (mixed, "ambiguous"), (too_many, "inconclusive")):
+        inputs = [dict(good, caseId="x"), dict(extra, caseId="y")]
+        report = history(src, dict(cases=inputs), status)
+        if status == "inconclusive":
+            assert "universal" not in report and "possible" not in report
+        else:
+            assert report["possible"] == (status != "inconsistent")
+            assert report["universal"] == (status == "consistent")
+        for log, item in zip(inputs, report["cases"], strict=True):
+            assert log["caseId"] == item["caseId"]
+            replayed(log, item, plan)
+    history(src, dict(cases=[inputs[0]] * 2), "invalid")
+    history(src, dict(cases=[]), "invalid")
+    history(src, dict(cases=[dict(no, caseId="z", links=[dict(before="a", after="b")]),
+                             dict(mixed, caseId="w")]), "invalid")
+    history(src, dict(cases=[dict(no, caseId="z")], links=[]), "invalid")
+    assert len(history(src, dict(cases=[dict(no, caseId=str(i)) for i in range(80)]),
+                       "inconsistent")["cases"]) == 80
+
+
+def reservations(src, plan):
+    def group(n):
+        return dict(initial=dict(state="Draft", fields=dict(limit=512, used=0), ageMs=0, stack=[]),
+                    calls=[clock(str(i), 4, 4, dict(port="Owner.Reserve", fields=dict(units=1)),
+                                 decision="commit") for i in range(n)])
+    data = group(64)
+    result = history(src, data, "consistent")
+    assert result["simultaneous"] == 64
+    assert result["matching"][-1]["reply"]["fields"]["used"] == 64
+    replayed(data, result, plan)
+    ordered = dict(data, calls=[dict(row, fromMs=2*i, toMs=2*i+1) for i, row in enumerate(data["calls"])])
+    replayed(ordered, history(src, ordered, "consistent"), plan)
+    for n in (6, 9):
+        data = group(n)
+        data["calls"][-1]["event"]["fields"]["units"] = 2
+        report = history(src, data, "consistent" if n == 6 else "inconclusive")
+        if n == 6:
+            assert report["reused"]
+        else:
+            assert report["regions"] == report["regionLimit"]
+            assert "universal" not in report and "possible" not in report
+        replayed(data, report, plan)
 
 
 def other_cases(tmp):
@@ -205,6 +260,7 @@ def other_cases(tmp):
     assert compare(src, plan, log) == 2
     src = examples / "budget.fox"
     plan = pack(src, tmp)
+    reservations(src, plan)
     saved = dict(state="Draft", fields=dict(limit=10, used=6), ageMs=3,
                  stack=[dict(state="Draft", fields=dict(limit=10, used=4))])
     data = dict(initial=saved, calls=[clock("u", 0, 0, "undo", decision="commit"),

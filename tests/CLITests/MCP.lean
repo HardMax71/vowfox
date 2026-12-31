@@ -326,6 +326,12 @@ private def replayHistory : IO Unit := withServer fun session => do
   for key in ["matching","contrary"] do
     require ((← items result key).size == 2) s!"incomplete {key} schedule"
   expect (← invoke "{}") <| json% {status: "invalid", exitCode: 2}
+  let raw ← IO.ofExcept (Json.parse (← IO.FS.readFile "docs/examples/replay/race.json"))
+  let batch := json% {cases: [$(raw.setObjVal! "caseId" (toJson "A")),
+    $(raw.setObjVal! "caseId" (toJson "B"))]}
+  let both ← invoke batch.compress
+  expect both <| json% {status: "ambiguous", possible: true, universal: false}
+  require ((← items both "cases").size == 2) "missing case report"
 
 private def replayFlow : IO Unit := withServer fun session => do
   let mut files := []

@@ -1,3 +1,4 @@
+import Fox.Application.Simultaneous
 import Fox.CLI.History.Input
 import Fox.CLI.Diff.Execution
 
@@ -6,7 +7,7 @@ import Fox.CLI.Diff.Execution
    the entire order at a single solution of all accumulated constraints. -/
 namespace Fox.CLI.History
 open Lean (toJson Json)
-open Flow.Zone Placement
+open Placement Placement.Exhaustion
 
 private def saved (reply : Json) :=
   Json.mkObj (["state","fields","ageMs","stack"].map fun k => (k,reply.getObjValD k))
@@ -14,13 +15,17 @@ private def saved (reply : Json) :=
 private def mismatch (call : Call) (reply : Json) :=
   (call.claims.filter fun c => !c.holds reply).map Ask.Fact.name
 
+theorem matches_iff (call : Call) (reply : Json) :
+    (mismatch call reply).isEmpty ↔ ∀ f ∈ call.claims, f.holds reply := by
+  simp [mismatch,List.isEmpty_iff,List.filter_eq_nil_iff]
+
 -- Extend a contrary prefix. Even on a tie, a named predecessor must
 -- occur first. All linked gaps have already been checked by solve.
 private def finish (log : Log) (times : Nat → Nat) (left : List Nat) : Check (List Nat) := do
   let mut result := #[]
   let mut todo := left
   for _ in [:left.length] do
-    let some i := todo.find? (fun i => ready log.pre todo i &&
+    let some i := todo.find? (fun i => ready log.evidence.pre todo i &&
         todo.all fun j => times i ≤ times j) | throw "Cyclic precedence links."
     result := result.push i
     todo := todo.erase i
@@ -38,7 +43,7 @@ private def witness (p : DecisionPolicy) (log : Log) (times : Nat → Nat)
   let mut ok := true
   for i in ids do
     let call := log.call i
-    unless last ≤ times i && seen.all (fun j => !log.pre i j) do
+    unless last ≤ times i && seen.all (fun j => !log.evidence.pre i j) do
       throw "inconclusive: conflicting schedule"
     let req := frame.request ⟨0,times i - last,call.event⟩
     let reply ← decide p false req
@@ -52,109 +57,133 @@ private def witness (p : DecisionPolicy) (log : Log) (times : Nat → Nat)
   unless ok == expected do throw "inconclusive: schedule changed on replay"
   return .arr steps
 
-private structure Cursor where
-  prior : Json
-  origin : Origin
-  delay : Option Nat
-  zone : Matrix
-  seen : List Nat := []
+private def evidence (s : Counts) (matching contrary : Option Json) :=
+  Json.mkObj [("simultaneous",toJson s.simultaneous),("regions",toJson s.regions),("reused",toJson s.reused),("stable",toJson s.stable),
+    ("regionLimit",toJson regionLimit),("callLimit",toJson callLimit),
+    ("matching",toJson matching),("contrary",toJson contrary)]
 
--- Only cache prefixes whose observations all matched. The remaining
--- IDs fix which links still apply. The reset coordinate and age offset
--- must agree, even when both branches render the same sampled age.
-private abbrev Key := List Nat × String × Nat × Nat × Option Nat
+private def stopped (why : String) (data : Json := evidence {} none none) : Result :=
+  {text := why,status := "inconclusive",code := 3,
+   details := data.setObjVal! "reason" (toJson why)}
 
-private def Cursor.key (cur : Cursor) (left : List Nat) : Key :=
-  (left,cur.prior.compress,cur.origin.index,cur.origin.initial,cur.delay)
-
-private structure Search where
-  past : Std.HashMap Key Region := {}
-  reused : Nat := 0
-  matching : Option Json := none
-  contrary : Option Json := none
-  regions : Nat := 0
-  stop : Option String := none
-
-private def Search.done (s : Search) :=
-  s.stop.isSome || (s.matching.isSome && s.contrary.isSome)
-
-private def explore (p : DecisionPolicy) (log : Log) (cur : Cursor)
-    (left : List Nat) (s : Search) : Nat → Check Search
-  | 0 => throw "inconclusive: incomplete enumeration"
-  | fuel+1 => do
-    let mut result := s
-    for i in left do
-      let rest := left.erase i
-      unless ready log.pre rest i do continue
-      let call := log.call i
-      let tests := cuts cur.origin i cur.delay call.age
-      for z in Placement.split tests (first i rest ++ cur.zone) do
-        if result.done then return result
-        if result.regions ≥ regionLimit then
-          return {result with stop := some "Region limit reached."}
-        result := {result with regions := result.regions+1}
-        match Placement.solve log.calls.size z with
-        | .empty _ => continue
-        | .unknown => return {result with stop := some "No checked clock assignment."}
-        | .point times _ _ =>
-          let age := cur.origin.age i (fun j => times j)
-          let req := (cur.prior.setObjVal! "event" call.event).setObjVal! "ageMs" (toJson age)
-          let (reply,t) ← decideTurn p false req
-          let path := i :: cur.seen
-          if !(mismatch call reply).isEmpty then
-            if result.contrary.isNone then
-              let order := path.reverse ++ (← finish log times rest)
-              result := {result with contrary := some (← witness p log times order false)}
-          else if rest.isEmpty then
-            if result.matching.isNone then
-              result := {result with matching := some (← witness p log times path.reverse true)}
-          else
-            let origin := if t.entered == 0 then cur.origin else Origin.mk i 0
-            let next : Cursor := ⟨saved reply,origin,p.machine.delay t.frame.current,z,path⟩
-            let key := next.key rest
-            let previous := result.past.getD key []
-            if covered log.calls.size z previous then
-              result := {result with reused := result.reused+1}
-            else
-              result ← explore p log next rest result fuel
-              if !result.done then
-                result := {result with past := result.past.insert key (z :: previous)}
-    return result
-
-private def report (s : Search) : Result := Id.run do
-  let evidence := Json.mkObj [("regions",toJson s.regions),("reused",toJson s.reused),
-    ("regionLimit",toJson regionLimit),
-    ("callLimit",toJson callLimit),("matching",toJson s.matching),("contrary",toJson s.contrary)]
-  if let some why := s.stop then
-    return {text := why,status := "inconclusive",code := 3,
-            details := evidence.setObjVal! "reason" (toJson why)}
+private def classify (outcome : Outcomes) (data : Json) : Result := Id.run do
+  let possible := outcome.includes true
+  let contrary := outcome.includes false
   let (status,code,text) : String × UInt32 × String :=
-    if s.matching.isNone then ("inconsistent",1,"No admissible schedule reproduces the observations.")
-    else if s.contrary.isSome then ("ambiguous",1,"Some admissible schedules match and some disagree.")
+    if !possible then ("inconsistent",1,"No admissible schedule reproduces the observations.")
+    else if contrary then ("ambiguous",1,"Some admissible schedules match and some disagree.")
     else ("consistent",0,"Every admissible schedule matches the observations.")
-  let details := evidence.mergeObj <| Json.mkObj [
-    ("possible",toJson s.matching.isSome),("universal",toJson s.contrary.isNone)]
+  let details := data.mergeObj <| Json.mkObj [
+    ("possible",toJson possible),("universal",toJson (!contrary))]
   return {text := text ++ " Use --json for replayable schedules.",status,code,details}
 
-private def review (p : DecisionPolicy) (data : Json) : Check Result := do
+private structure Finding where
+  result : Result
+  outcome : Option Outcomes := none
+
+private abbrev Task := Problem Record Record Record
+
+private def mixed {q : Task} {p e} : (b : Bool) →
+    Certified q p e b → Certified q p e (!b) → Verdict q p e
+  | true,yes,no => .mixed yes no
+  | false,no,yes => .mixed yes no
+
+private def report (p : DecisionPolicy) (log : Log) (s : Counts) {q : Task} {start}
+    (r : Verdict q start log.evidence) (pre : q.pre = log.evidence.pre) : Check Finding := do
+  let render := fun {b} (w : Certified q start log.evidence b) =>
+    witness p log w.schedule.times w.schedule.ids b
+  let data ← match r with
+    | .mixed a b => pure (evidence s (some (← render a)) (some (← render b)))
+    | .uniform true w _ => pure (evidence s (some (← render w)) none)
+    | .uniform false w _ => pure (evidence s none (some (← render w)))
+  let out := r.outcomes pre
+  return ⟨classify out data,some out⟩
+
+-- A complete reply is compared at its claimed age. advance separately
+-- enforces that age. Partial observations never inspect age or wake time.
+private def problem (p : DecisionPolicy) (log : Log) : Task :=
+  let keys := (log.calls.toList.flatMap Call.keys).eraseDups
+  let obs := fun i =>
+    let call := log.call i
+    {input := call.input,age := call.age, accepts := fun f answers =>
+      match replyJson p keys answers f (call.age.getD 0) with
+      | .error _ => false
+      | .ok reply => (mismatch call reply).isEmpty}
+  ⟨p.machine,obs,log.evidence.pre,log.calls.size,regionLimit⟩
+
+private def single (p : DecisionPolicy) (data : Json) : Check Finding := do
   let log ← parse p data
-  match Placement.solve log.calls.size log.zone with
-  | .empty _ => throw "The call windows and links admit no timeline."
-  | .unknown => throw "inconclusive: no checked initial clock assignment"
-  | .point times _ _ => discard <| finish log times log.indices
   let (initial,_) ← decodeFrame p log.initial
   let age ← Recorded.readAs log.initial "ageMs"
-  let start : Cursor := ⟨log.initial,⟨0,age⟩,p.machine.delay initial.current,log.zone,[]⟩
-  let result ← explore p log start log.indices {} log.calls.size
-  if result.matching.isNone && result.contrary.isNone && result.stop.isNone then
-    throw "inconclusive: no replayable schedule"
-  return report result
+  let start : Position Record := ⟨initial,⟨0,age⟩⟩
+  let q := problem p log
+  let e := log.evidence
+  match Placement.solve q.size e.compile with
+  | .empty _ => throw "The call windows and links admit no timeline."
+  | .unknown => throw "inconclusive: no checked initial clock assignment"
+  | .point times _ _ =>
+    let w : Schedule := ⟨times,← finish log times e.ids⟩
+    let b := observes q start w
+    let some first := certify q start e w b | throw "inconclusive: invalid initial schedule"
+    if q.size ≥ 2 then
+      if done : simultaneous q e initial age (times 1) = some b then
+        return ← report p log {simultaneous := q.size} (.uniform b first (simultaneous_sound q done)) rfl
+    match search q b q.size start e.ids e.compile [] {} with
+    | .proven s proof => report p log s.toCounts (.uniform b first proof) rfl
+    | .counter s c =>
+      let ids := c.prefixRev.reverse ++ (← finish log c.time c.rest)
+      let some other := certify q start e ⟨c.time,ids⟩ (!b)
+        | throw "inconclusive: unconfirmed alternative schedule"
+      report p log s.toCounts (mixed b first other) rfl
+    | .stopped s why =>
+      let sample ← witness p log w.times w.ids b
+      let info := if b then evidence s.toCounts (some sample) none
+                  else evidence s.toCounts none (some sample)
+      return {result := stopped why info}
+
+-- Each member has a distinct snapshot and a separate ID and clock scope.
+-- An open case keeps the whole comparison open, even on a known mismatch.
+def batchLimit := 1024
+
+private def review (p : DecisionPolicy) (data : Json) : Check Result := do
+  unless (← data.getObj?).contains "cases" do return (← single p data).result
+  Recorded.fieldsOnly data ["cases"]
+  let cases : Array Json ← Recorded.readAs data "cases"
+  if cases.isEmpty then throw "Expected at least one independent case."
+  let mut ids : Std.HashSet String := {}
+  let mut count := 0
+  for c in cases do
+    let id : String ← Recorded.readAs c "caseId"
+    if id.trimAscii.isEmpty || ids.contains id then throw "Expected distinct nonempty case IDs."
+    ids := ids.insert id
+    count := count + (← Recorded.readAs c "calls" : Array Json).size
+    if count > batchLimit then throw s!"inconclusive: at most {batchLimit} calls per batch"
+  let mut outcomes := some Outcomes.unit
+  let mut items := #[]
+  for c in cases do
+    let id : String ← Recorded.readAs c "caseId"
+    let raw := Json.obj ((← c.getObj?).erase "caseId")
+    let found ← match single p raw with
+      | .ok r => pure r
+      | .error msg =>
+        if msg.startsWith "inconclusive:" then pure {result := stopped msg}
+        else throw s!"Case {id}: {msg}"
+    outcomes := do
+      let x ← outcomes
+      let y ← found.outcome
+      return (x.independent y).materialize
+    let r := found.result
+    items := items.push (r.details.mergeObj (Json.mkObj [("caseId",toJson id),
+      ("status",toJson r.status),("exitCode",toJson r.code.toNat)]))
+  let info := Json.mkObj [("cases",.arr items),("batchLimit",toJson batchLimit)]
+  let some all := outcomes | return stopped "Unresolved case in batch." info
+  return classify all info
 
 def run (p : DecisionPolicy) (data : String) : Result :=
   match Json.parse data >>= review p with
   | .ok r => r
   | .error msg =>
-    if msg.startsWith "inconclusive:" then report {stop := some msg}
+    if msg.startsWith "inconclusive:" then stopped msg
     else {text := msg,code := 2,status := "invalid",details := Json.mkObj [("reason",toJson msg)]}
 
 end Fox.CLI.History

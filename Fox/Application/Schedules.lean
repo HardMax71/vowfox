@@ -46,13 +46,16 @@ structure Position (S : Type) where
 namespace Schedules
 variable (m : Machine S E W) (obs : Nat → Observation S E W) (pre : Before)
 
-def advance (p : Position S) (i : Nat) (v : Valuation) : Option (Position S) := do
-  let n := p.origin.age i v
+def effect (f : Frame S) (i n : Nat) : Option (Frame S × Bool) := do
   let call := obs i
   let some (frame,answers,keep,age) :=
-    (turn m {frame := p.frame} n call.input).map (signature call.age n) | none
+    (turn m {frame := f} n call.input).map (signature call.age n) | none
   guard (age.getD true && call.accepts frame answers)
-  return ⟨frame,p.origin.next i keep⟩
+  return (frame,keep)
+
+def advance (p : Position S) (i : Nat) (v : Valuation) : Option (Position S) :=
+  (effect m obs p.frame i (p.origin.age i v)).map fun (frame,keep) =>
+    ⟨frame,p.origin.next i keep⟩
 
 def replay (v : Valuation) : Option (Position S) → List Nat → Bool
   | none,_ => false
@@ -68,7 +71,7 @@ def parts (p : Position S) (i : Nat) (rest : List Nat) (z : Matrix) :=
 theorem advance_eq {p : Position S} {i rest z c u v}
     (cell : c ∈ parts m obs p i rest z) (hu : Sat c u) (hv : Sat c v) :
     advance m obs p i u = advance m obs p i v := by
-  unfold advance
+  unfold advance effect
   simp only [stable m p.frame (obs i).input cell hu hv]
 
 /-- The universal claim for either verdict is equivalent to the suffix

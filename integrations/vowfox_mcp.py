@@ -197,8 +197,10 @@ def replay(files: dict[str, str], entry: str, mapping: Object, log: str,
 
 @server.tool()
 def replay_history(files: dict[str, str], entry: str, history: str) -> Object:
-    """Check up to 12 completed calls on one ordinary case. Pass the JSON text with
-    initial, calls and optional links. Give each id, event, fromMs, toMs and either the
+    """Check up to 256 completed calls per ordinary case. Pass JSON with initial, calls
+    and optional links. For independent cases only, use a cases array with distinct
+    caseId values and up to 1024 calls total. Links stay within each case.
+    Give each call id, event, fromMs, toMs and either the
     full observed reply or confirmed facts. Times start at the initial snapshot.
     An ambiguous history has both a matching and a contrary schedule. Do not execute
     the proposed work. Use redacted data.

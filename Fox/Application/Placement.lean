@@ -12,15 +12,51 @@ inductive Feasibility (z : Matrix)
       (proof : Sat z (fun i => (atMs i : Int)))
   | unknown
 
--- A closed matrix usually supplies the earliest assignment directly.
--- Recheck the candidate. A failed extraction cannot prune a branch.
+-- A certificate for an empty cell is a walk back to its starting
+-- coordinate with negative total bound. Its producer is untrusted.
+def negative (z : Matrix) (root : Nat) : Nat → Int → List Bound → Bool
+  | _,_,[] => false
+  | i,d,b::bs => decide (b.j = i ∧ b ∈ z) &&
+    (decide (b.i = root ∧ d+b.k < 0) || negative z root b.i (d+b.k) bs)
+
+theorem negative_empty {z root i d path} (ok : negative z root i d path) {v}
+    (valid : Sat z v) (start : v i - v root ≤ d) : False := by
+  induction path generalizing i d with
+  | nil => contradiction
+  | cons b bs ih =>
+    simp only [negative,Bool.and_eq_true,Bool.or_eq_true,decide_eq_true_eq] at ok
+    obtain ⟨⟨rfl,mem⟩,done⟩ := ok
+    have link := valid b mem
+    unfold Bound.holds at link
+    rcases done with ⟨rfl,_⟩ | next
+    · omega
+    · exact ih next (by omega)
+
+-- Relax only the supplied differences. Keep an explanation for each
+-- improved lower bound. A repeated vertex proposes a negative cycle.
+private def propose (n : Nat) (z : Matrix) :
+    (Nat × List Bound) ⊕ Array (Nat × List Bound) := Id.run do
+  let mut points : Array (Nat × List Bound) := Array.replicate (n+1) (0,[])
+  for _ in [:n+1] do
+    let mut changed := false
+    for b in z do
+      let (x,path) := points[b.i]?.getD (0,[])
+      let y := ((x : Int) - b.k).toNat
+      if y ≤ (points[b.j]?.getD (0,[])).1 then continue
+      if b.i == b.j || path.any (·.i == b.j) then return .inl (b.j,b::path)
+      points := points.setIfInBounds b.j (y,b::path)
+      changed := true
+    if !changed then break
+  return .inr points
+
 def solve (n : Nat) (z : Matrix) : Feasibility z :=
-  let c := close n z
-  if bad : inconsistent c then
-    .empty fun v h => inconsistent_empty bad v ((close_iff n z v).mpr h)
-  else
-    let lows := c.filter (·.i == 0)
-    let atMs : Nat → Nat := fun i => lows.foldl (fun (u : Nat) b => if i == b.j then max u (-b.k).toNat else u) 0
+  match propose n z with
+  | .inl (i,path) =>
+    if ok : negative z i i 0 path then
+      .empty fun _ h => negative_empty ok h (by omega)
+    else .unknown
+  | .inr points =>
+    let atMs : Nat → Nat := fun i => (points[i]?.getD (0,[])).1
     if zero : atMs 0 = 0 then
       if ok : z.all (fun b => decide ((atMs b.i : Int) - atMs b.j ≤ b.k)) then
         .point atMs zero (by

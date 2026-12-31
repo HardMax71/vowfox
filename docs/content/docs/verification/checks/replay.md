@@ -83,9 +83,24 @@ The example then becomes `consistent`. A link without gap bounds fixes the order
 | `invalid` | 2 | Correct the history, for example a missing call reference, cycle or impossible time bounds. |
 | `inconclusive` | 3 | No complete classification. Keep any replayed witness. |
 
-For a complete result `possible` says whether at least one schedule matches and `universal` says whether all do. A search can settle ambiguity as soon as both witnesses exist. It can cover long windows without testing each millisecond. It stops at 12 calls or 4,096 regions per history. Seven simultaneous idle wakes already admit 5,040 orders. The checker can share continuations after matching prefixes when their clocks and records permit it.
+For a complete result `possible` says whether at least one schedule matches and `universal` says whether all do. A search can settle ambiguity as soon as both witnesses exist. It can cover long windows without testing each millisecond. The checker accepts up to 256 completed calls per case and visits at most 4,096 search regions per case. `regions` counts the branches visited. `reused` counts previously checked continuations. `stable` counts calls proved to preserve a common position throughout their windows. `simultaneous` counts calls at a single fixed tick when every possible next call has the same effect on the evidence, saved frame and age at each step. These checks can settle a case without branching. Even a short history with different effects can exhaust the budget.
 
-Missing operations, an unfinished call that may have taken effect, a shared resource across cases or a clock outside its bounds can invalidate the interpretation. This mode checks the supplied evidence against the process. It cannot certify a deployment's locking, delivery or log completeness. Keep using mapped log replay for journals, linked flows and multiple cases.
+### Compare independent cases
+
+For several independent records of the same process, wrap the histories in a `cases` array. Give each a distinct `caseId`. Each snapshot sets its own time zero. Call IDs and links are local to that case.
+
+```json
+{"cases": [
+  {"caseId":"T1", "initial":{"state":"fresh","fields":{},"stack":[],"ageMs":0},
+   "calls":[{"id":"a","fromMs":0,"toMs":1,"event":"Desk.Ask","confirmed":{"state":"Waiting"}}]},
+  {"caseId":"T2", "initial":{"state":"fresh","fields":{},"stack":[],"ageMs":0},
+   "calls":[{"id":"a","fromMs":0,"toMs":1,"event":"wake","confirmed":{"decision":"idle"}}]}
+]}
+```
+
+Read the witnesses under each entry in `cases`. A joint match needs a matching schedule for every record. A single contrary schedule can defeat universality. If any case is unresolved the batch withholds both flags. The batch limit is 1,024 calls in total. Keep a single record intact even if it exceeds the limit.
+
+Missing operations, an unfinished call that may have taken effect, a shared resource across cases or a clock outside its bounds can invalidate the interpretation. This mode checks the supplied evidence against the process. It cannot certify a deployment's locking, delivery or log completeness. Use mapped log replay for journals and linked flows. Never treat cases competing for one resource as independent.
 
 ## Which branches did the log exercise?
 
