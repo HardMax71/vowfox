@@ -38,13 +38,13 @@ private theorem inOrder_iff (pre : Before) (v : Valuation) (ys : List Nat) :
 def certify (w : Schedule) (b : Bool) : Option (Certified q p e b) :=
   if zero : w.times 0 = 0 then
     if perm : w.ids.mergeSort = e.ids then
-      if ord : inOrder e.explicit w.val w.ids then
+      if ord : inOrder e.indexed w.val w.ids then
         if valid : e.compile.all (fun a => decide (w.val a.i - w.val a.j ≤ a.k)) then
           if matchClaim : observes q p w = b then
             some ⟨w,⟨zero,by
               rw [←perm]
               exact (List.mergeSort_perm _ _).symm,
-              (inOrder_iff ..).mp ord,(e.compile_iff w.val).mp fun a h => by
+              (inOrder_iff ..).mp (by rwa [e.indexed_eq] at ord),(e.compile_iff w.val).mp fun a h => by
                 unfold Bound.holds
                 exact of_decide_eq_true (List.all_eq_true.mp valid a h)⟩,matchClaim⟩
           else none

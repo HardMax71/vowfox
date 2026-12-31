@@ -22,10 +22,11 @@ theorem matches_iff (call : Call) (reply : Json) :
 -- Extend a contrary prefix. Even on a tie, a named predecessor must
 -- occur first. All linked gaps have already been checked by solve.
 private def finish (log : Log) (times : Nat → Nat) (left : List Nat) : Check (List Nat) := do
+  let pre := log.evidence.pre
   let mut result := #[]
   let mut todo := left
   for _ in [:left.length] do
-    let some i := todo.find? (fun i => ready log.evidence.pre todo i &&
+    let some i := todo.find? (fun i => ready pre todo i &&
         todo.all fun j => times i ≤ times j) | throw "Cyclic precedence links."
     result := result.push i
     todo := todo.erase i
@@ -35,7 +36,8 @@ private def finish (log : Log) (times : Nat → Nat) (left : List Nat) : Check (
 -- An age copied from a representative branch is never a witness.
 private def witness (p : DecisionPolicy) (log : Log) (times : Nat → Nat)
     (ids : List Nat) (expected : Bool) : Check Json := do
-  unless ids.mergeSort == log.indices do throw "inconclusive: incomplete schedule"
+  unless ids.mergeSort == log.evidence.ids do throw "inconclusive: incomplete schedule"
+  let pre := log.evidence.pre
   let mut last := 0
   let mut seen := []
   let mut frame : Diff.Execution.Frame := {saved := log.initial}
@@ -43,7 +45,7 @@ private def witness (p : DecisionPolicy) (log : Log) (times : Nat → Nat)
   let mut ok := true
   for i in ids do
     let call := log.call i
-    unless last ≤ times i && seen.all (fun j => !log.evidence.pre i j) do
+    unless last ≤ times i && seen.all (fun j => !pre i j) do
       throw "inconclusive: conflicting schedule"
     let req := frame.request ⟨0,times i - last,call.event⟩
     let reply ← decide p false req

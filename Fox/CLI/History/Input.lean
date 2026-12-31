@@ -25,13 +25,10 @@ instance : Inhabited Call := ⟨⟨"",.null,[],none,default,.wake,[]⟩⟩
 structure Log where
   initial : Json
   calls : Array Call
-  links : List Link
+  evidence : Evidence
 
 -- Coordinate 0 is the snapshot. Coordinates 1 through n identify calls.
 def Log.call (log : Log) (i : Nat) := log.calls[i-1]!
-def Log.indices (log : Log) := List.range' 1 log.calls.size
-def Log.evidence (log : Log) : Evidence :=
-  ⟨log.indices,fun i => (log.call i).window,log.links⟩
 
 private def requests (p : DecisionPolicy) (reply : Json) : Check Unit := do
   for work in (← readAs reply "requests" : Array Json) do
@@ -106,15 +103,19 @@ def parse (p : DecisionPolicy) (data : Json) : Check Log := do
     calls := calls.push call
   let links : Array Json ← fallback data "links" #[]
   let mut edges : List Link := []
+  let mut pairs : Std.HashSet (Nat × Nat) := {}
   for link in links do
     fieldsOnly link ["before","after","minMs","maxMs"]
     let i ← indexOf calls (← readAs link "before")
     let j ← indexOf calls (← readAs link "after")
-    if i == j || edges.any (fun l => l.earlier == i && l.later == j) then throw "Repeated or reflexive precedence link."
+    if i == j || pairs.contains (i,j) then throw "Repeated or reflexive precedence link."
     let lo : Nat ← fallback link "minMs" 0
     let hi : Option Nat ← observation link "maxMs"
     if hi.any (· < lo) then throw "Reversed gap bounds."
+    pairs := pairs.insert (i,j)
     edges := ⟨i,j,lo,hi⟩ :: edges
-  return ⟨initial,calls,edges.reverse⟩
+  let evidence := Evidence.ofLinks (List.range' 1 calls.size)
+    (fun i => calls[i-1]!.window) edges.reverse
+  return ⟨initial,calls,evidence⟩
 
 end Fox.CLI.History

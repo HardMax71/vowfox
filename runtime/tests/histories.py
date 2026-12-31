@@ -162,6 +162,9 @@ def timed(tmp):
                 dict(first, confirmed={"wakeInMs": 0}), dict(first, id=" ")]:
         history(src, dict(sample, calls=[bad]), "invalid")
     history(src, dict(sample, calls=[first, first]), "invalid")
+    for ms in (-1, 0.25, "1", None, True):
+        history(src, dict(sample, calls=[dict(first, fromMs=ms)]), "invalid")
+    history(src, dict(tied, links=[dict(before="reply", after="retry", minMs=1)]), "invalid")
     history(src, dict(tied, links=[dict(before="r", after="retry")]), "invalid")
     history(src, dict(tied, links=[dict(before="retry", after="reply"),
                                    dict(before="reply", after="retry")]), "invalid")
@@ -184,6 +187,11 @@ def timed(tmp):
         result = history(src, log, "consistent")
         assert result["simultaneous"] == size and not result["regions"]
         replayed(log, result, plan)
+    linked = log["calls"][:64]
+    dense = dict(initial=fresh, calls=linked, links=[dict(before=b["id"], after=a["id"])
+                                                   for i, a in enumerate(linked) for b in linked[i+1:]])
+    order = history(src, dense, "consistent")["matching"]
+    assert [s["id"] for s in order] == [c["id"] for c in reversed(linked)]
     flexible = dict(log, calls=[dict(c, toMs=10**12) for c in log["calls"]])
     assert history(src, flexible, "consistent")["stable"] == 256
     too_many = dict(log, calls=log["calls"] + [clock("extra", 0, 0, "wake", decision="idle")])

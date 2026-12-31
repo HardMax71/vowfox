@@ -1,7 +1,7 @@
 import Fox.CLI.History
 import Fox.Application.Elapsed
 import Fox.Migration.LiveStages
-import Fox.Migration.Guarded
+import Fox.Migration.Partition
 
 open Fox Fox.Migration Fox.Equivalence
 
@@ -9,6 +9,11 @@ private def limit := Expr.num 10000
 private def used := Expr.var "state_used"
 private def units := Expr.var "event_units"
 private def remaining := Expr.op "-" limit used
+-- A true equality can move a term across an output expression.
+-- The very same atom on the other side of a branch cannot.
+private def unusedBudget := Expr.op "==" used (.num 0)
+#guard Outputs.value [(unusedBudget,true)] remaining limit
+#guard !Outputs.value [(unusedBudget,false)] remaining limit
 private def room := Expr.op "<=" (.op "+" used units) limit
 private def fits := Expr.op "<=" units remaining
 
@@ -88,7 +93,28 @@ private def wakes (time : Int) := Placement.Schedules.replay alarm quiet
 #guard !wakes 0
 #guard !wakes 2
 
+-- A counterexample proposal is untrusted until replayed. A matching
+-- clock value alone cannot replace a missing call or reverse a known tie.
+private def clocks : Placement.Evidence :=
+  .ofLinks [1,2] (fun _ => ⟨0,2⟩) [⟨1,2,0,some 1⟩]
+private def verifies (start a b : Nat) (ids : List Nat) (claim : Bool) :=
+  let q := Placement.Exhaustion.Problem.mk alarm quiet clocks.pre 2 0
+  let w := Placement.Exhaustion.Schedule.mk (fun i => [start,a,b][i]?.getD 0) ids
+  (Placement.Exhaustion.certify q asleep clocks w claim).isSome
+
+#guard verifies 0 0 1 [1,2] true
+#guard !verifies 0 0 1 [1,2] false
+#guard verifies 0 1 1 [1,2] true
+#guard !verifies 0 1 1 [2,1] true
+#guard !verifies 0 1 1 [1,1] true
+#guard !verifies 0 1 1 [2] true
+#guard !verifies 1 1 2 [1,2] true
+#guard !verifies 0 0 2 [1,2] false
+#guard verifies 0 1 2 [1,2] false
+#guard !verifies 0 2 3 [1,2] false
+
 #print axioms Placement.Evidence.compile_iff
+#print axioms Placement.Evidence.indexed_eq
 #print axioms Placement.Evidence.order_iff
 #print axioms Placement.negative_empty
 #print axioms Placement.Exhaustion.search
@@ -105,6 +131,10 @@ private def wakes (time : Int) := Placement.Schedules.replay alarm quiet
 #print axioms Placement.Schedules.reuse
 #print axioms Aligned.sound
 #print axioms Outputs.value_sound
+#print axioms Restricted.safe
+#print axioms Partition.image_eq
+#print axioms Partition.safe
+#print axioms Partition.roundTrip
 #print axioms Guarded.agrees
 #print axioms Guarded.sound
 #print axioms Guarded.noCollapse
@@ -115,7 +145,30 @@ private def wakes (time : Int) := Placement.Schedules.replay alarm quiet
 #print axioms Placement.split_iff
 #print axioms Placement.covered_sound
 
+-- Cross-check sparse feasibility against direct integral placements,
+-- independent of the order search and its observation predicates.
+private def smallZones : IO Unit := do
+  let values := List.range 4
+  let windows := values.flatMap fun hi => (List.range (hi+1)).map fun lo =>
+    Placement.Window.mk lo hi
+  let within := fun (x : Nat) (w : Placement.Window) => w.low ≤ x && x ≤ w.high
+  for a in windows do
+    for b in windows do
+      for u in windows do
+        for v in windows do
+          let data : Placement.Evidence :=
+            .ofLinks [1,2] (fun i => if i == 1 then a else b)
+              [⟨0,1,u.low,some u.high⟩,⟨1,2,v.low,some v.high⟩]
+          let possible := values.any fun x => within x a && within x u &&
+            values.any fun y => x ≤ y && within y b && within (y-x) v
+          match Placement.solve 2 data.compile with
+          | .point .. => unless possible do throw <| IO.userError "spurious clock solution"
+          | .empty _ => if possible then throw <| IO.userError "lost clock solution"
+          | .unknown => throw <| IO.userError "unresolved two-call clock constraints"
+  IO.println "10,000 clock problems agree with direct placement."
+
 def main : IO Unit := do
+  smallZones
   let .empty _ := Placement.solve 2 [⟨1,2,-1⟩,⟨2,1,0⟩] |
     throw <| IO.userError "inconsistent order was not excluded"
   let .point atMs .. := Placement.solve 2 [⟨0,1,-1⟩,⟨1,2,-300001⟩,⟨2,0,300002⟩] |

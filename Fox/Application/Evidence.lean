@@ -19,8 +19,13 @@ structure Evidence where
   ids : List Nat
   window : Nat → Window
   links : List Link
+  index : Std.HashSet (Nat × Nat)
+  accurate : index = Std.HashSet.ofList (links.map fun l => (l.earlier,l.later))
 
 namespace Evidence
+
+def ofLinks (ids : List Nat) (window : Nat → Window) (links : List Link) : Evidence :=
+  ⟨ids,window,links,_,rfl⟩
 
 def bounds (e : Evidence) (v : Valuation) :=
   (∀ i ∈ e.ids, (e.window i).low ≤ v i - v 0 ∧ v i - v 0 ≤ (e.window i).high) ∧
@@ -48,10 +53,21 @@ theorem compile_iff (e : Evidence) (v : Valuation) :
 def explicit (e : Evidence) : Before := fun i j =>
   e.links.any fun l => l.earlier == i && l.later == j
 
+-- Probe the same links many times in a long or dense history. Keep
+-- their list as the specification of the order tested on a witness.
+def indexed (e : Evidence) : Before :=
+  fun i j => e.index.contains (i,j)
+
+theorem indexed_eq (e : Evidence) : e.indexed = e.explicit := by
+  funext i j
+  apply Bool.eq_iff_iff.mpr
+  simp [indexed,e.accurate,explicit,List.mem_map,List.any_eq_true]
+
 -- A strict separation can rule out a head before we visit its cells.
 -- Touching windows still admit both orders at their common endpoint.
-def pre (e : Evidence) : Before := fun i j =>
-  (e.window i).high < (e.window j).low || e.explicit i j
+def pre (e : Evidence) : Before :=
+  let check := e.indexed
+  fun i j => (e.window i).high < (e.window j).low || check i j
 
 theorem order_iff (e : Evidence) {v ys} (ok : e.bounds v)
     (sub : ∀ i ∈ ys, i ∈ e.ids) :
@@ -67,7 +83,7 @@ theorem order_iff (e : Evidence) {v ys} (ok : e.bounds v)
     intro hj
     have := ok.1 _ (sub i List.mem_cons_self)
     have := ok.1 _ (sub j (List.mem_cons_of_mem i hj))
-    simp only [pre,Bool.or_eq_false_iff,decide_eq_false_iff_not]
+    simp only [pre,indexed_eq,Bool.or_eq_false_iff,decide_eq_false_iff_not]
     grind
 
 end Evidence
