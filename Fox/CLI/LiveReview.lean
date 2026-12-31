@@ -304,6 +304,16 @@ def linked (a b : Portable.Linked.Policy) (process populationId : String)
           if same : row.root = pop then .inr ⟨summary,states,same.symm ▸ ok⟩
           else .inl (held "The live population changed." true)
         return ← gate ids edition before current inspect replacement
+    if Followup.supported a.model b.model &&
+        (a.model.offers.length + a.model.roles.length) * ids.length ≤ edgeLimit then
+      let g := Followup.graph a.model b.model ids.length
+      if let .checked states edges ok := explore (g.rooted (Followup.start a.model pop)) then
+        let summary := Json.mkObj [("method",toJson "follow-up timer closure"),
+          ("states",toJson states.length),("transitions",toJson edges)]
+        let inspect : Inspect (Followup.Covered a.model b.model ids.length) := fun _ row =>
+          if same : row.root = pop then .inr ⟨summary,states,same.symm ▸ ok⟩
+          else .inl (held "The live population changed." true)
+        return ← gate ids edition before current inspect replacement
     if (Pending.pending a.model pop).isSome then
       let g := Pending.graph a.model b.model ids.length
       let inspect : Inspect (Closed g) := fun _ row =>

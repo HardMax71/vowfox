@@ -1,0 +1,28 @@
+module Help.Handoff
+key Ticket
+source Desk = Ask | Close
+source AI = Answer | Unsure
+sink Human = Assign | Remind
+
+process Triage by Ticket {
+  state Waiting | Done | Queued
+  start Desk.Ask -> Waiting
+  in Waiting {
+    on AI.Answer -> Done
+    on AI.Unsure -> Queued emit Human.Assign
+    after 5min -> Queued emit Human.Assign
+  }
+  in Queued {
+    on Desk.Close -> Done
+    after 1min -> Done emit Human.Remind
+  }
+  otherwise reject Closed
+}
+
+contracts complete otherwise reject Closed
+contract Open { in fresh on Desk.Ask must commit Waiting requests exactly [] }
+contract Reply { in Waiting on AI.Answer must commit Done requests exactly [] }
+contract Unsure { in Waiting on AI.Unsure must commit Queued requests exactly [Human.Assign] }
+contract Timeout { in Waiting after 5min must commit Queued requests exactly [Human.Assign] }
+contract Close { in Queued on Desk.Close must commit Done requests exactly [] }
+contract Reminder { in Queued after 1min must commit Done requests exactly [Human.Remind] }
