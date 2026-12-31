@@ -105,11 +105,7 @@ private def scheduled (gap : Gap) (a b : DecisionPolicy) (f : Map) (row : Row St
     let .ok (.inl witness) := comparePath none a b f row inputs | throw .replay
     return witness
   if path.length > Accelerate.maxCalls then throw .unknown
-  let waits ← Timing.propose r a.machine s.frame s.age path
-  let some ev := Timing.verify r a.machine b.machine f s.frame s.age path waits | throw .replay
-  let .ok pos := start b f row | throw .replay
-  let some witness := LiveTrace.timed a b pos ev | throw .replay
-  return witness
+  LiveTrace.schedule a b f s.frame s.age r path fun _ => start b f row
 
 private inductive Recovery where
   | rename
