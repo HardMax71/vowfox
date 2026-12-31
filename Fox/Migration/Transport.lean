@@ -59,14 +59,13 @@ private theorem selection (r : Row) (ρ : Assignment) :
 -- A domain can use a field that the destination now stores in its
 -- stage name. Compare membership under the persistent source guard.
 private def equivalent (active x y : Expr) :=
-  Aligned.equal x y || (decide (active ≠ .yes) &&
-    Symbolic.compareArms [(x,.reject "")] [(y,.reject "")] active)
+  Aligned.equal x y || Symbolic.compareArms [(x,.reject "")] [(y,.reject "")] active
 
 private theorem equivalent_sound {active x y} (ok : equivalent active x y) {ρ}
     (valid : active.Holds ρ) : x.holds ρ = y.holds ρ := by
   rcases Bool.or_eq_true_iff.mp ok with aligned | symbolic
   · exact congrArg (· == (1 : Int)) (Aligned.sound aligned ρ)
-  have both := Symbolic.selected (Bool.and_eq_true_iff.mp symbolic).2 ρ (beq_iff_eq.mpr valid)
+  have both := Symbolic.selected symbolic ρ (beq_iff_eq.mpr valid)
   cases l : x.holds ρ <;> cases r : y.holds ρ <;>
     simp [Symbolic.select,Guards.correct,l,r] at both ⊢
 

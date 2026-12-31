@@ -1,3 +1,4 @@
+import Fox.Migration.Ports
 import Fox.Migration.Guarded
 import Fox.Migration.Restricted
 import Fox.Migration.LiveStages
@@ -40,23 +41,10 @@ def propose (m : Program) (rs : Guarded.Rules) (root : Ordinary.State) : Plan :=
       | some r => opts.find? fun a => a.1.holds (r.assignment "state")
     return (k,choice)
 
-private def routes (m : Program) := m.routes.map project
-
-private def atPort (m : Program) (s e : String) :=
-  (routes m).find? fun r => r.state == s && r.event == e
-
-private def ports (m n : Program) := ((routes m ++ routes n).map Row.event).eraseDups
-
-private def pairedAt (m n : Program) (p : Plan) (k e : String) :=
-  match atPort m k e,atPort n (tpl p k).tag e with
-  | none,none => true
-  | some a,some b => Transport.compatibleOn (.every (region p k)) (tpl p) a b
-  | _,_ => false
-
 private def localTest (m n : Program) (rs : Guarded.Rules) (p : Plan) (k : String) :=
   Guarded.proves (alternatives m rs k) id (tpl p k) (.every (region p k)) &&
     decide (n.timers.lookup (tpl p k).tag = m.timers.lookup k) &&
-    (ports m n).all (pairedAt m n p k)
+    Ports.check m n (tpl p) k (.every (region p k))
 
 def verify (m n : Program) (rs : Guarded.Rules) (p : Plan) :=
   Invariant.check (region p) m && decide (n.runtime.canUndo = m.runtime.canUndo) &&
@@ -90,50 +78,11 @@ private theorem agrees (ok : verify m n rs p) {s} (hs : Good (region p) s) :
   rw [one]
   exact eq
 
-private theorem hit {a : Row} {k e : String} (ok : atPort m k e = some a) :
-    a ∈ routes m ∧ a.state = k ∧ a.event = e := by
-  exact ⟨List.mem_of_find?_eq_some ok,by simpa using List.find?_some ok⟩
-
-private theorem paired (ok : verify m n rs p) {s} (hs : Good (region p) s) (e : String) :
-    pairedAt m n p s.tag e := by
-  by_cases mem : e ∈ ports m n
-  · exact List.all_eq_true.mp (Bool.and_eq_true_iff.mp (here ok hs)).2 _ mem
-  unfold pairedAt
-  cases a : atPort m s.tag e with
-  | some x =>
-    have h := hit a
-    exact (mem (List.mem_eraseDups.mpr (List.mem_map.mpr
-      ⟨x,List.mem_append_left _ h.1,h.2.2⟩))).elim
-  | none =>
-    cases b : atPort n (tpl p s.tag).tag e with
-    | none => rfl
-    | some x =>
-      have h := hit b
-      exact (mem (List.mem_eraseDups.mpr (List.mem_map.mpr
-        ⟨x,List.mem_append_right _ h.1,h.2.2⟩))).elim
-
 private theorem decision (ok : verify m n rs p) (s e : Record) (hs : Good (region p) s) :
     n.runtime.run (Coordinates.apply (tpl p) s) e =
       (m.runtime.run s e).map (Simulation.answer (Coordinates.apply (tpl p))) ∧
-    n.runtime.reversible (Coordinates.apply (tpl p) s) e = m.runtime.reversible s e := by
-  rw [execute,execute,reverse_flag,reverse_flag,← RouteMap.find,← RouteMap.find]
-  have h := paired ok hs e.tag
-  unfold pairedAt at h
-  let t := Coordinates.apply (tpl p) s
-  change (atPort n (tpl p s.tag).tag e.tag).bind
-    (select (t.assignment "state" ++ e.assignment "event")) =
-      ((atPort m s.tag e.tag).bind (select (s.assignment "state" ++ e.assignment "event"))).map
-        (Simulation.answer (Coordinates.apply (tpl p))) ∧
-    ((atPort n (tpl p s.tag).tag e.tag).map Row.reversible).getD false =
-      ((atPort m s.tag e.tag).map Row.reversible).getD false
-  cases a : atPort m s.tag e.tag <;> cases b : atPort n (tpl p s.tag).tag e.tag <;>
-    rw [a,b] at h <;> try contradiction
-  · exact ⟨rfl,rfl⟩
-  · rename_i x y
-    change Transport.compatibleOn (.every (region p s.tag)) (tpl p) x y = true at h
-    refine ⟨Transport.rowOn h s e (hit a).2.1 (hs _),?_⟩
-    simp only [Transport.compatibleOn,Bool.and_eq_true,decide_eq_true_eq] at h
-    exact h.1.1.1.2.2
+    n.runtime.reversible (Coordinates.apply (tpl p) s) e = m.runtime.reversible s e :=
+  Ports.decision s e (Bool.and_eq_true_iff.mp (here ok hs)).2 (hs _)
 
 private theorem closed (ok : verify m n rs p) : Invariant.check (region p) m :=
   (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp ok).1).1
