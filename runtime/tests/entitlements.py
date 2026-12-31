@@ -359,4 +359,5 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as path:
         for test in (outcomes, adversarial, protections, coverage, pairs, running, converging):
             test(Path(path))
-    subprocess.run([sys.executable, root / "cycles.py", sys.argv[1]], check=True)
+    for study in sorted(root.glob("*.py")):
+        subprocess.run([sys.executable, "-B", study, sys.argv[1]], check=True)

@@ -1,4 +1,4 @@
-import Fox.Migration.Entitlement.Potential
+import Fox.Migration.Entitlement.Cycle
 import Fox.Migration.Review
 
 open Fox Fox.Migration Fox.Migration.Entitlement Fox.Equivalence.Ordinary
@@ -96,9 +96,19 @@ private def verified (g : Matrix) (s : State) : Bool := Id.run do
   let some (bounds,_) := Potential.propose rules a b inputs s | return false
   return Potential.check rules a b inputs s bounds
 
+-- On two vertices the only reachable simple cycles are a loop at
+-- either vertex and a round trip. A single bad edge need not repeat.
+private def negativeCycle (g : Matrix) (i : Nat) : Bool := Id.run do
+  let j := 1-i
+  let weight (s t : Nat) := g[2*s+t]?.join
+  if (weight i i).any (· < 0) then return true
+  let some w := weight i j | return false
+  return (weight j j).any (· < 0) || (weight j i).any (· + w < 0)
+
 def main : IO Unit := do
   let choices : Array (Option Int) := #[none,some (-40),some (-20),some 0,some 20,some 40]
   let mut good := 0
+  let mut cycles := 0
   for i in [:1296] do
     let g := [0,1,2,3].map fun k => choices[i / 6^k % 6]!
     for s in [pending,active] do
@@ -106,5 +116,17 @@ def main : IO Unit := do
       unless yes == safe g (indexOf s.current) 0 4 do
         throw (IO.userError s!"Different result on {g} from {s.current.tag}")
       if yes then good := good+1
+      let a := machine g true
+      let b := machine g false
+      let word := Cycle.propose rules a b inputs (s,0)
+      unless word.isSome == negativeCycle g (indexOf s.current) do
+        throw (IO.userError s!"Wrong cycle result on {g} from {s.current.tag}")
+      if let some xs := word then
+        let some hit := Loss.verify rules a b (s,0) xs
+          | throw (IO.userError s!"No loss on {g} from {s.current.tag}")
+        if yes || hit.val.credit != xs.length then
+          throw (IO.userError s!"Wrong stopping point on {g} from {s.current.tag}")
+        cycles := cycles+1
+  unless cycles == 1664 do throw (IO.userError s!"Expected 1664 negative cycles, found {cycles}")
   unless good == 768 do throw (IO.userError s!"Expected 768 safe graphs, found {good}")
-  IO.println "2,592 rooted graphs agree with direct enumeration. 768 pass closure."
+  IO.println "2,592 rooted graphs agree with direct enumeration. 768 pass closure. 1,664 have a reachable negative cycle."

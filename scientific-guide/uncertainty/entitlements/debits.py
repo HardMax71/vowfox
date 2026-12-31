@@ -62,7 +62,7 @@ contract Debit {{
     return path
 
 
-def main(cli, tmp):
+def main(cli, tmp, baseline):
     data = json.loads((root / "holders.json").read_text())
 
     def check(count, deposit, cost, code):
@@ -82,19 +82,24 @@ def main(cli, tmp):
                 assert proof["maxCreditBound"] == count * cost
         elif code == 1:
             w = result["witness"]
-            assert len(w["steps"]) == count + 1
+            if count is None:
+                assert len(w["steps"]) == w["creditNumber"] == 1002
+                assert (w["violation"]["before"], w["violation"]["after"]) == (50100, 50099)
+                assert result["rootCaseId"] == "member-1"
+            else:
+                assert len(w["steps"]) == count + 1
             assert w["violation"]["after"] == w["violation"]["before"] - 1
         else:
             assert "witness" not in result and "512 saved states" in result["reason"]
-        return a, b
+        return a, b, result
 
     for n in (2, 8, 24):
         check(n, n*40 + 3, 40, 0)
         check(n, n*40 - 1, 40, 1)
-    a, b = check(None, 1000, 1, 3)
+    a, b, report = check(None, 1000, 1, 3 if baseline else 1)
     # Call 1002 is the first loss. Check every transition in the two
     # streams against independently constructed next requests.
-    for src, expected in ((a, 50100), (b, 50099)):
+    for side, src, expected in (("before", a, 50100), ("after", b, 50099)):
         path = src.with_suffix(".turn")
         path.write_text(call(cli, "pack", src))
         saved = data["current"]["rows"][0]["saved"]
@@ -103,6 +108,13 @@ def main(cli, tmp):
         results = list(map(json.loads, call(cli, "run", path,
                            data="".join(json.dumps(q)+"\n" for q in requests)).splitlines()))
         assert len(results) == len(requests)
+        if not baseline:
+            steps = report["witness"]["steps"]
+            assert all(step["afterMs"] == 0 for step in steps)
+            assert results == [step[side + "Reply"] for step in steps]
+            for req, step in zip(requests, steps, strict=True):
+                event = dict(port=req["event"], fields={})
+                assert step["event"] == event and step[side + "Request"] == dict(req, event=event)
         for reply, nxt in zip(results, requests[1:]):
             assert all(reply[k] == nxt[k] for k in ("state", "fields", "ageMs", "stack"))
         assert all(r["decision"] == "commit" and len(r["requests"]) == 1 for r in results)
@@ -115,4 +127,4 @@ def main(cli, tmp):
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as work:
-        main(Path(sys.argv[1]).resolve(strict=True), Path(work))
+        main(Path(sys.argv[1]).resolve(strict=True), Path(work), "--baseline" in sys.argv[2:])
