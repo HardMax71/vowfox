@@ -92,7 +92,7 @@ Use `at` with the reviewed and target editions for a conversion. Keep declaratio
 * If the records round-trip but a rule changes, [check the live stages](../../../../../Fox/Migration/LiveStages.lean). A published budget may never return to Draft. Vowfox checks every current and undo record, then verifies that neither policy can escape the proposed stages. A successful review reports `method: symbolic live stages`. Adding a deadline that reopens Draft blocks this argument.
 * When the public inputs can be enumerated, Vowfox can also check all continuations from a particular record. Look for `method: layout closure` and `recovery: symbolic`. With one fixed reservation size of 5,001, a draft with 4,999 left cannot make another reservation. One with 5,001 left loses that right if the limit becomes strict.
 * For a guarded change, [finite checking](../../../../../Fox/Migration/Conversion.lean) can enumerate up to 512 source records before filtering by invariants, including `fresh`. It checks every valid source record. If the private domain exceeds that limit, Vowfox tries the symbolic checks below. The [limits on enumerating public inputs and continuations](../checks/commands.md#check-agreement-from-fresh) apply separately.
-* Beyond the public input limit, the checker can still try to disprove agreement. It tries up to 512 paths across the roster, starting with single calls and then following matching calls to their next wake when the budget permits. It replays each path from the actual saved age. Matching samples never authorise migration. Exit 3 leaves the entire population in place.
+* Beyond the public input limit, the checker can still try to disprove agreement. It tries single calls and pending wakes, then [solves for inputs across several calls](#find-the-earlier-inputs-that-cause-a-difference). Only a difference replayed from the saved case counts as a witness. Matching samples never authorise migration. Exit 3 leaves the entire population in place.
 
 ### Split a state by a stored value
 
@@ -130,11 +130,36 @@ d=scientific-guide/uncertainty/instalments
   "$d/filing-1.fox" "$d/filing-2.fox" --json
 ```
 
-Both cases qualify together under `symbolic branches`. The 20,002 possible filings need no enumeration. Changing the appeal escalation to round one gives a [two-step witness](../../../../../runtime/tests/branching.py) from case B. File an appeal and wake after 300,001 ms. A change to `Accept` at a balance of 7,777 can evade that search. The checker returns `inconclusive` and supplies no replacement.
+Both cases qualify together under `symbolic branches`. The 20,002 possible filings need no enumeration. Changing the appeal escalation to round one gives a [two-step witness](../../../../../runtime/tests/branching.py) from case B. File an appeal and wake after 300,001 ms. If the [candidate](../../../../../scientific-guide/uncertainty/instalments/manual.fox) refuses `Accept` only at a balance of 7,777, symbolic search finds the filing amount and the subsequent refusal.
 
 A change of round can also change the clock. In the [contest test](../../../../../runtime/tests/live_layout.py) both editions commit an appeal with three units left. At age 300,000 ms the first edition keeps the timer and wakes in 1 ms. The second enters a new stage and wakes in 300,001 ms. The witness stops the whole migration.
 
 If the proof fails, the checker can still show a missing or overlapping branch, a collision or an invalid target on a concrete source record. It tries up to 512 records around bounds and guard literals. A search that finds no counterexample leaves the review inconclusive. A conversion cannot reconstruct facts absent from the source records.
+
+### Find the earlier inputs that cause a difference
+
+A consultant quotes a fee. After a cooling period the firm may apply a discount and issue an invoice. The [old edition](../../../../../scientific-guide/uncertainty/invoices/before.fox) stores the net fee. The [candidate](../../../../../scientific-guide/uncertainty/invoices/candidate.fox) stores the unused portion of a 10,000-unit allowance. Each edition passes its own checks.
+
+```sh
+d=scientific-guide/uncertainty/invoices
+.lake/build/bin/vowfox migrate --review "$d/roster.json" --map "$d/map.fox" \
+  "$d/before.fox" "$d/candidate.fox" --json
+```
+
+The review exits with code 1. Find `rootCaseId: London` and read `witness.steps` in order.
+
+| Input | Observation |
+| --- | --- |
+| Quote 9,000 | The cooling period starts. |
+| Wake after 300,001 ms | Both editions allow a discount. |
+| Discount 1,223 | The old record stores 7,777 net. The new record stores 2,223 unused. |
+| Invoice | Both commit. They ask accounts to collect different amounts, 7,777 and 9,000. |
+
+The checker derives both earlier amounts from the later billing rule. Each step contains the requests and replies for both editions. [Replay tests](../../../../../runtime/tests/preimages.py) reconstruct the requests using the supplied snapshot, previous replies and elapsed times. With [one millisecond left](../../../../../scientific-guide/uncertainty/invoices/boundary.json), the first step is a wake after 1 ms. With a [reversible discount](../../../../../scientific-guide/uncertainty/invoices/undo.json), the trace begins with undo.
+
+When `search.method` is `symbolic paths`, `depthTried` counts levels reached and `queries` counts symbolic questions. This diagnostic can explore up to eight calls and 512 questions over at most 512 distinct saved roots. The overall concrete path budget remains 512, including direct samples. The checker validates the proposed inputs on [both typed machines](../../../../../Fox/Migration/Distinguish.lean) and replays the concrete requests before reporting a difference. Equal snapshots can share search work. Every ID and revision must still pass roster review.
+
+A search can miss a branch, exhaust its budget or fail to obtain a model. `solverFailed` flags an unsuccessful solver exchange. An inconclusive review exits with code 3 and supplies no replacement. A reported witness blocks the whole proposal even if only one case differs.
 
 ## Check future decisions and the full release in Lean
 

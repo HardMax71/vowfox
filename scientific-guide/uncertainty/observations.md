@@ -1,6 +1,6 @@
 # What must a change preserve?
 
-31 December 2026. [Four-page note](preservation.pdf) · [LaTeX source](preservation.tex)
+31 December 2026. [Research note](preservation.pdf) · [LaTeX source](preservation.tex)
 
 Baseline `69f7ae9`. The examples concern the information available to one decision. A complete answer includes any work already caused by expiry, even if the arriving request is refused.
 
@@ -65,6 +65,10 @@ The [layout tests](../../runtime/tests/live_layout.py) and [branch tests](../../
 An alternative proof in [Guarded.agrees](../../Fox/Migration/Guarded.lean) identifies a common template on the valid domain. For example, the expression $10000-u$ may be written as $10000$ on the branch $u=0$. [Output comparison](../../Fox/Equivalence/Outputs.lean) uses signed equality of the two differences under a true cell fact. A disequality can eliminate a candidate. For instance, excluding 1 from the integer range 1 to 2 forces the remaining value 2. The same exclusion over 1 to 3 leaves two possibilities.
 
 The partition procedure proposes one persistent guard per live source stage. It can miss a union of safe regions, a change requiring different images of the same stage inside one stack, or an invariant it cannot infer. Finite closure remains available when a branch changes. On a failed conversion proof a bounded search can exhibit a gap, overlap, collision or invalid target, including outside the roster. Failure to find one proves nothing. The host still has to supply the complete, current set of cases and install one replacement atomically.
+
+## Finding a distinguishing history
+
+A difference on a later invoice can constrain both an earlier quote and an intervening discount. [The consulting experiment](invoices/README.md) carries the two editions through a shared sequence of inputs, solves the resulting integer conditions and replays each proposed discrepancy. [The typed replay theorem](../../Fox/Migration/Distinguish.lean) rules out continuation safety from the supplied frame when the checker succeeds. The test starts at the saved age, including when a deadline was already missed. The same method recovers the 3,751-unit reservation after undo restores the earlier draft. An unsuccessful search leaves the proposal unresolved.
 
 ## A history has one timeline
 

@@ -128,6 +128,66 @@ is refused. One millisecond later the previous round escalates first and
 the next filing succeeds. Both editions agree in all eighteen trials.
 
 \newpage
+\section{Which earlier inputs distinguish two editions?}
+
+An invoice may depend on the amount quoted several decisions
+earlier. Testing the invoice on an arbitrary record can suggest a
+difference that no customer can reach. Start with the actual saved frame
+and give the two editions the same variables for the inputs to each call.
+Different calls receive distinct variables even if both use the same
+field name.
+
+Suppose a consultant quotes $q$ units, waits for a cooling period to end,
+then discounts the fee by $d$ units. The old record stores $q-d$. The
+new record stores the unused allowance $u=10{,}000-(q-d)$. Both retain
+the quote. One billing rule charges the original quote whenever
+\[
+ u=2{,}223,\qquad q-u=6{,}777,\qquad 0\le d\le q\le 10{,}000.
+\]
+Substitution yields $q=9{,}000$ and $d=1{,}223$. Both editions commit the
+invoice, yet the accounts office receives requests for $7{,}777$ and
+$9{,}000$ units. A saved quote of $8{,}999$ rules out this particular
+trace.
+
+More generally, let $P$ describe a common prefix. Substitute the current
+symbolic records into the next two guards $g,h$ and their answers $a,b$.
+For a conversion $F$, extend $F$ to answers as in the previous section.
+A candidate for a first disagreement on the answer satisfies
+\[
+                 P\land g\land h\land (F(a)\ne b).
+\]
+The continuation search also checks stage changes, deadlines and the
+effect on undo. A satisfying assignment supplies a word to replay.
+
+\begin{prop}[Refutation by replay]
+Start with a saved frame and its image at the same age. Suppose each
+call in a finite word is defined on both sides. The elapsed stage age
+supplied to the first call must be at least the saved age. Each later
+call must respect the age returned by its predecessor.
+If a projected reply or successor frame differs, or the final delays
+differ, the conversion cannot preserve all continuations from this frame.
+\end{prop}
+\begin{proof}
+Assume preservation. Its one-step condition gives equal projected
+replies and related successor frames. Iteration puts the final frames
+in the same relation, which also requires equal delays. Each possible
+discrepancy gives a contradiction.
+\end{proof}
+
+The Lean proof \code{Distinguish.refutes} is independent of the search.
+In nine variants of the invoice rule, direct enumeration gave the same
+quote and discount as symbolic search. Starting with each quote already
+fixed one unit lower, the search found no discrepancy. This negative
+result alone cannot establish preservation.
+
+A bound can hide a genuine difference. Suppose an integer filing $x$
+stores $10x$ and each payment subtracts one unit. If acceptance changes
+only at $7{,}773$, the required number $k$ of payments satisfies
+$10x-k=7{,}773$. Hence $k\equiv 7\pmod{10}$ and $k\ge7$. Filing $778$,
+paying seven times and asking for acceptance takes nine calls. An
+eight-call search misses this refusal.
+
+\newpage
 \section{A history must fit a single timeline}
 
 Two calls are recorded in the same millisecond. One completed a request
