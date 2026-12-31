@@ -70,7 +70,47 @@ def census(n):
     return counts
 
 
+def check_routing():
+    """Recover the deployed table from actual packed replies, then close its relation."""
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+    from frontiers import pack, request, run
+
+    names = ("EastOnly", "WestOnly", "Either")
+    states = ("EastTurn", "WestTurn")
+    teams = ("East", "West")
+    with TemporaryDirectory() as work:
+        plan = pack(Path(__file__).parent / "rotation/duty.fox", Path(work))
+        opening = run(plan, [request("Panel.Open", eligible=k) for k in names])
+        ticks = run(plan, [request("Panel.Rotate", state) for state in states])
+        referrals = run(plan, [request("Panel.Refer", state) for state in states])
+    for result in opening + ticks + referrals:
+        assert result["decision"] == "commit" and not result["fields"] and not result["stack"]
+        assert result["wakeInMs"] is None
+    assert all(not row["requests"] for row in opening + ticks)
+    update = tuple(states.index(r["state"]) for r in ticks)
+    answer = []
+    for state, reply in zip(states, referrals, strict=True):
+        assert reply["state"] == state
+        delivery, = reply["requests"]
+        assert delivery["port"] == "Desk.Send"
+        answer.append(1 << teams.index(delivery["fields"]["toTeam"]))
+    initial = tuple(states.index(r["state"]) for r in opening)
+    reachable = set(enumerate(initial))
+    while True:
+        following = {((1, 0, 2)[i], update[m]) for i, m in reachable}
+        if following <= reachable:
+            break
+        reachable |= following
+    assert all(answer[m] & (1, 2, 3)[i] for i, m in reachable)
+    assert {(2, 0), (2, 1)} <= reachable
+    assert len(states) == len(minimum((1, 2, 3), (1, 0, 2)))
+    assert not works((update, answer), (1, 2, 3), (1, 2, 0))
+    print("Both routing codes cover Either. Four pairs close under rotation.")
+
+
 if __name__ == "__main__":
+    check_routing()
     # Each pair has a common response. All three together do not.
     assert len(minimum((3, 5, 6), (None,) * 3)) == 2
     assert minimum((1, 2, 3), (1, 0, 2)) == (5, 6)

@@ -1,0 +1,238 @@
+\documentclass[11pt,a4paper]{amsart}
+\usepackage[T1]{fontenc}
+\usepackage{amssymb,lmodern,booktabs,microtype}
+\usepackage[hidelinks]{hyperref}
+\hypersetup{pdftitle={What must a decision preserve?},pdfauthor={Max Azatian}}
+\newtheorem{prop}{Proposition}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\N}{\mathbb N}
+\newcommand{\Z}{\mathbb Z}
+\DeclareMathOperator{\after}{after}
+\DeclareMathOperator{\age}{age}
+\title{What must a decision preserve?}
+\author{Max Azatian}
+\email{max.azatian@gmail.com}
+\date{31 December 2026}
+\begin{document}
+\begin{abstract}
+A change of record, an uncertain timestamp and a missing input can each
+hide a distinction between two decisions. We give a test for each case.
+The first compares future behaviour across editions, the second quantifies
+over joint schedules, and the third asks whether a desk could implement the
+required decision with the information it receives. The last test separates
+knowing which reply to send from knowing which record to save.
+\end{abstract}
+\maketitle
+
+\section{Changing the representation of a live case}
+An office has committed 9,999 units from a budget of 10,000. The old
+record stores the amount $u$ used. Its replacement stores the amount
+$F(u)=N-u$ available. The map is its own inverse. A publication that
+sends the new field directly to planning will report one unit used.
+
+\begin{prop}[A sufficient test for a change of edition]
+Suppose a map recovers every old legal record under a specified left inverse
+and sends legal records to legal records. Suppose it commutes with each
+decision, including its domain, refusal reason and ordered work, preserves
+stage equality and delays, and respects the expiry and undo operations.
+For every finite continuation from a mapped frame, the observed answers
+agree after mapping and the final frames correspond.
+\end{prop}
+\begin{proof}
+Apply the map to the current record and pointwise to the undo stack.
+The next expiry test agrees at the same age. If due, take the corresponding
+expiry step first. A refusal of the arriving call leaves this resulting frame
+intact. A commit performs the same stack operation on both sides.
+Undo takes corresponding top records, or refuses on both sides. Stage
+equality gives the same age reset. Induct on the remaining calls.
+\end{proof}
+
+For a reservation of $x$ units it suffices to check
+\[
+ u+x\le N\ \Longleftrightarrow\ x\le F(u),
+ \qquad F(u+x)=F(u)-x .
+\]
+An integer cut also gives $x<F(u)+1$. Dropping the unit changes the rule
+at $x=3{,}751$ on the live record $u=6{,}249$. Neither source contains that
+boundary as a literal. Specialising the guards to the saved case exhibits it.
+
+Three templates and nine routes cover 10,003 allocation records. For a
+change confined to drafts, a published case can qualify if its current
+stage and all undo stages are closed under the old and new decisions.
+A timer reopening the budget defeats that argument. Finite public inputs
+also permit exploration from individual roots. The entire roster must
+qualify before the application can install the replacement.
+
+\newpage
+\section{A history must fit a single timeline}
+
+Two calls are recorded in the same millisecond. One completed a request
+and the other retried it. Either order may be plausible. An observed
+refusal of the retry constrains the earlier call, even if its own timestamp
+is imprecise. Let $t_0=0$ denote the time of the supplied snapshot. For
+each completed call choose a time $t_i\in\N$ within its closed window.
+A known link $i\prec j$ imposes order even at a tie and may also impose
+\[
+                    l_{ij}\le t_j-t_i\le h_{ij}.
+\]
+A schedule comprises these times and a compatible permutation. Write
+$\Omega$ for the admissible schedules and $D$ for those that reproduce
+all supplied observations under the decision function. For nonempty
+$\Omega$ the three answers are $D=\Omega$, $\varnothing\ne D\subsetneq
+\Omega$, and $D=\varnothing$. Inconsistent clock evidence and exhaustion
+of the search budget require separate reports.
+
+\subsection*{Why independent checks fail}
+Suppose $t_1\in[0,1]$ but the first reply forces $t_1=0$. The second
+call was at $2$, exactly one tick later. Each restriction in isolation
+looks possible. No common choice works. In a finite experiment each of two
+windows and two gaps ranged over the ten nonempty integral intervals in
+$[0,3]$. Forgetting predecessor evidence invented at least one order in
+1,242 of the 10,000 cases. In 822 of those, no order was feasible.
+
+\begin{prop}[Reduction to a suffix]
+Fix an admissible first call $i$ and retain all clock constraints. Subdivide
+its region according to zero age, the expiry boundary and equality with
+any required post-age. One representative per nonempty cell determines
+the frame, answers, reset decision and observation match for that call.
+The suffix must still range over every valuation of the cell.
+\end{prop}
+\begin{proof}
+Write the age as $a+t_i-t_j$, where $j$ identifies the last reset and
+$a$ is the initial offset. Each test is an integer difference bound or its
+complement. Between cuts the same expiry action and public decision apply.
+After a reset use $(i,0)$ for the origin and offset. Otherwise retain
+$(j,a)$. In both cases the next age equals the returned age plus the gap
+to the next call. Every permitted permutation starts with a ready call
+whose time is minimal among the remaining calls. Conversely each such
+choice extends any compatible suffix. Apply the same argument to that
+suffix, keeping the constraints on earlier coordinates.
+\end{proof}
+
+A previous search can discharge the same suffix when its region contains
+the new one and its saved frame, clock origin and remaining calls agree.
+On seven simultaneous idle wakes this reduces 5,040 orders to 896 region
+visits. Nine wakes still exhaust the 4,096-region budget.
+
+\newpage
+\section{Testing the limits of the timing evidence}
+
+\subsection*{Checked decisions}
+The executable returns a concrete schedule for each witnessed outcome.
+Replay reconstructs the successive ages from the time gaps and checks each
+whole reply or declared subset. On an ambiguous history one can therefore
+inspect a matching schedule alongside a contrary one.
+
+For an independent comparison we generated 96 histories of two to four
+calls, mixing complete and partial replies, time windows and links. Direct
+enumeration produced 633 legal schedules. Evaluating them through a packed
+policy gave the same classifications as the region search for all 96
+histories. Of these, 28 were consistent, 46 ambiguous and 22 inconsistent.
+A separate boundary suite checked 61 schedules around a timed reply,
+including a reset constrained by a later observation.
+
+\subsection*{A public purchasing log}
+The \href{https://icpmconference.org/2019/icpm-2019/contests-challenges/bpi-challenge-2019/}{BPI Challenge 2019}
+data provide a different test. From 251,734 purchase items we retained
+168,187 with one goods receipt $G$, one invoice entry $I$, one clearance
+$C$ and no recorded reversal of either receipt under the stated filter.
+Seven ties are included. Consider the hypothetical rule that clearance
+comes last. The data lack the full decisions and the accuracy of the clocks.
+
+Put $\delta=t_C-\max(t_G,t_I)$. With an independent error of at most
+$r$ per reading, clearance comes last under every schedule if
+$\delta>2r$ and under none if $\delta<-2r$. At equality a tie permits
+either order. The bounds are sharp by shifting clearance one way and
+both receipts the other way.
+\begin{table}[h]
+\caption{Clearance last under independent timing errors}
+\centering
+\begin{tabular}{lrrr}
+\toprule
+Radius & Every & Some but not all & None\\
+\midrule
+Zero, 1 ms or 1 s & 168,170 & 0 & 17\\
+One minute & 168,163 & 7 & 17\\
+One hour & 168,044 & 126 & 17\\
+One day & 165,318 & 2,852 & 17\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+There are eleven distinct sets of feasible orders across the six assumptions.
+For this untimed policy the order alone determines whether all three calls
+commit. Replaying a representative of each set gives the same counts as
+the margin calculation. At one day, 34,595 items allow both receipt orders
+and require clearance last. A further 57 allow all six orders.
+
+If one common offset affects all readings, it cancels in every difference.
+All 17 contrary observations survive both assumptions, even at a radius
+of one day. The number of ambiguous items depends on the error model.
+These counts concern a proposed rule on three recorded events. They cannot
+establish an incorrect payment or even the time at which goods physically
+arrived.
+
+\subsection*{Scope}
+One completed history of a single case is the unit of analysis. A missing
+call, a shared capacity limit or an unrecorded cross-case dependency can
+change the answer. The method does not infer a production log's completeness.
+
+\newpage
+\section{Who can write the next record?}
+Let $x$ be a situation, $e$ an input and $s=(q,m)$ a saved record
+with public field $q$ and private code $m$. An edge $x\xrightarrow{e}y$
+denotes a possible external outcome. Let $A(x,e,y)$ be the set of permitted
+replies. Projection $\pi$ removes the private field from a commit while
+preserving ordered work and refusal reasons. Write $\after(s,d)$ for the
+saved record after result $d$. A refusal preserves $s$.
+
+\begin{prop}[Self-contained record]
+For ordinary untimed calls with no undo, an implementation with the given
+memory type exists exactly when there is a relation $B(x,s)$ satisfying the
+following conditions.
+\begin{enumerate}
+\item For each initial report one record covers all its possible situations.
+\item Whenever $B(x,s)$, the public field of $s$ agrees with $x$.
+\item For each $s,e$ there is a single result $d$ such that
+\[
+ B(x,s),\ x\xrightarrow{e}y
+ \quad\Longrightarrow\quad
+ \pi(d)\in A(x,e,y),\quad B(y,\after(s,d)).
+\]
+\end{enumerate}
+\end{prop}
+\begin{proof}
+Use reachable pairs for necessity. Conversely, choose one initial record
+per report and one result per cell. The three conditions maintain the
+relation by induction and ensure each selected reply is permitted.
+\end{proof}
+
+Two possible external verdicts requiring different public records after
+one identical input violate the criterion for every memory size. Reporting
+the verdict in the input resolves this example. Another obstruction is a
+first refusal of \code{Denied} followed by a required \code{Escalate} for the
+same call. The refusal cannot save an attempt bit.
+
+When the environment supplies the visible record again, a weaker
+\href{https://arxiv.org/pdf/2206.10228}{closed cover} can suffice.
+A file may require east, west, or either team. Rotation exchanges the
+first two and leaves the third flexible. Two codes suffice by allowing
+flexible files under both codes. In a census of 1,728 three-situation
+models with two possible answers and a partial tick, six required more
+codes under a fixed partition than under an overlapping cover. In 120
+models a single answer took two codes but online operation took three.
+
+The latter difference is unbounded. Suppose the ordinary desk must reply
+at zero periods remaining, a supervisor must reply at one, and either may
+reply earlier. Each tick decrements the count down to zero. If $i<j$
+shared a code on intake, $j-1$ ticks would leave that code responsible
+for two incompatible answers. For $0,\ldots,n$ with $n\ge1$ the minimum
+online is $n+1$ codes, though two suffice today.
+
+\subsection*{What the proofs establish}
+The criteria concern typed decisions. Finite tables still require encodable
+states, guards and replies. The companion \code{observations.md} in
+\code{scientific-guide/uncertainty} gives the Lean results, sources and
+reproduction commands. The proofs do not cover the entire command-line
+search, parsing, the authority of an input or the installation transaction.
+\end{document}

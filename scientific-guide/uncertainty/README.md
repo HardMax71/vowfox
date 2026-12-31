@@ -6,7 +6,7 @@ Max Azatian, 30 December 2026
 
 This companion to [Information and Decisions in Business Processes](../monograph/monograph.pdf) takes up the three questions in the [conclusion](../monograph/conclusion.tex). The paper uses Vowfox v0.4.0. The engineering notes also cover the subsequent work in this checkout. The published monograph, archive and historical proof dependencies have their own versions.
 
-See also [what a change must preserve](observations.md) for the comparison of symbolic maps, joint timing constraints, the purchasing sensitivity study and an online memory criterion.
+The follow-up [What must a decision preserve?](preservation.pdf) ([source](preservation.tex), [evidence and reproduction](observations.md)) compares symbolic maps, joint timing constraints and the memory needed to make a decision. It also distinguishes a desk that reads an updated record from one that has to write it.
 
 ## Findings
 

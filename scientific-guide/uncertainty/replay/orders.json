@@ -1,0 +1,55 @@
+{
+  "classes": 11,
+  "byRadiusMs": {
+    "0": {
+      "GCI": 3,
+      "GIC": 154648,
+      "GIC IGC": 7,
+      "ICG": 14,
+      "IGC": 13515
+    },
+    "1": {
+      "GCI": 3,
+      "GIC": 154648,
+      "GIC IGC": 7,
+      "ICG": 14,
+      "IGC": 13515
+    },
+    "1000": {
+      "GCI": 3,
+      "GIC": 154648,
+      "GIC IGC": 7,
+      "ICG": 14,
+      "IGC": 13515
+    },
+    "60000": {
+      "GCI": 3,
+      "GCI GIC": 7,
+      "GIC": 154619,
+      "GIC IGC": 57,
+      "ICG": 14,
+      "IGC": 13487
+    },
+    "3600000": {
+      "GCI": 3,
+      "GCI GIC": 126,
+      "GIC": 152848,
+      "GIC IGC": 2815,
+      "ICG": 14,
+      "IGC": 12381
+    },
+    "86400000": {
+      "CGI CIG GCI GIC ICG IGC": 57,
+      "CIG ICG": 1,
+      "GCI": 3,
+      "GCI GIC": 2645,
+      "GCI GIC IGC": 30,
+      "GIC": 125552,
+      "GIC ICG IGC": 51,
+      "GIC IGC": 34595,
+      "ICG": 13,
+      "ICG IGC": 69,
+      "IGC": 5171
+    }
+  }
+}

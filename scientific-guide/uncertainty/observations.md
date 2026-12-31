@@ -1,6 +1,8 @@
 # What must a change preserve?
 
-31 December 2026. Baseline `69f7ae9`. The examples concern the information available to one decision. A complete answer includes any work already caused by expiry, even if the arriving request is refused.
+31 December 2026. [Four-page note](preservation.pdf) · [LaTeX source](preservation.tex)
+
+Baseline `69f7ae9`. The examples concern the information available to one decision. A complete answer includes any work already caused by expiry, even if the arriving request is refused.
 
 Consider four questions a reviewer can ask.
 
@@ -21,13 +23,33 @@ An inverse is necessary for the agreed lossless representation change. It is ins
 
 The existing [simulation](../../Fox/Migration/Simulation.lean) handles rejection, expiry before input, undo and arbitrary finite continuations. [FrameMap](../../Fox/Migration/FrameMap.lean) and [LiveLayout](../../Fox/CLI/LiveLayout.lean) already carry that result to the population gate. The missing part is the one-step check. Lean's integer normaliser via [Affine](../../Fox/Equivalence/Affine.lean) can compare signed differences of guard operands, even when the arithmetic was moved across the inequality. Substitution must cover every referenced state field. Otherwise a missing value can accidentally resolve in the old environment. Preserve the existing separation between typed decisions, encoding and the application's responsibility to install the complete replacement atomically.
 
+### What the executable now checks
+
+[Guard alignment](../../Fox/Equivalence/Aligned.lean) is a fallback. First keep any successful cell proof, including the bounds it used for outputs. Otherwise replace a candidate guard only after establishing its equality in Lean. [Coordinates](../../Fox/Migration/Coordinates.lean) distinguishes an old assignment from the event passed through it. [Transport](../../Fox/Migration/Transport.lean) compares the selected results, preserving multiplicity even when a route would fail to choose uniquely. [Representation](../../Fox/Migration/Representation.lean) checks an inverse proposal separately. The [live tests](../../runtime/tests/live_layout.py) exercise the gate with the mapped records.
+
+| Experiment | Observation |
+| --- | --- |
+| Quote, 199,998 inputs | Two templates and two routes suffice. `100.00` remains a decimal and `Priority` becomes the value of `service`. |
+| Allocation, 10,003 private records | Three templates and nine routes suffice. A draft at 9,999 used retains one available, plus 3,000 and 10,000 available in its undo stack. |
+| Reversing the comparison or using a strict cut one unit higher | An initial test comparing like operators returned exit 3 for three equivalent rewrites of `units <= available`. Comparing signed differences at a common integer boundary proves all three. |
+| Dropping the unit at 6,249 used | Twelve generic probes missed the unique immediate reservation difference. Substituting values from the actual mapped record yields 3,751. The original commits. The candidate refuses with `OverLimit`. |
+| Same inverse, wrong publication | One call at the live root sends 1 rather than 9,999. No replacement is returned. |
+| Changed reservation guard and a published case with a wide public alphabet | A global proof fails. Restricting the comparison to a closed set of live stages proves this roster safe. Including a draft in its undo stack blocks the argument. |
+| Add a five-minute timer that reopens the budget | A reservation at age 300,001 ms reopens the draft on both sides, then commits only on the original. |
+| Full draft, empty stack, wide inputs | The changed guard lies in a reachable stage. No immediate reservation distinguishes this record. The result remains inconclusive. |
+| Each reservation has fixed size 5,001 | Finite closure from a draft at 5,001 used succeeds. At 4,999 used the full remaining allowance is available, so changing the inclusive limit loses a reservation. |
+
+[Live stage closure](../../Fox/Migration/LiveStages.lean) starts with the union of current and undo stages across the roster and adds destinations of commits, including expiry. This discovery step is a conjecture. [Invariant checking](../../Fox/Equivalence/Invariant.lean) confirms closure in both programs, and verifies each starting frame against the restriction. The transport argument applies on those restricted programs. It would be unsound to ignore a target solely because a sampled call did not reach it. None of these checks allows the installation of a proper subset of the supplied roster.
+
+A private split by an arbitrary condition still relies on finite enumeration. For example, splitting one stage in two can change a same-stage update to a stage transition and thereby restart a timer. Proving injectivity of the data representation alone cannot settle it.
+
 ## A history has one timeline
 
 [Herlihy and Wing](https://www.cs.columbia.edu/~wing/publications/HerlihyWing90.pdf) ask whether each operation can take effect between invocation and response while respecting precedence. [Porcupine](https://github.com/anishathalye/porcupine) checks concrete histories against executable models. A [Knossos example](https://github.com/jepsen-io/knossos) illustrates why a crashed write cannot simply be discarded. Restrict a first checker to complete calls and a known starting point. An incomplete log can falsely implicate the policy. Equal recorded times permit both orders unless additional evidence fixes the order.
 
 [Uncertain event conformance](https://arxiv.org/abs/2009.14452) bounds alignment costs. [Monitoring imprecise timestamps](https://people.inf.ethz.ch/basin/pubs/rv-imprecise14.pdf) studies when temporal conclusions survive uncertainty. [Distributed monitoring](https://arxiv.org/abs/2410.00465) also has to account for the relationship between local observations. Our question has two quantifiers and no edit cost. Count a history as possible only when the very same schedule explains all claims. To demonstrate ambiguity, replay a second admissible schedule under which at least one claim fails. Neither result assigns probabilities.
 
-For one fixed order with a preceding time in $[a,b]$, a required gap in $[c,d]$ and a call window $[l,h]$, the new reachable interval is
+For one fixed order with a preceding reachable time in $[a,b]$, a required gap in $[c,d]$ and a call window $[l,h]$, the new reachable interval is
 $$
 [\max(l,a+c),\min(h,b+d)].
 $$
@@ -41,6 +63,20 @@ A reset may refer to a call several turns back. Instead of storing only the adja
 
 [Partitioning histories](https://arxiv.org/abs/1504.00204) needs an independence argument. A capacity limit, a FIFO crossing two desks or a shared deadline can invalidate partition by customer. [Component locality](../../Fox/Equivalence/Components.lean) already handles a particular class of untimed cascades, and [follow-up](../../Fox/Equivalence/Followup.lean) covers a pending timer comparison. Neither proves that an arbitrary observed log can be separated. Keep independent cases separate only where the model and the clock evidence allow it.
 
+### Implementation and failure controls
+
+[Placement](../../Fox/Application/Placement.lean) checks candidate assignments or supplies a negative cycle witness through a negative diagonal. The coverage and stability lemmas justify splitting at zero, at expiry and around the observed age. On each region the frame, ordered answers, reset decision and match against the proposed age agree. A full ordinary wake hint is a function of that age and frame. Restricted observations exclude time-dependent fields.
+
+The [suffix argument](../../Fox/Application/Schedules.lean) quantifies over complete permutations and joint valuations of arbitrary length. For either desired verdict, `all_iff` decomposes the universal statement into one obligation per ready head, feasible cell and chosen point. The `samples` theorem reduces this to one checked point per nonempty cell. It fixes the **next record** but leaves every admissible time in the suffix obligation. The `elapsed` lemma equates the next age with the previous returned age plus the inter-call gap. The `reuse` lemma transfers a completed obligation to a contained region.
+
+[The command](../../Fox/CLI/History.lean) builds the log and enumerates regions. The Lean lemmas do not certify its JSON parser or the entire recursive search. Every returned schedule runs again from the original frame using inter-call gaps, including the suffix after the first disagreement.
+
+The [configuration cache in algorithm 1](https://arxiv.org/pdf/1504.00204) suggests avoiding repeated work. For a history with timers, the consumed IDs and a sampled record are insufficient. Suppose $A$ and $B$ are wakes with windows $[0,1]$ and $[0,0]$, starting one tick before the last timely reading. A reply arrives one tick after $A$ and after $B$. In the order $AB$ the reply must be timely. In $BA$ both wakes can occur at zero too, yet $A$ could occur at one and force a late reply. These prefixes have equal earliest frames. Keeping only the earlier prefix loses a contrary schedule.
+
+The cache requires the same remaining IDs, saved reply fields, clock origin, initial offset and delay. The new clock constraints must imply those of an already explored matching prefix. It never fills gaps in a union of regions. Seven simultaneous idle wakes on a fresh case exhaust the 4,096-region budget without sharing. With sharing the same 5,040 orders require 896 region visits, with 315 continuations reused. Nine such wakes still hit the budget. A partial answer never sets the universal flag. [Differential tests](../../runtime/tests/histories.py) check all 61 concrete placements and orders in the small timed examples against packed requests. They also check tied receipts, an undo race and a trillion-millisecond window with and without a common difference constraint.
+
+A second [fixed-seed experiment](replay/placements.py) chooses a legal schedule first and then adds windows, optional links and partial or complete replies. It sometimes changes a claimed verdict. Direct enumeration of 633 legal schedules across 96 histories of two to four calls agrees with symbolic replay on 28 consistent, 46 ambiguous and 22 inconsistent histories. Both witnesses, whenever present, are checked against the packed decision. Run `python3 -B scientific-guide/uncertainty/replay/placements.py .lake/build/bin/vowfox` from the repository root. This experiment and the 61 schedules above use generated observations. The purchasing log below tests a weaker, independently stated order condition.
+
 ### Sensitivity on a public purchasing log
 
 The [BPI Challenge 2019 log](https://icpmconference.org/2019/icpm-2019/contests-challenges/bpi-challenge-2019/) distinguishes several types of purchasing. As in the [original projection](replay/), take exactly one goods receipt $G$, one invoice entry $I$ and one clearance $C$, excluding receipt cancellations. Here we retain the seven ties as well. In both of their possible orders clearance is last. This leaves 168,187 of 251,734 items. We test an illustrative condition on three recorded events. The log does not give the executable's full replies, authorisation decisions or measured clock errors.
@@ -53,6 +89,10 @@ Assign every timestamp an independent closed interval of radius $r$. If clearanc
 | 1 min | 168,163 | 7 | 17 |
 | 1 h | 168,044 | 126 | 17 |
 | 1 day | 165,318 | 2,852 | 17 |
+
+[A second calculation](replay/orders.py) uses the executable. For each of the six permutations place each successive call at the earliest time in its window consistent with the preceding call. This is feasible exactly when an ordered placement exists, since induction puts each greedy placement no later than its counterpart in any feasible schedule. Equal times allow either order. The procedure requires independent intervals. It would fail with a general upper bound on the gap between calls.
+
+Group by the resulting **set of feasible orders**. This is sufficient here because the [illustrative policy](../../docs/examples/replay/invoices.fox) is untimed, carries no data and the hypothesis is that each event commits. We found [11 distinct sets](replay/orders.json) across the six assumptions. The executable replayed one representative per set. The Python script independently checked the returned orders, timestamp bounds and decisions against the hypothesis. Weighting by occurrence gave exactly the table above. At one day, 57 items admit all six orders. A further 34,595 admit either receipt order but force clearance last. The distinction between uncertainty about order and uncertainty about the decision matters.
 
 All 17 contrary items survive even the one-day perturbation. If one offset applies to all three readings their order stays fixed at every radius. These are sensitivity scenarios, with no inference about the frequency of clock errors or actual violations.
 
@@ -81,12 +121,62 @@ Here are three distinguishing tests.
 | 2 | 2 | 3 | 6 |
 | 2 | 3 | 3 | 120 |
 
-Encoding the membership sets as states, questions as typed inputs and common actions as replies yields a finite decision table when the answers and updates are finite and expressible. This gives a test for a proposed interface. It does not show that the grammar can render every arbitrary mathematical function. [Register-bounded synthesis](https://arxiv.org/abs/2105.09978) has explicit restrictions on the data theory. [Workflow soundness](https://arxiv.org/abs/2201.05588) asks about reaching final configurations. [Interorganisational workflow inheritance](https://www.vdaalst.com/publications/p157.pdf) considers a global protocol and its participants. A positive result on any one of these axes does not establish the others.
+The [duty roster](rotation/duty.fox) implements the exchange example. A referral must go east, west, or to either team. Rotation exchanges the mandates and preserves flexibility. The chosen policy begins a flexible file in the east. Reading the initialisation, referrals and update table from the packed executable gives the four reachable pairs $(X,E),(Y,W),(Z,E),(Z,W)$. Each referral is legal and rotation preserves the relation. Changing the environment to the three-cycle breaks it. The two-code minimum counts only live business choices after opening. It excludes the distinguished fresh stage, time, identity and transport metadata. Both teams remain permissible in the flexible case, but the desk may choose one. If the **caller** must retain both options, the submitted choice becomes another input and the calculation changes.
+
+### What persists at larger sizes?
+
+The [rotation proof](Cover.lean) works for any nonempty team type $T$ and any update $r:T\to T$. A mandate names a team or is flexible. Reading a named mandate has only one possible answer, so the codes must admit an injection from $T$. One code per team suffices by allowing flexible files under every code and updating the code by $r$. If $r$ fixes no team, a fixed encoding of the flexible mandate cannot share a code with any named mandate. Rotation would force the same code to name both $t$ and $r(t)$. A fixed partition therefore needs one more code for any finite, fixed-point-free rotation.
+
+The [countdown proof](Cover.lean) separates answering today from following a process online. An office learns the number of periods left on intake. After that it sees only ticks. At zero the ordinary desk must respond, at one a supervisor must respond, and earlier either response is allowed. A tick reduces the count by one, stopping at zero. For initial counts $0,\ldots,n$ with $n\ge1$, two codes answer the current question. Every online implementation needs $n+1$. If counts $i<j$ shared a code, after $j-1$ ticks the same updated code would have to serve both zero and one. Storing the count attains the bound. Taking all natural numbers as possible initial reports forces an injection from the naturals into memory. This gives an explicit limit on any **fixed finite** record. Supplying the current count on each request changes the observation model. The [filing study](../proofs/Tradeoff.lean) applies a related argument to a choice of enrollment protocol.
+
+### Who writes the next record?
+
+Suppose a panel decides an appeal, and the desk must record the ruling. In the first model the desk sees the updated file before it next acts. In an executable decision the desk itself may have to write that file. A single answer can pass the first test while the second task is impossible.
+
+[Realisation](Realisation.lean) treats an ordinary, untimed call. Take $s=(q,m)$ and a relation $B(x,s)$ between a situation and a saved record. An edge $x\xrightarrow{e}y$ represents an external possibility which the desk cannot suppress. The set $A(x,e,y)$ specifies the permitted replies. A missing edge places the input outside the required domain. Include an edge requiring a refusal if a caller can actually submit it.
+
+**Criterion.** There is a deterministic implementation with this private memory type exactly when such a relation satisfies three conditions.
+
+1. For each initial report, one record covers all its possible situations.
+2. Whenever $B(x,s)$, the first field of $s$ equals the visible record of $x$.
+3. For each $s,e$ there is **one** result $d$ such that for every $x,y$ with $B(x,s)$ and $x\xrightarrow{e}y$,
+   $$
+   \pi(d)\in A(x,e,y),\qquad B(y,\operatorname{after}(s,d)).
+   $$
+   Projection removes only the private code from a commit. It keeps the ordered work and the full refusal reason. A refusal keeps $s$ unchanged.
+
+For necessity take reachable pairs. A required edge forces the implementation to supply an answer. One such answer must serve all possible situations behind the record. For sufficiency choose a result in each cell and induct on the history. The proof uses the actual `Fox.Result.after` and `Simulation.answer`. The `event` lemma carries this table through `Runtime.turn` with no expiry or undo. The earlier [controller theorem](../proofs/Controller.lean) lets an action influence the successors. It cannot be used to eliminate an external verdict by choosing a convenient reply.
+
+* With a single event “decided”, two different possible rulings require two distinct next public records. The lemma `oneRecord` rules this out for **any** private memory, even with no constraint on the reply. Include the ruling in the event and one private code suffices. The input must still come from the right authority.
+* Suppose the first call must be refused as `Denied` and the second as `Escalate`. A refusal cannot retain an attempt bit in the case record. The `refusal` theorem excludes every private memory type. A trusted attempt number on the call or an explicit committed record of the attempt changes the problem. A host journal hidden from the decision cannot help.
+
+For finite visible records, codes and inputs with expressible values, a chosen result per cell is a finite decision table. The construction needs an admissible initialisation, distinguishable guards for the cells, encodable request payloads and reasons, and a response for every required call. The routing example exercises those obligations for one actual source file. The theorem does not synthesise Fox source or validate an arbitrary parser. Time, stack operations and external choices that depend on the selected action require their own transition rules.
+
+Related results answer different questions. [Register-bounded synthesis](https://arxiv.org/abs/2105.09978) has explicit restrictions on the data theory. [Workflow soundness](https://arxiv.org/abs/2201.05588) asks about reaching final configurations. [Interorganisational workflow inheritance](https://www.vdaalst.com/publications/p157.pdf) considers a global protocol and its participants. A positive result on any one of these axes does not establish the others.
 
 In the [assessment case](cases/assessment.fox), replacing the evidence document while leaving the citation flag unchanged produces indistinguishable histories. If relevance changes the only permitted grade, no amount of extra storage of that flag helps. Ask who can attest to relevance and which revision the attestation covers. In the [clarification case](cases/clarification.fox), a generation distinguishes two timer deliveries, provided that the generation cannot be reused while a stale delivery is still possible. These conditions concern authority and available data. Neither can be supplied by a more powerful search.
+
+## Reproducing the comparisons
+
+From the repository root with the pinned Lean toolchain and Z3 available, run
+
+```sh
+lake build vowfox tests
+lake env .lake/build/bin/tests observation
+python3 -B runtime/tests/live_layout.py .lake/build/bin/vowfox
+python3 -B runtime/tests/histories.py .lake/build/bin/vowfox
+d=scientific-guide/uncertainty
+python3 -B "$d/replay/placements.py" .lake/build/bin/vowfox
+bash "$d/check.sh"
+out=$(mktemp -d)
+lake env .lake/build/bin/vowfox prove --out "$out" "$d/rotation/duty.fox"
+lake env .lake/build/bin/vowfox verify "$d/rotation/duty.fox" "$out"/*.lean
+```
+
+The public purchasing study requires the [separately obtained XES](replay/). The repository stores aggregate counts. No purchase identifiers are needed to reproduce any of the synthetic controls.
 
 ## Reuse and scope
 
 Checked against the pinned Lean and CSLib revision `96d264a`. CSLib's [consistency specification](https://github.com/leanprover/cslib/blob/96d264a41f1584f752bfc3f1542e13349eed8526/Cslib/Computability/Distributed/Consistency/Specification.lean) includes session order, returns-before and incomplete operations. Its [simulation](https://github.com/leanprover/cslib/blob/96d264a41f1584f752bfc3f1542e13349eed8526/Cslib/Foundations/Semantics/LTS/Simulation.lean) transports traces. Neither reads Fox replies. Lean's `List.cons_perm_iff_perm_erase` already gives the head-and-remainder argument for finite orders. `History.val_eq`, `subst_preserves_semantics` and `Cycle.suffix_independent` supply the substitution laws. The library comparison and small experiments require no new runtime dependency.
 
-The implementation priorities are to discharge a representation change by checking the supplied map, to exhibit both outcomes of uncertain schedules with the same evaluator, and to formalise what the memory experiment actually measures. Database transactions, delivery, authentic observations, an inventory of live cases and clock quality remain external premises. No search can establish that a transcript captured every requirement.
+The executable now checks record maps and reports matching and contrary schedules. The two memory criteria are research results. Neither changes the application protocol. Database transactions, delivery, authentic observations, an inventory of live cases and clock quality remain external premises. No search can establish that a transcript captured every requirement.
