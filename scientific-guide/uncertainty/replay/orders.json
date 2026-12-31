@@ -51,5 +51,9 @@
       "ICG IGC": 69,
       "IGC": 5171
     }
+  },
+  "independentDay": {
+    "every": 333,
+    "some": 8
   }
 }

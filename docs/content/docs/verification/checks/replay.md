@@ -85,6 +85,8 @@ The example then becomes `consistent`. A link without gap bounds fixes the order
 
 For a complete result `possible` says whether at least one schedule matches and `universal` says whether all do. A search can settle ambiguity as soon as both witnesses exist. It can cover long windows without testing each millisecond. The checker accepts up to 256 completed calls per case and visits at most 4,096 search regions per case. `regions` counts the branches visited. `reused` counts previously checked continuations. `stable` counts calls proved to preserve a common position throughout their windows. `simultaneous` counts calls at a single fixed tick when every possible next call has the same effect on the evidence, saved frame and age at each step. These checks can settle a case without branching. Even a short history with different effects can exhaust the budget.
 
+A completed [classification](../../../../../Fox/CLI/History.lean) describes the set of outcomes over the decoded rows. A matching outcome means every claim holds on one schedule. A contrary outcome means at least one claim fails on one schedule. Lean checks the relation to [elapsed replay](../../../../../Fox/Application/Elapsed.lean) and requires a [witness](../../../../../Fox/Application/Verdict.lean) for each reported outcome. Parsing JSON and establishing that the log records what actually happened remain outside this proof.
+
 ### Compare independent cases
 
 For several independent records of the same process, wrap the histories in a `cases` array. Give each a distinct `caseId`. Each snapshot sets its own time zero. Call IDs and links are local to that case.

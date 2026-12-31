@@ -91,10 +91,39 @@ Use `at` with the reviewed and target editions for a conversion. Keep declaratio
 * For a single unconditional template per state the [inverse check](../../../../../Fox/Migration/Representation.lean) tries field copies, offsets and reflections. Lean checks the composition on every source assignment, the bounds and invariant, and the step comparison. Route order must align. Repeated matches, changed undo flags and different request lists cannot silently pass. No record or public input enumeration is needed on success.
 * If the records round-trip but a rule changes, [check the live stages](../../../../../Fox/Migration/LiveStages.lean). A published budget may never return to Draft. Vowfox checks every current and undo record, then verifies that neither policy can escape the proposed stages. A successful review reports `method: symbolic live stages`. Adding a deadline that reopens Draft blocks this argument.
 * When the public inputs can be enumerated, Vowfox can also check all continuations from a particular record. Look for `method: layout closure` and `recovery: symbolic`. With one fixed reservation size of 5,001, a draft with 4,999 left cannot make another reservation. One with 5,001 left loses that right if the limit becomes strict.
-* Otherwise the [finite check](../../../../../Fox/Migration/Conversion.lean) allows guarded splits. It requires exactly one valid destination for every valid record and distinct images for distinct records. It admits up to 512 source records before filtering by invariants, including `fresh`. The public alphabet and [closure limits](../checks/commands.md#check-agreement-from-fresh) apply separately.
+* For a guarded change, [finite checking](../../../../../Fox/Migration/Conversion.lean) can enumerate up to 512 source records before filtering by invariants, including `fresh`. It checks every valid source record. If the private domain exceeds that limit, Vowfox tries the symbolic checks below. The [limits on enumerating public inputs and continuations](../checks/commands.md#check-agreement-from-fresh) apply separately.
 * For a recoverable change beyond the public alphabet limit, a failed step comparison can still give a concrete one-call witness. The search tries up to 512 calls across the roster. A matching sample never authorises migration. Exit 3 leaves the entire population in place.
 
-A conversion cannot reconstruct facts absent from the source records.
+### Split a state by a stored value
+
+Start with the [instalment process](../../../../../scientific-guide/uncertainty/instalments/before.fox). A record says how many units remain and whether the office is handling an initial review or an appeal. In the [next edition](../../../../../scientific-guide/uncertainty/instalments/after.fox) the state name carries the review round. The [conversion](../../../../../scientific-guide/uncertainty/instalments/split.fox) keeps the balance.
+
+```fox
+migrate Council.Instalments process Review at 1 -> 2 {
+  state Waiting(round, left) when round == 1 -> Initial(left)
+  state Waiting(round, left) when round == 2 -> Appeal(left)
+}
+```
+
+Run the development build from the repository root with the [two-case roster](../../../../../scientific-guide/uncertainty/instalments/roster.json).
+
+```sh
+d=scientific-guide/uncertainty/instalments
+.lake/build/bin/vowfox migrate --review "$d/roster.json" --map "$d/split.fox" \
+  "$d/before.fox" "$d/after.fox" --json
+```
+
+The old process admits 20,004 records. [Guarded recovery](../../../../../Fox/Migration/Guarded.lean) checks that exactly one clause applies to each valid record, including ones missing from the roster. Every selected target must have the declared fields and satisfy its bounds and invariant. The inverse reads the round from the stage and recovers the original balance. Overlapping clauses fail even if they return the same record.
+
+Inspect `checks` before using a result.
+
+* With `symbolic partition`, [the proof](../../../../../Fox/Migration/Partition.lean) checks that each case stays in its selected branch whenever it revisits the stage. This includes saved undo frames. The proof covers all future inputs without listing each balance. Separate cases may use different branches. The replacement still covers the entire roster.
+* With `layout closure` and `recovery: guarded`, Vowfox proved recovery symbolically and checked public inputs on a finite set of frames. If `symbolicRoots` is present, it counts frames where a [continuation proof](../../../../../Fox/Migration/FrameMap.lean) covers the remaining turns. A fresh case can enter either review round. Six explicit transitions reach two such frames. The filing step must still be checkable. Giving the filer 10,001 amounts to choose from in either round can make the review inconclusive.
+* With `guardedTemplate: true`, the guards provably select the same expression on the valid input domain. The ordinary template checks then apply.
+
+A change of round can also change the clock. In the [contest test](../../../../../runtime/tests/live_layout.py) both editions commit an appeal with three units left. At age 300,000 ms the first edition keeps the timer and wakes in 1 ms. The second enters a new stage and wakes in 300,001 ms. The witness stops the whole migration.
+
+If the proof fails, the checker can still show a missing or overlapping branch, a collision or an invalid target on a concrete source record. It tries up to 512 records around bounds and guard literals. A search that finds no counterexample leaves the review inconclusive. A conversion cannot reconstruct facts absent from the source records.
 
 ## Check future decisions and the full release in Lean
 

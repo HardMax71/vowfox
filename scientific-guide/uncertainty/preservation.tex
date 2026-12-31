@@ -52,16 +52,16 @@ For a reservation of $x$ units it suffices to check
  u+x\le N\ \Longleftrightarrow\ x\le F(u),
  \qquad F(u+x)=F(u)-x .
 \]
-An integer cut also gives $x<F(u)+1$. Dropping the unit changes the rule
-at $x=3{,}751$ on the live record $u=6{,}249$. Neither source contains that
-boundary as a literal. Specialising the guards to the saved case exhibits it.
+The equivalent strict cut is $x<F(u)+1$. Dropping the unit changes
+the decision at $x=3{,}751$ for a case with $u=6{,}249$.
 
-Three templates and nine routes cover 10,003 allocation records. For a
-change confined to drafts, a published case can qualify if its current
-stage and all undo stages are closed under the old and new decisions.
-A timer reopening the budget defeats that argument. Finite public inputs
-also permit exploration from individual roots. The entire roster must
-qualify before the application can install the replacement.
+A stage may encode the review round. Each fixed round gives a closed
+region containing the live and undo records. A new filing can enter either
+region. Check its possible steps explicitly. The union of these frames and
+the two closed regions is again closed under the same conversion. Every
+case must qualify. If a contest changes the round in place in one edition
+and changes stage in the other, both may confirm an appeal while the
+next wake moves from 1 ms away to 300,001 ms away.
 
 \newpage
 \section{A history must fit a single timeline}
@@ -109,27 +109,28 @@ choice extends any compatible suffix. Apply the same argument to that
 suffix, keeping the constraints on earlier coordinates.
 \end{proof}
 
-A previous search can discharge the same suffix when its region contains
-the new one and its saved frame, clock origin and remaining calls agree.
-On seven simultaneous idle wakes this reduces 5,040 orders to 896 region
-visits. Nine wakes still exhaust the 4,096-region budget.
+At a common instant an additional reduction is possible. At each depth
+try all call identifiers on the current frame, even those that might have
+been used. If each matches its own claim and all return the same frame
+and age, advance once. Induction on the remaining length justifies the
+reduction. This settles 64 identical reservations that each change the
+balance. Changing one amount in a block of nine defeats this argument
+and the general search reaches its limit of 4,096 regions.
 
 \newpage
 \section{Testing the limits of the timing evidence}
 
 \subsection*{Checked decisions}
-The executable returns a concrete schedule for each witnessed outcome.
-Replay reconstructs the successive ages from the time gaps and checks each
-whole reply or declared subset. On an ambiguous history one can therefore
-inspect a matching schedule alongside a contrary one.
+A uniform verdict requires a witness and a proof that every admissible
+schedule gives its result. Ambiguity requires two witnesses. For decoded
+inputs, the Lean proof relates the resulting set of outcomes to replay by
+successive gaps. Each displayed witness also runs through the ordinary
+decision interface, including calls after a disagreement.
 
-For an independent comparison we generated 96 histories of two to four
-calls, mixing complete and partial replies, time windows and links. Direct
-enumeration produced 633 legal schedules. Evaluating them through a packed
-policy gave the same classifications as the region search for all 96
-histories. Of these, 28 were consistent, 46 ambiguous and 22 inconsistent.
-A separate boundary suite checked 61 schedules around a timed reply,
-including a reset constrained by a later observation.
+Direct enumeration of 96 generated histories gave 633 legal schedules.
+A packed policy and the region search agreed on 28 consistent, 46
+ambiguous and 22 inconsistent histories. A separate suite checked 63
+schedules, including a reset constrained by a later observation.
 
 \subsection*{A public purchasing log}
 The \href{https://icpmconference.org/2019/icpm-2019/contests-challenges/bpi-challenge-2019/}{BPI Challenge 2019}
@@ -173,9 +174,10 @@ establish an incorrect payment or even the time at which goods physically
 arrived.
 
 \subsection*{Scope}
-One completed history of a single case is the unit of analysis. A missing
-call, a shared capacity limit or an unrecorded cross-case dependency can
-change the answer. The method does not infer a production log's completeness.
+Under independence the schedules form a product. In a joint test of the
+first 341 qualifying items with a one-day radius, 333 matched universally
+and eight admitted both outcomes. Shared capacity, incomplete logging
+or cross-case time constraints can invalidate this interpretation.
 
 \newpage
 \section{Who can write the next record?}
