@@ -1,6 +1,6 @@
 import Fox.CLI.LiveReview
 import Fox.CLI.Conversion
-import Fox.Migration.FrameMap
+import Fox.Migration.Representation
 import Fox.Migration
 
 namespace Fox.CLI.LiveLayout
@@ -79,9 +79,8 @@ private def assess (a b : DecisionPolicy) (f : Map) (ids : List String) (target 
 -- may already be past one of those representatives. Never report a
 -- hypothetical earlier delivery as a breach at the cut.
 private def replay (a b : DecisionPolicy) (f : Map) (row : Row Stored)
-    (path : List (Nat × Ordinary.Event)) : Check Json := do
+    (inputs : List Diff.Execution.Input) : Check Json := do
   let root := row.root
-  let some inputs := Diff.Exact.ordinaryWord a path root.frame root.age | throw "No live input."
   let start := root.frame.current
   let leftDelay := a.machine.delay start
   let rightDelay := b.machine.delay (f start)
@@ -127,10 +126,51 @@ private def compareFrames (a b : DecisionPolicy) (f : Map) (ids : List String) (
       return .inr ⟨report,FrameMap.checked h⟩
     | .unresolved why => return .inl (LiveReview.held why true)
     | .mismatch path .. =>
-      let .ok witness := replay a b f row path |
-        return .inl (LiveReview.held "The mapped turns do not close at this saved case." true)
+      let pending := LiveReview.held "The mapped turns do not close at this saved case." true
+      let some inputs := Diff.Exact.ordinaryWord a path row.root.frame row.root.age | return .inl pending
+      let .ok witness := replay a b f row inputs | return .inl pending
       return .inl (LiveReview.held "Future turns differ after conversion." false
         (Json.mkObj [("rootCaseId",toJson id),("witness",witness)]))
+
+-- A wide, recoverable conversion can fail the step comparison. Try
+-- concrete inputs at the supplied age, on the boundary and just after.
+-- No return value of this function can authorise a replacement.
+private def explainWide (a b : DecisionPolicy) (f : Map) (current : Rows.Batch (Row Stored)) :
+    Result := Id.run do
+  let alphabet := Diff.Execution.events (.ordinary a)
+  let mut tried := 0
+  for (id,row) in current.rows do
+    let age := row.root.age
+    let more := (a.machine.delay row.root.frame.current).toList.flatMap fun d => [d-age,d+1-age]
+    for wait in (0 :: more).eraseDups do
+      for event in (toJson "wake" :: toJson "undo" :: alphabet) do
+        if tried ≥ 512 then break
+        tried := tried+1
+        if let .ok witness := replay a b f row [⟨0,wait,event⟩] then
+          return LiveReview.held "Future turns differ after conversion." false
+            (Json.mkObj [("rootCaseId",toJson id),("witness",witness)])
+    if tried ≥ 512 then break
+  return LiveReview.held "Records round-trip but future agreement is unresolved." true
+    (Json.mkObj [("attempts",toJson tried)])
+
+private def symbolic (left right : DecisionPolicy) (ids : List String) (target : Edition)
+    (prior current : Rows.Batch (Row Stored)) (rows : Representation.Rows) :
+    Option (Check Result) := do
+  let a := {left with machine := left.program.runtime}
+  let b := {right with machine := right.program.runtime}
+  if ok : Representation.check a.program b.program rows then
+    let summary := Json.mkObj [("method",toJson "symbolic layout"),
+      ("templates",toJson rows.length),("routes",toJson a.program.routes.length)]
+    let f := Coordinates.apply (Representation.forward rows)
+    let law := Representation.agrees ok
+    return assess a b f ids target prior current (fun _ => True) fun _ row =>
+      .inr ⟨summary,structural law row.root.frame⟩
+  if Representation.exact a.program b.program rows &&
+      (Diff.Exact.alphabet a.program).toOption.isNone then
+    let f := Coordinates.apply (Representation.forward rows)
+    return assess a b f ids target prior current (fun _ => True) fun _ _ =>
+      .inl (explainWide a b f current)
+  none
 
 private def evaluate (left right : Report) (raw : Json) (source : String) : Check Result := do
   LiveReview.required raw ["roster","targetEdition","reviewed","current"]
@@ -150,7 +190,13 @@ private def evaluate (left right : Report) (raw : Json) (source : String) : Chec
   if mapping.has "conversion" then
     Conversion.compatible a b mapping prior.edition.number target.number
     if let .error why := Conversion.supported a b then return LiveReview.held why true
-    let plan ← Conversion.compile a b mapping
+    let rules ← Conversion.parse a.program b.program mapping
+    if let some rows := Conversion.templates a.program rules then
+      if let some result := symbolic a b ids target prior current rows then return ← result
+    let schemas := a.program.states.map fun (_,fs) => Ordinary.schema a.program fs
+    if let .error why := Diff.Exact.checkAlphabet schemas then
+      return LiveReview.held ("No symbolic conversion proof. Private records: " ++ why) true
+    let plan ← Conversion.compile a b rules
     return ← compareFrames a b (Migration.Conversion.forward plan.rows) ids target prior current (some plan)
   let layout ← Migration.plan a.root mapping b.root
   let rename := tags layout.states
@@ -162,6 +208,8 @@ private def evaluate (left right : Report) (raw : Json) (source : String) : Chec
       let summary := Json.mkObj [("method",toJson "state rename")]
       return ← assess a b f ids target prior current (fun _ => True) fun _ row =>
         .inr ⟨summary,structural law row.root.frame⟩
+  let rows := a.program.states.map fun (k,fs) => (k,layout.record (Coordinates.source k fs))
+  if let some result := symbolic a b ids target prior current rows then return ← result
   compareFrames a b layout.record ids target prior current
 
 def run (before after : LiveReview.Input) (raw : Json) (mapping : String) : Result :=

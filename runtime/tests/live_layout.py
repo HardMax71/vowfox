@@ -53,7 +53,7 @@ def field(folder):
     initial = case("T", "Waiting", 300000, attempt=1)
     batch = population([initial, case("U", "Answered")])
     out = mapped(old, mapping, new, batch)
-    assert out["checks"][0]["method"] == "layout closure"
+    assert out["checks"][0]["method"] == "symbolic layout"
     replacement, unchanged = out["replacement"]["rows"]
     assert replacement == case("T", "Submitted", 300000, number=1)
     assert unchanged == case("U", "Answered")
@@ -146,13 +146,62 @@ def conversion(folder):
     print("Converting used to available preserves the entire undo stack and all future work.")
 
 
+def wide(folder):
+    guide = Path("scientific-guide/uncertainty/allocation")
+    old, mapping, new = (folder / f"{n}.fox" for n in ("before", "map", "after"))
+    for dst in (old, mapping, new):
+        dst.write_text((guide / dst.name).read_text().replace("4", "10000"))
+    prior = case("A", "Draft", 71, used=9999)
+    prior["saved"]["stack"] = [dict(state="Draft", fields=dict(used=k)) for k in (7000, 0)]
+    batch = population([prior, case("B", "Draft", used=0)])
+    out = mapped(old, mapping, new, batch)
+    assert out["checks"][0] == dict(method="symbolic layout", templates=3, routes=9)
+    after = out["replacement"]["rows"][0]["saved"]
+    assert after["ageMs"] == 71 and after["fields"] == {"available": 1}
+    assert [r["fields"]["available"] for r in after["stack"]] == [3000, 10000]
+    a, b = pack(old), pack(new)
+    for event in ["undo", "Owner.Publish", *[dict(port="Owner.Reserve", fields=dict(units=k))
+                                               for k in (0, 1, 2, 10000)]]:
+        left, = run(a, dict(prior["saved"], event=event))
+        right, = run(b, dict(after, event=event))
+        for key in ("decision", "reason", "state", "requests", "ageMs", "wakeInMs"):
+            assert left.get(key) == right.get(key)
+        if left["state"] == "Draft":
+            assert left["fields"]["used"] + right["fields"]["available"] == 10000
+    stale = dict(batch, current=dict(edition=1, rows=[prior, case("B", "Draft", used=1)]))
+    assert "stale" in mapped(old, mapping, new, stale, 1)["reason"]
+
+    # Every current value converts but the map fails elsewhere in the declared domain.
+    rule = mapping.read_text()
+    for change in ("0", "10001 - used"):
+        mapping.write_text(rule.replace("10000 - used", change))
+        mapped(old, mapping, new, population([prior]), 3)
+    mapping.write_text(rule)
+    good = new.read_text()
+    # The inverse still works. Reject only after replaying actual public work.
+    new.write_text(good.replace("10000 - available", "available")
+                   .replace("10000 - state.available", "state.available"))
+    bad = mapped(old, mapping, new, batch, 1)
+    step, = bad["witness"]["steps"]
+    assert step["beforeReply"]["requests"][0]["fields"] == {"units": 9999}
+    assert step["afterReply"]["requests"][0]["fields"] == {"units": 1}
+    # Changed guard, no difference at these live inputs. Sampling cannot approve it.
+    new.write_text(good.replace("units <=", "units <"))
+    pending = mapped(old, mapping, new, population([case("C", "Published")]), 3)
+    assert "unresolved" in pending["reason"]
+    print("10,003 records, two live cases, an undo stack, and a one-call counterexample.")
+
+
 if __name__ == "__main__":
     jobs()
     with tempfile.TemporaryDirectory() as d:
         field(Path(d))
         undo(Path(d))
         conversion(Path(d))
+        wide(Path(d))
     rates = examples / "rates"
-    mapped(rates / "before.fox", rates / "upgrade.fox", rates / "after.fox",
-           population([case("Z", "Priced", lane="Priority", price="100.00")]), 3)
-    print("Renames preserve jobs, signed-off snapshots, deadline work and undo. Large layouts stay open.")
+    result = mapped(rates / "before.fox", rates / "upgrade.fox", rates / "after.fox",
+                    population([case("Z", "Priced", lane="Priority", price="100.00")]))
+    assert result["checks"][0]["method"] == "symbolic layout"
+    assert result["replacement"]["rows"] == [case("Z", "Quoted", service="Priority", price="100.00")]
+    print("Renames preserve jobs, signed-off snapshots, deadline work, undo and decimal prices.")

@@ -6,6 +6,8 @@ Max Azatian, 30 December 2026
 
 This companion to [Information and Decisions in Business Processes](../monograph/monograph.pdf) takes up the three questions in the [conclusion](../monograph/conclusion.tex). The paper uses Vowfox v0.4.0. The engineering notes also cover the subsequent work in this checkout. The published monograph, archive and historical proof dependencies have their own versions.
 
+See also [what a change must preserve](observations.md) for the comparison of symbolic maps, joint timing constraints, the purchasing sensitivity study and an online memory criterion.
+
 ## Findings
 
 * **Clock disagreement.** At a single observation, if a reading can lag by up to `a` ticks and lead by up to `b` ticks, the smallest guaranteed slack is `a + b`. This assumes every error in the interval can occur. A bound on simultaneous skew suffices when one office's clock defines elapsed time. It cannot establish the rate of that clock relative to physical time.

@@ -1,5 +1,6 @@
 import Fox.CLI.Diff.Exact
 import Fox.Migration.Conversion
+import Fox.Migration.Coordinates
 
 namespace Fox.CLI.Conversion
 open Fox.Migration.Conversion Fox.Equivalence
@@ -32,7 +33,7 @@ private def privateFields (p : DecisionPolicy) : Bool :=
 def supported (a b : DecisionPolicy) : Check Unit := do
   unless privateFields a && privateFields b do
     throw "Versioned conversions require bounded Int state fields."
-  Diff.Exact.checkAlphabet (a.program.states.map fun (_,fs) => Ordinary.schema a.program fs)
+
 
 private def bind (a b : Program) (clause : Node) : Check Migration.Conversion.Rule := do
   let pat := clause.one "pattern"
@@ -56,8 +57,20 @@ structure Plan where
   rows : Rows
   verified : exactOn rules domain rows
 
-def compile (a b : DecisionPolicy) (n : Node) : Check Plan := do
-  let rules ← (n.all "conversion").mapM (bind a.program b.program)
+def parse (a b : Program) (n : Node) :=
+  (n.all "conversion").mapM (bind a b)
+
+-- Only a single unconditional expression defines a template. A split
+-- still needs the pointwise proof below, including all unused records.
+def templates (a : Program) (rules : List Migration.Conversion.Rule) : Option (Table Record) :=
+  a.states.mapM fun (tag,fs) => do
+    let matchesTag := rules.filter (·.tag == tag)
+    if tag == "fresh" || matchesTag.isEmpty then return (tag,Migration.Coordinates.source tag fs)
+    let [r] := matchesTag | none
+    guard (r.condition = Expr.yes)
+    return (tag,r.target)
+
+def compile (a b : DecisionPolicy) (rules : List Migration.Conversion.Rule) : Check Plan := do
   let domain := (records a.program).filter (fun r => (a.program.inv r.tag).holds (r.assignment "state"))
   let mut rows : Rows := []
   for r in domain do

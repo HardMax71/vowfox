@@ -57,9 +57,9 @@ JSON
 
 The proposed record is `Submitted` at revision 4 with the same job and age. One millisecond later the deadline expires. Resetting the age would incorrectly give the agent another five minutes. Every stored undo frame changes names under the same map. One stale revision, failed reload or unresolved comparison withholds the whole replacement.
 
-The [Lean comparison](../../../../../Fox/Migration/FrameMap.lean) checks a pure state rename structurally, including unbounded keys. It uses finite closure for a field rename, comparing the original turn after renaming its private records with the actual new turn. Work, refusal codes and timer readings must agree. Each [proposed record](../../../../../Fox/CLI/LiveLayout.lean) must decode under the new policy with the same keys and age.
+For a pure state rename the [structural check](../../../../../Fox/Migration/FrameMap.lean) works even with open keys. For a field rename the [symbolic comparison](../../../../../Fox/Migration/Transport.lean) rewrites the candidate's guards and outputs in terms of the old fields. The [deadline test](../../../../../runtime/tests/live_layout.py) renames `Waiting(attempt)` to `Submitted(number)`. The public input still carries `attempt`. Work, refusal codes, stage changes and timer readings must agree. Each [proposed record](../../../../../Fox/CLI/LiveLayout.lean) must decode under the new policy with the same keys and age.
 
-The [deadline test](../../../../../runtime/tests/live_layout.py) renames `Waiting(attempt)` to `Submitted(number)`. The field comparison needs an enumerable input alphabet and a finite closure within the [comparison limits](../checks/commands.md#check-agreement-from-fresh). The pricing map above passes the source check, but its full price range exceeds the live enumeration limit. The result is `inconclusive`. Combining a layout change with a different payment promise, modifying a public message or merging two states falls outside this check.
+The pricing map above now passes live review with `method: symbolic layout`. It checks two record templates and two routes, covering all 199,998 combinations of price and tier. A different payment promise, a changed public message or a merger of states falls outside a rename.
 
 ## Change the representation of a live case
 
@@ -82,9 +82,15 @@ d=scientific-guide/uncertainty/permits
 
 A is still on time and B is one millisecond overdue. The proposal keeps both ages. Swap the two targets and the data can still be recovered. The next wake would send the wrong escalation. The [live comparison](../../../../../Fox/CLI/LiveLayout.lean) replays the difference from a saved case and withholds the entire proposal.
 
-The [allocation example](../../../../../scientific-guide/uncertainty/allocation/map.fox) converts `used` into `available = 4 - used`. The same calculation applies to every undo frame. The [inverse check](../../../../../Fox/Migration/Conversion.lean) requires exactly one result per valid source record and rules out any two distinct records with the same image. Omitted states keep their records. The target must decode every converted value and accept it under its invariants. The future check starts at the supplied cases, so both source policies still need their own checks.
+The [allocation example](../../../../../scientific-guide/uncertainty/allocation/map.fox) converts `used` into `available = 4 - used` in the current record and every undo frame. When the allowance rises to 10,000 in **both** processes and the map, the same three record templates and nine routes still suffice. A reservation of one unit at 9,999 used passes under either representation. Publishing must tell planning that 9,999 units were used. Sending the one remaining unit is a behavioural change even though the data can still be recovered.
 
-Use `at` with the reviewed and target editions for a conversion. Keep declarations, public messages, fixed fields, routing keys and undo capability unchanged. The current implementation requires declared `Int` state fields and at most 512 source records before filtering by invariants, including `fresh`. The finite public input and closure limits also apply. A conversion cannot reconstruct facts absent from the source records.
+Use `at` with the reviewed and target editions for a conversion. Keep declarations, public messages, fixed fields, routing keys and undo capability unchanged. Use declared bounded `Int` state fields for these edition-specific conversions. Omitted states keep their records. Both source policies still need their own checks.
+
+* For a single unconditional template per state the [inverse check](../../../../../Fox/Migration/Representation.lean) tries field copies, offsets and reflections. Lean checks the composition on every source assignment, the bounds and invariant, and the step comparison. Route order must align. Repeated matches, changed undo flags and different request lists cannot silently pass. No record or public input enumeration is needed on success.
+* Otherwise the [finite check](../../../../../Fox/Migration/Conversion.lean) allows guarded splits. It requires exactly one valid destination for every valid record and distinct images for distinct records. It admits up to 512 source records before filtering by invariants, including `fresh`. The public alphabet and [closure limits](../checks/commands.md#check-agreement-from-fresh) apply separately.
+* For a recoverable change beyond the public alphabet limit, a failed step comparison can still give a concrete one-call witness. The search tries up to 512 calls across the roster. A matching sample never authorises migration. Exit 3 leaves the entire population in place.
+
+A conversion cannot reconstruct facts absent from the source records.
 
 ## Check future decisions and the full release in Lean
 
