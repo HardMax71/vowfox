@@ -43,10 +43,34 @@ private def correct (name : String) (n : Int) : Nat × Ordinary.Event → Bool
   | (5,.event e) => e == ⟨name,[("units",.num n)]⟩
   | _ => false
 
+private def stackChecks (root : Paths.Node) (c : Preimage.Change) : IO Unit := do
+  let base := policy "A"
+  let timed := {base with timers := [("S",5)]}
+  let rev := {timed with routes := timed.routes.map fun r => {r with reversible := true}}
+  let seeds a b := Accelerate.seeds a b c root 8 10
+  unless (seeds timed rev).isEmpty && (seeds timed base).isEmpty &&
+      (Accelerate.seeds rev rev c {root with age := 6} 8 10).isEmpty do
+    throw <| IO.userError "Incompatible timers, overdue inputs or undo flags entered a run"
+  let some (_,p) := (seeds rev rev)[0]? | throw <| IO.userError "Missing reversible run"
+  let values n := (History.slot 0 "units",2) :: size n
+  unless p.condition.holds (values 20) && p.condition.holds (values 64) &&
+      !p.condition.holds (values 65) && !p.condition.holds (values 6) do
+    throw <| IO.userError "Wrong reversible count interval"
+  -- Seven suffix slots can pop seven records. Inspect the result of
+  -- every such undo, including the oldest exposed frame.
+  for start in [p.left,p.right] do
+    let mut frame := start
+    for i in [:8] do
+      let record := frame.current.evaluate (values 20)
+      unless record == ⟨"S",[("x",.num (20 - (i : Int)))]⟩ && frame.stack.length == 7-i do
+        throw <| IO.userError "Incorrect prior frame"
+      frame := undo frame
+
 def main : IO Unit := do
   let s : Ordinary.State := ⟨⟨"S",[("x",.num 0)]⟩,[]⟩
   let root : Paths.Node := ⟨"case",s,s,5,[],.yes⟩
   let c := Preimage.Change.templates (fun tag => ⟨tag,[("x",x)]⟩)
+  stackChecks root c
   let search verify ask := CLI.Counterexample.search (policy "A") (policy "B") c #[root] 1 verify ask
   let accept := fun (_ : String) (word : Distinguish.Word) =>
     if word.length == 21 && (word.take 20).all (correct "Tick" 2) &&
