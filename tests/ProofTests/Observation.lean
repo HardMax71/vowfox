@@ -124,7 +124,10 @@ private def verifies (start a b : Nat) (ids : List Nat) (claim : Bool) :=
 #print axioms Placement.Exhaustion.Verdict.exactly
 #print axioms Placement.Exhaustion.Verdict.exactlyElapsed
 #print axioms Placement.Exhaustion.Outcomes.independent
+#print axioms Placement.Exhaustion.Outcomes.classify_exact
+#print axioms CLI.History.indexOf
 #print axioms CLI.History.matches_iff
+#print axioms CLI.History.classify_calls
 #print axioms Placement.Origin.elapsed
 #print axioms Placement.Schedules.all_iff
 #print axioms Placement.Schedules.samples

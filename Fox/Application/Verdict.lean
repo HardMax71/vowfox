@@ -92,12 +92,16 @@ structure Outcomes where
   admits : Bool → Prop
   includes : Bool → Bool
   exactly : ∀ b, includes b ↔ admits b
+  feasible : ∃ b, admits b
 
 def Verdict.outcomes (r : Verdict q p e) (pre : q.pre = e.pre) : Outcomes :=
-  ⟨Possible q p e,r.includes,r.exactly pre⟩
+  ⟨Possible q p e,r.includes,r.exactly pre,by
+    cases r with
+    | uniform b w _ => exact ⟨b,_,w.ok,w.matchesClaim⟩
+    | mixed w _ => exact ⟨true,_,w.ok,w.matchesClaim⟩⟩
 
 def Outcomes.unit : Outcomes :=
-  ⟨fun b => b = true,id,by intro b; rfl⟩
+  ⟨fun b => b = true,id,by intro b; rfl,⟨true,rfl⟩⟩
 
 -- Store both bits eagerly. Reusing an unevaluated fold here would
 -- re-run the entire prefix for each combination at every new case.
@@ -106,7 +110,7 @@ def Outcomes.unit : Outcomes :=
   let no := o.includes false
   ⟨o.admits,fun b => if b then yes else no,by
     intro b
-    cases b <;> exact o.exactly _⟩
+    cases b <;> exact o.exactly _,o.feasible⟩
 
 def Outcomes.independent (l r : Outcomes) : Outcomes where
   admits b := ∃ x y, l.admits x ∧ r.admits y ∧ (x && y) = b
@@ -119,5 +123,34 @@ def Outcomes.independent (l r : Outcomes) : Outcomes where
       exact ⟨x,y,a,c,eq⟩
     · rintro ⟨x,y,a,c,eq⟩
       exact ⟨x,by cases x <;> simp,y,by cases y <;> simp,⟨a,c⟩,eq⟩
+  feasible := by
+    obtain ⟨x,hx⟩ := l.feasible
+    obtain ⟨y,hy⟩ := r.feasible
+    exact ⟨x && y,x,y,hx,hy,rfl⟩
+
+-- A report describes a nonempty set of replay results. An impossible
+-- timeline and an interrupted search cannot be classified here.
+inductive Classification where
+  | consistent
+  | ambiguous
+  | inconsistent
+
+def Classification.permits : Classification → Bool → Bool
+  | .consistent => id
+  | .ambiguous => fun _ => true
+  | .inconsistent => Bool.not
+
+def Outcomes.classify (o : Outcomes) : Classification :=
+  if o.includes true then
+    if o.includes false then .ambiguous else .consistent
+  else .inconsistent
+
+theorem Outcomes.classify_exact (o : Outcomes) (b : Bool) :
+    o.classify.permits b ↔ o.admits b := by
+  obtain ⟨a,ha⟩ := o.feasible
+  have someResult := (o.exactly a).mpr ha
+  rw [← o.exactly]
+  cases a <;> cases b <;> simp [classify,Classification.permits,someResult] <;>
+    split <;> simp_all
 
 end Fox.Placement.Exhaustion

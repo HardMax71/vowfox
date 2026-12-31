@@ -1,4 +1,5 @@
 import Fox.Application.Simultaneous
+import Fox.Application.Elapsed
 import Fox.CLI.History.Input
 import Fox.CLI.Diff.Execution
 
@@ -69,14 +70,14 @@ private def stopped (why : String) (data : Json := evidence {} none none) : Resu
    details := data.setObjVal! "reason" (toJson why)}
 
 private def classify (outcome : Outcomes) (data : Json) : Result := Id.run do
-  let possible := outcome.includes true
-  let contrary := outcome.includes false
+  let kind := outcome.classify
   let (status,code,text) : String × UInt32 × String :=
-    if !possible then ("inconsistent",1,"No admissible schedule reproduces the observations.")
-    else if contrary then ("ambiguous",1,"Some admissible schedules match and some disagree.")
-    else ("consistent",0,"Every admissible schedule matches the observations.")
+    match kind with
+    | .inconsistent => ("inconsistent",1,"No admissible schedule reproduces the observations.")
+    | .ambiguous => ("ambiguous",1,"Some admissible schedules match and some disagree.")
+    | .consistent => ("consistent",0,"Every admissible schedule matches the observations.")
   let details := data.mergeObj <| Json.mkObj [
-    ("possible",toJson possible),("universal",toJson (!contrary))]
+    ("possible",toJson (kind.permits true)),("universal",toJson (!kind.permits false))]
   return {text := text ++ " Use --json for replayable schedules.",status,code,details}
 
 private structure Finding where
@@ -103,7 +104,7 @@ private def report (p : DecisionPolicy) (log : Log) (s : Counts) {q : Task} {sta
 
 -- A complete reply is compared at its claimed age. advance separately
 -- enforces that age. Partial observations never inspect age or wake time.
-private def problem (p : DecisionPolicy) (log : Log) : Task :=
+def problem (p : DecisionPolicy) (log : Log) : Task :=
   let keys := (log.calls.toList.flatMap Call.keys).eraseDups
   let obs := fun i =>
     let call := log.call i
@@ -112,6 +113,43 @@ private def problem (p : DecisionPolicy) (log : Log) : Task :=
       | .error _ => false
       | .ok reply => (mismatch call reply).isEmpty}
   ⟨p.machine,obs,log.evidence.pre,log.calls.size,regionLimit⟩
+
+-- State the evidence in terms of actual array rows. The snapshot is
+-- coordinate zero and cannot be substituted for the first observation.
+def Log.legal (log : Log) (w : Schedule) :=
+  w.times 0 = 0 ∧ w.ids.Perm (List.range' 1 log.calls.size) ∧
+  ordered log.evidence.explicit w.val w.ids ∧
+  (∀ i (h : i < log.calls.size), log.calls[i].window.low ≤ w.times (i+1) ∧
+    w.times (i+1) ≤ log.calls[i].window.high) ∧
+  (∀ l ∈ log.evidence.links, l.gap ≤ w.val l.later - w.val l.earlier ∧
+    ∀ k ∈ l.limit, w.val l.later - w.val l.earlier ≤ k)
+
+theorem Log.legal_iff (log : Log) (w : Schedule) :
+    log.legal w ↔ Admits log.evidence w := by
+  unfold legal Admits Evidence.bounds
+  rw [log.coordinates]
+  apply and_congr_right
+  intro zero
+  refine and_congr Iff.rfl (and_congr Iff.rfl (and_congr ?_ Iff.rfl))
+  simp only [Schedule.val,zero,Int.natCast_zero,Int.sub_zero,Int.ofNat_le]
+  constructor
+  · intro rows j hj
+    obtain ⟨i,hi,hj⟩ := List.mem_range'.mp hj
+    rw [hj,Nat.one_mul,Nat.add_comm 1,log.timestamps i hi]
+    exact rows i hi
+  · intro windows i hi
+    rw [← log.timestamps i hi]
+    exact windows _ (List.mem_range'.mpr ⟨i,hi,by simp [Nat.add_comm]⟩)
+
+-- This is the classification used by report. It applies to decoded
+-- observations, before rendering the result and witnesses as JSON.
+theorem classify_calls (p : DecisionPolicy) (log : Log) (f : Frame Record) (age : Nat)
+    (r : Verdict (problem p log) ⟨f,⟨0,age⟩⟩ log.evidence) (b : Bool) :
+    (r.outcomes rfl).classify.permits b ↔
+      ∃ w, log.legal w ∧ Schedules.elapsed p.machine (problem p log).obs w.val 0 age f w.ids = b := by
+  rw [Outcomes.classify_exact,← Outcomes.exactly]
+  simp only [Log.legal_iff]
+  exact r.exactlyElapsed rfl b
 
 private def single (p : DecisionPolicy) (data : Json) : Check Finding := do
   let log ← parse p data

@@ -187,7 +187,8 @@ def timed(tmp):
         result = history(src, log, "consistent")
         assert result["simultaneous"] == size and not result["regions"]
         replayed(log, result, plan)
-    linked = log["calls"][:64]
+    # All 32,640 precedence pairs, with the last input forced to go first.
+    linked = log["calls"]
     dense = dict(initial=fresh, calls=linked, links=[dict(before=b["id"], after=a["id"])
                                                    for i, a in enumerate(linked) for b in linked[i+1:]])
     order = history(src, dense, "consistent")["matching"]
@@ -221,6 +222,11 @@ def batch(src, plan, good, mixed, too_many):
         for log, item in zip(inputs, report["cases"], strict=True):
             assert log["caseId"] == item["caseId"]
             replayed(log, item, plan)
+    full = [dict(good, caseId=str(i)) for i in range(4)]
+    result = history(src, dict(cases=full), "consistent")
+    assert result["batchLimit"] == sum(len(c["matching"]) for c in result["cases"]) == 1024
+    overflow = history(src, dict(cases=full + [dict(no, caseId="extra")]), "inconclusive")
+    assert not {"possible", "universal", "cases"}.intersection(overflow)
     history(src, dict(cases=[inputs[0]] * 2), "invalid")
     history(src, dict(cases=[]), "invalid")
     history(src, dict(cases=[dict(no, caseId="z", links=[dict(before="a", after="b")]),

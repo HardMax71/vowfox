@@ -26,6 +26,8 @@ structure Log where
   initial : Json
   calls : Array Call
   evidence : Evidence
+  coordinates : evidence.ids = List.range' 1 calls.size
+  timestamps : ∀ i (h : i < calls.size), evidence.window (i+1) = calls[i].window
 
 -- Coordinate 0 is the snapshot. Coordinates 1 through n identify calls.
 def Log.call (log : Log) (i : Nat) := log.calls[i-1]!
@@ -81,9 +83,17 @@ private def readCall (p : DecisionPolicy) (initial row : Json) : Check Call := d
     return ⟨id,event,← Ask.facts partialReply sample,none,⟨lo,hi⟩,decoded.input,decoded.keys⟩
   | _,_ => throw "Each call needs either a full observed reply or confirmed facts."
 
-private def indexOf (calls : Array Call) (name : String) : Check Nat := do
-  let some i := calls.findIdx? (·.id == name) | throw s!"Unknown call ID {name}."
-  return i+1
+-- Keep the named endpoint attached to its one-based clock coordinate.
+def indexOf (calls : Array Call) (name : String) :
+    Check { i : Nat // i ∈ List.range' 1 calls.size ∧ calls[i-1]!.id = name } := do
+  match h : calls.findIdx? (·.id == name) with
+  | none => throw s!"Unknown call ID {name}."
+  | some i =>
+    return ⟨i+1,by
+      obtain ⟨hi,hit,_⟩ := Array.findIdx?_eq_some_iff_getElem.mp h
+      constructor
+      · exact List.mem_range'.mpr ⟨i,hi,by simp [Nat.add_comm]⟩
+      · simpa [getElem!_pos,hi] using hit⟩
 
 def parse (p : DecisionPolicy) (data : Json) : Check Log := do
   fieldsOnly data ["initial","calls","links"]
@@ -106,8 +116,8 @@ def parse (p : DecisionPolicy) (data : Json) : Check Log := do
   let mut pairs : Std.HashSet (Nat × Nat) := {}
   for link in links do
     fieldsOnly link ["before","after","minMs","maxMs"]
-    let i ← indexOf calls (← readAs link "before")
-    let j ← indexOf calls (← readAs link "after")
+    let ⟨i,_⟩ ← indexOf calls (← readAs link "before")
+    let ⟨j,_⟩ ← indexOf calls (← readAs link "after")
     if i == j || pairs.contains (i,j) then throw "Repeated or reflexive precedence link."
     let lo : Nat ← fallback link "minMs" 0
     let hi : Option Nat ← observation link "maxMs"
@@ -116,6 +126,8 @@ def parse (p : DecisionPolicy) (data : Json) : Check Log := do
     edges := ⟨i,j,lo,hi⟩ :: edges
   let evidence := Evidence.ofLinks (List.range' 1 calls.size)
     (fun i => calls[i-1]!.window) edges.reverse
-  return ⟨initial,calls,evidence⟩
+  return ⟨initial,calls,evidence,rfl,by
+    intro i hi
+    simp [evidence,Evidence.ofLinks,getElem!_pos,hi]⟩
 
 end Fox.CLI.History
