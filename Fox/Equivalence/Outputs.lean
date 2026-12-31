@@ -8,12 +8,13 @@ open Relations (Facts Holds)
 -- current branch may still force the two values to agree.
 def value (fs : Facts) (x y : Expr) : Bool :=
   decide (x = y) || Affine.equal x y || Relations.forcesEqual fs x y ||
-    fs.any fun f => f.2 && Aligned.equal f.1 (.op "==" x y)
+    (fs.any fun f => f.2 && Aligned.equal f.1 (.op "==" x y)) ||
+    Relations.fixedByCuts fs x y
 
 theorem value_sound {fs : Facts} {ρ : Assignment} (valid : Holds ρ fs)
     {x y : Expr} (ok : value fs x y) : x.val ρ = y.val ρ := by
   simp only [value,Bool.or_eq_true,decide_eq_true_eq] at ok
-  rcases ok with ((rfl | h) | h) | h
+  rcases ok with (((rfl | h) | h) | h) | h
   · rfl
   · exact Affine.sound h ρ
   · exact Relations.forced_value valid h
@@ -23,6 +24,7 @@ theorem value_sound {fs : Facts} {ρ : Assignment} (valid : Holds ρ fs)
     unfold Guards.truth Expr.holds at fact
     rw [Aligned.sound eq ρ] at fact
     simpa [Expr.val] using fact
+  · exact Relations.fixed_value valid h
 
 -- The same order and multiplicity matter for fields, requests and
 -- enabled arms. In particular, two matches still give an error.
