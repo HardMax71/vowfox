@@ -7,6 +7,7 @@ import Fox.Equivalence.Timed
 import Fox.Equivalence.Journals
 import Fox.Equivalence.Assumptions
 import Fox.Equivalence.CaseClosure
+import Fox.Equivalence.Components
 import Fox.CLI.Diff.Journal
 
 /- Exact agreement on the typed public interface from fresh. The output
@@ -201,6 +202,12 @@ def substitution (a b : Portable.Linked.Policy) (sizes : List Nat) :
     ("offers",toJson offers),("capacities",toJson resources)]
   let some proof := Composition.prove a.model b.model | do
     guard (!a.model.links.isEmpty)
+    if let some (parts,proof) := Components.prove a.model b.model then
+      let groups := parts.map fun p => Json.mkObj [("participants",toJson p.participants),
+        ("states",toJson p.states),("transitions",toJson p.transitions)]
+      return (proof,Json.mkObj (common ++ [("method",toJson "component closure"),
+        ("components",toJson groups),("localStates",toJson (parts.map (·.states)).sum),
+        ("localTransitions",toJson (parts.map (·.transitions)).sum)]))
     let (states,steps,proof) ← CaseClosure.prove a.model b.model
     return (proof,Json.mkObj (common ++ [("method",toJson "case closure"),
       ("participants",toJson (Composition.names a.model)),("caseStates",toJson states),
@@ -296,6 +303,10 @@ def report (oldFile : String) (out : Check (Array Json ⊕ Change)) (journal := 
           (row.getObjValD "localTransitions").compress ++ " state and block pairs across all sizes. " ++
           "The longest input block contains " ++ (row.getObjValD "maxInputBlock").compress ++
           (if row.getObjValD "maxInputBlock" == toJson 1 then " delivery." else " deliveries.")
+      else if method == "component closure" then
+        "Checked " ++ (row.getObjValD "localStates").compress ++ " states and " ++
+          (row.getObjValD "localTransitions").compress ++ " transitions across linked components. " ++
+          "Each delivery stays in its component. Shared limits apply to the whole population."
       else if method == "case closure" then
         "Checked " ++ (row.getObjValD "caseStates").compress ++ " states and " ++
           (row.getObjValD "caseTransitions").compress ++ " transitions of one complete case. " ++
