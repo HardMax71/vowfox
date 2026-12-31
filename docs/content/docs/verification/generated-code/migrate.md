@@ -92,7 +92,7 @@ Use `at` with the reviewed and target editions for a conversion. Keep declaratio
 * If the records round-trip but a rule changes, [check the live stages](../../../../../Fox/Migration/LiveStages.lean). A published budget may never return to Draft. Vowfox checks every current and undo record, then verifies that neither policy can escape the proposed stages. A successful review reports `method: symbolic live stages`. Adding a deadline that reopens Draft blocks this argument.
 * When the public inputs can be enumerated, Vowfox can also check all continuations from a particular record. Look for `method: layout closure` and `recovery: symbolic`. With one fixed reservation size of 5,001, a draft with 4,999 left cannot make another reservation. One with 5,001 left loses that right if the limit becomes strict.
 * For a guarded change, [finite checking](../../../../../Fox/Migration/Conversion.lean) can enumerate up to 512 source records before filtering by invariants, including `fresh`. It checks every valid source record. If the private domain exceeds that limit, Vowfox tries the symbolic checks below. The [limits on enumerating public inputs and continuations](../checks/commands.md#check-agreement-from-fresh) apply separately.
-* For a recoverable change beyond the public alphabet limit, a failed step comparison can still give a concrete one-call witness. The search tries up to 512 calls across the roster. A matching sample never authorises migration. Exit 3 leaves the entire population in place.
+* Beyond the public input limit, the checker can still try to disprove agreement. It tries up to 512 paths across the roster, starting with single calls and then following matching calls to their next wake when the budget permits. It replays each path from the actual saved age. Matching samples never authorise migration. Exit 3 leaves the entire population in place.
 
 ### Split a state by a stored value
 
@@ -118,8 +118,19 @@ The old process admits 20,004 records. [Guarded recovery](../../../../../Fox/Mig
 Inspect `checks` before using a result.
 
 * With `symbolic partition`, [the proof](../../../../../Fox/Migration/Partition.lean) checks that each case stays in its selected branch whenever it revisits the stage. This includes saved undo frames. The proof covers all future inputs without listing each balance. Separate cases may use different branches. The replacement still covers the entire roster.
-* With `layout closure` and `recovery: guarded`, Vowfox proved recovery symbolically and checked public inputs on a finite set of frames. If `symbolicRoots` is present, it counts frames where a [continuation proof](../../../../../Fox/Migration/FrameMap.lean) covers the remaining turns. A fresh case can enter either review round. Six explicit transitions reach two such frames. The filing step must still be checkable. Giving the filer 10,001 amounts to choose from in either round can make the review inconclusive.
+* With `layout closure` and `recovery: guarded`, Vowfox proved recovery symbolically and checked public inputs on a finite set of frames. If `symbolicRoots` is present, it counts frames where a [continuation proof](../../../../../Fox/Migration/FrameMap.lean) covers the remaining turns. A fresh case can enter either review round. Six explicit transitions reach two such frames. This method needs an enumerable set of filing inputs.
+* With `symbolic branches`, [the checker](../../../../../Fox/Migration/Branches.lean) reads each new stage back into the old representation and compares the rules there. Every new commit must go to the exact stage and fields promised by the forward conversion. [Clock checks](../../../../../Fox/Migration/Adjacent.lean) cover each commit and every adjacent pair that undo could restore.
 * With `guardedTemplate: true`, the guards provably select the same expression on the valid input domain. The ordinary template checks then apply.
+
+Try the [roster with a fresh case](../../../../../scientific-guide/uncertainty/instalments/filing.json). The [old edition](../../../../../scientific-guide/uncertainty/instalments/filing-1.fox) stores the round. The [new edition](../../../../../scientific-guide/uncertainty/instalments/filing-2.fox) chooses a stage at filing.
+
+```sh
+d=scientific-guide/uncertainty/instalments
+.lake/build/bin/vowfox migrate --review "$d/filing.json" --map "$d/split.fox" \
+  "$d/filing-1.fox" "$d/filing-2.fox" --json
+```
+
+Both cases qualify together under `symbolic branches`. The 20,002 possible filings need no enumeration. Changing the appeal escalation to round one gives a [two-step witness](../../../../../runtime/tests/branching.py) from case B. File an appeal and wake after 300,001 ms. A change to `Accept` at a balance of 7,777 can evade that search. The checker returns `inconclusive` and supplies no replacement.
 
 A change of round can also change the clock. In the [contest test](../../../../../runtime/tests/live_layout.py) both editions commit an appeal with three units left. At age 300,000 ms the first edition keeps the timer and wakes in 1 ms. The second enters a new stage and wakes in 300,001 ms. The witness stops the whole migration.
 

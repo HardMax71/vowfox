@@ -1,0 +1,11 @@
+{
+  "filings": 20002,
+  "expiries": 20002,
+  "packedReplies": 80008,
+  "differences": 0,
+  "cycles": {
+    "refilings": 18,
+    "packedReplies": 72,
+    "differences": 0
+  }
+}

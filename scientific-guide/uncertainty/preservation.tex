@@ -64,6 +64,70 @@ and changes stage in the other, both may confirm an appeal while the
 next wake moves from 1 ms away to 300,001 ms away.
 
 \newpage
+\section{A stage that splits after migration}
+
+Suppose the applicant may file for either round and choose any amount
+from 0 to 10,000. A fresh record determines neither choice. Enumerating
+all 20,002 filings would only settle the first step. We can instead compare
+the two new stages separately in the coordinates of the old one.
+
+Write $F$ for the declared conversion and $G$ for its proposed inverse.
+The old record $(r,u)$ stores the round and remaining amount. Put
+\[
+ F(r,u)=
+ \begin{cases}
+  \mathrm{Initial}(u)& r=1,\\
+  \mathrm{Appeal}(u)& r=2 .
+ \end{cases}
+\]
+On each new stage $G$ restores a constant round. Let $D(x,e)$ and
+$D'(y,e)$ denote the respective partial decisions. Extend $G$ to answers
+by mapping only committed records. It leaves work, order, refusal reasons
+and undefined results unchanged.
+
+\begin{prop}[Comparison through the inverse]
+Assume that $F$ maps each legal old record to a unique legal new record
+and $GF$ recovers the original. Take legal initial frames. Let $Y$ contain
+their converted current and undo records and be closed under new commits.
+For $y\in Y$ and every event $e$, including expiry, suppose
+\[
+                 D(Gy,e)=G D'(y,e).
+\]
+Require equal delays, undo capability and reversibility. For every new
+commit from $y\in Y$ to $z$ require $F(Gz)=z$ with exactly one applicable
+clause. Require the same stage equality test on $(y,z)$ and $(Gy,Gz)$,
+and likewise on adjacent records of the initial stacks, including the
+current record. Then conversion commutes with every finite continuation
+from the given frames.
+\end{prop}
+\begin{proof}
+Pair $x$ with $y=Fx$ so that $Gy=x$. The displayed equality fixes the
+answer on the old side. On a commit the next pair is $(Gz,z)$, which
+satisfies the same relation by the second identity. The stage test gives
+the same clock reset. A reversible commit saves one adjacent pair, and an
+irreversible one clears the stack. A refusal adds none. Undo removes one
+checked pair or leaves an empty stack unchanged. These arguments also
+cover an expiry followed by a call in the same turn. Induction gives the
+claim, including recovery of the final stack.
+\end{proof}
+
+The second identity matters. Suppose a third stage also decodes to round
+two. Filing into it can pass the displayed equality while violating the
+promised conversion to $\mathrm{Appeal}$. Conversely, testing stage
+equality on \emph{all} pairs would reject the genuine split, even when no
+commit or undo compares the two rounds.
+
+The Lean proofs \code{Branches.safe} and \code{Branches.recoverAfter} establish
+these conclusions for the checked programs. As a separate finite control,
+we compared each filing and its first overdue wake in both packed policies.
+All 80,008 replies agreed after converting the private records.
+
+A second example allows a completed review to reopen in any of three
+rounds. For each of the nine ordered pairs, a new filing at 300,000 ms
+is refused. One millisecond later the previous round escalates first and
+the next filing succeeds. Both editions agree in all eighteen trials.
+
+\newpage
 \section{A history must fit a single timeline}
 
 Two calls are recorded in the same millisecond. One completed a request

@@ -50,7 +50,7 @@ The [instalment process](instalments/) stores a review round $r\in\{1,2\}$ and a
 3. [Restricting the machine](../../Fox/Migration/Restricted.lean) to records satisfying the condition gives two simulations. Forgetting the proof recovers the old execution. Applying the same guarded conversion used by the roster review gives the new one. [Partition.safe](../../Fox/Migration/Partition.lean) lifts these simulations to arbitrary turns and [FrameMap.continuation](../../Fox/Migration/FrameMap.lean) lifts turns to arbitrary finite continuations. `Partition.roundTrip` recovers the current and stacked records of an admitted frame.
 4. A case may first visit several regions. [FrameMap.checkedPrefix](../../Fox/Migration/FrameMap.lean) checks a finite graph from the supplied frame. At a state with an independent proof for the same conversion, it may omit the outgoing edges. The relation is the union of the visited frames with the frames already known to be safe. Each explicit step stays in this union, and each proved region is closed. The finite prefix can contain cycles. The argument needs no assumption that a case eventually enters a proved region.
 
-The [tests](../../runtime/tests/live_layout.py) compare the following results.
+The [layout tests](../../runtime/tests/live_layout.py) and [branch tests](../../runtime/tests/branching.py) compare the following results.
 
 | Experiment | Outcome |
 | --- | --- |
@@ -58,10 +58,11 @@ The [tests](../../runtime/tests/live_layout.py) compare the following results.
 | Symbolic recovery and explicit continuation search at `a823c99` | Five and four reachable frames require 54 and 42 transitions. A balance of 10,000 still exceeds the 512-state search. |
 | Two inductive regions | The same conversion works with a balance of 10,000, including when the filing port admits 20,002 typed submissions. |
 | A fresh case with two possible filings | Six explicit transitions on three frames suffice. Each waiting frame has its own continuation proof. A change to the second escalation yields a filing followed by a wake, with the wrong round in the work request. |
-| A fresh case with 20,002 possible filings | An individual region cannot cover both rounds. The public alphabet exceeds the enumeration limit. The checker withholds the entire replacement. |
+| A fresh case with 20,002 possible filings at `ad3525d` | A single region cannot cover both rounds. The filing inputs exceed the enumeration limit. The review is inconclusive. |
+| Same roster with [comparison through the inverse](instalments/README.md) | Every new commit returns through its declared branch. The whole roster qualifies, even with 4,294,967,296 possible filings. |
 | Add a contest that moves the initial review to appeal | The old process stays in the same stage. At age 300,000 ms the original wake is due in 1 ms and the new one in 300,001 ms. Both commit the same balance and request no work. The replay shows why recovery alone is insufficient. |
 
-An alternative proof in [Guarded.agrees](../../Fox/Migration/Guarded.lean) identifies a common template on the valid domain. For example, the expression $10000-u$ may be written as $10000$ on the branch $u=0$. [Output comparison](../../Fox/Equivalence/Outputs.lean) uses signed equality of the two differences under a true cell fact. Using a false equality as evidence would be unsound.
+An alternative proof in [Guarded.agrees](../../Fox/Migration/Guarded.lean) identifies a common template on the valid domain. For example, the expression $10000-u$ may be written as $10000$ on the branch $u=0$. [Output comparison](../../Fox/Equivalence/Outputs.lean) uses signed equality of the two differences under a true cell fact. A disequality can eliminate a candidate. For instance, excluding 1 from the integer range 1 to 2 forces the remaining value 2. The same exclusion over 1 to 3 leaves two possibilities.
 
 The partition procedure proposes one persistent guard per live source stage. It can miss a union of safe regions, a change requiring different images of the same stage inside one stack, or an invariant it cannot infer. Finite closure remains available when a branch changes. On a failed conversion proof a bounded search can exhibit a gap, overlap, collision or invalid target, including outside the roster. Failure to find one proves nothing. The host still has to supply the complete, current set of cases and install one replacement atomically.
 
