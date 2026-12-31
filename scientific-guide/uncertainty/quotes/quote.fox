@@ -1,0 +1,28 @@
+module Review.Legacy
+key Job
+type Units = Int[1..10000]
+source Desk = Start(quoted: Units) | UseLimit | Finish
+sink Queue = Publish(value: Units)
+
+process JobReview by Job {
+  state Active(quoted: Units, revised: Units, ceiling: Units) | Done
+  start Desk.Start(quoted) -> Active(quoted, revised = quoted, ceiling = quoted)
+  in Active(quoted, revised, ceiling) {
+    on Desk.UseLimit -> Active(quoted, revised = ceiling, ceiling)
+    on Desk.Finish -> Done emit Queue.Publish(value = quoted)
+  }
+  otherwise reject Unavailable
+}
+
+contracts complete otherwise reject Unavailable
+contract Begin {
+  in fresh on Desk.Start
+  must commit Active(quoted = event.quoted, revised = event.quoted, ceiling = event.quoted) requests exactly []
+}
+contract Change {
+  in Active on Desk.UseLimit
+  must commit Active(quoted = state.quoted, revised = state.ceiling, ceiling = state.ceiling) requests exactly []
+}
+contract Settle {
+  in Active on Desk.Finish must commit Done requests exactly [Queue.Publish(value = state.quoted)]
+}

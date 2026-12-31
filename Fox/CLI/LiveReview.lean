@@ -106,6 +106,13 @@ private def sampled (a b : DecisionPolicy) : Inspect (fun _ : Ordinary.State => 
     return held "A future execution differs." false (Json.mkObj [
       ("witness",c.details),("rootCaseId",toJson id)])
 
+private def byFields (a b : DecisionPolicy) : Inspect (Invariant.Verified a.program b.program) :=
+  fun id row => match Diff.Exact.byFields a.program b.program row.root with
+    | some proof => .inr proof
+    | none => match sampled a b id row with
+      | .inl r => .inl r
+      | .inr impossible => False.elim impossible.property
+
 def ordinary (a b : DecisionPolicy) (old new : String) (contract : Option Entitlements.Contract)
     (ids : List String) (target : Nat) (left right : Json) : Check Result := do
   let decode := fun (row : Json) => do
@@ -161,9 +168,19 @@ def ordinary (a b : DecisionPolicy) (old new : String) (contract : Option Entitl
       fun _ _ => .inr ⟨summary,(Bool.and_eq_true_iff.mp h).2⟩
     gate ids edition before current inspect replace
   else
-    let .ok graph := Diff.Exact.processGraph a b |
-      return ← gate ids edition before current (sampled a b) replace
-    gate ids edition before current (closure graph replay) replace
+    let .ok es := Diff.Exact.processEvents a b |
+      return ← gate ids edition before current (byFields a b) replace
+    let graph := Ordinary.graph (Prepared.machine a.program) (Prepared.machine b.program) es
+    let finite := closure graph replay
+    let inspect : Inspect (Covered a.program b.program es) := fun id row =>
+      match finite id row with
+      | .inr proof => .inr ⟨proof.val,.inl proof.property⟩
+      | .inl stop =>
+        if stop.code != 3 then .inl stop else
+        match byFields a b id row with
+        | .inr proof => .inr ⟨proof.val,.inr proof.property⟩
+        | .inl result => .inl (if result.code == 3 then stop else result)
+    gate ids edition before current inspect replace
 
 private def linkedWitness (a b : Portable.Linked.Policy) (row : Row Flow.Population)
     (path : List Linked.Action) : Check Json := do

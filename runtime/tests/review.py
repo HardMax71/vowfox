@@ -75,6 +75,30 @@ def certificate(tmp, old, new, raw, expected, protocol):
     return cert, b, verify
 
 
+def wide_quotes(tmp):
+    folder = guide / "quotes"
+    approved, candidate = folder / "quote.fox", folder / "revision.fox"
+    method = "inductive field equalities"
+    for top in (179, 10000):
+        a, b = tmp / "a.fox", tmp / "b.fox"
+        for original, copy in [(approved, a), (candidate, b)]:
+            copy.write_text(original.read_text().replace("10000", str(top)))
+        fresh = json.loads(call("diff", "--exact", "--json", a, b))
+        assert fresh["method"] == method and len(fresh["checks"][0]["equalities"]) == 3
+        assert fresh["contractsCompared"] is False
+    legacy = json.loads((folder / "population.json").read_text())
+    bad = review(approved, candidate, legacy, code=1)
+    assert bad["rootCaseId"] == "job-1" and bad["witness"]["difference"] == "work"
+    assert len(bad["witness"]["steps"]) == 2
+    raw = population([case("other", "Active", quoted=7, revised=7, ceiling=7)])
+    good = review(approved, candidate, raw)
+    assert good["checks"][0]["method"] == method
+    certificate(tmp, approved, candidate, raw, good, "ordinary")
+    both = population(raw["current"]["rows"] + legacy["current"]["rows"])
+    assert review(approved, candidate, both, code=1)["rootCaseId"] == "job-1"
+    print("Inductive comparison accepted wide quotes and retained the entire mixed roster.")
+
+
 def inherited(tmp):
     old = guide / "cases/legacy.fox"
     new = tmp / "updated.fox"
@@ -423,6 +447,7 @@ def linked(tmp):
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as folder:
+        wide_quotes(Path(folder))
         inherited(Path(folder))
         amounts(Path(folder))
         timers()
