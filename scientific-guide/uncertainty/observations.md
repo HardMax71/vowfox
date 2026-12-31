@@ -70,6 +70,8 @@ The partition procedure proposes one persistent guard per live source stage. It 
 
 A difference on a later invoice can constrain both an earlier quote and an intervening discount. [The consulting experiment](invoices/README.md) carries the two editions through a shared sequence of inputs, solves the resulting integer conditions and replays each proposed discrepancy. [The typed replay theorem](../../Fox/Migration/Distinguish.lean) rules out continuation safety from the supplied frame when the checker succeeds. The test starts at the saved age, including when a deadline was already missed. The same method recovers the 3,751-unit reservation after undo restores the earlier draft. An unsuccessful search leaves the proposal unresolved.
 
+The [counted replay study](boundaries.md) extends the search for earlier inputs with one repeated call. It also distinguishes a failure to find a difference from a proof that a running promise holds.
+
 ## A history has one timeline
 
 [Herlihy and Wing](https://www.cs.columbia.edu/~wing/publications/HerlihyWing90.pdf) ask whether each operation can take effect between invocation and response while respecting precedence. [Porcupine](https://github.com/anishathalye/porcupine) checks concrete histories against executable models. A [Knossos example](https://github.com/jepsen-io/knossos) illustrates why a crashed write cannot simply be discarded. Restrict a first checker to complete calls and a known starting point. An incomplete log can falsely implicate the policy. Equal recorded times permit both orders unless additional evidence fixes the order.

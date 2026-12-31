@@ -15,12 +15,11 @@
 \date{31 December 2026}
 \begin{document}
 \begin{abstract}
-A change of record, an uncertain timestamp and a missing input can each
-hide a distinction between two decisions. We give a test for each case.
-The first compares future behaviour across editions, the second quantifies
-over joint schedules, and the third asks whether a desk could implement the
-required decision with the information it receives. The last test separates
-knowing which reply to send from knowing which record to save.
+When do two records support the same decisions? We compare future
+replies across editions and derive tests for repeated calls and running
+payment guarantees. When timestamps are uncertain, we examine the
+schedules consistent with all observations. Finally, we distinguish the
+information needed to reply from that needed to save the next record.
 \end{abstract}
 \maketitle
 
@@ -186,6 +185,123 @@ only at $7{,}773$, the required number $k$ of payments satisfies
 $10x-k=7{,}773$. Hence $k\equiv 7\pmod{10}$ and $k\ge7$. Filing $778$,
 paying seven times and asking for acceptance takes nine calls. An
 eight-call search misses this refusal.
+
+\newpage
+\section{How many times must a call repeat?}
+
+Consider two deterministic rules that keep their stages and have the
+same deadline and undo behaviour. Supply the same input at the same
+age on every repetition, before either deadline has passed.
+Write $x$ for the two records together and suppose the updates translate
+their fields by a fixed vector $v$. Let $B(i)$ say that, on $x+iv$, both
+selected rules apply and their results agree under the proposed map,
+including all requests in order. Other unknowns in $B$ include the
+initial filing and any payload shared by the repetitions.
+
+For $k\ge2$, a run follows the selected pair with agreeing results
+and reaches $x+kv$ if
+\[
+                         \bigwedge_{0\le i<k} B(i)
+\]
+holds. Indeed the formula for the record follows by induction on $i$.
+The first and last tests alone can miss a refusal. Starting at $7{,}793$,
+suppose payment is refused at $7{,}776$. A proposal of twenty payments
+passes the tests at $7{,}793$ and $7{,}774$ but fails at index $17$.
+
+\begin{prop}[Refining a count]
+Suppose a proposed assignment fails at index $j<k$. Fix $d=k-1-j$.
+For a new count $n$, impose
+\[
+  (n\le j\ \lor\ B(j))\quad\land\quad
+  (n\le d\ \lor\ B(n-1-d)).
+\]
+This excludes the failed assignment and retains every assignment
+satisfying the full test for its own count.
+\end{prop}
+\begin{proof}
+For the failed assignment both indices equal $j$ and both inequalities
+are false. For any valid assignment, each inequality that fails puts its
+corresponding index in $[0,n)$. Its test holds there.
+\end{proof}
+
+The second clause matters when the initial amount is also unknown.
+For any proposed run ending at $7{,}773$, the fourth payment from the end
+must start at $7{,}777$ and the third at $7{,}776$. The same obstruction
+therefore recurs at a different index as the filing increases.
+
+The universal test is familiar from
+\href{https://www.kroening.com/papers/fmsd2015.pdf}{loop acceleration}.
+In this application the test includes agreement of the mapped outcomes.
+A failed proposal can exclude many counts. Failure to find a proposal
+proves nothing about the remaining histories.
+
+\subsection*{Returning to the actual case}
+A reversible step pushes its previous record. For a suffix with at most
+$h$ calls and $k\ge h$, the proposed stack need only expose the top $h$
+records to model those pops. A reported difference still requires the
+complete stack and the original age. The checker expands every call and
+replays the word. In one test twelve payments at the deadline agreed.
+One millisecond later, the two expiry requests named different rounds. Another
+test distinguished the policies on call $512$. Supplying a further
+example by hand showed a difference on call $513$, beyond the search
+limit. Neither bound enters the refutation proof.
+
+\newpage
+\section{How much credit must a case retain?}
+
+A different question arises when the owner expressly permits changes to
+the amounts of matched credits. At every prefix since migration the new
+sum must be at least the old sum. Checking only the sum of each pair
+could conceal a loss on the first payment.
+
+Represent every possible continuation by a directed graph rooted at
+the saved case $r$. An edge $s\to t$ that replaces an amount $a$ by $b$
+has integer weight $w=b-a$. Split a batch into consecutive edges, one
+per credit, even when expiry and a claim occur in a single turn. Other
+steps have weight zero. This argument assumes that the edges record
+all possible choices and that the amounts do not affect future choices
+except through the recorded vertex.
+
+\begin{prop}[Minimum surplus]
+Every finite walk from $r$ has nonnegative weight if and only if there
+is a set $L$ containing $r$, closed under successors, and a function
+$p:L\to\N$ with $p(r)=0$ such that each edge from $s\in L$ satisfies
+\[
+                          p(t)\le p(s)+w.
+\]
+\end{prop}
+\begin{proof}
+Take $L$ to be the reachable vertices. For each such vertex, the weights
+of walks reaching it form a nonempty subset of $\N$. Its minimum is
+attained. Extending a minimising walk by one edge proves the inequality.
+The empty walk gives $p(r)=0$. Conversely, summing the edge inequalities
+along a walk gives a weight at least $p(t)-p(r)=p(t)\ge0$.
+Every initial segment is itself a walk.
+\end{proof}
+
+\subsection*{A two-stage cycle}
+Suppose both old credits are $50$. From the pending stage, validation
+pays $92$ and enters the active stage. A claim pays $10$ and returns
+the case to pending. The weights are $42$ and $-40$. Taking the lower
+bounds $0$ and $40$, respectively, proves the promise for every number
+of cycles. The same bounds work when validation pays $90$. At $89$ the
+first pair loses one unit. Starting instead in the active stage with no
+surplus, even the first policy loses $40$ on an immediate claim.
+
+Remembering only $32$ units of surplus blocks the proof of the second
+edge. Keeping both exact sums can require infinitely many states, even
+when the difference returns to zero after each pair. The two inequalities
+avoid either cost. On a finite graph they can be checked independently
+of how the proposed bounds were obtained. One can use
+\href{https://www.cslib.io/cslib-frontier/CslibFrontier/Algorithms/Lean/BellmanFord/Basic.html}{Bellman--Ford}
+to compute minimum path weights. A reachable negative cycle eventually
+spends any finite surplus. A negative path without a cycle can already
+violate the guarantee.
+
+The Lean criterion applies to the supplied graph. To rely on it for a
+release, a further argument must connect each reachable decision to its
+ordered edges, including any intermediate credits. A test of selected
+calls cannot discharge that obligation.
 
 \newpage
 \section{A history must fit a single timeline}
@@ -357,8 +473,8 @@ online is $n+1$ codes, though two suffice today.
 
 \subsection*{What the proofs establish}
 The criteria concern typed decisions. Finite tables still require encodable
-states, guards and replies. The companion \code{observations.md} in
-\code{scientific-guide/uncertainty} gives the Lean results, sources and
+states, guards and replies. The notes \code{observations.md} and \code{boundaries.md} in
+\code{scientific-guide/uncertainty} give the Lean results, sources and
 reproduction commands. The proofs do not cover the entire command-line
 search, parsing, the authority of an input or the installation transaction.
 \end{document}

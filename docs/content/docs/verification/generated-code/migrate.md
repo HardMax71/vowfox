@@ -157,7 +157,22 @@ The review exits with code 1. Find `rootCaseId: London` and read `witness.steps`
 
 The checker derives both earlier amounts from the later billing rule. Each step contains the requests and replies for both editions. [Replay tests](../../../../../runtime/tests/preimages.py) reconstruct the requests using the supplied snapshot, previous replies and elapsed times. With [one millisecond left](../../../../../scientific-guide/uncertainty/invoices/boundary.json), the first step is a wake after 1 ms. With a [reversible discount](../../../../../scientific-guide/uncertainty/invoices/undo.json), the trace begins with undo.
 
-When `search.method` is `symbolic paths`, `depthTried` counts levels reached and `queries` counts symbolic questions. This diagnostic can explore up to eight calls and 512 questions over at most 512 distinct saved roots. The overall concrete path budget remains 512, including direct samples. The checker validates the proposed inputs on [both typed machines](../../../../../Fox/Migration/Distinguish.lean) and replays the concrete requests before reporting a difference. Equal snapshots can share search work. Every ID and revision must still pass roster review.
+### When the same call repeats
+
+Suppose filing 778 units records a balance of 7,780. Each payment removes one unit. Only the new policy refuses acceptance at 7,773. The reviewer can solve for seven payments in one search step. The [witness](../../../../../runtime/tests/acceleration.py) still contains nine separate calls, including the filing and acceptance.
+
+A counted run repeats one input at the same age. Both rules must keep their stages, and each field must change by a fixed integer amount, possibly zero. The checker tests both rules and the mapped results at **every** repetition. A refusal halfway through can invalidate a proposed count. The checker validates the expanded sequence on [both typed machines](../../../../../Fox/Migration/Distinguish.lean) and replays the concrete requests, including all undo frames. An expiry after a run takes its own step.
+
+For `search.method` equal to `symbolic paths`, read the report as follows.
+
+| Field | Meaning |
+| --- | --- |
+| `depthTried` | Deepest symbolic level reached, up to eight. One slot can stand for a counted run. |
+| `queries` | Total questions, up to 512. This includes `loopQueries` when the checker tries counts. |
+| `refinements` | Extra constraints tried after an intermediate decision failed. |
+| `repeatedSteps`, `expandedSteps` | Calls in the chosen run and total calls proposed for replay. Read `witness.steps` for the first observed difference. |
+
+A word can expand to 512 calls. A reversible run is capped at 64 repetitions because each reply includes the growing stack. Search considers at most 512 distinct saved roots and tries at most 512 concrete paths including direct samples. Equal snapshots can share search work. Every ID and revision must still pass roster review.
 
 A search can miss a branch, exhaust its budget or fail to obtain a model. `solverFailed` flags an unsuccessful solver exchange. An inconclusive review exits with code 3 and supplies no replacement. A reported witness blocks the whole proposal even if only one case differs.
 

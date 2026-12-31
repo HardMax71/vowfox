@@ -8,6 +8,8 @@ This companion to [Information and Decisions in Business Processes](../monograph
 
 The follow-up [What must a decision preserve?](preservation.pdf) ([source](preservation.tex), [evidence and reproduction](observations.md)) compares symbolic maps, joint timing constraints and the memory needed to make a decision. It also distinguishes a desk that reads an updated record from one that has to write it.
 
+The [review of remaining limits](boundaries.md) compares counted calls with direct replay and examines why a running payment guarantee can require a different proof.
+
 ## Findings
 
 * **Clock disagreement.** At a single observation, if a reading can lag by up to `a` ticks and lead by up to `b` ticks, the smallest guaranteed slack is `a + b`. This assumes every error in the interval can occur. A bound on simultaneous skew suffices when one office's clock defines elapsed time. It cannot establish the rate of that clock relative to physical time.
@@ -28,6 +30,8 @@ The follow-up [What must a decision preserve?](preservation.pdf) ([source](prese
 | Journal checkpoints | [Continuation](../../Fox/Portable/Checkpoint.lean), [wire check](../../Fox/Portable/CheckpointJson.lean), [experiment](history.py) | Every typed continuation agrees after compaction. Each emitted checkpoint reloads exactly. The [measurements](assessment.md#resuming-without-re-execution) include an additional commit at five history lengths. |
 | Changing journal representations | [Batch reissue](../../Fox/Migration/Reissue.lean), [CSLib experiment](cslib/) | After approval, every successful batch preserves the supplied roster and each scoped book. The two representations agree after every finite sequence of posts from a restored history. Revoking a past correction breaks agreement on retry. |
 | Independent timed histories | [Clock evidence](../../Fox/Application/Evidence.lean), [search](../../Fox/Application/Exhaustion.lean), [elapsed time](../../Fox/Application/Elapsed.lean), [classification](../../Fox/CLI/History.lean), [tests](../../runtime/tests/histories.py) | The possible outcomes agree with actual elapsed replay over the supplied schedules. |
+| Long runs of the same input | [Guard refinement](../../Fox/Migration/Iteration.lean), [experiment](../../runtime/tests/acceleration.py) | A later difference can require hundreds of calls. Search is bounded and every witness replays. |
+| Minimum surplus | [Criterion](Potential.lean), [credit cycles](entitlements/cycles.py) | Research result for an explicit graph of matched payments. The production gate still needs a proof of graph coverage. |
 | Finding earlier inputs | [Consulting fees](invoices/README.md), [symbolic comparison](../../Fox/Migration/Preimage.lean), [replay](../../Fox/Migration/Distinguish.lean) | A later invoice reveals which two earlier amounts distinguish the policies. |
 | Guarded changes | [Instalments](instalments/README.md), [recovery](../../Fox/Migration/Guarded.lean), [partition](../../Fox/Migration/Partition.lean), [branches](../../Fox/Migration/Branches.lean), [tests](../../runtime/tests/branching.py) | A fresh case may enter either round. Each commit and undo must preserve the clock reset. |
 | Linked checkpoints | [Continuation](../../Fox/Portable/FlowCheckpoint.lean), [wire check](../../Fox/Portable/FlowCheckpointJson.lean), [experiments](../../runtime/tests/flow_checkpoints.py) | A saved population preserves future observations. [Repeated undo](assessment.md#what-can-a-linked-process-forget) shows when the saved value can stay small. |

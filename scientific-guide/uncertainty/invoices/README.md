@@ -57,7 +57,7 @@ python3 -B runtime/tests/preimages.py "$v"
 
 The [sweep](sweep.py) varies both invoice conditions on a three-by-three grid. For each pair it enumerates all quotes in 0 through 10,000, discards ones that fail the quote condition and checks all discounts through the surviving quote. Each variant has exactly one distinguishing pair. The symbolic review returned all nine pairs and amounts correctly. Each second trial fixed the saved quote one unit lower. All nine controls remained inconclusive without a witness. See the [recorded results](sweep.json).
 
-The following comparisons used the same inputs on `d548bcf` and this development build. The earlier executable stopped inconclusively in every row. The counts measure logical search work. A question can concern prefix feasibility or disagreement. A replay attempt can cover multiple calls.
+The following comparisons used the same inputs on `d548bcf` and `e8512c4`, before the introduction of counted runs. The earlier executable stopped inconclusively in every row. The counts measure logical search work. A question can concern prefix feasibility or disagreement. A replay attempt can cover multiple calls.
 
 | Experiment | Earlier attempts | Current attempts | Symbolic questions | Current evidence |
 | --- | ---: | ---: | ---: | --- |
@@ -73,9 +73,9 @@ Additional controls start a case already 400,000 ms into the cooling period and 
 
 ## What remains unresolved
 
-The driver uses the ordinary differential search limits of eight steps and 512 nodes. It budgets at most 512 symbolic questions across the proposed paths and keeps the separate 512-attempt concrete replay cap. Conditions and saved field expressions use the history checker's 4,096-node bound. A busy level may consume the remaining questions. Distinct search roots are capped at 512, in roster order. The first returned trace need not be shortest. A search can miss a root or a different model of the same condition.
+The migration driver now allows one [counted run](../boundaries.md) within eight symbolic steps. It budgets at most 512 symbolic questions across the proposed paths and keeps the separate 512-attempt concrete replay cap. Conditions and saved field expressions use the history checker's 4,096-node bound. A busy level may consume the remaining questions. Distinct search roots are capped at 512, in roster order. The first returned trace need not be shortest. A search can miss a root or a different model of the same condition.
 
-In the scaled experiment, filing $x$ stores $10x$ units. The smallest number of unit payments that can reach 7,773 is seven. The separate packed control files 778, pays seven times and requests acceptance. The ninth call distinguishes the editions. The bounded search withholds approval without identifying that trace. A next experiment could solve for the repetition count of a fixed decrement, subject to all intermediate guards and timer effects, then replay an expanded trace under an explicit cost bound.
+In the scaled experiment, filing $x$ stores $10x$ units. The smallest number of unit payments that can reach 7,773 is seven. The separate packed control files 778, pays seven times and requests acceptance. The ninth call distinguishes the editions. At `e8512c4` the search withheld approval without finding the trace. At `2b5d635` it found the seven payments in 315 questions including 62 for counted runs. The [new controls](../../../runtime/tests/acceleration.py) exercise a blocked payment, undo, a later expiry and the expansion limit.
 
 This implementation targets recoverable ordinary layout changes whose public inputs exceed explicit enumeration. It explores synchronised decisions and explicit wakes. It does not explore every possible ordering of expiry and external work, reason about unknown external effects or prove the absence of a witness. Existing finite closure and positive simulation checks still decide eligibility independently.
 

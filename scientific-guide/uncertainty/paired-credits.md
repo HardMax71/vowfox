@@ -54,6 +54,8 @@ A [running floor](entitlements/running.fox) protects the member after **each** c
 
 The limit of 32 bounds proof search only. It never rounds a payment or changes the agreement. More general running predicates use exact sums, so an unbounded loop can exhaust the graph limit. The current sensitivity test for a running predicate requires each argument to affect its truth within the first credit's declared range.
 
+[A two-stage cycle](boundaries.md) makes both the fixed surplus bound and exact closure fail. The [minimum surplus proof](Potential.lean) deals with this cycle on the graph of matched credits. It does not change the result of live review.
+
 ## What the proof covers
 
 For each contracted port, [`totals`](../../Fox/Migration/Entitlement/Amounts.lean) relates the executable update to the mathematical predicate `Totals`. The checker carries at most one pending entry per port, as shown by `bounded`. The graph state contains the ordinary frame and pending amounts. Two paths reaching the same frame can require separate checks when they differ on the first credit.
