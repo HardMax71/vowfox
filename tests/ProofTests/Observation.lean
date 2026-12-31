@@ -1,5 +1,7 @@
 import Fox.CLI.History
+import Fox.Application.Elapsed
 import Fox.Migration.LiveStages
+import Fox.Migration.Guarded
 
 open Fox Fox.Migration Fox.Equivalence
 
@@ -94,6 +96,7 @@ private def wakes (time : Int) := Placement.Schedules.replay alarm quiet
 #print axioms Placement.Exhaustion.simultaneous_sound
 #print axioms Placement.Exhaustion.certify
 #print axioms Placement.Exhaustion.Verdict.exactly
+#print axioms Placement.Exhaustion.Verdict.exactlyElapsed
 #print axioms Placement.Exhaustion.Outcomes.independent
 #print axioms CLI.History.matches_iff
 #print axioms Placement.Origin.elapsed
@@ -101,6 +104,10 @@ private def wakes (time : Int) := Placement.Schedules.replay alarm quiet
 #print axioms Placement.Schedules.samples
 #print axioms Placement.Schedules.reuse
 #print axioms Aligned.sound
+#print axioms Outputs.value_sound
+#print axioms Guarded.agrees
+#print axioms Guarded.sound
+#print axioms Guarded.noCollapse
 #print axioms Representation.roundTrip
 #print axioms Representation.agrees
 #print axioms Placement.order_iff

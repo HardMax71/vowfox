@@ -14,7 +14,7 @@ def forward (rows : Rows) : Templates := fun k =>
 
 -- An untrusted proposal for a left inverse. No algebraic assumption about
 -- an operation is used until the composed record passes reversible.
-private def solve (key : String) (out : String × Expr) : Option Expr :=
+def solve (key : String) (out : String × Expr) : Option Expr :=
   let v := Expr.var ("state_" ++ out.1)
   match out.2 with
   | .var x => if x == key then some v else none

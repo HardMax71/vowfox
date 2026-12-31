@@ -1,4 +1,4 @@
-import Fox.Equivalence.Outputs
+import Fox.Equivalence.Affine
 
 /- Compare a pair of inequalities by the signed differences of their
    operands. This works even if the two guards use different axes. -/

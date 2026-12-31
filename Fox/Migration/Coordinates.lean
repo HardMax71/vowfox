@@ -1,5 +1,5 @@
 import Fox.Migration.FrameMap
-import Fox.Equivalence.Aligned
+import Fox.Equivalence.Outputs
 import Fox.History.Cycle.Drivers
 
 /- Read the candidate program in the source coordinates. A missing state

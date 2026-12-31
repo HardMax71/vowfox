@@ -111,6 +111,7 @@ private inductive Recovery where
   | rename
   | finite (plan : Conversion.Plan)
   | symbolic (inverse : Map)
+  | guarded (old target : Program) (rules : Guarded.Rules) (proof : Guarded.check old target rules)
 
 private def Recovery.summary (recovery : Recovery) (f : Map) (states : List Ordinary.State) :
     Option (List (String × Json)) := do
@@ -120,6 +121,11 @@ private def Recovery.summary (recovery : Recovery) (f : Map) (states : List Ordi
   | .finite p =>
     guard (all fun r => p.domain.any fun old => Decidable.decide (old = r))
     return [("method",toJson "reversible conversion"),("records",toJson p.domain.length)]
+  | .guarded m _ rules _ =>
+    let g := Coordinates.apply (Guarded.inverse m rules)
+    guard (all fun r => Decidable.decide (Migration.Conversion.select rules r = [f r] ∧ g (f r) = r))
+    return [("method",toJson "layout closure"),("recovery",toJson "guarded"),
+      ("clauses",toJson rules.length)]
   | .symbolic g =>
     guard (all fun r => Decidable.decide (g (f r) = r))
     return [("method",toJson "layout closure"),("recovery",toJson "symbolic")]
@@ -226,6 +232,15 @@ private def evaluate (left right : Report) (raw : Json) (source : String) : Chec
       if let some result := symbolic a b ids target prior current rows then return ← result
     let schemas := a.program.states.map fun (_,fs) => Ordinary.schema a.program fs
     if let .error why := Diff.Exact.checkAlphabet schemas then
+      if let some rows := Conversion.common a.program rules then
+        if let some result := symbolic a b ids target prior current rows then
+          let r ← result
+          return {r with details := r.details.setObjVal! "guardedTemplate" (toJson true)}
+      if ok : Guarded.check a.program b.program rules then
+        let f := Guarded.forward rules
+        return ← compareFrames a b f ids target prior current (.guarded a.program b.program rules ok)
+      if let some issue := Conversion.refute a b rules then
+        return LiveReview.held issue
       return LiveReview.held ("No symbolic conversion proof. Private records: " ++ why) true
     let plan ← Conversion.compile a b rules
     return ← compareFrames a b (Migration.Conversion.forward plan.rows) ids target prior current (.finite plan)

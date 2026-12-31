@@ -146,6 +146,64 @@ def conversion(folder):
     print("Converting used to available preserves the entire undo stack and all future work.")
 
 
+def guarded(folder):
+    guide = Path("scientific-guide/uncertainty/instalments")
+    old, mapping, new = (guide / f"{n}.fox" for n in ("before", "split", "after"))
+    raw = json.loads((guide / "roster.json").read_text())
+    out = mapped(old, mapping, new, raw)
+    assert out["replacement"]["rows"] == [case("A", "Initial", 300000, left=3),
+                                           case("B", "Appeal", 300001, left=2)]
+    assert [r["states"] for r in out["checks"]] == [5, 4]
+    assert all(r["recovery"] == "guarded" for r in out["checks"])
+    first, second = raw["current"]["rows"]
+    stale = dict(raw, current=dict(edition=1, rows=[first, dict(second, revision=6)]))
+    assert "stale" in mapped(old, mapping, new, stale, 1)["reason"]
+    one = population([first])
+    source = mapping.read_text()
+    edited = folder / "guarded.fox"
+    # All four faults are outside case A. A valid live row cannot excuse them.
+    for text, reason in [
+            (source.replace("== 2", "== 3"), "exactly one"),
+            (source.replace("== 1", ">= 1"), "exactly one"),
+            (source.replace("Appeal(left)", "Initial(left)"), "merges"),
+            (source.replace("Appeal(left)", "Appeal(left = left + 1)"), "Invalid target")]:
+        edited.write_text(text)
+        held = mapped(old, edited, new, one, 1)
+        assert reason in held["reason"] and '"round":2' in held["reason"], held
+    # Invertibility alone does not determine who receives the escalation.
+    edited.write_text(source.replace("== 1", "== 3").replace("== 2", "== 1").replace("== 3", "== 2"))
+    wrong = mapped(old, edited, new, raw, 1)
+    step, = wrong["witness"]["steps"]
+    assert step["beforeReply"]["requests"] != step["afterReply"]["requests"]
+    # A conditional fault changes only the second live case. No partial movement.
+    bad = folder / "authority.fox"
+    bad.write_text(new.read_text().replace("Escalate(round = 2)", "Escalate(round = 1)"))
+    mapped(old, mapping, bad, one)
+    assert mapped(old, mapping, bad, raw, 1)["rootCaseId"] == "B"
+    # Contest changes the old round in place. The corresponding change
+    # of state in the target restarts the deadline despite identical work.
+    def contest(text, tags):
+        text = text.replace("| Settle", "| Settle | Contest")
+        for tag in tags:
+            target = "Waiting(round = 2, left" if tag == "Waiting" else "Appeal(left"
+            pattern = "(round, left)" if tag == "Waiting" else "(left)"
+            decl = f"  in {tag}{pattern} {{"
+            text = text.replace(decl, decl + f"\n    on Office.Contest -> {target})")
+            text += (f"contract Contest{tag} {{\n  in {tag} on Office.Contest "
+                     f"must commit {target} = state.left) requests exactly []\n}}\n")
+        return text
+    left, right = folder / "first.fox", folder / "second.fox"
+    left.write_text(contest(old.read_text(), ["Waiting"]))
+    right.write_text(contest(new.read_text(), ["Initial", "Appeal"]))
+    step, = mapped(left, mapping, right, raw, 1)["witness"]["steps"]
+    assert step["event"]["port"] == "Office.Contest"
+    assert (step["beforeReply"]["wakeInMs"], step["afterReply"]["wakeInMs"]) == (1, 300001)
+    # One large closure is enough to withhold the replacement.
+    big = population([first, case("L", "Waiting", left=10000, round=2)])
+    assert "512" in mapped(old, mapping, new, big, 3)["reason"]
+    print("Both instalment branches recover their records. One unresolved case holds the whole roster.")
+
+
 def wide(folder):
     guide = Path("scientific-guide/uncertainty/allocation")
     old, mapping, new = (folder / f"{n}.fox" for n in ("before", "map", "after"))
@@ -173,9 +231,19 @@ def wide(folder):
 
     # Every current value converts but the map fails elsewhere in the declared domain.
     rule = mapping.read_text()
-    for change in ("0", "10001 - used"):
+    for change, why in [("0", "merges"), ("10001 - used", "Invalid target")]:
         mapping.write_text(rule.replace("10000 - used", change))
-        mapped(old, mapping, new, population([prior]), 3)
+        assert why in mapped(old, mapping, new, population([prior]), 1)["reason"]
+    # At zero the two outputs agree only because of the guard.
+    line = rule.splitlines()[1]
+    zero = line.replace("->", "when used == 0 ->").replace("10000 - used", "10000")
+    rest = line.replace("->", "when used > 0 ->")
+    split = rule.replace(line, zero + "\n" + rest)
+    mapping.write_text(split)
+    common = mapped(old, mapping, new, batch)
+    assert common["guardedTemplate"] and common["replacement"] == out["replacement"]
+    mapping.write_text(split.replace("used > 0", "used >= 0"))
+    assert "exactly one" in mapped(old, mapping, new, batch, 1)["reason"]
     mapping.write_text(rule)
     good = new.read_text()
     # Same integer limit, expressed in the opposite direction or with a strict cut.
@@ -254,6 +322,7 @@ if __name__ == "__main__":
         field(Path(d))
         undo(Path(d))
         conversion(Path(d))
+        guarded(Path(d))
         wide(Path(d))
     rates = examples / "rates"
     result = mapped(rates / "before.fox", rates / "upgrade.fox", rates / "after.fox",
