@@ -169,7 +169,7 @@ def replay (a b : DecisionPolicy) (rules : Rules) (row : Review.Row Tracked)
     let checks := comparisons rules due l.answers r.answers
     let step := (Diff.Execution.stepJson pair wire).setObjVal! "comparisons" (.arr checks)
     steps := steps.push step
-    let nextState := Entitlement.advance rules due (some (Ordinary.observe l)) (some (Ordinary.observe r)) false
+    let nextState := Entitlement.advance rules due (some (Ordinary.observe l)) (some (Ordinary.observe r)) .exact
     let some (_,rest) := nextState.filter (fun _ =>
         a.machine.delay l.frame.current == b.machine.delay r.frame.current) | do
       let violation := (checks.find? (fun c => c.getObjValD "satisfied" == toJson false)).getD

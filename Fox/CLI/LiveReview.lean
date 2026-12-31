@@ -1,4 +1,5 @@
 import Fox.CLI.Entitlements
+import Fox.Migration.Entitlement.Potential
 import Fox.Migration.Reissue
 import Fox.Migration.Source
 import Fox.Migration.Pending
@@ -179,7 +180,8 @@ def ordinary (a b : DecisionPolicy) (old new : String) (contract : Option Entitl
     let safe := fun s : Ordinary.State =>
       ∃ mode, Closed (Entitlement.graph c.rules a.machine b.machine es mode) (s,[])
     let audit (summarize : Bool) : Inspect safe := fun id row =>
-      let g := Entitlement.graph c.rules a.machine b.machine es summarize
+      let mode : Entitlement.Mode := if summarize then .capped else .exact
+      let g := Entitlement.graph c.rules a.machine b.machine es mode
       let verify := closure g (Entitlements.replay a b c.rules)
         (reason := "A future execution violates the migration contract.")
       match verify id ⟨row.revision,row.wire,(row.root,[])⟩ with
@@ -188,13 +190,21 @@ def ordinary (a b : DecisionPolicy) (old new : String) (contract : Option Entitl
         let summary := if running then
             proof.val.setObjVal! "surplusBound" (if summarize then toJson Entitlement.surplusLimit else .null)
           else proof.val
-        .inr ⟨summary,summarize,proof.property⟩
-    -- A failed lower-bound proof may simply have discarded too much
-    -- surplus. Retry with exact sums before withholding this roster.
-    let check : Inspect safe := fun id row =>
+        .inr ⟨summary,mode,proof.property⟩
+    let check : Inspect safe := fun id row => Id.run do
+      -- The solver only proposes labels. Recheck the whole graph from
+      -- zero surplus, just as for every other continuation proof.
+      if let some (table,edges) := Entitlement.Potential.propose c.rules a.machine b.machine es row.root then
+        if ok : Entitlement.Potential.check c.rules a.machine b.machine es row.root table then
+          let high := table.foldl (fun n entry => max n entry.2) 0
+          let summary := Json.mkObj [("method",toJson "running floor"),("states",toJson table.length),
+            ("transitions",toJson edges),("maxCreditBound",toJson high)]
+          return .inr ⟨summary,.potential table,Entitlement.Potential.checked ok⟩
+      -- Infeasible bounds alone never establish an actual loss. Keep
+      -- the old search and require exact replay for any counterexample.
       match audit true id row with
-      | .inl result => if running && result.code == 3 then audit false id row else .inl result
-      | .inr proof => .inr proof
+      | .inl result => return if running && result.code == 3 then audit false id row else .inl result
+      | .inr proof => return .inr proof
     return ← gate ids edition before current check replace
       (fun _ => Entitlements.unused a.machine es c.rules current.rows)
   if h : Diff.Exact.sameMachine a.program b.program then
