@@ -124,10 +124,13 @@ def depth(tmp):
     manual = scaled((d / "manual.fox").read_text())
     for target, payments in ((7777, 3), (7774, 6), (7773, 7)):
         b.write_text(manual.replace("7777", str(target)))
-        result = mapped(a, d / "split.fox", b, data, 3 if payments == 7 else 1)
+        result = mapped(a, d / "split.fox", b, data, 1)
+        search = result["search"]
         if payments == 7:
-            assert "witness" not in result and result["search"]["depthTried"] == 8
-            continue
+            assert 0 < search["loopQueries"] <= search["queries"] <= 512
+            assert search["expandedSteps"] == 9 and search["repeatedSteps"] == payments
+        else:
+            assert "loopQueries" not in search
         steps = result["witness"]["steps"]
         assert steps[0]["event"]["fields"]["amount"] == 778
         assert [x["event"]["port"] for x in steps[1:]] == ["Office.Pay"] * payments + ["Office.Accept"]
@@ -142,7 +145,7 @@ def depth(tmp):
             observed, = run(plan, dict(prior, event=event))
         decisions.append(observed["decision"])
     assert decisions == ["commit", "reject"]
-    print("Scaled input 778 found at depths five and eight. The ninth call remains outside search.")
+    print("Scaled input 778 found at depths five and eight. Counted replay found the ninth call.")
 
 
 if __name__ == "__main__":
