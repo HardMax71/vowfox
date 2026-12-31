@@ -149,8 +149,10 @@ def ask(candidates: list[dict[str, str]], entry: str, panel: list[Object] | None
 
 @server.tool()
 def review_migration(before: dict[str, str], after: dict[str, str], entry: str, snapshot: Object,
-                     entitlements: str | None = None, layout: str | None = None) -> Object:
+                     entitlements: str | None = None, layout: str | None = None,
+                     source: Object | None = None) -> Object:
     """Check a full roster and reviewed/current snapshots against a targetEdition.
+    For an independent check, supply source with roster, current and, for flows, populationId.
     Supply independently approved Fox migration contract text in entitlements
     to permit specific quantity changes. For ordinary renames or reversible conversions,
     supply Fox migration text in layout. Omit both for exact agreement.
@@ -170,6 +172,9 @@ def review_migration(before: dict[str, str], after: dict[str, str], entry: str, 
     elif entitlements is not None:
         data["rights.fox"] = entitlements
         args = ["--entitlements", "rights.fox"]
+    if source is not None:
+        data["source.json"] = json.dumps(source)
+        args = ["--against", "source.json", *args]
     return run("migrate", "--review", "snapshot.json", *args, project(before, entry, "before"),
                project(after, entry, "after"), projects={"before": before, "after": after}, data=data)
 

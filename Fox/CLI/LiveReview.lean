@@ -1,5 +1,6 @@
 import Fox.CLI.Entitlements
 import Fox.Migration.Reissue
+import Fox.Migration.Source
 import Fox.Migration.Pending
 
 namespace Fox.CLI.LiveReview
@@ -31,6 +32,33 @@ def batch {S : Type} (process source : String) (ids : List String) (raw : Json)
     return (id,Row.mk revision wire root)
   if linked && pairs.map Prod.fst != ids then throw "Linked rows must follow the roster exactly."
   return ⟨⟨process,number,source⟩,pairs⟩
+
+-- Compare the original exported values before any decoding or conversion.
+-- Json.compress normalises object member order, retaining every array position.
+def checkSource (source raw : Json) : Check Unit := do
+  let linked := (← raw.getObj?).contains "populationId"
+  required source (if linked then ["populationId","roster","current"] else ["roster","current"])
+  let ids : List String ← readAs source "roster"
+  let supplied : List String ← readAs raw "roster"
+  unless ids == supplied do throw "The roster differs from the independent source."
+  let population ← if linked then readAs source "populationId" else pure ""
+  if linked then
+    unless population == (← readAs raw "populationId") do
+      throw "The population ID differs from the independent source."
+  let read := fun (input : Json) => do
+    let current ← input.getObjVal? "current"
+    let checkpoint ← if linked then pure (← current.getObjVal? "checkpoint").compress else pure ""
+    batch population checkpoint ids current (fun row => pure (row.compress,())) linked
+  let actual ← read source
+  let exported ← read raw
+  if h : ids.Nodup then
+    match Source.difference (Rows.roster ids h) Subtype.val actual exported with
+    | none => pure ()
+    | some .sourceKeys => throw "The independent source does not cover its roster exactly."
+    | some .currentKeys => throw "The export does not cover the independent roster exactly."
+    | some .edition => throw "The edition or checkpoint differs from the independent source."
+    | some (.value k) => throw s!"Case {k.val} differs from the independent source."
+  else throw "Duplicate case in the independent roster."
 
 abbrev Inspect {S : Type} (P : S → Prop) :=
   String → (row : Row S) → Result ⊕ {_summary : Json // P row.root}

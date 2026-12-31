@@ -226,8 +226,9 @@ private def reviewLive : IO Unit := withServer fun session => do
     {caseId: "A", revision: 3, saved: {state: "Waiting", fields: {}, ageMs: 42, stack: []}}]}
   let reply ← session.call "review_migration" <| json% {
     before: $files, after: $files, entry: "heartbeat.fox",
+    source: {roster: ["A"], current: $batch},
     snapshot: {roster: ["A"], reviewed: $batch, current: $batch, targetEdition: 2}}
-  expect reply <| json% {status: "eligible", installed: false}
+  expect reply <| json% {status: "eligible", installed: false, sourceCompared: true}
   same (← get reply "replacement.edition") (Lean.toJson 2)
 
 private def reviewLayout : IO Unit := withServer fun session => do

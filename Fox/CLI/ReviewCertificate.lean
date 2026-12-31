@@ -18,23 +18,25 @@ private def name : Protocol → String
   | .journal => "journal"
   | .linked => "linked"
 
-private def certificate (k : Protocol) (before after snapshot replacement : Json) : Result :=
+private def certificate (k : Protocol) (before after snapshot replacement : Json)
+    (compared : Bool) : Result :=
   {text := "Replacement ready for independent verification.", status := "eligible"
-   details := Json.mkObj [("format",toJson s!"vowfox.{name k}-review/1"),
+   details := Json.mkObj ([("format",toJson s!"vowfox.{name k}-review/1"),
      ("before",before),("after",after),("snapshot",snapshot),("replacement",replacement),
-     ("installed",toJson false),("certified",toJson false),("contractsCompared",toJson false)]}
+     ("installed",toJson false),("certified",toJson false),("contractsCompared",toJson false)] ++
+     if compared then [("sourceCompared",toJson true)] else [])}
 
 private def input : LiveReview.Input → Protocol × Json
   | .inl r => (if journaled r.program then .journal else .ordinary,
       Pack.encode r.snapshot.source r.snapshot.libraries)
   | .inr (s,files,_) => (.linked,Pack.encode s files)
 
-def issue (a b : LiveReview.Input) (snapshot : Json) (r : Result) : Check Result := do
+def issue (a b : LiveReview.Input) (snapshot : Json) (r : Result) (compared := false) : Check Result := do
   if r.code != 0 then return r
   let (k,l) := input a
   let (other,t) := input b
   unless k = other do throw "Incompatible review protocols."
-  return certificate k l t snapshot (← r.details.getObjVal? "replacement")
+  return certificate k l t snapshot (← r.details.getObjVal? "replacement") compared
 
 private def snapshot (plan : Json) : Check Snapshot := do
   return ⟨← readAs plan "source",← readAs plan "dependencies"⟩
@@ -76,10 +78,11 @@ private def reproduce (before after raw : Json) (ids : List String) : Check (Pro
     return (.linked,← replacement review)
   | _,_ => throw "Incompatible review protocols."
 
-def verify (before after raw artefact : Json) : Check Result := do
+def verify (before after raw artefact : Json) (source : Option Json := none) : Check Result := do
+  if let some original := source then LiveReview.checkSource original raw
   let ids ← readAs raw "roster"
   let (k,rows) ← reproduce before after raw ids
-  let expected := certificate k before after raw rows
+  let expected := certificate k before after raw rows source.isSome
   -- The original input filename is informational. Never open it.
   let label : String ← readAs artefact "file"
   let report := (expected.json label).setObjVal! "command" (toJson "migrate")
@@ -87,6 +90,6 @@ def verify (before after raw artefact : Json) : Check Result := do
     throw "Certificate differs from the approved plans, snapshot or checked replacement."
   return {text := "Verified complete replacement. No changes installed.", status := "verified"
           details := Json.mkObj [("scope",toJson s!"typed {name k} replacement"),("roster",toJson ids),
-      ("replacement",rows),("installed",toJson false),("contractsCompared",toJson false)]}
+      ("replacement",rows),("sourceCompared",toJson source.isSome),("installed",toJson false),("contractsCompared",toJson false)]}
 
 end Fox.CLI.ReviewCertificate

@@ -22,3 +22,15 @@ Discovery supplies a conjecture. The checker independently verifies the current 
 `Invariant.sound` gives equality of the prepared machines’ partial results on all finite lists of typed events and ages from the admitted frame. `Invariant.delay` gives equal timer lookups. The result includes refusals, ordered work and the final undo stack. Successful strict checking, a faithful export, complete roster and atomic publication each require their own evidence. If discovery fails, a bounded search can establish a concrete difference. Failure to find a difference leaves the result inconclusive.
 
 Run `lake test -- invariant` for the 27 combinations at 1, 2 and 10,000. The [CLI tests](../../../runtime/tests/review.py) also recheck the proposed replacement offline and reject a batch containing both a safe and an unsafe job.
+
+## Two snapshots can lose the same value
+
+Suppose an exporter copies the quote of 1 into the ceiling in both snapshots. The changed record really is safe under the model. The real job still carries a ceiling of 2. Compare the export before converting it, using a roster and original values from a separate trusted read or a replay of the original journal.
+
+```sh
+"$v" migrate --review "$d/lossy.json" --against "$d/source.json" "$d/quote.fox" "$d/revision.fox" --json
+```
+
+The result names `job-1` and withholds the entire replacement. Remove `--against` to reproduce the false impression from the export alone. [The independent input](source.json) holds `roster` and `current`, plus `populationId` when comparing a linked flow. Each case must occur exactly once. Keep the roster order identical. The order of ordinary rows is irrelevant. Linked rows must follow the roster. Compare exact parsed values, including revisions, undo entries, ages and the complete checkpoint.
+
+The same option goes immediately after the snapshot in `--review` and `--verify-review`. A certificate issued with the comparison requires an independent input again at verification. A successful response with `sourceCompared: true` says that the supplied values matched. Authentication, independence and completeness of the original read remain host assumptions. No comparison can recover a value absent from both inputs.
