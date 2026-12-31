@@ -33,16 +33,16 @@ private def owed : Pending := [("Match",⟨1,10,8⟩),("Credit",⟨1,10,9⟩)]
 
 -- Assess every sequence of four proposed credits in a small range
 -- against two independent integer inequalities.
-private def assess (window : Window) (test : Expr) (old new : List Int) (summary := true) :=
+private def assess (window : Window) (test : Expr) (old new : List Int) (mode : Mode := .capped) :=
   let r := [("Credit",{bonus with test,window})]
-  (advance r [] (turn (old.map (pay ·))) (turn (new.map (pay ·))) summary).isSome
+  (advance r [] (turn (old.map (pay ·))) (turn (new.map (pay ·))) mode).isSome
 
 #guard assess .running floorTest [10,10] [13,9]
 #guard !assess .running floorTest [10,10] [9,13]
 #guard assess .running ceilingTest [10,10] [9,11]
 #guard !assess .running floorTest [50,50] [92,10]
-#guard assess .running floorTest [50,50] [92,10] false
-#guard !assess .running floorTest [50,50] [89,10] false
+#guard assess .running floorTest [50,50] [92,10] .exact
+#guard !assess .running floorTest [50,50] [89,10] .exact
 #guard assess (.group 3) bonus.test [10,10,10] [9,10,13]
 #guard !assess (.group 3) bonus.test [10,10,10] [9,10,12]
 

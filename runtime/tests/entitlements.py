@@ -4,6 +4,8 @@ from itertools import permutations
 import json
 from pathlib import Path
 import shutil
+import subprocess
+import sys
 import tempfile
 
 from checkpoints import call, run
@@ -95,6 +97,7 @@ def adversarial(tmp):
         raw = deepcopy(holders)
         change(raw["current"])
         review(approved, 1, raw)
+        review(approved, 1, raw, rule=root / "running.fox")
     text = promise.read_text()
     condition = text.split("ensuring ")[1].splitlines()[0]
     bad = tmp / "wrong.fox"
@@ -147,7 +150,8 @@ def protections(tmp):
          "Ledger.Credit(tier = state.tier, points = 12), Ledger.Stamp, Ledger.Stamp")]:
         text = approved.read_text().replace("emit Ledger.Credit(tier, points = 12) emit Ledger.Stamp", edit)
         new.write_text(text.replace("Ledger.Credit(tier = state.tier, points = 12), Ledger.Stamp", contract))
-        assert review(new, 1)["witness"]["violation"]["kind"] == "protected observation"
+        for rights in (promise, root / "running.fox"):
+            assert review(new, 1, rule=rights)["witness"]["violation"]["kind"] == "protected observation"
     new.write_text(approved.read_text().replace("Unavailable", "NotAllowed"))
     review(new, 1)
     new.write_text(approved.read_text().replace("30min", "5min"))
@@ -170,10 +174,15 @@ def coverage(tmp):
     for side in ("current", "reviewed"):
         for row in raw[side]["rows"]:
             row["saved"]["ageMs"] = 1800001
+    floor = root / "running.fox"
     assert review(b, 3, raw, before=a)["unexercised"] == ["Bonus"]
+    # A closed table on its own does not make an expired credit feasible.
+    assert review(b, 3, raw, before=a, rule=floor)["unexercised"] == ["NoShortfall"]
     for side in ("current", "reviewed"):
         raw[side]["rows"][1]["saved"]["ageMs"] = 1800000
     review(b, 0, raw, before=a)
+    checks = review(b, 0, raw, before=a, rule=floor)["checks"]
+    assert len(checks) == 3 and all(c["method"] == "running floor" for c in checks)
     # A second promise covers a different work item and may favour a decrease.
     for path, source, fee in ((a, old, 5), (b, approved, 4)):
         text = source.read_text().replace("| Stamp", "| Stamp(fee: Points)")
@@ -271,13 +280,14 @@ def running(tmp):
     change(7, 14)
     v = review(paid, 1, rule=fee)["witness"]["violation"]
     assert (v["before"], v["after"]) == (20, 21)
-    # A lower bound of 32 cannot finance a subsequent loss of 40. Only
-    # the exact sums can show whether the deficit is real.
+    # The next stage needs 40, even when the previous credit left 42.
+    # Retaining up to 32 at every stage would discard too much.
     large = tmp / "large.fox"
     large.write_text(old.read_text().replace("points = 10)", "points = 50)"))
     change(92, 10)
-    exact = review(paid, 0, rule=rule, before=large)
-    assert all(c["surplusBound"] is None for c in exact["checks"])
+    bounded = review(paid, 0, rule=rule, before=large)
+    assert all(c["method"] == "running floor" and c["maxCreditBound"] == 40
+               for c in bounded["checks"])
     change(89, 10)
     v = review(paid, 1, rule=rule, before=large)["witness"]["violation"]
     assert (v["before"], v["after"]) == (100, 99)
@@ -339,7 +349,8 @@ contract Collect {{
     assert review(approved, 3, rule=three)["unexercised"] == ["TwoCredits"]
     floor = root / "running.fox"
     report = review(good, 0, rule=floor, before=before)
-    assert all(c["states"] == 33 for c in report["checks"])
+    assert all(c["states"] == 1 and c["method"] == "running floor" and c["maxCreditBound"] == 0
+               for c in report["checks"])
     print("Three-credit groups need one holder. A positive cycle closes with a surplus bound.")
     print("A repeated low credit fails even when both calls return to the same saved frame.")
 
@@ -348,3 +359,4 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as path:
         for test in (outcomes, adversarial, protections, coverage, pairs, running, converging):
             test(Path(path))
+    subprocess.run([sys.executable, root / "cycles.py", sys.argv[1]], check=True)

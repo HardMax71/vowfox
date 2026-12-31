@@ -58,7 +58,7 @@ def compare(before, after, first):
             assert amounts == [first, 10]
 
 
-def main(cli, tmp):
+def main(cli, tmp, baseline=False):
     roster = json.loads((root / "holders.json").read_text())
     base = make(tmp, 50, 50)
     original = calls(cli, base, roster)
@@ -66,31 +66,50 @@ def main(cli, tmp):
     def review(plan, data, code):
         result = json.loads(call(cli, "migrate", "--json", "--review", "-", "--entitlements",
                                  root / "running.fox", base, plan, data=json.dumps(data)+"\n", code=code))
-        assert not result["installed"] and "replacement" not in result
-        if code == 3:
+        assert not result["installed"] and not result["certified"]
+        assert ("replacement" in result) == (code == 0)
+        if code == 0:
+            assert result["status"] == "eligible"
+            assert result["replacement"] == dict(data["current"], edition=data["targetEdition"])
+            assert len(result["checks"]) == 3
+            for check in result["checks"]:
+                assert check["method"] == "running floor" and check["maxCreditBound"] == 40
+                assert check["states"] == 2 and check["transitions"] == 18
+        elif code == 3:
+            assert result["status"] == "inconclusive"
             assert "witness" not in result and "512 saved states" in result["reason"]
         else:
-            assert result["rootCaseId"] == "member-1"
+            assert result["status"] == "retained" and result["rootCaseId"] == "member-1"
         return result
 
     for first in (89, 90, 92):
         plan = make(tmp, first, 10)
         compare(original, calls(cli, plan, roster), first)
-        result = review(plan, roster, 1 if first < 90 else 3)
+        result = review(plan, roster, 1 if first < 90 else (3 if baseline else 0))
         if first < 90:
             loss = result["witness"]["violation"]
             assert (loss["before"], loss["after"]) == (100, 99)
-        print(first, "then 10 against 50 twice", result["status"], result["reason"])
+        print(first, "then 10 against 50 twice", result["status"], result.get("reason", "whole replacement"))
 
     mixed = deepcopy(roster)
     for name in ("reviewed", "current"):
         mixed[name]["rows"][0]["saved"].update(state="Active", ageMs=0)
     loss = review(plan, mixed, 1)["witness"]["violation"]
     assert (loss["before"], loss["after"]) == (50, 10)
+    if not baseline:
+        # A survivor in the wrong stage still blocks the entire proposal
+        # when both other cases have already passed.
+        mixed["current"]["rows"].reverse()
+        loss = review(plan, mixed, 1)["witness"]["violation"]
+        assert (loss["before"], loss["after"]) == (50, 10)
+        late = deepcopy(roster)
+        for key in ("reviewed", "current"):
+            late[key]["rows"][1]["saved"]["ageMs"] = 1800001
+        review(plan, late, 0)
     print("A different saved stage exposes a loss on the first credit.")
     print(4 * len(original), "packed replies checked across stages, tiers, inputs and ages.")
 
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as work:
-        main(Path(sys.argv[1]).resolve(strict=True), Path(work))
+        main(Path(sys.argv[1]).resolve(strict=True), Path(work), "--baseline" in sys.argv[2:])
