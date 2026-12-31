@@ -1,0 +1,31 @@
+module Store.Settlement
+key Order
+source Store = PaidHere | PaidElsewhere
+source Provider = Settled
+sink Ops = NoteUnexpectedCharge | SignalReview
+
+process Reconcile by Order {
+  state Here | Elsewhere
+  start Store.PaidHere -> Here
+  start Store.PaidElsewhere -> Elsewhere
+  in Here { on Provider.Settled -> Here }
+  in Elsewhere {
+    on Provider.Settled -> Elsewhere emit Ops.NoteUnexpectedCharge emit Ops.SignalReview
+  }
+  otherwise reject OutOfOrder
+}
+
+contracts complete otherwise reject OutOfOrder
+contract RememberHere {
+  in fresh on Store.PaidHere must commit Here requests exactly []
+}
+contract RememberElsewhere {
+  in fresh on Store.PaidElsewhere must commit Elsewhere requests exactly []
+}
+contract OrdinaryConfirmation {
+  in Here on Provider.Settled must commit Here requests exactly []
+}
+contract ConflictingConfirmation {
+  in Elsewhere on Provider.Settled
+  must commit Elsewhere requests exactly [Ops.NoteUnexpectedCharge, Ops.SignalReview]
+}

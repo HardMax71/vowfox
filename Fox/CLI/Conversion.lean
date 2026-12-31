@@ -7,8 +7,7 @@ open Fox.Migration.Conversion Fox.Equivalence
 -- Only a private representation may change. In particular switching two
 -- labels with equal storage bounds would change a public payload.
 private def declarations (unit : Node) :=
-  (unit.all "declaration").map fun d =>
-    d.fold fun kind _ cs => if cs.isEmpty then [kind] else cs.flatten
+  (unit.all "declaration").map Node.spelling
 
 def compatible (a b : DecisionPolicy) (n : Node) (old target : Nat) : Check Unit := do
   let process := a.root.one "process"

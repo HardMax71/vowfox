@@ -17,20 +17,16 @@ private def differences (a b : Route) :=
     if x.result == y.result then none
     else some (every [x.enabled, y.enabled, not' (same x.result y.result)]))
 
--- Keep token boundaries but discard whitespace, comments and locations.
-private def wordsOf (n : Node) : List String :=
-  n.fold fun k _ children => if children.isEmpty then [k] else children.flatten
-
 private def declarations (m : Program) :=
   m.annotations.map fun n =>
     let name := if n.parts.size > 1 then n.word 1 else ""
-    (n.kind ++ " " ++ name,wordsOf n)
+    (n.kind ++ " " ++ name,Node.spelling n)
 
 def sourceShape (snapshot : Snapshot) (name : String) : Check (String × String × Table String × List (List String)) := do
   let unit ← snapshot.surface
   let defs := (unit.all "declaration").filter fun n => !n.has "variant"
   let origins := (← snapshot.resolve).2
-  return (name,(unit.one "process").word 3,origins,defs.map wordsOf)
+  return (name,(unit.one "process").word 3,origins,defs.map Node.spelling)
 
 def shape (r : Report) := sourceShape r.snapshot r.program.name
 
@@ -100,7 +96,7 @@ def compareReports (before after : Report) : IO (Array Change) := do
   for p in root.all "policy" do
     let name := p.word 1
     let some q := (next.all "policy").find? (·.word 1 == name) | continue
-    if wordsOf p != wordsOf q then
+    if Node.spelling p != Node.spelling q then
       changes := changes.push (change "policy" s!"Policy {name} changed (L{p.line} -> L{q.line})."
         [("name",toJson name),("beforeLine",toJson p.line),("afterLine",toJson q.line)])
   changes := warnings ++ (← contractChanges m n root fmt) ++ changes

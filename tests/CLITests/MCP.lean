@@ -66,6 +66,15 @@ private def listTools : IO Unit := withServer fun session => do
 private def checkAndProve (tool status : String) : IO Unit := withServer fun session => do
   expect (← session.call tool (← limitProject)) <| json% {status: $status}
 
+private def protectedRewrite : IO Unit := withServer fun session => do
+  let project ← limitProject
+  let approved ← get project "files"
+  let changed := (← IO.FS.readFile limit).replace " 5000" " 5001"
+  let check := project.mergeObj (json% {approved: $approved})
+  expect (← session.call "check" check) <| json% {status: "ok", obligationsUnchanged: true}
+  let other := check.setObjVal! "files" (json% {"limit.fox": $changed})
+  expect (← session.call "check" other) <| json% {status: "changed", obligationsUnchanged: false}
+
 private def identicalProcesses : IO Unit := withServer fun session => do
   let files ← get (← limitProject) "files"
   let reply ← session.call "diff" <| json% {before: $files, after: $files, entry: "limit.fox"}
@@ -332,6 +341,7 @@ private def invalidFilename (name : String) : IO Unit := withServer fun session 
 def mcp : List Case := [
   ("list tools", listTools),
   ("check", checkAndProve "check" "ok"),
+  ("protected-rewrite", protectedRewrite),
   ("prove", checkAndProve "prove" "proved"),
   ("identical processes", identicalProcesses),
   ("exact loop comparison", exactLoop),

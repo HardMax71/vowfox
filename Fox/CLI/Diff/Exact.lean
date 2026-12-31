@@ -1,4 +1,5 @@
 import Fox.CLI.Diff.Search
+import Fox.Syntax.Projection
 import Fox.Equivalence.Invariant
 import Fox.Equivalence.Alphabet
 import Fox.Equivalence.Explore
@@ -135,7 +136,7 @@ private def process (a b : DecisionPolicy) : Check (Array Json ⊕ Change) := do
 -- Compare scalar labels as tokens. Equal storage ranges alone can hide a
 -- change of currency scale or the reordering of an enumeration.
 private def literals (ts : Table Node) :=
-  ts.map fun (k,n) => (k,n.fold fun kind _ cs => if cs.isEmpty then [kind] else cs.flatten)
+  ts.map fun (k,n) => (k,n.spelling)
 
 def flowSizes (a b : Portable.Linked.Policy) : Check (List Nat) := do
   Execution.compatible a b

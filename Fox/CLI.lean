@@ -1,5 +1,6 @@
 import Lean.Util.Path
 import Fox.Check.Artifacts
+import Fox.Decision.Baseline
 import Fox.Application.Flow
 import Fox.Application.Prepared
 import Fox.Application.Original
@@ -21,6 +22,7 @@ private def version := "Vowfox development"
 
 private def usage := "./vowfox parse FILE.fox ...
 ./vowfox check [--strict] [--verbose] [--out DIR] FILE.fox|DIR|- ...
+./vowfox check --against APPROVED.fox CANDIDATE.fox
 ./vowfox prove [--allow-partial | --strict] [--verbose] [--out DIR] FILE.fox ...
 ./vowfox verify [--allow-partial | --strict] FILE.fox CERTIFICATE.lean
 ./vowfox recertify --out DIR FILE.fox OLD.lean
@@ -150,7 +152,7 @@ private def runFile (mode file source : String) (out : Option System.FilePath)
 private def help (mode : String) : String :=
   let synopsis := ((usage.splitOn "\n").find? (·.startsWith ("./vowfox " ++ mode ++ " "))).getD usage
   let detail := match mode with
-    | "check" => "Directories include processes and flows recursively. Use --strict for complete coverage.\nExample: ./vowfox check --strict --json examples/dispatch"
+    | "check" => "Directories include processes and flows recursively. Use --strict for complete coverage. Use --against to strictly check both editions and require unchanged obligations.\nExample: ./vowfox check --strict --json examples/dispatch"
     | "replay" => "Use --strict to reject exclusions. --exact also requires a concrete outcome and requests on every event. --coverage lists untested branches per process or flow participant.\n--repro writes failing cases, mapping and source to a new directory. --redact replaces log identifiers only.\nExample: ./vowfox replay --exact examples/limit.fox examples/replay/limit.json examples/replay/limit.jsonl"
     | "decide" => "Supply state, fields, event and ageMs for timed states. For bounded elapsed time use ageRangeMs with min and max. For journals and flows use history or checkpoint. Supply scope with edition and caseId (journal) or populationId (flow) to receive or resume a checkpoint. Use wake to poll a timer. --explain identifies rules for ordinary processes. --batch reads independent JSON lines and returns one result per line.\nExample: echo '{\"state\":\"Waiting\",\"ageMs\":300001,\"event\":\"AI.Answer\"}' | ./vowfox decide examples/handoff.fox --input -"
     | "ask" => "Compare 2 to 8 checked policies on at most 128 independent JSON lines. Use --auto to generate questions. Supply request with optional observed (complete reply) or confirmed facts and provenance. Choose the next question to minimise the worst-case count on this panel. Exit 1 for conflicting evidence, 3 if remaining candidates cannot be distinguished."
@@ -520,6 +522,22 @@ private def execute (args : List String) (json : Bool) : IO UInt32 := do
   if (strict && !certified && !["check","replay"].contains mode) ||
       (partialOK && (!certified || strict)) || (exact && mode != "replay") then return ← usageError
   let rest := ((rest.erase "--strict").erase "--allow-partial").erase "--exact"
+  if mode == "check" && rest.contains "--against" then
+    let ["--against",approved,file] := rest | return ← usageError
+    if [approved,file].any (·.startsWith "--") || rest.count "-" > 1 then return ← usageError
+    return ← output file json fun sink => do
+      let (src,libs,_) ← checkedInputs approved none sink
+      let (next,files,_) ← checkedInputs file none sink
+      let change ← IO.ofExcept (Baseline.difference ⟨src,libs⟩ ⟨next,files⟩)
+      let details := Json.mkObj [("approvedFile",toJson approved),("strict",toJson true),
+        ("obligationsUnchanged",toJson change.isNone),("certified",toJson false)]
+      if let some reason := change then
+        return {
+          text := "Review the changed obligation. " ++ reason
+          code := 1
+          status := "changed"
+          details := details.setObjVal! "reason" (toJson reason)}
+      return {text := "Both editions passed strict checks. Protected obligations are unchanged.",details}
   if mode == "verify" then
     let [file,cert] := rest | return ← usageError
     if rest.any (·.startsWith "--") then return ← usageError
