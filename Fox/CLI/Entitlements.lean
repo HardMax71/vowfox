@@ -204,10 +204,14 @@ def lateLoss (a b : DecisionPolicy) (rules : Rules) (es : List Ordinary.Event)
   let saved ← (Json.parse row.wire).toOption
   let age ← (readAs (α := Nat) saved "ageMs").toOption
   let root := (row.root,age)
-  let path ← Cycle.propose rules a.machine b.machine es root
+  let selected ← Cycle.plan rules a.machine b.machine es root
+  let path := selected.word
   let hit ← Loss.verify rules a.machine b.machine root path
   let inputs ← path.mapM fun (dt,e) => do
     return Diff.Execution.Input.mk 0 dt (← Diff.Exact.ordinaryEvent a e.val)
-  (replayInputs a b rules saved [] inputs (some hit.val)).toOption
+  let witness ← (replayInputs a b rules saved [] inputs (some hit.val)).toOption
+  let search := Json.mkObj [("edgeVisits",toJson selected.visits),("maxEdgeVisits",toJson Cycle.visitLimit),
+    ("maxCalls",toJson Cycle.callLimit),("cycleFallback",toJson selected.fallback)]
+  return witness.setObjVal! "pathSearch" search
 
 end Fox.CLI.Entitlements

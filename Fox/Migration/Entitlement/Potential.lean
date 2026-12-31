@@ -46,10 +46,42 @@ private def frames (rules : Rules) (a b : Ordinary.Model) (es : List Event) (roo
 
 -- Summarise a batch by its total change and its lowest prefix including
 -- zero. A loss followed by a gain still imposes an entry requirement.
-def changes (xs : List Amount) : Int × Int :=
-  xs.foldl (fun (net,low) e =>
-    let value := net + (e.2 - e.1)
-    (value,min value low)) (0,0)
+private def accrue (s : Int × Int) (e : Amount) :=
+  let value := s.1 + (e.2 - e.1)
+  (value,min value s.2)
+
+def changes (xs : List Amount) : Int × Int := xs.foldl accrue (0,0)
+
+private theorem low_le_net (xs : List Amount) : (changes xs).2 ≤ (changes xs).1 := by
+  apply List.foldlRecOn (motive := fun s => s.2 ≤ s.1) xs accrue
+  · exact Int.le_refl _
+  · intro s _ e _
+    exact Int.min_le_left _ _
+
+-- The second batch starts with the net change of the first batch.
+theorem changes_append (xs ys : List Amount) :
+    changes (xs ++ ys) = ((changes xs).1 + (changes ys).1,
+      min (changes xs).2 ((changes xs).1 + (changes ys).2)) := by
+  let carry := fun (s : Int × Int) =>
+    ((changes xs).1 + s.1, min (changes xs).2 ((changes xs).1 + s.2))
+  have start : carry (0,0) = changes xs := by
+    simp [carry, Int.min_eq_left (low_le_net xs)]
+  change (xs ++ ys).foldl accrue (0,0) = carry (ys.foldl accrue (0,0))
+  rw [List.foldl_append]
+  change ys.foldl accrue (changes xs) = _
+  conv => lhs; rw [← start]
+  apply List.foldl_hom
+  intro s e
+  apply Prod.ext <;> simp only [carry, accrue] <;> omega
+
+-- When two safe histories reach the same timed vertex, every losing
+-- continuation of the richer history also defeats the poorer one.
+theorem lower_surplus {xs ys : List Amount} (safe : 0 ≤ (changes ys).2)
+    (le : (changes xs).1 ≤ (changes ys).1) (zs : List Amount)
+    (loss : (changes (ys ++ zs)).2 < 0) : (changes (xs ++ zs)).2 < 0 := by
+  rw [changes_append] at loss ⊢
+  simp only at loss ⊢
+  omega
 
 private def constraints (rules : Rules) (port : String) (a b : Ordinary.Model)
     (g : Graph State (Nat × Event)) (states : List State) : Option Flow.Zone.Matrix := do
