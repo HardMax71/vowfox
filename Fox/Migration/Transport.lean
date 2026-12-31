@@ -60,7 +60,7 @@ def compatible (f : Templates) (a b : Row) : Bool :=
   let t := f a.state
   decide (b.state = t.tag ∧ b.event = a.event ∧ b.reversible = a.reversible) &&
     privateOnly t && Aligned.equal a.domain (read t true b.domain) &&
-    Symbolic.compareArms (pushRules f a) (pullRules t b) a.domain
+    (decide (a.domain = .no) || Symbolic.compareArms (pushRules f a) (pullRules t b) a.domain)
 
 private theorem row {f a b} (ok : compatible f a b) (s e : Record) (st : a.state = s.tag) :
     select ((Coordinates.apply f s).assignment "state" ++ e.assignment "event") b =
@@ -78,7 +78,9 @@ private theorem row {f a b} (ok : compatible f a b) (s e : Record) (st : a.state
   | false => rfl
   | true =>
     simp only [ite_true]
-    have eq := Symbolic.selected ok.2 (s.assignment "state" ++ e.assignment "event") valid
+    rcases Bool.or_eq_true_iff.mp ok.2 with empty | compared
+    · simp [of_decide_eq_true empty, Expr.holds, Expr.no, Expr.val] at valid
+    have eq := Symbolic.selected compared (s.assignment "state" ++ e.assignment "event") valid
     rw [pushResults,pullResults (events s e)] at eq
     rw [← eq]
     match results a (s.assignment "state" ++ e.assignment "event") with

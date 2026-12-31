@@ -4,24 +4,50 @@ import Fox.Equivalence.Outputs
    operands. This works even if the two guards use different axes. -/
 namespace Fox.Equivalence.Aligned
 
-private def atom : Expr → Expr → Bool
-  | .op a x y, .op b u v =>
-    a == b && ["<=", "<", ">", ">=", "==", "!="].contains a &&
-      Affine.equal (.op "-" x y) (.op "-" u v)
-  | _, _ => false
+-- Work over the signed integers used by Expr.val. Strict tests move
+-- one unit, including at a negative threshold. Equality admits either sign.
+private inductive Test where
+  | nonpositive | zero | nonzero
+  deriving DecidableEq
+
+private def Test.eval (n : Int) : Test → Int
+  | .nonpositive => if n ≤ 0 then 1 else 0
+  | .zero => if n = 0 then 1 else 0
+  | .nonzero => if n ≠ 0 then 1 else 0
+
+private def normal : Expr → Option (Test × Expr)
+  | .op "<=" x y => some (.nonpositive,.op "-" x y)
+  | .op ">=" x y => some (.nonpositive,.op "-" y x)
+  | .op "<" x y => some (.nonpositive,.op "+" (.op "-" x y) (.num 1))
+  | .op ">" x y => some (.nonpositive,.op "+" (.op "-" y x) (.num 1))
+  | .op "==" x y => some (.zero,.op "-" x y)
+  | .op "!=" x y => some (.nonzero,.op "-" x y)
+  | _ => none
+
+private theorem normal_val {e t x} (ok : normal e = some (t,x)) (ρ : Assignment) :
+    e.val ρ = t.eval (x.val ρ) := by
+  unfold normal at ok
+  split at ok <;> cases ok <;> simp [Expr.val,Test.eval] <;> split <;> split <;> omega
+
+private def atom (p q : Expr) : Bool :=
+  match normal p,normal q with
+  | some (a,x),some (b,y) =>
+    decide (a = b) && (Affine.equal x y ||
+      (decide (a ≠ .nonpositive) && Affine.equal x (.op "-" (.num 0) y)))
+  | _,_ => false
 
 private theorem atom_sound {p q : Expr} (ok : atom p q) (ρ : Assignment) :
     p.val ρ = q.val ρ := by
   unfold atom at ok
   split at ok
-  next a x y b u v =>
-    obtain ⟨same,eq⟩ := Bool.and_eq_true_iff.mp ok
-    have h := Affine.sound eq ρ
-    simp [Expr.val] at h
-    simp at same
-    obtain ⟨rfl,ops⟩ := same
-    rcases ops with rfl | rfl | rfl | rfl | rfl | rfl <;>
-      simp [Expr.val] <;> split <;> split <;> omega
+  next a x b y hp hq =>
+    simp only [Bool.and_eq_true,Bool.or_eq_true,decide_eq_true_eq] at ok
+    rw [normal_val hp,normal_val hq]
+    obtain ⟨rfl,same | ⟨symm,flip⟩⟩ := ok
+    · rw [Affine.sound same ρ]
+    · have h := Affine.sound flip ρ
+      simp only [Expr.val] at h
+      cases a <;> simp [Test.eval] at * <;> split <;> split <;> omega
   · contradiction
 
 -- Swapping the two endpoint tests of one interval is common under

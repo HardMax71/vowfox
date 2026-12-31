@@ -1,6 +1,6 @@
 import Fox.CLI.LiveReview
 import Fox.CLI.Conversion
-import Fox.Migration.Representation
+import Fox.Migration.LiveStages
 import Fox.Migration
 
 namespace Fox.CLI.LiveLayout
@@ -107,20 +107,33 @@ private def replay (a b : DecisionPolicy) (f : Map) (row : Row Stored)
     pos := advanced
   throw "No breach on replay."
 
+private inductive Recovery where
+  | rename
+  | finite (plan : Conversion.Plan)
+  | symbolic (inverse : Map)
+
+private def Recovery.summary (recovery : Recovery) (f : Map) (states : List Ordinary.State) :
+    Option (List (String × Json)) := do
+  let all := fun (ok : Record → Bool) => states.all fun s => (s.current :: s.stack).all ok
+  match recovery with
+  | .rename => return [("method",toJson "layout closure")]
+  | .finite p =>
+    guard (all fun r => p.domain.any fun old => Decidable.decide (old = r))
+    return [("method",toJson "reversible conversion"),("records",toJson p.domain.length)]
+  | .symbolic g =>
+    guard (all fun r => Decidable.decide (g (f r) = r))
+    return [("method",toJson "layout closure"),("recovery",toJson "symbolic")]
+
 private def compareFrames (a b : DecisionPolicy) (f : Map) (ids : List String) (target : Edition)
-    (prior current : Rows.Batch (Row Stored)) (plan : Option Conversion.Plan := none) :
+    (prior current : Rows.Batch (Row Stored)) (recovery : Recovery := .rename) :
     Check Result := do
   let .ok es := Diff.Exact.alphabet a.program |
     return LiveReview.held "The layout needs a finite public input alphabet." true
   assess a b f ids target prior current (· ∈ es) fun id row => Id.run do
     match explore ((FrameMap.graph a.machine b.machine f es).rooted row.root.frame) with
     | .checked states edges h =>
-      let mut method := [("method",toJson "layout closure")]
-      if let some p := plan then
-        let known := fun (r : Record) => p.domain.any fun old => Decidable.decide (old = r)
-        unless states.all (fun s => (s.current :: s.stack).all known) do
-          return .inl (LiveReview.held "A reachable frame is outside the conversion domain." true)
-        method := [("method",toJson "reversible conversion"),("records",toJson p.domain.length)]
+      let some method := recovery.summary f states |
+        return .inl (LiveReview.held "A reachable frame is outside the conversion domain." true)
       let report := Json.mkObj (method ++
         [("states",toJson states.length),("transitions",toJson edges)])
       return .inr ⟨report,FrameMap.checked h⟩
@@ -137,13 +150,18 @@ private def compareFrames (a b : DecisionPolicy) (f : Map) (ids : List String) (
 -- No return value of this function can authorise a replacement.
 private def explainWide (a b : DecisionPolicy) (f : Map) (current : Rows.Batch (Row Stored)) :
     Result := Id.run do
-  let alphabet := Diff.Execution.events (.ordinary a)
+  let alphabet := Diff.Execution.events (.ordinary a) ++ Diff.Execution.events (.ordinary b)
   let mut tried := 0
   for (id,row) in current.rows do
     let age := row.root.age
-    let more := (a.machine.delay row.root.frame.current).toList.flatMap fun d => [d-age,d+1-age]
+    let root := row.root.frame.current
+    -- A boundary such as available = 3751 need not occur as a literal in
+    -- either policy. Try both coordinate systems before generic inputs.
+    let near := Diff.Execution.savedEvents a root ++ Diff.Execution.savedEvents b (f root)
+    let events := ((toJson "wake" :: toJson "undo" :: near) ++ alphabet).take 512
+    let more := (a.machine.delay root).toList.flatMap fun d => [d-age,d+1-age]
     for wait in (0 :: more).eraseDups do
-      for event in (toJson "wake" :: toJson "undo" :: alphabet) do
+      for event in events.eraseDups do
         if tried ≥ 512 then break
         tried := tried+1
         if let .ok witness := replay a b f row [⟨0,wait,event⟩] then
@@ -165,9 +183,22 @@ private def symbolic (left right : DecisionPolicy) (ids : List String) (target :
     let law := Representation.agrees ok
     return assess a b f ids target prior current (fun _ => True) fun _ row =>
       .inr ⟨summary,structural law row.root.frame⟩
-  if Representation.exact a.program b.program rows &&
-      (Diff.Exact.alphabet a.program).toOption.isNone then
+  if Representation.exact a.program b.program rows then
     let f := Coordinates.apply (Representation.forward rows)
+    -- Retain the union of every current and undo stage. Check both
+    -- policies for closure before ignoring any difference beyond it.
+    let stages := LiveStages.discover a.program (current.rows.map fun r => r.2.root.frame)
+    if ok : LiveStages.verify a.program b.program rows stages then
+      return assess a b f ids target prior current (fun _ => True) fun _ row =>
+        if root : LiveStages.acceptsRoot rows stages row.root.frame then
+          let summary := Json.mkObj [("method",toJson "symbolic live stages"),
+            ("stages",toJson stages),("templates",toJson rows.length)]
+          .inr ⟨summary,LiveStages.safe ok root⟩
+        else .inl (LiveReview.held "A saved frame lies outside the checked stages." true)
+    -- Cases within the same stage may have different remaining rights.
+    if (Diff.Exact.alphabet a.program).isOk then
+      let g := Coordinates.apply (Representation.backward a.program rows)
+      return compareFrames a b f ids target prior current (.symbolic g)
     return assess a b f ids target prior current (fun _ => True) fun _ _ =>
       .inl (explainWide a b f current)
   none
@@ -197,7 +228,7 @@ private def evaluate (left right : Report) (raw : Json) (source : String) : Chec
     if let .error why := Diff.Exact.checkAlphabet schemas then
       return LiveReview.held ("No symbolic conversion proof. Private records: " ++ why) true
     let plan ← Conversion.compile a b rules
-    return ← compareFrames a b (Migration.Conversion.forward plan.rows) ids target prior current (some plan)
+    return ← compareFrames a b (Migration.Conversion.forward plan.rows) ids target prior current (.finite plan)
   let layout ← Migration.plan a.root mapping b.root
   let rename := tags layout.states
   if layout.fields.all (fun (_,fs) => fs.all fun (u,v) => u == v) &&

@@ -62,13 +62,6 @@ private def rawStats (a b : Arms) (domain : Expr) : Stats :=
   let rows := retained ks (lower domain) gs
   ⟨2 ^ ks.length,rows.length,rows.countP fun v => decide (select a v ≠ select b v)⟩
 
-def stats (a b : Arms) (domain : Expr := .yes) :=
-  rawStats a (align a b) domain
-
-def counts (a b : Arms) (domain : Expr := .yes) : Nat × Nat :=
-  let s := stats a b domain
-  (s.booleanCells,s.cells)
-
 -- Representatives determine the enabled arms. The output comparison
 -- must hold for every assignment in the cell.
 private def cells (a b : Arms) (domain : Expr) : Bool :=
@@ -82,8 +75,20 @@ private def cells (a b : Arms) (domain : Expr) : Bool :=
         !rows.isEmpty && rows.all fun v =>
           (select a v).isEqv (select b v) (Outputs.answer (Relations.cell ks (lower domain) v))
 
+-- Keep the original cells when they already discharge the comparison.
+-- Rewriting one side can also erase a useful bound for an output.
 def compareArms (a b : Arms) (domain : Expr := .yes) : Bool :=
-  if a = b then true else cells a (align a b) domain
+  if a = b then true else cells a b domain ||
+    let c := align a b
+    decide (c ≠ b) && cells a c domain
+
+def stats (a b : Arms) (domain : Expr := .yes) :=
+  let c := align a b
+  rawStats a (if c = b || cells a b domain then b else c) domain
+
+def counts (a b : Arms) (domain : Expr := .yes) : Nat × Nat :=
+  let s := stats a b domain
+  (s.booleanCells,s.cells)
 
 theorem congruent (xs : Arms) {u v : Valuation}
     (same : ∀ a ∈ atoms xs, u a = v a) : select xs u = select xs v := by
@@ -121,7 +126,9 @@ theorem selected {a b : Arms} {domain : Expr} (ok : compareArms a b domain)
   unfold compareArms at ok
   split at ok
   · subst b; rfl
-  simpa only [align_select] using selectedCells ok ρ valid
+  rcases Bool.or_eq_true_iff.mp ok with raw | normalized
+  · exact selectedCells raw ρ valid
+  · simpa only [align_select] using selectedCells (Bool.and_eq_true_iff.mp normalized).2 ρ valid
 
 private theorem selected_rules (r : Route) (ρ : Assignment) :
     select (arms r) (truth ρ) =

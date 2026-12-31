@@ -178,6 +178,11 @@ def wide(folder):
         mapped(old, mapping, new, population([prior]), 3)
     mapping.write_text(rule)
     good = new.read_text()
+    # Same integer limit, expressed in the opposite direction or with a strict cut.
+    for equivalent in ("available >= event.units", "event.units < available + 1",
+                       "available + 1 > event.units"):
+        new.write_text(good.replace("event.units <= available", equivalent))
+        assert mapped(old, mapping, new, batch)["replacement"] == out["replacement"]
     # The inverse still works. Reject only after replaying actual public work.
     new.write_text(good.replace("10000 - available", "available")
                    .replace("10000 - state.available", "state.available"))
@@ -185,10 +190,61 @@ def wide(folder):
     step, = bad["witness"]["steps"]
     assert step["beforeReply"]["requests"][0]["fields"] == {"units": 9999}
     assert step["afterReply"]["requests"][0]["fields"] == {"units": 1}
-    # Changed guard, no difference at these live inputs. Sampling cannot approve it.
+    # Changed guard. Check the union of live stages for closure.
     new.write_text(good.replace("units <=", "units <"))
-    pending = mapped(old, mapping, new, population([case("C", "Published")]), 3)
+    # The only immediate difference is 3,751 units, a value absent from both sources.
+    opened = population([case("D", "Draft", used=6249), case("C", "Published")])
+    changed = mapped(old, mapping, new, opened, 1)
+    step, = changed["witness"]["steps"]
+    assert step["beforeRequest"]["event"] == dict(port="Owner.Reserve", fields=dict(units=3751))
+    assert step["beforeReply"]["decision"] == "commit"
+    assert step["afterReply"]["reason"] == "OverLimit"
+    done = mapped(old, mapping, new, population([case("C", "Published")]))
+    assert done["checks"][0] == dict(method="symbolic live stages", stages=["Published"], templates=3)
+    # A full draft is in the affected stage, but no immediate reservation changes.
+    pending = mapped(old, mapping, new, population([case("E", "Draft", used=10000)]), 3)
     assert "unresolved" in pending["reason"]
+    # Synthetic stack. The checker must honour every supplied undo record.
+    saved = case("C", "Published")
+    saved["saved"]["stack"] = [dict(state="Draft", fields=dict(used=6249))]
+    restored = mapped(old, mapping, new, population([saved]), 3)
+    assert "unresolved" in restored["reason"]
+    # The expiry itself reaches Draft, even without an explicit reopening event.
+    def reopen(body, init):
+        trigger = f"  in Published {{ after 5min -> Draft({init}) }}"
+        promise = f"contract Reopen {{ in Published after 5min must commit Draft({init}) requests exactly [] }}"
+        return body.replace("  otherwise reject Closed", trigger + "\n  otherwise reject Closed").replace(
+            "contract OpenBudget", promise + "\ncontract OpenBudget")
+
+    first, second = folder / "first.fox", folder / "second.fox"
+    first.write_text(reopen(old.read_text(), "used = 0"))
+    second.write_text(reopen(new.read_text(), "available = 10000"))
+    due = mapped(first, mapping, second, population([case("Annual", "Published", 300000)]), 1)
+    step, = due["witness"]["steps"]
+    assert step["afterMs"] == 1
+    assert [a["decision"] for a in step["beforeReply"]["answers"]] == ["commit", "commit"]
+    assert [a["decision"] for a in step["afterReply"]["answers"]] == ["commit", "reject"]
+
+    # Each reservation is now one lot of 5,001. The public alphabet is tiny even though
+    # the private domain is still wide. Only old published cases are safe.
+    def one_lot(body):
+        single = "".join(line for line in body.splitlines(keepends=True)
+                         if "EmptyReservation" not in line)
+        single = single.replace("Reserve(units: Units)", "Reserve").replace("event.units > 0 and ", "")
+        return single.replace("event.units", "5001")
+
+    old.write_text(one_lot(old.read_text()))
+    new.write_text(one_lot(good.replace("10000 - available", "available")
+                           .replace("10000 - state.available", "state.available")))
+    fixed = mapped(old, mapping, new, population([case("C", "Published")]))
+    assert fixed["checks"][0]["method"] == "symbolic live stages"
+    assert mapped(old, mapping, new, population([case("D", "Draft", used=5001)]), 1)["witness"]["steps"]
+    # Within Draft, distinguish the exact remaining rights of individual records.
+    new.write_text(one_lot(good.replace("units <=", "units <")))
+    fixed = mapped(old, mapping, new, population([case("D", "Draft", used=5001)]))
+    assert fixed["checks"][0]["recovery"] == "symbolic"
+    assert fixed["checks"][0]["method"] == "layout closure"
+    assert mapped(old, mapping, new, population([case("D", "Draft", used=4999)]), 1)["witness"]["steps"]
     print("10,003 records, two live cases, an undo stack, and a one-call counterexample.")
 
 

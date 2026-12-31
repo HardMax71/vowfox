@@ -10,7 +10,9 @@ namespace Fox.Equivalence.Invariant
 open Fox.History.Cycle
 
 def limitRoute (I : String → Expr) (r : Route) : Route :=
-  {r with domain := Expr.conj (I r.state) r.domain}
+  -- A stage excluded by an inductive restriction has no selected arm.
+  -- Keep the flag used by reversible transitions and the lookup keys.
+  {r with domain := if I r.state = .no then .no else Expr.conj (I r.state) r.domain}
 
 def limit (I : String → Expr) (m : Program) : Program :=
   {m with routes := m.routes.map (limitRoute I)}
@@ -40,10 +42,16 @@ theorem decision_eq (I : String → Expr) (m : Program) (s e : Record)
     have st := route_state h
     have d : ∀ (x : Expr) (ρ : Assignment), x.holds ρ ↔ x.Holds ρ := by
       simp [Expr.holds,Expr.Holds]
+    have active : I r.state ≠ .no := by
+      rw [st]
+      intro impossible
+      rw [impossible] at ok
+      exact Expr.no_fails _ ok
     have same : ((limitRoute I r).domain.holds (s.assignment "state" ++ e.assignment "event")) =
         r.domain.holds (s.assignment "state" ++ e.assignment "event") := by
       apply Bool.eq_iff_iff.mpr
-      simp only [d,limitRoute,Expr.conj_holds,st,ok,true_and]
+      simp only [limitRoute,ite_eq_right active]
+      simp only [d,Expr.conj_holds,st,ok,true_and]
     simp only [Bind.bind, Except.bind, Except.map, same]
     rfl
 
@@ -71,6 +79,7 @@ theorem checkEq_sound {pre : Expr} {t : Record} {eq : Expr} {ρ : Assignment}
 
 def check (I : String → List Expr) (m : Program) : Bool :=
   (commitsOf m).all fun a =>
+    decide (Expr.every (I a.src) = .no) ||
     (I a.dst).all (checkEq (Expr.conj (Expr.every (I a.src)) a.guard) a.target)
 
 def guardI (I : String → List Expr) (m : Program) : Program := limit (Expr.every ∘ I) m
@@ -98,7 +107,10 @@ theorem check_sound {I m} (ok : check I m) {a : Effect} (ha : a ∈ commitsOf m)
   intro tail
   apply (Expr.every_holds ..).mpr
   intro e he
-  exact checkEq_sound (List.all_eq_true.mp (List.all_eq_true.mp ok _ ha) _ he)
+  rcases Bool.or_eq_true_iff.mp (List.all_eq_true.mp ok _ ha) with absent | proved
+  · rw [of_decide_eq_true absent] at pre
+    exact (Expr.no_fails ρ pre).elim
+  exact checkEq_sound (List.all_eq_true.mp proved _ he)
     ((Expr.conj_holds ..).mpr ⟨pre,en⟩) tail
 
 theorem stable {I m} (ok : check I m) {s e : Record} {d : Answer} (hs : Good I s)
