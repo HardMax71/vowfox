@@ -299,8 +299,12 @@ def wide(folder):
     # Synthetic stack. The checker must honour every supplied undo record.
     saved = case("C", "Published")
     saved["saved"]["stack"] = [dict(state="Draft", fields=dict(used=6249))]
-    restored = mapped(old, mapping, new, population([saved]), 3)
-    assert "unresolved" in restored["reason"]
+    restored = mapped(old, mapping, new, population([saved]), 1)
+    undo, reservation = restored["witness"]["steps"]
+    assert undo["event"] == "undo"
+    assert reservation["event"]["fields"] == {"units": 3751}
+    assert reservation["beforeReply"]["decision"] == "commit"
+    assert reservation["afterReply"]["reason"] == "OverLimit"
     # The expiry itself reaches Draft, even without an explicit reopening event.
     def reopen(body, init):
         trigger = f"  in Published {{ after 5min -> Draft({init}) }}"

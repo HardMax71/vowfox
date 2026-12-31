@@ -1,0 +1,57 @@
+{
+  "roster": [
+    "settled",
+    "London"
+  ],
+  "reviewed": {
+    "rows": [
+      {
+        "caseId": "settled",
+        "revision": 5,
+        "saved": {
+          "state": "Sent",
+          "ageMs": 0,
+          "fields": {},
+          "stack": []
+        }
+      },
+      {
+        "caseId": "London",
+        "revision": 5,
+        "saved": {
+          "state": "fresh",
+          "ageMs": 0,
+          "fields": {},
+          "stack": []
+        }
+      }
+    ],
+    "edition": 1
+  },
+  "current": {
+    "rows": [
+      {
+        "caseId": "settled",
+        "revision": 5,
+        "saved": {
+          "state": "Sent",
+          "ageMs": 0,
+          "fields": {},
+          "stack": []
+        }
+      },
+      {
+        "caseId": "London",
+        "revision": 5,
+        "saved": {
+          "state": "fresh",
+          "ageMs": 0,
+          "fields": {},
+          "stack": []
+        }
+      }
+    ],
+    "edition": 1
+  },
+  "targetEdition": 2
+}

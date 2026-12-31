@@ -67,28 +67,20 @@ def incorrect(tmp):
     for prefix, plan in (("before", pack(a)), ("after", pack(b))):
         assert run(plan, *(step[prefix+"Request"] for step in (filing, wake))) == [
             step[prefix+"Reply"] for step in (filing, wake)]
-    # A change to a later acceptance is real, but the quick witness search
-    # tries only initial events and the following wake. Silence proves nothing.
-    b.write_text(new.read_text().replace("on Office.Accept -> Done",
-                 "on Office.Accept { when left == 7777 -> reject Manual else -> Done }")
-                 .replace("on Office.Accept must commit Done requests exactly []",
-                          "on Office.Accept when state.left != 7777 must commit Done requests exactly []\n"
-                          "}\ncontract ManualFile {\n"
-                          "  in Initial | Appeal on Office.Accept when state.left == 7777 must reject Manual"))
-    held = mapped(a, change, b, roster, 3)
-    assert "witness" not in held and held["attempts"] <= 512
-    # The two commands below give an independent counterexample outside
-    # the search. Keeping the roster on its current edition is essential.
-    outcomes = []
-    for plan in (pack(a), pack(b)):
-        start = dict(state="fresh", ageMs=0, fields={}, stack=[],
-                     event=dict(port="Office.File", fields=dict(round=2, amount=7777)))
-        filed, = run(plan, start)
-        accept = {key: filed[key] for key in ("state", "fields", "ageMs", "stack")}
-        answer, = run(plan, dict(accept, event="Office.Accept"))
-        outcomes.append(answer["decision"])
-    assert outcomes == ["commit", "reject"]
-    print("A filing followed by expiry exposes a wrong escalation. A later acceptance stays unresolved.")
+    # A later refusal forces a particular payload on the preceding filing.
+    # Replay every request and reply in the ordinary decision interface.
+    b.write_text((source / "manual.fox").read_text())
+    held = mapped(a, change, b, roster, 1)
+    assert held["rootCaseId"] == "B" and held["search"]["method"] == "symbolic paths"
+    assert 0 < held["search"]["queries"] <= 512 and held["attempts"] <= 512
+    filed, accept = held["witness"]["steps"]
+    assert filed["event"]["fields"]["amount"] == 7777
+    assert accept["event"]["port"] == "Office.Accept"
+    assert accept["beforeReply"]["decision"] == "commit" and accept["afterReply"]["reason"] == "Manual"
+    for side, plan in (("before", pack(a)), ("after", pack(b))):
+        assert run(plan, filed[side+"Request"], accept[side+"Request"]) == [
+            filed[side+"Reply"], accept[side+"Reply"]]
+    print("Both the wrong escalation and the later acceptance disagreement replay from fresh.")
 
 
 def duplicate(tmp):
