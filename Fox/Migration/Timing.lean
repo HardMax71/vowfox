@@ -1,11 +1,10 @@
-import Fox.Application.Schedules
-import Fox.Migration.Distinguish
+import Fox.Migration.Timing.Constraints
 
 /- A timing assumption restricts diagnostic histories only. The first
    delivery may wait from the cut. Every subsequent public call, including
    undo and wake, has one elapsed gap shared by the two policies. -/
 namespace Fox.Migration.Timing
-open Fox.Equivalence Fox.Placement Fox.Flow.Zone ClockWindow
+open Fox.Equivalence ClockWindow
 
 -- A run with n+1 calls needs n gaps. This bound is exact for an
 -- isolated on-time run without a reset, and necessary inside a longer
@@ -52,60 +51,6 @@ def allowed (r : Range) (waits : List Nat) :=
 theorem allowed_iff {r waits} :
     allowed r waits ↔ ∀ dt ∈ waits.tail, r.low ≤ dt ∧ dt ≤ r.high := by
   simp [allowed, List.all_eq_true]
-
--- Coordinate zero is the snapshot. There is no preceding delivery in
--- the reviewed history to constrain how long we wait for the first one.
-def between (r : Range) (i : Nat) : Matrix :=
-  [⟨i,i+1,-(r.low : Int)⟩,⟨i+1,i,r.high⟩]
-
-theorem between_iff (r : Range) (i : Nat) (v : Valuation) :
-    Sat (between r i) v ↔ r.low ≤ v (i+1) - v i ∧ v (i+1) - v i ≤ r.high := by
-  simp [between,Sat,Bound.holds]
-  omega
-
-def deadline (o : Origin) (i d hint : Nat) :=
-  if hint ≤ d then o.le i d else (o.le i d).flip
-
-theorem deadline_iff (o : Origin) (i d hint : Nat) (v : Valuation) :
-    (deadline o i d hint).holds v ↔ (o.age i v ≤ d ↔ hint ≤ d) := by
-  by_cases h : hint ≤ d <;> simp [deadline,h,flip_iff,Origin.le_iff]
-
--- Keep the side of expiry and any required positive reading. At zero,
--- evaluate a positive representative if one is available on that side.
--- This distinguishes a clock reset from a same-stage commit. When the
--- only permitted age is zero, keeping the old origin has the same effect.
-def constraints (r : Range) (m : Ordinary.Model) (root : Ordinary.State)
-    (age : Nat) (path : Distinguish.Word) : Option Matrix := do
-  let mut s := root
-  let mut o : Origin := ⟨0,age⟩
-  let mut z := #[]
-  for (hint,e) in path, k in [:path.length] do
-    let i := k+1
-    -- Keep the first arrival on or after the cut even in the integer
-    -- matrix. Otherwise a spent deadline can appear feasible at t < 0.
-    if k == 0 then z := z.push ⟨0,i,0⟩
-    else z := z ++ (between r k).toArray
-    let timer := m.delay s.current
-    if let some d := timer then z := z.push (deadline o i d hint)
-    if hint > 0 then z := z.push (o.le i 0).flip
-    let probe := if hint == 0 && timer != some 0 then 1 else hint
-    let some ((_,entered),t) := Ordinary.call m s (probe,e) | none
-    o := o.next i (entered == 0)
-    s := t
-  return z.toList
-
-inductive Failure where
-  | noSchedule
-  | unknown
-  | replay
-
-def propose (r : Range) (m : Ordinary.Model) (s : Ordinary.State)
-    (age : Nat) (path : Distinguish.Word) : Except Failure (List Nat) := do
-  let some z := constraints r m s age path | throw .replay
-  match Placement.solve path.length z with
-  | .point atMs _ _ => return (List.range path.length).map fun i => atMs (i+1) - atMs i
-  | .empty _ => throw .noSchedule
-  | .unknown => throw .unknown
 
 -- Check the actual gaps again, independently of the chosen coordinates.
 -- The old and new clocks coincide up to the first distinguishing turn.

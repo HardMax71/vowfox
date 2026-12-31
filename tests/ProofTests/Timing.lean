@@ -6,6 +6,9 @@ open Fox Fox.Migration Fox.Equivalence Fox.ClockWindow
 #print axioms Timing.allowed_iff
 #print axioms Timing.between_iff
 #print axioms Timing.deadline_iff
+#print axioms Timing.constraints_iff
+#print axioms Timing.propose_sound
+#print axioms Timing.noSchedule
 #print axioms Timing.Evidence.complete
 #print axioms Timing.Evidence.sound
 
@@ -89,7 +92,41 @@ private def compare (r : Range) (d age n : Nat) (reset expiry : Bool) : IO Bool 
     throw <| IO.userError s!"Timing mismatch d={d} age={age} n={n} gap={r.low}..{r.high} reset={reset} expiry={expiry} waits={proposed}"
   return possible
 
+-- Fix every arrival, including backwards time and ties. Filing resets
+-- the live age, Tick keeps it. The two later hints can require age zero,
+-- positive age on the same side of expiry, or an expired arrival.
+private def coordinates : IO Unit := do
+  let mut total := 0
+  let mut legal := 0
+  for d in [:4] do
+    for first in [:2] do
+      for tick in [:5] do
+        for last in [:5] do
+          for r in [fixed 0,fixed 1,gap] do
+            let path := [(first,event "Start"),(tick,event "Tick"),(last,.wake)]
+            let some z := Timing.constraints r (policy d "A") Ordinary.start 0 path
+              | throw (IO.userError "missing matrix")
+            for a in [:5] do
+              for b in [:5] do
+                for c in [:5] do
+                  let ages := #[0,a,b,c]
+                  let actual := z.all fun bound =>
+                    let t := fun i => Int.ofNat (ages[i]?.getD 0)
+                    decide (t bound.i - t bound.j ≤ bound.k)
+                  let fits := fun low high => low ≤ high && r.low ≤ high-low && high-low ≤ r.high
+                  let side := fun hint now =>
+                    (hint == 0 || 0 < now) && decide (hint ≤ d) == decide (now ≤ d)
+                  let expected := (first == 0 || 0 < a) && fits a b && fits b c &&
+                    side tick (b-a) && side last (c-a)
+                  unless actual == expected do
+                    throw <| IO.userError s!"Incorrect constraints at {ages} for {first}, {tick}, {last}, deadline {d}"
+                  total := total+1
+                  if actual then legal := legal+1
+  unless total == 75000 && 0 < legal && legal < total do throw (IO.userError "Incomplete coordinate grid")
+  IO.println s!"{total} placements agree with direct age arithmetic. {legal} fit every bound."
+
 def main : IO Unit := do
+  coordinates
   let mut count := 0
   let mut accepted := 0
   let mut exact := 0
