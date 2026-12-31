@@ -33,6 +33,20 @@ private def nearest := Expr.op "round_half_up" x (.num 2)
 #guard !Affine.equal (plus up up) x
 #guard !Affine.equal (plus half (.op "round_up" y (.num 2))) x
 #guard !Affine.equal (plus half (.op "round_up" x (.num 3))) x
+-- Cross-multiply a signed affine numerator before applying the same
+-- rounding. At a tie, changing the mode or splitting the charge matters.
+private def quotient (op : String) (num : Expr) (den : Int) := Expr.op op num (.num den)
+private def doubled := sub (plus x x) (mul y (.num 2))
+#guard roundings.all fun op => Affine.equal (quotient op doubled 2) (sub x y)
+#guard roundings.all fun op => Affine.equal (sub x y) (quotient op doubled 2)
+#guard roundings.all fun op =>
+  Affine.equal (quotient op doubled 4) (quotient op (sub x y) 2)
+#guard !Affine.equal (quotient "round_half_up" doubled 4) (quotient "round_down" (sub x y) 2)
+#guard !Affine.equal (quotient "round_up" doubled 4) (quotient "round_up" (sub x y) 3)
+#guard !Affine.equal (quotient "round_down" doubled 0) (sub x y)
+#guard !Affine.equal (quotient "round_down" doubled (-2)) (sub y x)
+#guard !Affine.equal (quotient "round_down" (plus x y) 2)
+  (plus half (quotient "round_down" y 2))
 private def fraction (mode : String) (k d : Int) := Expr.op mode (scale k) (.num d)
 #guard Affine.equal (plus (.op "round_up" x (.num 3)) (fraction "round_down" 4 6)) x
 #guard Affine.equal (plus (fraction "round_up" 7 3) (fraction "round_down" 2 3)) (scale 3)

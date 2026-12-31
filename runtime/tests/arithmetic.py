@@ -21,6 +21,39 @@ def stats(result, total, kept, linked=False):
     return check
 
 
+def rounded_totals(tmp):
+    source = Path("docs/examples/fees.fox").read_text().split("example RoundedDown")[0]
+
+    def policy(name, op, num):
+        text = source.replace("round_down(amount * 3 / 100)", f"{op}({num})")
+        text = text.replace("round_down(event.amount * 3 / 100)",
+                            f"{op}({num.replace('amount', 'event.amount')})")
+        file = tmp / f"fee-{name}.fox"
+        file.write_text(text)
+        return file
+
+    rows = [dict(state="fresh", event=dict(port="Checkout.Charge", fields=dict(amount=amount)))
+            for amount in ("0.00", "0.01", "0.33", "0.50", "2.50", "99.99", "999.99")]
+    ties = []
+    for mode in ("round_down", "round_up", "round_half_up"):
+        a = policy("simple", mode, "amount * 3 / 100")
+        b = policy("sum", mode, "(amount * 4 + amount * 2) / 200")
+        result = compare(a, b, 0, exact=True)
+        assert result["method"] == "symbolic guards"
+        expected = run(pack(tmp, "simple", a), *rows)
+        assert run(pack(tmp, "sum", b), *rows) == expected
+        ties.append(expected[3]["requests"][0]["fields"]["fee"])
+        c = policy("whole", mode, "(amount + amount) / 2")
+        d = tmp / "fee-identity.fox"
+        d.write_text(source.replace("round_down(amount * 3 / 100)", "amount")
+                     .replace("round_down(event.amount * 3 / 100)", "event.amount"))
+        compare(c, d, 0, exact=True)
+    assert ties == ["0.01", "0.02", "0.02"]
+    lower = policy("lower", "round_down", "amount * 3 / 100")
+    compare(lower, b, 1, exact=True)
+    print("All three rounding modes preserve a common ratio. A half-cent tie separates the modes.")
+
+
 def refunds(tmp):
     source = refund.read_text()
     candidate = tmp / "refund.fox"
@@ -190,6 +223,7 @@ def clocks(tmp):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as d:
         root = Path(d)
+        rounded_totals(root)
         refunds(root)
         accounts(root)
         tied_payments(root)
