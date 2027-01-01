@@ -13,11 +13,28 @@ def describe(tmp, name, protocol="ordinary"):
     bundle = tmp / (source.stem + ".turn")
     bundle.write_text(call("pack", source))
     info = json.loads(call("describe", bundle))
-    assert info["format"] == "vowfox.interface/1" and info["protocol"] == protocol
-    assert info["wireFormat"] == "vowfox.jsonl/1"
+    assert info["protocol"] == protocol
+    assert "version" not in info
     assert info["sourceCertified"] is False
     assert "source" not in info and "dependencies" not in info
     return bundle, info
+
+
+def labelled(tmp):
+    # A policy label is optional and belongs to the source alone.
+    for name in ("deadline", "printing", "recount"):
+        src = tmp / f"{name}.fox"
+        text = (examples / src.name).read_text()
+        head, rest = text.split("\n", 1)
+        if name == "recount":
+            head = head.replace(" {", " version 7 {")
+        else:
+            head += "\nversion 7"
+        src.write_text(head + "\n" + rest)
+        plan = tmp / f"{name}.turn"
+        plan.write_text(call("pack", src))
+        assert json.loads(call("describe", plan))["version"] == 7
+        assert json.loads(call("describe", "--source", src))["version"] == 7
 
 
 def ordinary(tmp):
@@ -56,21 +73,21 @@ def ordinary(tmp):
 
 def receipts(tmp):
     plan, info = describe(tmp, "printing", "journal")
-    assert info["required"] == ["id", "revision", "event"]
-    assert info["prior"] == ["history", "checkpoint"] and info["scope"] == ["caseId", "edition"]
+    assert info["required"] == ["id", "event"]
+    assert info["prior"] == ["history", "checkpoint"] and info["scope"] == ["caseId"]
     assert set(info["events"]["amend"]["fields"]) == {"actor", "amount"}
     assert set(info["events"]["reverse"]["fields"]) == {"actor", "receipt"}
     edits = info["events"]["correct"]["fields"]
     assert edits["receipt"]["kind"] == "key" and "Press" in edits["actor"]["values"]
     # A declared source can still lack authority for a particular edit.
     update = dict(port="correct", fields=dict(actor="Desk", receipt="r", amount=2))
-    result, = run(plan, dict(history=[start], id="new", revision=1, event=update))
+    result, = run(plan, dict(history=[start], id="new", event=update))
     assert result["reason"] == "Unauthorized" and result["history"] == [start]
 
 
 def linked(tmp):
     plan, info = describe(tmp, "dispatch/flow", "flow")
-    assert info["sizes"] == [1, 2] and info["scope"] == ["populationId", "edition"]
+    assert info["sizes"] == [1, 2] and info["scope"] == ["populationId"]
     assert set(info["events"]) == {"Sale.Store.Purchase", "Pack.Warehouse.Packed"}
     assert set(info["requests"]) == {"Pack.Transport.Collect"}
     assert info["links"] == {"Sale.Packing.Prepare": "Pack.Warehouse.Prepare"}
@@ -114,6 +131,6 @@ def linked(tmp):
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as work:
-        for check in (ordinary, receipts, linked):
+        for check in (labelled, ordinary, receipts, linked):
             check(Path(work))
     print("Wire types, timer boundary, journal edits, fixed offers and public flow ports agree.")

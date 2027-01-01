@@ -17,7 +17,7 @@ The [dispatch flow](../../../../examples/dispatch/flow.fox) links a sale to a pa
 
 ## Dispatch a batch
 
-Call `start n` with a population size declared in the file. The previous name `startIndexed n` also works. The result is `some state` for a supported size. The application creates all $$n$$ cases even when the proof used two slots.
+Call `start n` with a population size declared in the file. The result is `some state` for a supported size. The application creates all $$n$$ cases even when the proof used two slots.
 
 1. Call `state.availableAt i dt`. Case indices start at zero in the host, so Fox case 2 is index 1. The elapsed time $$dt$$ is in milliseconds. If a case already has overdue work, only its expiry at zero delay is available.
 2. Pick an attempt and call `state.dispatch attempt`. The [runtime](../../../../../Fox/Flow/Runtime.lean) validates its index, saved fields, clocks and input.
@@ -55,4 +55,4 @@ The recovered file says `capacity Agent 2`. The checker now reports a failed ass
 
 Run `./vowfox extract --against examples/shared.fox /tmp/shared/Changed.lean` to see the mismatch with the original flow. Use `verify` to check a saved proof against the intended source.
 
-The reader recognizes earlier generated libraries with the array host, including those that used `fox_flow`. It checks the original adapter before returning the source. Regenerate the library to get indexed dispatch by default. Standalone proof files still use `fox_flow` to reconstruct the model. An application proof instead checks the library's executable model against the original Fox files.
+Standalone proof files still use `fox_flow` to reconstruct the model. An application proof instead checks the library's executable model against the original Fox files.

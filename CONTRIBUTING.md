@@ -39,6 +39,6 @@ Lean's `leanchecker` replays the compiled `Fox` modules. On pull requests [LeanP
 
 When adding a public proof contract, include its defining module in `MODULES` once it exists on both sides of the comparison. When adding an independent import tree, include its entry point in the linter's `ROOTS`. The playground and CLI each define `main`, so they load separately.
 
-The Mathlib migration from `5fd480e` has one reviewed exception. The strict comparison reports 64 changes to compiler-generated names, six references to the renamed `fieldVars` function, one local name and the tactic options printed in flow certificates. The workflow accepts only the complete reviewed report for that base commit. Inspect the `proof-interface` artifact to see both expressions for each change. Remove the exception after the migration lands.
+Removing case revisions and edition numbers changes the public proof contracts for journals, replay and migration. The workflow accepts the reviewed report against `21a918e` with 17 removals, 25 type changes and 17 definition changes. Any other difference still fails the check. Inspect the `proof-interface` artifact for the full comparison. Remove this exception after the change lands.
 
 See [Running and adding tests](tests/README.md) for test discovery, runtime replay and packaging.

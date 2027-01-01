@@ -60,6 +60,6 @@ def «export» (r : Report) : Check Json := do
     for (p,i) in probes.zipIdx do
       let name := s!"{s.name} {i+1}"
       rows := rows.push (Json.mkObj [("name",toJson name),("steps",.arr #[← probed policy s.keys p])])
-  return Json.mkObj [("version",toJson 1),("process",toJson m.name),("cases",.arr rows)]
+  return Json.mkObj [("process",toJson m.name),("cases",.arr rows)]
 
 end Fox.CLI.Cases

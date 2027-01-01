@@ -15,7 +15,8 @@ private def words (n : Node) : String :=
 
 private def declarations (unit : Node) :=
   let p := unit.one "process"
-  ["module " ++ (unit.arg 1).text] ++ (unit.all "declaration").map words ++
+  let label := (unit.find? "versionLabel").elim "" fun n => " version " ++ n.word 1
+  ["module " ++ (unit.arg 1).text ++ label] ++ (unit.all "declaration").map words ++
     [String.intercalate " " (((p.parts.toList.takeWhile (·.kind != "start"))).map words)]
 
 private def refName (code : Bool) (x : String) := if code then x.replace "." "_" else x

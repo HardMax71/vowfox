@@ -158,7 +158,7 @@ private def journal : IO Unit := withServer fun session => do
   let files := fun (src : String) => Json.mkObj [("orders.fox",toJson src)]
   let old := files core
   let info ← session.call "describe" <| json% {files: $old, entry: "orders.fox"}
-  expect info <| json% {protocol: "journal", prior: ["history", "checkpoint"], scope: ["caseId", "edition"]}
+  expect info <| json% {protocol: "journal", prior: ["history", "checkpoint"], scope: ["caseId"]}
   let rewrite := files (core.replace "left = event.left)" "left = event.left + 0)")
   let changed := files (core.replace "correct by Press" "correct by Desk")
   let exact ← session.call "diff" <| json% {
@@ -167,13 +167,13 @@ private def journal : IO Unit := withServer fun session => do
   same (← get exact "checks.0.authorities.correct") (toJson "Press")
   same (← get exact "checks.0.outputCells") (toJson 1)
   let saved ← session.call "decide" <| json% {files: $old, entry: "orders.fox", request: {
-    scope: {caseId: "A", edition: "1"},
-    history: [{id: "open", revision: 0, event: {port: "Desk.Start", fields: {job: "J", total: 12}}}],
-    id: "count", revision: 1, event: {port: "Press.Count", fields: {job: "J", left: 8}}}}
-  let batch := json% {edition: 1, rows: [{caseId: "A", revision: 2, saved: $(← get saved "checkpoint")}]}
+    scope: {caseId: "A"},
+    history: [{id: "open", event: {port: "Desk.Start", fields: {job: "J", total: 12}}}],
+    id: "count", event: {port: "Press.Count", fields: {job: "J", left: 8}}}}
+  let batch := json% {rows: [{caseId: "A", saved: $(← get saved "checkpoint")}]}
   let review := fun (target : Json) => session.call "review_migration" <| json% {
     before: $old, after: $target, entry: "orders.fox",
-    snapshot: {roster: ["A"], reviewed: $batch, current: $batch, targetEdition: 2}}
+    snapshot: {roster: ["A"], reviewed: $batch, current: $batch}}
   expect (← review rewrite) <| json% {status: "eligible", installed: false}
   let loss ← review changed
   expect loss <| json% {status: "retained", rootCaseId: "A", installed: false}
@@ -222,25 +222,24 @@ private def askAtLimit : IO Unit := withServer fun session => do
 private def reviewLive : IO Unit := withServer fun session => do
   let src ← IO.FS.readFile "docs/examples/heartbeat.fox"
   let files := Json.mkObj [("heartbeat.fox",Json.str src)]
-  let batch := json% {edition: 1, rows: [
-    {caseId: "A", revision: 3, saved: {state: "Waiting", fields: {}, ageMs: 42, stack: []}}]}
+  let batch := json% {rows: [
+    {caseId: "A", saved: {state: "Waiting", fields: {}, ageMs: 42, stack: []}}]}
   let reply ← session.call "review_migration" <| json% {
     before: $files, after: $files, entry: "heartbeat.fox",
     source: {roster: ["A"], current: $batch},
-    snapshot: {roster: ["A"], reviewed: $batch, current: $batch, targetEdition: 2}}
+    snapshot: {roster: ["A"], reviewed: $batch, current: $batch}}
   expect reply <| json% {status: "eligible", installed: false, sourceCompared: true}
-  same (← get reply "replacement.edition") (Lean.toJson 2)
 
 private def reviewLayout : IO Unit := withServer fun session => do
   let dir : System.FilePath := "docs/examples/upgrade"
   let before ← IO.FS.readFile (dir / "before.fox")
   let after ← IO.FS.readFile (dir / "after.fox")
   let layout ← IO.FS.readFile (dir / "map.fox")
-  let batch := json% {edition: 1, rows: [
-    {caseId: "A", revision: 3, saved: {state: "Waiting", fields: {job: "J"}, ageMs: 300000, stack: []}}]}
+  let batch := json% {rows: [
+    {caseId: "A", saved: {state: "Waiting", fields: {job: "J"}, ageMs: 300000, stack: []}}]}
   let args := json% {
     before: {"job.fox": $before}, after: {"job.fox": $after}, entry: "job.fox", layout: $layout,
-    snapshot: {roster: ["A"], reviewed: $batch, current: $batch, targetEdition: 2}}
+    snapshot: {roster: ["A"], reviewed: $batch, current: $batch}}
   let reply ← session.call "review_migration" args
   same (← get reply "replacement.rows.0.saved") <| json% {
     state: "Submitted", fields: {job: "J"}, ageMs: 300000, stack: []}
@@ -249,10 +248,10 @@ private def reviewLayout : IO Unit := withServer fun session => do
   let manual ← IO.FS.readFile (modDir / "manual.fox")
   let split ← IO.FS.readFile (modDir / "split.fox")
   let saved := json% {state: "Waiting", fields: {round: 1, left: 7787}, ageMs: 299990, stack: []}
-  let cut := json% {edition: 1, rows: [{caseId: "A", revision: 3, saved: $saved}]}
+  let cut := json% {rows: [{caseId: "A", saved: $saved}]}
   let timed ← session.call "review_migration" <| json% {
     before: {"job.fox": $old}, after: {"job.fox": $manual}, entry: "job.fox", layout: $split,
-    snapshot: {roster: ["A"], reviewed: $cut, current: $cut, targetEdition: 2,
+    snapshot: {roster: ["A"], reviewed: $cut, current: $cut,
       callGapMs: {min: 1, max: 1}}}
   expect timed <| json% {status: "retained", installed: false, callGapMs: {min: 1, max: 1}}
   same (← get timed "witness.steps.10.afterMs") (Lean.toJson 1)
@@ -275,7 +274,6 @@ private def reviewEntitlements : IO Unit := withServer fun session => do
       before: $old, after: $proposal, entry: "club.fox", snapshot: $snapshot, entitlements: $rights}
   let ok ← review "promise.fox" "approved.fox"
   expect ok <| json% {status: "eligible", installed: false}
-  same (← get ok "replacement.edition") (Lean.toJson 2)
   let loss ← review "promise.fox" "loss.fox"
   expect loss <| json% {status: "retained", rootCaseId: "member-3", installed: false}
   same (← get loss "witness.violation.contract") (Json.str "Bonus")
@@ -291,7 +289,7 @@ private def describeDeadline : IO Unit := withServer fun session => do
   let project := json% {entry: "ticket.fox", files: {"ticket.fox": $source}}
   let info ← session.call "describe" project
   expect info <| json% {
-    status: "described", protocol: "ordinary", wireFormat: "vowfox.jsonl/1",
+    status: "described", protocol: "ordinary",
     sourceCertified: false, certified: false}
   let some ready := field? (← get info "events") "Agent.Ready"
     | throw <| IO.userError "missing public event"
@@ -353,7 +351,7 @@ private def replayFlow : IO Unit := withServer fun session => do
       files := (file.fileName, toJson (← IO.FS.readFile file.path)) :: files
   let project := json% {files: $(Json.mkObj files), entry: "flow.fox"}
   let info ← session.call "describe" project
-  expect info <| json% {protocol: "flow", scope: ["populationId", "edition"]}
+  expect info <| json% {protocol: "flow", scope: ["populationId"]}
   let events ← get info "events"
   require (field? events "Sale.Store.Purchase").isSome "public sale port missing"
   require (field? events "Pack.Warehouse.Prepare" == none) "internal link exposed as a caller input"
@@ -381,7 +379,7 @@ def mcp : List Case := [
   ("child substitution", substitution),
   ("journal comparison and live retry", journal),
   ("ask at the limit", askAtLimit),
-  ("review a live edition", reviewLive),
+  ("review a live population", reviewLive),
   ("review a live layout", reviewLayout),
   ("review a promised bonus", reviewEntitlements),
   ("describe a deadline and use its first expiry", describeDeadline),

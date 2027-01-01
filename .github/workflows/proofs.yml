@@ -115,12 +115,12 @@ jobs:
         env:
           BASE_COMMIT: ${{ github.event.pull_request.base.sha }}
         run: |
-          # Only the reviewed Mathlib migration from PR 684's merge commit.
+          # Only the reviewed removal of case revisions and edition numbers after PR 685.
           # The checksum covers the entire strict report, including both sides of every change.
           python3 -m leanproofaudit compare target/before.json target/after.json --strict-axioms -o target/interface.json || {
             test "$?" = 1 &&
-            test "$BASE_COMMIT" = 5fd480e80a1bfb355eb257b273acf00cb2030e8a &&
-            echo 'c5800fc62bb940a42658086b0db8a2f712b62886abebc3298472182c38189617  target/interface.json' | sha256sum --check
+            test "$BASE_COMMIT" = 21a918e9714f492744b3d25e169c531e258db2d7 &&
+            echo '32a0dc828bc9640b85d8d6646722e62c883e642d57d2a4c9e9c6b6bfb106da12  target/interface.json' | sha256sum --check
           }
       - name: Publish the proof comparison for review
         if: always() && hashFiles('target/interface.json') != ''

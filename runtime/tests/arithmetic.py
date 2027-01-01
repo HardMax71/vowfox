@@ -192,10 +192,10 @@ def clocks(tmp):
     check = stats(compare(a,b,0,exact=True), 9, 4, True)
     assert check["outputCells"] == 2
     plans = [pack(tmp,f"linked{i}",src) for i,src in enumerate((a,b,c))]
-    scope = dict(populationId="benefits",edition="1")
+    scope = dict(populationId="benefits")
     opened = row(1,dict(port="Account.Desk.SetLimit",fields=dict(ceiling=7)))
     saved, = run(plans[0],dict(opened,scope=scope,cases=1,history=[]))
-    raw = dict(population([dict(caseId="E",revision=1)],checkpoint=saved["checkpoint"]),
+    raw = dict(population([dict(caseId="E")],checkpoint=saved["checkpoint"]),
                populationId="benefits")
     approved = review(a,b,raw)
     assert approved["checks"] == [check]
@@ -203,7 +203,7 @@ def clocks(tmp):
     probes.append(row(1,"Account.wake",60001))
     results = []
     for plan, batch in zip(plans[:2], (raw["current"],approved["replacement"]), strict=True):
-        owner = dict(scope,edition=str(batch["edition"]))
+        owner = scope
         replies = run(plan, *(dict(x,cases=1,scope=owner,checkpoint=batch["checkpoint"]) for x in probes))
         for r in replies:
             r.pop("checkpoint")

@@ -63,7 +63,7 @@ def lengths(tmp):
     # An omitted or stale case must stop review before counting.
     stale = deepcopy(data)
     stale["current"] = deepcopy(data["current"])
-    stale["current"]["rows"][1]["revision"] += 1
+    stale["current"]["rows"][1]["saved"]["ageMs"] += 1
     for bad in (stale, dict(data, roster=["A"])):
         held = mapped(a, change, b, bad, 1)
         assert "search" not in held and "witness" not in held

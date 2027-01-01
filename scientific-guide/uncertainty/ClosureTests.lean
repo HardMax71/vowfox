@@ -122,7 +122,7 @@ open Fox Fox.Equivalence
       {b.program with events := []}] do
     if Journals.check a.program bad j k then throw (IO.userError "a changed programme passed")
   let correction := Journal.Command.adjust "correct" "Press" "r" 2
-  let old : Journal.Book := {accepted := [("fix",2,correction)]}
+  let old : Journal.Book := {accepted := [("fix",correction)]}
   unless (Journals.revoked k old).isNone && (Journals.revoked other old).isSome do
     throw (IO.userError "lost authority")
 

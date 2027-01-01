@@ -7,7 +7,7 @@ import tempfile
 from checkpoints import call, run
 
 examples = Path("docs/examples")
-scope = dict(populationId="roster-a", edition="2026.1")
+scope = dict(populationId="roster-a")
 
 
 def event(port, case=1, ms=0, **fields):
@@ -36,7 +36,7 @@ def compare(tmp, source, size, steps):
         history = full.pop("history")
         token = actual.pop("checkpoint")
         assert actual == full and actual["decision"] == expected, (row, full, actual)
-        assert token["format"] == "vowfox.flow/1" and token["cases"] == size
+        assert token["cases"] == size
         if expected == "blocked":
             assert not actual["requests"]
             if "checkpoint" in saved:
@@ -69,10 +69,10 @@ def capacity(tmp):
     bad = [dict(valid, history=[]), dict(valid, cases=1), dict(valid, case=3),
            dict(cases=2, checkpoint=cp, **b), dict(cases=2, scope=scope, **b),
            dict(cases=2, scope=scope, history=[a, b], **packed)]
-    for owner in [None, dict(caseId="A", edition="1"), dict(scope, populationId=" "),
-                  dict(scope, edition=""), dict(scope, edition="2"), dict(scope, populationId="roster-b")]:
+    for owner in [None, dict(caseId="A"), dict(scope, populationId=" "),
+                  dict(scope, populationId="roster-b")]:
         bad.append(dict(valid, scope=owner))
-    for value in [None, {}, dict(cp, extra=1), dict(cp, format="vowfox.journal/1"),
+    for value in [None, {}, dict(cp, extra=1),
                   dict(cp, cases=1), dict(cp, data="[]"), dict(cp, check="0"), dict(cp, source="0")]:
         bad.append(dict(valid, checkpoint=value))
     *errors, good = run(plan, *bad, valid, code=1)

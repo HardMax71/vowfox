@@ -69,7 +69,7 @@ The following comparisons used the same inputs on `d548bcf` and `e8512c4`, befor
 | Scaled filing, refusal at 7,774 | 60 | 61 | 253 | Eight calls |
 | Scaled filing, refusal at 7,773 | 60 | 60 | 253 | Inconclusive, no replacement |
 
-Additional controls start a case already 400,000 ms into the cooling period and check an immediate wake. Another supplies 513 identical settled cases followed by a fresh one. Sampling the first 512 rows missed the last case in an intermediate build. Sharing work across identical decoded frames, key tables and ages reduces this roster to two search roots. A stale revision on a repeated row still blocks the entire review before search.
+Additional controls start a case already 400,000 ms into the cooling period and check an immediate wake. Another supplies 513 identical settled cases followed by a fresh one. Sampling the first 512 rows missed the last case in an intermediate build. Sharing work across identical decoded frames, key tables and ages reduces this roster to two search roots. A stale saved value on a repeated row still blocks the entire review before search.
 
 ## What remains unresolved
 

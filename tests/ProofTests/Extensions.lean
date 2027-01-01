@@ -51,11 +51,11 @@ namespace WholeEdition
 open Fox.Migration Fox.Migration.Cohort Fox.Migration.Population
 
 private def scope : Roster Bool := ⟨[false,true],by decide,by decide⟩
-private def source : Live Bool Saved := ⟨⟨"Desk",1,"before"⟩,
+private def source : Live Bool Saved := ⟨⟨"Desk","before"⟩,
   fun _ => { book := {state := {tag := "Closed"}},undo := [{tag := "Waiting"}]
              enteredAtMs := 0,pending := [],deliveries := [] }⟩
 private def change (inverse : Layout) : Proposal Bool Saved Saved :=
-  renameAll source.edition ⟨"Desk",2,"after"⟩ ⟨[("Waiting","Submitted")],[]⟩ inverse
+  renameAll source.policy ⟨"Desk","after"⟩ ⟨[("Waiting","Submitted")],[]⟩ inverse
     (fun _ _ _ => .pass) (fun _ _ => .pass)
 private def offer := change ⟨[("Submitted","Waiting")],[]⟩
 private def progressed : Live Bool Saved :=
@@ -67,7 +67,7 @@ example : install scope source source {offer with
 example : install scope source source {offer with
     globalCheck := fun _ _ => .unknown} = .retained source := by rfl
 example : install scope source source {offer with
-    target := source.edition} = .retained source := by rfl
+    target := {source.policy with process := "Other"}} = .retained source := by rfl
 example : install scope source progressed offer = .retained progressed := by rfl
 example : install scope source source {offer with
     localCheck := fun k _ _ => if k then .unknown else .pass} = .retained source := by rfl
@@ -75,7 +75,7 @@ example : install scope source source {offer with
     globalCheck := fun _ _ => .fail} = .retained source := by rfl
 example : (match install scope source source offer with
     | .retained _ => false
-    | .activated out => out.edition.number == 2 &&
+    | .activated out => out.policy == offer.target &&
       [false,true].all fun k => (out.records k).undo == [⟨"Submitted",[]⟩]) = true := by rfl
 end WholeEdition
 
@@ -128,9 +128,9 @@ open Fox.Migration Fox.Migration.Cohort
 
 private def ids := ["desk","review"]
 private def scope := Rows.roster ids (by decide)
-private def old : Rows.Batch Nat := ⟨⟨"Desk",1,"before"⟩,[("desk",2),("review",5)]⟩
+private def old : Rows.Batch Nat := ⟨⟨"Desk","before"⟩,[("desk",2),("review",5)]⟩
 private def offer : Proposal {k // k ∈ ids} Nat Nat :=
-  { expected := old.edition, target := ⟨"Desk",2,"after"⟩
+  { expected := old.policy, target := ⟨"Desk","after"⟩
     convert := fun _ n => some (n+1)
     localCheck := fun _ _ _ => .pass
     globalCheck := fun _ _ => .pass }

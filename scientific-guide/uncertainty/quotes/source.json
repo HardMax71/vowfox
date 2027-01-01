@@ -3,11 +3,9 @@
     "job-1"
   ],
   "current": {
-    "edition": 1,
     "rows": [
       {
         "caseId": "job-1",
-        "revision": 1,
         "saved": {
           "state": "Active",
           "fields": {

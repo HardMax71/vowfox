@@ -33,7 +33,7 @@ Use `check` while you edit. Run `prove` when the rule is ready.
 
 | Outside Vowfox | Why | What the application does |
 | --- | --- | --- |
-| Database management and transaction isolation | A checked response has no authority over concurrent writers. | Authorise the caller, read the right revision, save the new state and work together, and reject stale writes. Use the same protection for the whole population during a cutover. |
+| Database management and transaction isolation | A checked response has no authority over concurrent writers. | Authorise the caller, read the current case, save the new state and work together, and reject stale writes. Use the same protection for the whole population during a cutover. |
 | Scheduling and delivery | A decision can calculate when a wake becomes due. Only the host knows whether a call happened or an external provider accepted the work. | Keep an accurate clock origin, arrange durable wake-ups, handle retries and reconcile uncertain effects. |
 | Automatic extraction of business intent | A branch in an existing service could be an obligation, a workaround or a mistake. Behaviour alone cannot tell them apart. | Start with one owner-approved decision. Supply explicit inputs and expected answers, then compare the old service on the same examples. `extract` only handles Vowfox's own Lean artefacts. |
 | Language-specific SDKs | Packaging a host client for each language would duplicate wire conversions, error handling and lifecycle choices. | Start the [same executable](verification/checks/commands.md#run-a-checked-process) from any language. Check the version and replay the [protocol transcripts](../../../runtime/protocol/README.md) through the integration. |

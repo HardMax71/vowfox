@@ -23,7 +23,7 @@ structure Edit where
   deriving Repr, DecidableEq, BEq
 
 -- Flow inlets describe fresh authorized commands. Receipt positions
--- count live credits from newest to oldest in the current revision.
+-- count live credits from newest to oldest in the current book.
 def Edit.count (e : Edit) (j : Journal.Spec) (s : Slot) : Nat :=
   if !j.duty.pending.contains s.state.tag then 0 else
   let targets := if e.kind == "amend" then 1 else s.credits.length
@@ -55,31 +55,31 @@ def restore (s : Slot) : Slot := s.save (Fox.undo s.frame)
 
 theorem restore_frame (s : Slot) : s.restore.frame = Fox.undo s.frame := rfl
 
--- At a fixed revision a fresh command can observe the current record
+-- A fresh command can observe the current record
 -- and credits. Previously used IDs are checked by the dispatching host.
 def book (s : Slot) : Journal.Book :=
   {state := s.state, credits := (s.credits.zipIdx 1).map fun (v,i) => (toString i,v)}
 
 def journalPost (s : Slot) (m : Program) (j : Journal.Spec) (cmd : Journal.Command) :=
-  Journal.submit m j s.book "next" 0 cmd
+  Journal.submit m j s.book "next" cmd
 
--- A fresh submission at the current revision has the same business
+-- A fresh submission has the same business
 -- result for every accepted command log with these credits.
 theorem journal_fresh (s : Slot) (m : Program) (j : Journal.Spec) (cmd : Journal.Command)
-    (log : Table (Nat × Journal.Command)) (fresh : log.lookup "next" = none) :
+    (log : Table Journal.Command) (fresh : log.lookup "next" = none) :
     let view := fun x : Answer × Journal.Book => (x.1,x.2.state,x.2.credits)
-    (Journal.submit m j {s.book with accepted := log} "next" log.length cmd).map view =
+    (Journal.submit m j {s.book with accepted := log} "next" cmd).map view =
       (s.journalPost m j cmd).map view := by
   have same : Journal.execute m j {s.book with accepted := log} "next" cmd =
       Journal.execute m j s.book "next" cmd := by cases cmd <;> rfl
   simp only [journalPost,Journal.submit,fresh,same]
-  simp only [book,List.lookup_nil,List.length_nil,ne_eq,not_true_eq_false,↓reduceIte]
+  simp only [book,List.lookup_nil]
   (repeat' split) <;> rfl
 
 theorem journal_balanced {s m j cmd t ws next}
     (ok : journalPost s m j cmd = .ok (.commit t ws,next)) :
     Journal.Balanced j t next.credits ∧ (m.inv t.tag).holds (t.assignment "state") := by
-  have prior : Journal.Consistent m j s.book := ⟨.nil,rfl,by simp [book],by simp [book]⟩
+  have prior : Journal.Consistent m j s.book := ⟨.nil,by simp [book],by simp [book]⟩
   obtain ⟨consistent,eq,accepted⟩ := Journal.submit_sound prior ok
   have checked := consistent.accounting (by rw [accepted]; simp)
   exact eq ▸ checked.symm

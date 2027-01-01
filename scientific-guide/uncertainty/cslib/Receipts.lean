@@ -54,7 +54,7 @@ theorem simulation (ok : Journals.check m n j l) :
   have next := maintain valid names o.input
   rw [run] at next
   obtain ⟨consistentNext,alignedNext⟩ := next
-  have kept := (Journals.expanded ok (checkpoint t)).trans (expand_checkpoint consistentNext alignedNext)
+  have kept := (Journals.expanded ok (checkpoint t)).trans (expand_checkpoint alignedNext)
   rw [act] at run
   refine ⟨checkpoint t,⟨?_,kept.trans after⟩,consistentNext,alignedNext,kept⟩
   simp [resumeStep,decoded,run]
@@ -77,7 +77,7 @@ theorem transfer (ok : Journals.check m n j l) {b c} (start : Related m j l b c)
 theorem fromSimulation (ok : Journals.check m n j l) {book}
     (valid : Consistent m j book) (names : Aligned j book) (xs : List Post) :
     Journals.Preserved m n j l book xs := by
-  have initial := (Journals.expanded ok _).trans (expand_checkpoint valid names)
+  have initial := (Journals.expanded ok _).trans (expand_checkpoint names)
   have result := transfer ok ⟨valid,names,initial⟩ xs
   exact ⟨result.1,result.2.2.2.symm⟩
 
@@ -93,15 +93,15 @@ theorem fromHistory {xs b} (ok : Journals.check m n j l)
 open Fox.Migration Fox.Migration.Cohort Fox.Migration.Review
 
 theorem afterBatch {K : Type} {r : Roster K} {name : K → String}
-    {a b : Rows.Batch (Row SavedBook)} {old target : Edition}
+    {a b : Rows.Batch (Row SavedBook)} {old target : PolicyRef}
     {p : CLI.DecisionPolicy}
     {checks : List (Evidence (fun _ : SavedBook => Journals.check m p.program j l = true))}
-    {out : Live K (Row SavedBook)} {rows : Table Reissue.Snapshot}
+    {out : Live K (Row SavedBook)} {rows : Table Lean.Json}
     (approvedAll : Rows.install r name a b (proposal old target checks) = .installed out)
     (made : Reissue.batch p l target b = .ok rows)
     (valid : ∀ k, Consistent m j (out.records k).root.1 ∧ Aligned j (out.records k).root.1) :
     (rows.map Prod.fst).Perm (r.keys.map name) ∧
-    ∀ k, ∃ saved, rows.lookup (name k) = some ⟨(out.records k).revision,saved⟩ ∧
+    ∀ k, ∃ saved, rows.lookup (name k) = some saved ∧
       load p l (Reissue.scope target (name k)) saved = .ok (out.records k).root ∧
       ∀ xs, Journals.Preserved m p.program j l (out.records k).root.1 xs := by
   obtain ⟨perm,all⟩ := Reissue.complete approvedAll made
@@ -110,19 +110,19 @@ theorem afterBatch {K : Type} {r : Roster K} {name : K → String}
   obtain ⟨saved,here,loaded,_⟩ := all k
   refine ⟨saved,here,loaded,?_⟩
   intro xs
-  have ok := (approved approvedAll).2.2.2.2 k
+  have ok := (approved approvedAll).2.2.2 k
   obtain ⟨good,names⟩ := valid k
   exact fromSimulation ok good names xs
 
 -- No choice of relation can hide an actor change that revokes a
 -- previously accepted correction. A single retry distinguishes the pair.
-theorem revoked {b : Book} {c : Checkpoint} {id rev kind actor target amount}
-    (recorded : b.accepted.lookup id = some (rev,.adjust kind actor target amount))
+theorem revoked {b : Book} {c : Checkpoint} {id kind actor target amount}
+    (recorded : b.accepted.lookup id = some (.adjust kind actor target amount))
     (denied : Authorized l (.adjust kind actor target amount) = false)
     (valid : Consistent n l (c.expand l)) {R : Book → Checkpoint → Prop}
     (sim : (full m j).IsSimulation (compact n l) R) : ¬R b c := by
   intro related
-  let x : Post := ⟨id,rev,.adjust kind actor target amount⟩
+  let x : Post := ⟨id,.adjust kind actor target amount⟩
   let result := attempt m j b x
   obtain ⟨_,⟨reply,_⟩,_⟩ := sim related ⟨x,result.1,result.2⟩ result.2 ⟨rfl,rfl⟩
   exact Journals.lostRetry (a := m) (j := j) recorded denied valid (congrArg Prod.fst reply).symm

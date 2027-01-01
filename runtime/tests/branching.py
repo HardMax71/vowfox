@@ -30,11 +30,9 @@ def sizes(tmp):
     assert cycle["replacement"] == result
     for proof in cycle["checks"]:
         assert proof["method"] == "symbolic branches" and "Round3" in proof["stages"]
-    for fault in ("revision", "roster", "age"):
+    for fault in ("roster", "age"):
         bad = deepcopy(roster)
-        if fault == "revision":
-            bad["current"]["rows"][1]["revision"] += 1
-        elif fault == "roster":
+        if fault == "roster":
             bad["roster"].pop()
         else:
             bad["current"]["rows"][1]["saved"]["ageMs"] += 1

@@ -103,7 +103,6 @@ def name (flow : String) := "App_" ++ flow ++ "_Flow"
 def adapter := "
 def start (n : Nat) : Option (Fox.Flow.Host.Runtime boundModel) :=
   if n ∈ Fox.Flow.sizes claims then some (Fox.Flow.Host.Runtime.start boundModel n) else none
-def startIndexed := start
 def available := @Fox.Flow.Host.Runtime.availableAt boundModel
 def dispatch := @Fox.Flow.Host.Runtime.dispatch boundModel
 theorem dispatchStep {s a b} (ok : dispatch s a = .ok (some b)) :
@@ -136,13 +135,14 @@ def render (source : String) (deps : List String) : Check String := do
   for n in doc.outer.parts do
     if n.kind == "assertion" then checks := checks.push (← claim n)
     else if ["connection","constraint","inlet"].contains n.kind then decls := decls.push (← declaration n)
+  let label := (doc.outer.find? "versionLabel").toList.map (·.word 1)
   let layout := (Lean.toJson (← spacing source)).compress
   let inputs := (Lean.toJson deps).compress
   return "import Fox.Flow\n" ++ Flow.options ++ "\nnamespace " ++ ns ++ "\nopen Fox.Flow.Build\n" ++
     String.intercalate "\n" workers.toList ++ "\n\ndef boundModel : Fox.Flow.Model := model [\n  " ++
     String.intercalate ",\n  " decls.toList ++ "\n]\n\ndef claims : Fox.Flow.Claims := [\n  " ++
     String.intercalate ",\n  " checks.toList ++ "\n]\n" ++ adapter ++ "end " ++ ns ++
-    "\n-- spacing " ++ layout ++ "\n-- dependencies " ++ inputs ++ "\n"
+    "\n-- spacing " ++ layout ++ "\n-- label " ++ (Lean.toJson label).compress ++ "\n-- dependencies " ++ inputs ++ "\n"
 
 end FlowGenerate
 end Fox.Application

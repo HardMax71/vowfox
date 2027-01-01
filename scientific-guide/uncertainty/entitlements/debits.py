@@ -74,7 +74,7 @@ def main(cli, tmp, baseline):
         assert result["status"] == {0: "eligible", 1: "retained", 3: "inconclusive"}[code]
         print(count, deposit, cost, result["status"], result.get("reason", result.get("checks", [None])[0]))
         if code == 0:
-            assert result["replacement"] == dict(data["current"], edition=2)
+            assert result["replacement"] == data["current"]
             assert len(result["checks"]) == len(data["current"]["rows"])
             for proof in result["checks"]:
                 assert proof["method"] == "running floor"

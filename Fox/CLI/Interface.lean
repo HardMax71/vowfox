@@ -59,18 +59,20 @@ private def add (ports : Ports) (m : Program) (types : Table Node) (qualify : St
 
 private def report (protocol : String) (required : List String) (ports : Ports)
     (extra : Table Json) :=
-  Json.mkObj ([("format",toJson "vowfox.interface/1"),("wireFormat",toJson "vowfox.jsonl/1"),
-    ("protocol",toJson protocol),
+  Json.mkObj ([("protocol",toJson protocol),
     ("required",toJson required),("states",Json.mkObj ports.states),
     ("events",Json.mkObj ports.events),("requests",Json.mkObj ports.requests)] ++ extra)
 
 private def prior (id : String) : Table Json :=
-  [("prior",toJson ["history","checkpoint"]),("scope",toJson [id,"edition"])]
+  [("prior",toJson ["history","checkpoint"]),("scope",toJson [id])]
+
+private def label (version : Option Nat) : Table Json :=
+  version.toList.map fun n => ("version",toJson n)
 
 private def single (p : DecisionPolicy) (journal : Option Journal.Spec) : Check Json := do
   let m := p.program
   let ports ← add {} m p.types id (fun _ => some "accept") (fun _ => true)
-  let info := [("module",toJson m.name)]
+  let info := ("module",toJson m.name) :: label p.root.policyVersion
   if let some j := journal then
     -- The wire requires a source name. Its authority is decided on the post.
     let actors := (m.events.map fun e => (e.1.splitOn ".").headD "").eraseDups
@@ -79,7 +81,7 @@ private def single (p : DecisionPolicy) (journal : Option Journal.Spec) : Check 
       let receipt := if name == "amend" then [] else [("receipt",key)]
       let amount := if name == "reverse" then [] else [("amount",kind "integer" [("min",toJson 0)])]
       (name,inlet "edit" (Json.mkObj (actor :: receipt ++ amount)))
-    return report "journal" ["id","revision","event"] {ports with events := edits ++ ports.events}
+    return report "journal" ["id","event"] {ports with events := edits ++ ports.events}
       (info ++ prior "caseId")
   let undo := if p.machine.canUndo then [("undo",inlet "undo")] else []
   let age := if m.timers.isEmpty then [] else [("ageFields",toJson ["ageMs","ageRangeMs"])]
@@ -115,7 +117,7 @@ private def flow (p : Linked.Policy) : Check Json := do
     ports := {ports with events := (a ++ "." ++ name, edit m a name) :: ports.events}
   let links := m.links.map fun (k,a,port) => (k,toJson (a ++ "." ++ port))
   let names := m.roles.map fun (a,r) => (a,toJson r.program.name)
-  return report "flow" ["cases","case","afterMs","event"] ports (prior "populationId" ++
+  return report "flow" ["cases","case","afterMs","event"] ports (label p.version ++ prior "populationId" ++
     [("participants",Json.mkObj names),("sizes",toJson p.sizes),
      ("links",Json.mkObj links),("offers",.arr offers)])
 

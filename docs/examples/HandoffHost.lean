@@ -10,21 +10,22 @@ abbrev Tickets := Std.HashMap String (Runtime.Store S W × Option Nat)
 def adapter (db : IO.Ref Tickets) : Runtime.Adapter IO String S W where
   load key := do
     return ((← db.get).getD key (initial, none)).1
-  commit key revision next wake :=
+  commit key prior next wake :=
     db.modifyGet fun rows =>
       let saved := (rows.getD key (initial, none)).1
-      if saved.revision != revision then (false, rows)
+      -- Every successful call prepends its ID, even a call without work.
+      if saved.processed != prior.processed then (false, rows)
       else (true, rows.insert key (next, wake))
 
 def main : IO Unit := do
   let db ← IO.mkRef (∅ : Tickets)
   let send := (adapter db).submit machine "ticket-7"
-  let .ok _ ← send ⟨"open", 0, 0, .event .E_Desk_Ask⟩
+  let .ok _ ← send ⟨"open", 0, .event .E_Desk_Ask⟩
     | throw <| IO.userError "could not open ticket"
   let some (_, some due) := (← db.get)["ticket-7"]?
     | throw <| IO.userError "no wake scheduled"
   IO.println s!"Wake at {due} ms"
-  let late : Runtime.Command E := ⟨"answer", 1, due, .event .E_AI_Answer⟩
+  let late : Runtime.Command E := ⟨"answer", due, .event .E_AI_Answer⟩
   let .ok [.commit .S_Queued [.W_Human_Assign], .reject "Closed"] ← send late
     | throw <| IO.userError "expected escalation before the late reply"
   let .error "Duplicate" ← send late

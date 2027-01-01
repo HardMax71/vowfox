@@ -10,7 +10,6 @@ def Printed (j : Json) (o : Offer) : Prop :=
   j.getObjVal? "status" = .ok (toJson "eligible") ∧
   j.getObjVal? "exitCode" = .ok (toJson 0) ∧
   j.getObjVal? "roster" = .ok (toJson o.ids) ∧
-  j.getObjVal? "expectedEdition" = .ok (toJson o.expected) ∧
   j.getObjVal? "checks" = .ok (.arr o.counts) ∧
   j.getObjVal? "replacement" = .ok o.replacement ∧
   j.getObjVal? "installed" = .ok (toJson false)
@@ -96,18 +95,18 @@ theorem Verdict.sent (v : Verdict P) (compared : Bool) (file : String)
     cases stop
     let v : Verdict P := ⟨.inr x,guarded,gap,rights⟩
     let fields := [("roster",toJson x.val.ids),("checks",Json.arr x.val.counts),
-         ("expectedEdition",toJson x.val.expected),("replacement",x.val.replacement)] ++
+         ("replacement",x.val.replacement)] ++
            rights.toList.map fun c => ("entitlements",c)
     have h : Reads v.body.details _ := fromList fields
     have read := Reads.command (Reads.flags h compared) file
     refine ⟨x.val,x.property,read.found rfl,read.found rfl,
-      read.found ?_,read.found ?_,read.found ?_,read.found ?_,read.found rfl⟩
+      read.found ?_,read.found ?_,read.found ?_,read.found rfl⟩
     all_goals cases rights <;> rfl
 
 def Eligible (j : Json) : Prop := j.getObjVal? "status" = .ok (toJson "eligible")
 
 -- Even a diagnostic object containing all the approval keys cannot
--- smuggle a proposed edition into a refusal.
+-- smuggle a proposed policy into a refusal.
 theorem Verdict.stopped {v : Verdict P} {s : Stop} (stop : v.decision = .inl s)
     (compared : Bool) (file : String) :
     ¬ Eligible ((v.result compared).command "migrate" file) ∧
@@ -158,29 +157,26 @@ theorem Passed.roster {S : Type} [DecidableEq S] {claim : S → Prop}
       Rows.Matches (Rows.roster ids distinct) Subtype.val prior live ∧
       Rows.Matches (Rows.roster ids distinct) Subtype.val current live ∧
       (∀ k, claim (live.records k).root) ∧
-      o.ids = ids ∧ o.expected = prior.edition.number ∧ o.target = target.number ∧
-      o.expected < o.target ∧ unused () = .ok [] ∧ make () = .ok o.replacement := by
-  obtain ⟨names,distinct,checks,out,_,used,installed,made,keys,expected,next⟩ := h
-  obtain ⟨a,b,_,later,each⟩ := approved installed
+      o.ids = ids ∧ unused () = .ok [] ∧ make () = .ok o.replacement := by
+  obtain ⟨names,distinct,checks,out,_,used,installed,made,keys⟩ := h
+  obtain ⟨a,b,_,each⟩ := approved installed
   simp at names
-  exact ⟨names.1,names.2,distinct,{out with edition := prior.edition},a,b,each,keys,expected,next,
-    by rw [expected,next]; exact later,used,made⟩
+  exact ⟨names.1,names.2,distinct,{out with policy := prior.policy},a,b,each,keys,used,made⟩
 
 theorem Submitted.roster {before after raw source o} (h : Submitted before after raw source o) :
     ∃ q, request raw = .ok q ∧ o.ids = q.ids ∧ q.ids.Nodup ∧ q.ids ≠ [] ∧
-      (∀ id ∈ q.ids, id.trimAscii.isEmpty = false) ∧ o.target = q.target ∧
-      o.expected < o.target ∧ Through q.ids q.target o := by
+      (∀ id ∈ q.ids, id.trimAscii.isEmpty = false) ∧ Through q.ids o := by
   obtain ⟨q,_,read,_,reviewed⟩ := h
-  obtain ⟨α,eq,claim,ed,prior,current,inspect,make,unused,number,ran⟩ := reviewed.proof
-  obtain ⟨names,valid,distinct,_,_,_,_,keys,_,target,later,_⟩ := ran.proof.roster
-  exact ⟨q,read,keys,distinct,names,valid,target.trans number,later,reviewed.proof⟩
+  obtain ⟨α,eq,claim,ed,prior,current,inspect,make,unused,ran⟩ := reviewed.proof
+  obtain ⟨names,valid,distinct,_,_,_,_,keys,_⟩ := ran.proof.roster
+  exact ⟨q,read,keys,distinct,names,valid,reviewed.proof⟩
 
 theorem eligible {before after raw source compared file}
     (v : Verdict (Submitted before after raw source))
     (visible : Eligible ((v.result compared).command "migrate" file)) :
     ∃ o q contract, Printed ((v.result compared).command "migrate" file) o ∧
-      request raw = .ok q ∧ contractFor before after raw source = .ok contract ∧
-      Verdict.Produced (review before after raw contract q) o ∧ Through q.ids q.target o := by
+      request raw = .ok q ∧ contractFor before after source = .ok contract ∧
+      Verdict.Produced (review before after raw contract q) o ∧ Through q.ids o := by
   obtain ⟨o,⟨q,contract,req,bound,ran⟩,sent⟩ := v.eligible visible
   exact ⟨o,q,contract,sent,req,bound,ran,ran.proof⟩
 

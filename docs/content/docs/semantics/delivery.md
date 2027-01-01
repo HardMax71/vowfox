@@ -9,7 +9,7 @@ A [paid order](../../../examples/replay/orders.fox) produces a `Warehouse.Ship` 
 
 ## Delivery after a crash
 
-For one sender and case, replay the commands from the initial store. Let $$W$$ be the ordered requests that [`Delivery.requests`](../../../../Fox/Application/Delivery.lean) builds from the resulting batches. Each request carries the revision, its position in that turn and the encoded payload. Revisions start at one and advance even on a turn with no requests. Positions start at zero in each turn.
+For one sender and case, replay the commands from the initial store. Let $$W$$ be the ordered requests that [`Delivery.requests`](../../../../Fox/Application/Delivery.lean) builds from the resulting batches. Each request carries the turn number, its position in that turn and the encoded payload. Turn numbers start at one and advance even on a turn with no requests. Positions start at zero in each turn.
 
 The sender has recorded acknowledgements for $$d$$ requests. A receiver can save a request just before the sender crashes. On restart, the receiver may have one extra receipt.
 

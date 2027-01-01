@@ -162,7 +162,7 @@ def journal(tmp):
     req = trace["probe"]["request"]
     assert question["request"] == req and req["event"]["port"] == "correct"
     assert req["event"]["fields"]["receipt"] == req["history"][1]["id"]
-    assert len(req["history"]) == req["revision"] == 2
+    assert len(req["history"]) == 2
     assert trace["beforeReply"]["decision"] == "commit"
     assert trace["afterReply"]["reason"] == "Unauthorized"
     for side, policy in [("before", bare), ("after", new)]:
@@ -174,7 +174,7 @@ def journal(tmp):
             history = reply["history"]
         assert history == req["history"]
         replay = dict(history=history, **history[-1])
-        conflict = dict(replay, revision=2)
+        conflict = dict(replay, event=history[0]["event"])
         duplicate, reused, actual = run(plan, replay, conflict, req)
         assert duplicate["reason"] == "Duplicate" and reused["reason"] == "ConflictingId"
         assert actual == trace[side+"Reply"]

@@ -13,7 +13,7 @@ def roster (ids : List String) (distinct : ids.Nodup) : Roster {k // k ∈ ids} 
     by simp⟩
 
 structure Batch (A : Type) where
-  edition : Edition
+  policy : PolicyRef
   rows : List (String × A)
 
 inductive Outcome (K A B : Type)
@@ -28,12 +28,12 @@ def read (b : Batch A) : Option (Live K A) :=
       have mem := exactKeys.2.symm.subset (List.mem_map_of_mem (f := name) (r.complete k))
       obtain ⟨pair,belongs,eq⟩ := List.mem_map.mp mem
       exact List.lookup_isSome_iff.mpr ⟨pair,belongs,by simp [eq]⟩
-    some ⟨b.edition,fun k => (b.rows.lookup (name k)).get (present k)⟩
+    some ⟨b.policy,fun k => (b.rows.lookup (name k)).get (present k)⟩
   else none
 
 def Matches (b : Batch A) (s : Live K A) : Prop :=
   (r.keys.map name).Nodup ∧ (b.rows.map Prod.fst).Perm (r.keys.map name) ∧
-  b.edition = s.edition ∧ ∀ k, b.rows.lookup (name k) = some (s.records k)
+  b.policy = s.policy ∧ ∀ k, b.rows.lookup (name k) = some (s.records k)
 
 theorem read_iff (b : Batch A) (s : Live K A) :
     read r name b = some s ↔ Matches r name b s := by
@@ -65,7 +65,7 @@ def install (reviewed current : Batch A) (p : Proposal K A B) : Outcome K A B :=
 theorem installed_iff (reviewed current : Batch A) (p : Proposal K A B) (out : Live K B) :
     install r name reviewed current p = .installed out ↔
       ∃ s, Matches r name reviewed s ∧ Matches r name current s ∧
-        out.edition = p.target ∧ Valid s p out.records := by
+        out.policy = p.target ∧ Valid s p out.records := by
   simp only [← read_iff]
   constructor
   · unfold install

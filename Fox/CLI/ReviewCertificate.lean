@@ -21,7 +21,7 @@ private def name : Protocol → String
 private def certificate (k : Protocol) (before after snapshot replacement : Json)
     (compared : Bool) : Result :=
   {text := "Replacement ready for independent verification.", status := "eligible"
-   details := Json.mkObj ([("format",toJson s!"vowfox.{name k}-review/1"),
+   details := Json.mkObj ([("protocol",toJson (name k)),
      ("before",before),("after",after),("snapshot",snapshot),("replacement",replacement),
      ("installed",toJson false),("certified",toJson false),("contractsCompared",toJson false)] ++
      if compared then [("sourceCompared",toJson true)] else [])}
@@ -50,8 +50,7 @@ private def replacement {P} (v : LiveReview.Verdict P) : Check Json :=
 -- Ordinary and linked checks recompute their own closure or structural
 -- proof. A failed search or a witness can never validate the proposal.
 private def reproduce (before after raw : Json) (ids : List String) : Check (Protocol × Json) := do
-  let keys := ["roster","targetEdition","reviewed","current"]
-  let number ← readAs raw "targetEdition"
+  let keys := ["roster","reviewed","current"]
   let left ← raw.getObjVal? "reviewed"
   let right ← raw.getObjVal? "current"
   let s ← snapshot before
@@ -65,18 +64,18 @@ private def reproduce (before after raw : Json) (ids : List String) : Check (Pro
     shape a b
     let prior ← LiveReview.readJournal a j old ids left
     let current ← LiveReview.readJournal a j old ids right
-    let issued ← JournalCheck.check ids a.program j b l ⟨b.program.name,number,new⟩ prior current
-    return (.journal,LiveReview.replacementRows number issued.val)
+    let issued ← JournalCheck.check ids a.program j b l ⟨b.program.name,new⟩ prior current
+    return (.journal,LiveReview.replacementRows issued.val)
   | .ordinary a,.ordinary b =>
     shape a b
     let key := fun (x : Snapshot) => toString (hash (x.source,x.libraries))
-    let review ← LiveReview.ordinary a b (key s) (key t) none ids number left right
+    let review ← LiveReview.ordinary a b (key s) (key t) none ids left right
     return (.ordinary,← replacement review)
   | .flow a,.flow b =>
     fieldsOnly raw ("populationId" :: keys)
     let process := (← Parser.parse s.source).word 1
     unless process == (← Parser.parse t.source).word 1 do throw "Flow names differ."
-    let review ← LiveReview.linked a b process (← readAs raw "populationId") ids number left right
+    let review ← LiveReview.linked a b process (← readAs raw "populationId") ids left right
     return (.linked,← replacement review)
   | _,_ => throw "Incompatible review protocols."
 

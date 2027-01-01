@@ -52,17 +52,16 @@ def Prior.attach (prior : Prior α) (row reply : Json) (commit : Bool)
 namespace Receipts
 
 def decode (p : DecisionPolicy) (raw : Json) (keys : Keys) : Check (Post × Keys) := do
-  fieldsOnly raw ["id","revision","event"]
+  fieldsOnly raw ["id","event"]
   let id : String ← readAs raw "id"
-  let rev : Nat ← readAs raw "revision"
   let quoted ← quotedKey "id" id
   let (port,fields) ← eventFields raw
   if ["amend","correct","reverse"].contains port then
-    let row : Recorded.Entry := {atMs := 0, name := port, id := some id, revision := some rev, fields}
+    let row : Recorded.Entry := {atMs := 0, name := port, id := some id, fields}
     let (cmd,k) ← Recorded.command p.types p.program keys port row
-    return (⟨quoted,rev,cmd⟩,k)
+    return (⟨quoted,cmd⟩,k)
   let (e,k) ← decodeFields p.program p.types p.program.events port fields keys "$.event.fields"
-  return (⟨quoted,rev,.ordinary e⟩,k)
+  return (⟨quoted,.ordinary e⟩,k)
 
 structure Turn where
   reply : Json
@@ -74,8 +73,7 @@ def render (p : DecisionPolicy) (keys : Keys) (answer : Answer) (t : Journal.Boo
   let result ← replyJson p keys [answer] ⟨t.state,[]⟩ 0
   let credits := t.credits.map fun (id,v) =>
     Json.mkObj [("receipt",toJson ((id.drop 1).dropEnd 1).toString),("amount",toJson v)]
-  return result.mergeObj (Json.mkObj [("revision",toJson t.accepted.length),
-    ("credits",toJson credits)])
+  return result.mergeObj (Json.mkObj [("credits",toJson credits)])
 
 -- The two ways of restoring a journal share the entire decision and
 -- rendering path. A refused command cannot introduce new saved keys.
@@ -107,7 +105,7 @@ def priorBook (p : DecisionPolicy) (j : Journal.Spec) : Prior Scope → Check (J
   | .checkpoint owner value => load p j owner value
 
 def call (p : DecisionPolicy) (j : Journal.Spec) (source : String) (raw : Json) : Check Json := do
-  let names := ["id","revision","event"]
+  let names := ["id","event"]
   fieldsOnly raw ("scope" :: "checkpoint" :: "history" :: names)
   let prior ← priorOf raw (scopeOf source)
   let row ← currentRow raw names

@@ -1,25 +1,22 @@
 {
   "roster": ["A", "B"],
-  "targetEdition": 2,
   "callGapMs": {"min": 1, "max": 1},
   "reviewed": {
-    "edition": 1,
     "rows": [
-      {"caseId": "A", "revision": 5, "saved": {
+      {"caseId": "A", "saved": {
         "state": "Waiting", "ageMs": 299990, "fields": {"round": 1, "left": 7787}, "stack": []
       }},
-      {"caseId": "B", "revision": 5, "saved": {
+      {"caseId": "B", "saved": {
         "state": "Done", "ageMs": 0, "fields": {}, "stack": []
       }}
     ]
   },
   "current": {
-    "edition": 1,
     "rows": [
-      {"caseId": "A", "revision": 5, "saved": {
+      {"caseId": "A", "saved": {
         "state": "Waiting", "ageMs": 299990, "fields": {"round": 1, "left": 7787}, "stack": []
       }},
-      {"caseId": "B", "revision": 5, "saved": {
+      {"caseId": "B", "saved": {
         "state": "Done", "ageMs": 0, "fields": {}, "stack": []
       }}
     ]

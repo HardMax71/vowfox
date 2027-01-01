@@ -8,7 +8,7 @@ namespace Fox.Delivery
 structure Id where
   model : String
   key : String
-  revision : Nat
+  turn : Nat
   position : Nat
   deriving BEq, DecidableEq, Repr, Hashable, Lean.ToJson, Lean.FromJson
 
@@ -81,7 +81,7 @@ theorem retry {b first final : Inbox S} {id payload update}
   | initial => exact (accepted ok).1
   | next _ step ih => exact (accepted step).2.1 _ _ ih
 
--- Within one sender and case, a request is identified by its revision
+-- Within one sender and case, a request is identified by its turn
 -- and position. The receiver adds a sequence number and saved state.
 abbrev Request := Nat × Nat × String
 abbrev Row := Nat × Nat × Nat × String × String
@@ -152,8 +152,7 @@ theorem reconcile_sound {encode update} {initial final : S} {work delivered rows
   obtain ⟨bounds,proof⟩ := within_sound ok
   exact ⟨by omega,by omega,proof⟩
 
--- Revision one is the first accepted turn. A turn with no requests
--- still advances the revision. Positions restart at zero for each turn.
+-- Count turns from one, including empty batches. Positions within each turn start at zero.
 def requests {W : Type} (encode : W → String) (batches : List (List W)) : List Request :=
   (batches.zipIdx 1).flatMap fun (ws,n) =>
     ws.zipIdx.map fun (w,i) => (n,i,encode w)

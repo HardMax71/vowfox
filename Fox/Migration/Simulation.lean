@@ -22,7 +22,7 @@ def input (g : E → F) : Input E → Input F
   | .wake => .wake
   | .undo => .undo
 def command (g : E → F) (c : Command E) : Command F :=
-  ⟨c.id,c.revision,c.now,input g c.input⟩
+  ⟨c.id,c.now,input g c.input⟩
 
 /-- Sufficient local obligations. No history enumeration enters the proof. -/
 structure Agrees (m : Machine S E W) (n : Machine T F W) (f : S → T) (g : E → F) : Prop where
@@ -98,20 +98,18 @@ private theorem saved (b : Store S W) (id : String) (now : Nat) (t : Turn S W) :
     save (store f b) id now (batch f t) = store f (save b id now t) := by
   simp only [save,store,batch,work]
 
-theorem stored_command (h : Agrees m n f g) (b : Store S W) (id : String) (rev now : Nat)
+theorem stored_command (h : Agrees m n f g) (b : Store S W) (id : String) (now : Nat)
     (i : Input E) :
-    post n (store f b) id rev now (input g i) =
-      (post m b id rev now i).map (fun p => (p.1.map (answer f),store f p.2)) := by
+    post n (store f b) id now (input g i) =
+      (post m b id now i).map (fun p => (p.1.map (answer f),store f p.2)) := by
   rw [post,post,command_turn h]
-  simp only [Store.revision,show (store f b).processed = b.processed from rfl,
+  simp only [show (store f b).processed = b.processed from rfl,
     show (store f b).clock = b.clock from rfl]
   by_cases dup : id ∈ b.processed
   · simp [dup,Except.map]
-  by_cases revs : rev ≠ b.processed.length
-  · simp [dup,revs,Except.map]
   by_cases stale : now < b.clock
-  · simp [dup,revs,stale,Except.map]
-  simp only [ite_eq_right dup,ite_eq_right revs,ite_eq_right stale]
+  · simp [dup,stale,Except.map]
+  simp only [ite_eq_right dup,ite_eq_right stale]
   cases turn m b now i with
   | none => rfl
   | some t =>
@@ -126,7 +124,7 @@ theorem all_commands (h : Agrees m n f g) (b : Store S W) (cs : List (Command E)
   | cons c cs ih =>
     rw [List.map_cons,replay,replay]
     simp only [command,stored_command h]
-    cases post m b c.id c.revision c.now c.input with
+    cases post m b c.id c.now c.input with
     | error => rfl
     | ok pair =>
       obtain ⟨ds,t⟩ := pair

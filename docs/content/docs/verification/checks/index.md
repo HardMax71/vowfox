@@ -63,9 +63,9 @@ Since v0.1.0 the command is called `vowfox` instead of `vow`, and rules live in 
 
 Since v0.2.0 `round_down`, `round_up` and `round_half_up` are [reserved for rounding](../../language/values.md#can-a-rule-work-out-a-3-fee). If one of your fields has such a name, rename it.
 
-Version 0.3.1 replaced standalone Python, Scala and Rust targets and the separate Rust interpreter with [a shared call](commands.md#run-a-checked-process). The old `vowfox.turn/2` bundles include the full source text. The format number identifies the reader a bundle needs. Keep your business edition, proof family, dependencies and verifier together.
+The [shared executable](commands.md#run-a-checked-process) reads a plan containing the source and its dependencies. To label the policy, add `version 7` after the module or flow name. `describe` reports that label. Keep the approved source, proof family, dependencies and verifier together.
 
-The development build after v0.5.0 requires `vowfox.turn/4`. [Rounding below zero](../../language/values.md) changed. Workers reject earlier plans before signalling readiness, even for policies without division. Review negative intermediate values, recheck and prove the approved sources, then [pack and compare](commands.md#run-a-checked-process). Editing the format string by hand would skip that review.
+When upgrading, review [rounding below zero](../../language/values.md), recheck and prove the approved sources, then [pack and compare](commands.md#run-a-checked-process).
 
 In v0.5.0, applications integrate through [JSON Lines](commands.md#run-a-checked-process). If you used the v0.4.0 native library, start `vowfox run --ready PLAN.turn` instead and exchange the same request and reply objects over standard streams. Try the paired transcripts under `protocol/` in the archive. Keep the proof distribution and Lean for `--proof` startup.
 

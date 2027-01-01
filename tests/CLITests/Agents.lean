@@ -839,10 +839,9 @@ private def certificate : IO Unit := IO.FS.withTempDir fun dir => do
 private def plans : IO Unit := do
   expect (← one #["pack","docs/examples/handoff.fox"]) <| json% {
     sourceCertified: false, certified: false,
-    plan: {format: "vowfox.turn/4", dependencies: []}}
+    plan: {dependencies: []}}
   for file in ["printing.fox","dispatch/flow.fox"] do
     let bundle ← one #["pack","docs/examples/" ++ file]
-    expect bundle <| json% {plan: {format: "vowfox.turn/4"}}
     same (← get (← get bundle "plan") "source") (Lean.toJson (← IO.FS.readFile ("docs/examples/" ++ file)))
   for file in ["credit.fox","dispatch/types.fox"] do
     let failed ← one #["pack","docs/examples/" ++ file] 1

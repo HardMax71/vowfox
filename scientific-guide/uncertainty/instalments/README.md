@@ -2,7 +2,7 @@
 
 An office stores the review round in the record `Waiting(round, left)`. The next edition gives each round its own stage. Case A has three units left in the first round and its deadline is one millisecond away. Case B has yet to file. The office must move both cases together. Approving A says little about what happens when B chooses an amount and a round tomorrow.
 
-[Edition 1](filing-1.fox) accepts either round and any integer amount from 0 to 10,000. [Edition 2](filing-2.fox) chooses `Initial` or `Appeal`. The [map](split.fox) moves the balance and leaves `fresh` and `Done` alone. Run this from the repository root with Z3 available.
+[Original policy](filing-1.fox) accepts either round and any integer amount from 0 to 10,000. [Candidate policy](filing-2.fox) chooses `Initial` or `Appeal`. The [map](split.fox) moves the balance and leaves `fresh` and `Done` alone. Run this from the repository root with Z3 available.
 
 ```sh
 lake build vowfox
@@ -14,7 +14,7 @@ python3 -B "$d/filings.py" "$v"
 python3 -B runtime/tests/branching.py "$v"
 ```
 
-The migration command returns `eligible`. Both checks report `symbolic branches`. The replacement keeps A's age of 300,000 ms and B's fresh record. The review proposes one edition for the supplied roster. The host still has to establish that the roster is complete, protect the snapshot and install it atomically. The command installs nothing and issues no standalone certificate. [The population theorem](../../../Fox/CLI/LiveLayout.lean) connects a successful roster check and reissue to the complete set of reloadable rows, with each revision and continuation proof preserved.
+The migration command returns `eligible`. Both checks report `symbolic branches`. The replacement keeps A's age of 300,000 ms and B's fresh record. The review proposes one edition for the supplied roster. The host still has to establish that the roster is complete, protect the snapshot and install it atomically. The command installs nothing and issues no standalone certificate. [The population theorem](../../../Fox/CLI/LiveLayout.lean) connects a successful roster check and reissue to the complete set of reloadable rows, with a continuation proof for every case.
 
 ## Why the direction of comparison matters
 
@@ -54,7 +54,7 @@ The [independent control](filings.py) packs both ordinary decisions and checks t
 | Address the appeal escalation to round one | Filing an appeal succeeds. Waking after 300,001 ms exposes the wrong work request. The test replays both requests against the packed decisions. |
 | Send small appeals to an additional stage with the same inverse | The witness shows the wrong converted destination at the first filing. |
 | Make a payment reversible | An undo within the same round qualifies. Restoring a different round changes the next wake from 1 to 300,001 ms and blocks both cases. |
-| Change a revision or age, or omit a case from the roster | No replacement. |
+| Change a saved value or age, or omit a case from the roster | No replacement. |
 | Refuse `Accept` only when 7,777 units remain | At `d548bcf`, 63 attempts found no witness. The [new search](../invoices/README.md) solves for a filing of 7,777. On acceptance edition 1 commits and the [candidate](manual.fox) refuses. No replacement. |
 
 The repeating example has its own [old process](cycle-1.fox), [new process](cycle-2.fox) and [map](cycle-map.fox). In a further local sweep we repeated the new stage and its contracts for 4, 6, 8, 12, 16, 24 and 32 rounds. Each review qualified. This tests increasing numbers of alternatives for one integer field. Independent guards over many fields can require many more combinations.

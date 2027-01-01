@@ -1,5 +1,4 @@
-{"version": 1,
- "process": "Shop.Returns",
+{"process": "Shop.Returns",
  "cases":
  [{"steps":
    [{"request":

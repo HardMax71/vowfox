@@ -117,14 +117,14 @@ def timers(root):
     state, fields = "fresh", {}
     for port, values, expected in [
         ("Desk.Open", {}, "Schedule.Arm"), ("Desk.Clarify", {}, "Schedule.Cancel"),
-        ("Desk.Resume", {}, "Schedule.Arm"), ("Calendar.Due", {"version": 0}, "StaleTimer"),
-        ("Desk.Clarify", {}, "AlreadyUsed"), ("Calendar.Due", {"version": 1}, "Office.Escalate"),
+        ("Desk.Resume", {}, "Schedule.Arm"), ("Calendar.Due", {"generation": 0}, "StaleTimer"),
+        ("Desk.Clarify", {}, "AlreadyUsed"), ("Calendar.Due", {"generation": 1}, "Office.Escalate"),
     ]:
         r, = run(plan, [request(port, state, fields, **values)])
         if r["decision"] == "commit":
             assert [w["port"] for w in r["requests"]] == [expected]
             if expected.startswith("Schedule."):
-                assert r["requests"][0]["fields"]["version"] == int(port == "Desk.Resume")
+                assert r["requests"][0]["fields"]["generation"] == int(port == "Desk.Resume")
         else:
             assert r["reason"] == expected and not r["requests"] and r["fields"] == fields
         state, fields = r["state"], r["fields"]
@@ -142,16 +142,16 @@ def journal(root):
             return line
         return line.replace("by Press", "by Desk") if "by Press" in line else line.replace("by Desk", "by Press")
     edited.write_text("".join(map(switch, original.read_text().splitlines(keepends=True))))
-    def command(uid, rev, port, **fields):
-        return dict(id=uid, revision=rev, event=dict(port=port, fields=fields))
-    start = command("open", 0, "Desk.Start", job="J", total=12)
-    receipt = command("r", 1, "Press.Count", job="J", left=8)
+    def command(uid, port, **fields):
+        return dict(id=uid, event=dict(port=port, fields=fields))
+    start = command("open", "Desk.Start", job="J", total=12)
+    receipt = command("r", "Press.Count", job="J", left=8)
     history = [start, receipt]
     def edit(actor):
-        return dict(history=history, **command("fix", 2, "correct", actor=actor, receipt="r", amount=2))
+        return dict(history=history, **command("fix", "correct", actor=actor, receipt="r", amount=2))
     panel = [dict(history=[], **start), dict(history=[start], **receipt),
              dict(history=history, **receipt),
-             dict(history=history, **command("r", 1, "Press.Count", job="J", left=9)),
+             dict(history=history, **command("r", "Press.Count", job="J", left=9)),
              edit("Press"), edit("Desk")]
     old, new = (run(pack(src, root), panel) for src in [original, edited])
     assert old[:4] == new[:4]
@@ -165,7 +165,7 @@ def journal(root):
 
 
 def journal_rewrite(root):
-    # All rows have the same record, revision and complete credit list.
+    # All rows have the same record, and complete credit list.
     # Only the commands accepted under the five amendment IDs vary.
     before = Path("docs/examples/printing.fox")
     after = root / "rewrite.fox"
@@ -178,29 +178,29 @@ def journal_rewrite(root):
     assert check["cells"] == 4 and check["outputCells"] == 1
     plans = [pack(src, root) for src in (before, after)]
 
-    def command(uid, rev, port, **fields):
-        return dict(id=uid, revision=rev, event=dict(port=port, fields=fields))
+    def command(uid, port, **fields):
+        return dict(id=uid, event=dict(port=port, fields=fields))
 
     def adjustment(i, amount):
-        return command(f"a{i}", i, "amend", actor="Desk", amount=amount)
+        return command(f"a{i}", "amend", actor="Desk", amount=amount)
 
-    receipt = command("r", 1, "Press.Count", job="J", left=8)
+    receipt = command("r", "Press.Count", job="J", left=8)
     histories = []
     for choices in product((15, 16), repeat=5):
-        h = [command("open", 0, "Desk.Start", job="J", total=12), receipt]
+        h = [command("open", "Desk.Start", job="J", total=12), receipt]
         for amount in choices:
             h.extend([adjustment(len(h), amount), adjustment(len(h)+1, 12)])
         histories.append(h)
     names = [f"job-{i}" for i in range(len(histories))]
-    seeds = [dict(scope=dict(caseId=name, edition="1"), history=h[:-1], **h[-1])
+    seeds = [dict(scope=dict(caseId=name), history=h[:-1], **h[-1])
              for name, h in zip(names, histories, strict=True)]
     saved = run(plans[0], seeds)
-    rows = [dict(caseId=name, revision=12, saved=r.pop("checkpoint"))
+    rows = [dict(caseId=name, saved=r.pop("checkpoint"))
             for name, r in zip(names, saved, strict=True)]
     assert all(r == saved[0] for r in saved)
     assert len({r["saved"]["data"] for r in rows}) == len(histories)
-    batch = dict(rows=rows, edition=1)
-    raw = dict(roster=names, reviewed=batch, current=batch, targetEdition=2)
+    batch = dict(rows=rows)
+    raw = dict(roster=names, reviewed=batch, current=batch)
     approved = json.loads(call("migrate", "--json", "--review", "-", before, after, rows=[raw]))
     assert approved["status"] == "eligible" and not approved["installed"]
     replacement = approved["replacement"]["rows"]
@@ -208,8 +208,8 @@ def journal_rewrite(root):
     assert len(approved["checks"]) == len(rows)
 
     probes = [adjustment(i, 15) for i in range(2, 12, 2)] + [
-        receipt, command("r", 1, "Press.Count", job="J", left=7),
-        command("fix", 12, "correct", actor="Press", receipt="r", amount=2)]
+        receipt, command("r", "Press.Count", job="J", left=7),
+        command("fix", "correct", actor="Press", receipt="r", amount=2)]
     # The first seven calls are refusals. Only the correction moves the cut.
     requests = [dict(history=h, **q) for h in histories for q in probes]
     cold = run(plans[0], requests)
@@ -220,7 +220,7 @@ def journal_rewrite(root):
     for r in cold:
         r.pop("history")
     for plan, holds in zip(plans, [rows, replacement], strict=True):
-        calls = [dict(scope=dict(caseId=r["caseId"], edition=r["saved"]["edition"]),
+        calls = [dict(scope=dict(caseId=r["caseId"]),
                       checkpoint=r["saved"], **q) for r in holds for q in probes]
         replies = run(plan, calls)
         for reply, request in zip(replies, calls, strict=True):
@@ -228,7 +228,7 @@ def journal_rewrite(root):
             if reply["decision"] == "reject":
                 assert cp == request["checkpoint"]
             else:
-                assert reply["credits"] == [dict(receipt="r", amount=2)] and reply["revision"] == 13
+                assert reply["credits"] == [dict(receipt="r", amount=2)]
         assert replies == cold
     print("Journal rewrite: 32 equal balances, 112 duplicates, 112 conflicts and 32 corrections "
           "agree under both replay and restart.")

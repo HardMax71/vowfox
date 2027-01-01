@@ -35,8 +35,7 @@ structure Scenario where
 
 private def turn (m : Program) (store : Runtime.Store Record Record) (now : Nat)
     (input : Runtime.Input Record) : Check Turn := do
-  let rev := store.revision
-  let (answers,saved) ← Runtime.post m.runtime store (toString rev) rev now input
+  let (answers,saved) ← Runtime.post m.runtime store (toString store.processed.length) now input
   return ⟨now,input,answers,saved,Runtime.nextWake m.runtime saved⟩
 
 private def valid (m : Program) (state : Record) :=

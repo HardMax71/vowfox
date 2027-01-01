@@ -1,4 +1,4 @@
-migrate Club.Rewards process Grant at 1 -> 2 {
+migrate Club.Rewards process Grant {
   contract NoShortfall {
     sink Ledger.Credit(points as prior) per case always next.points >= prior
   }

@@ -10,6 +10,7 @@ open Lean (Json toJson)
 structure Policy where
   model : Flow.Model
   source : String
+  version : Option Nat
   sizes : List Nat
   types : Table (Table Node)
 
@@ -23,28 +24,24 @@ def prepare (trees : List Node) (source : String) : Check Policy := do
       | throw s!"missing source for {aliasName}"
     let root := (← surfaceTrees doc libs).1
     types := (aliasName,Scalar.literalTypes root) :: types
-  return ⟨m,source,Flow.sizes claims,types⟩
+  return ⟨m,source,trees.head?.bind Node.policyVersion,Flow.sizes claims,types⟩
 
 structure Scope where
   populationId : String
-  edition : String
   size : Nat
 
 def scopeOf (size : Nat) (raw : Json) : Check Scope := do
   let value ← raw.getObjVal? "scope"
-  fieldsOnly value ["populationId","edition"]
+  fieldsOnly value ["populationId"]
   let populationId : String ← readAs value "populationId"
-  let edition : String ← readAs value "edition"
-  if populationId.trimAscii.isEmpty || edition.trimAscii.isEmpty then
-    throw "$.scope requires a nonempty populationId and edition"
-  return ⟨populationId,edition,size⟩
-
-private def format := "vowfox.flow/1"
+  if populationId.trimAscii.isEmpty then
+    throw "$.scope requires a nonempty populationId"
+  return ⟨populationId,size⟩
 
 -- A mix-up check only. The caller authenticates the complete saved value,
--- the order of the case roster, the approved policy and the current edition.
+-- the order of the case roster, the approved policy.
 private def stamp (p : Policy) (owner : Scope) (data : String) :=
-  toString (hash (format,owner.populationId,owner.edition,owner.size,p.source,data))
+  toString (hash (owner.populationId,owner.size,p.source,data))
 
 def stateFields (p : Policy) (a : String) (s : Record) : Check Json := do
   let m := (p.model.roles.lookup a).get!.program
@@ -103,10 +100,8 @@ private def readPayload (p : Policy) (size : Nat) (data : String) : Check Popula
   return pop
 
 def load (p : Policy) (owner : Scope) (raw : Json) : Check Population := do
-  fieldsOnly raw ["format","populationId","edition","cases","source","data","check"]
-  unless (← readAs raw "format") == format do throw "unsupported flow checkpoint format"
+  fieldsOnly raw ["populationId","cases","source","data","check"]
   unless (← readAs raw "populationId") == owner.populationId do throw "checkpoint belongs to another population"
-  unless (← readAs raw "edition") == owner.edition do throw "checkpoint belongs to another edition"
   unless (← readAs raw "cases") == owner.size do throw "checkpoint population size changed"
   unless (← readAs raw "source") == p.source do throw "checkpoint source or dependencies changed"
   let data : String ← readAs raw "data"
@@ -122,8 +117,8 @@ private def checked (p : Policy) (owner : Scope) (pop : Population) (out : Json)
 
 def save (p : Policy) (owner : Scope) (pop : Population) : Check Json := do
   let data ← payload p pop
-  checked p owner pop (Json.mkObj [("format",toJson format),("populationId",toJson owner.populationId),
-    ("edition",toJson owner.edition),("cases",toJson owner.size),("source",toJson p.source),
+  checked p owner pop (Json.mkObj [("populationId",toJson owner.populationId),
+    ("cases",toJson owner.size),("source",toJson p.source),
     ("data",toJson data),("check",toJson (stamp p owner data))])
 
 private theorem load_checked {p owner pop raw out} (made : checked p owner pop raw = .ok out) :

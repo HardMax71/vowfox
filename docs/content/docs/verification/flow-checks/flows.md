@@ -67,6 +67,6 @@ In [PairedCheckout](../../../../examples/advanced/paired-checkout.fox), one case
 
 [Flow edits](../../language/flows.md#can-someone-change-a-decision) are separate steps. Each participant keeps its own undo stack, up to 256 saved records. A reversible commit saves the previous record and an irreversible commit clears the stack. The checker refuses to mark a stage as finished while an exposed undo is available.
 
-For journals, the [participant](../../../../../Fox/Flow/Participant.lean) keeps the amounts on live receipts in order. Receipt 1 is the newest live receipt in that revision. Equal amounts still have separate positions. The graph considers fresh, authorized submissions at the current revision. The host must map positions to actual receipt IDs and authenticate the actor. For a log that includes refusals, [replay the recorded submissions](../checks/replay.md#check-a-corrected-receipt). Use `Audit.replayJournal` for an accepted command log in Lean.
+For journals, the [participant](../../../../../Fox/Flow/Participant.lean) keeps the amounts on live receipts in order. Receipt 1 is the newest live receipt in the journal. Equal amounts still have separate positions. The graph considers fresh, authorised submissions. The host must map positions to actual receipt IDs and authenticate the actor. For a log that includes refusals, [replay the recorded submissions](../checks/replay.md#check-a-corrected-receipt). Use `Audit.replayJournal` for an accepted command log in Lean.
 
 [Compare timed flows](shared.md) or [investigate a search that stopped](limits.md).

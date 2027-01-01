@@ -1,10 +1,10 @@
 import Fox.Flow.Host
 
 /- Replay typed commands supplied by the host. Accepted journal entries
-   and successful flow batches each consume one revision. -/
+   and successful flow batches each record one turn. -/
 namespace Fox.Audit
 
--- Keep the requests grouped by revision, including turns with no work.
+-- Keep the requests grouped by turn, including turns with no work.
 private def collect {C S W : Type} (step : S → C → Check (S × List W))
     (start : S) (prior : List (List W)) : List C → Check (S × List (List W))
   | [] => .ok (start,prior.reverse)
@@ -28,9 +28,9 @@ private theorem collect_preserves {C S W : Type} {step : S → C → Check (S ×
       exact ih (preserve base h) ok
 
 private def journalStep (m : Program) (j : Journal.Spec) (b : Journal.Book)
-    (entry : String × Nat × Journal.Command) : Check (Journal.Book × List Record) :=
-  let (id,rev,cmd) := entry
-  match Journal.submitChecked m j b id rev cmd with
+    (entry : String × Journal.Command) : Check (Journal.Book × List Record) :=
+  let (id,cmd) := entry
+  match Journal.submitChecked m j b id cmd with
   | .error msg => .error msg
   | .ok (.reject _,_) => .error s!"invalid journal entry {id}"
   | .ok (.commit _ ws,next) => .ok (next,ws)
@@ -40,7 +40,7 @@ def replayJournal (m : Program) (j : Journal.Spec) := collect (journalStep m j) 
 theorem replayJournal_sound {m j cmds b batches}
     (ok : replayJournal m j cmds = .ok (b,batches)) : Journal.Consistent m j b := by
   refine collect_preserves (step := journalStep m j) (start := {}) (cmds := cmds) (prior := [])
-    (Journal.Consistent m j) ⟨.nil,rfl,by simp,by simp⟩ ?_ ok
+    (Journal.Consistent m j) ⟨.nil,by simp,by simp⟩ ?_ ok
   intro prior c next ws h step
   unfold journalStep at step
   dsimp only at step
@@ -53,10 +53,10 @@ structure FlowState where
   population : Flow.Population
   processed : List String := []
 
-private def flowStep (m : Flow.Model) (b : FlowState) (entry : String × Nat × Flow.Host.Attempt) :=
-  let (id,rev,input) := entry
-  if b.processed.length != rev || b.processed.contains id then
-    Except.error s!"invalid dispatch revision or repeated ID {id}"
+private def flowStep (m : Flow.Model) (b : FlowState) (entry : String × Flow.Host.Attempt) :=
+  let (id,input) := entry
+  if b.processed.contains id then
+    Except.error s!"repeated ID {id}"
   else match Flow.Host.dispatch m b.population input with
   | .error msg => .error msg
   | .ok none => .error s!"invalid dispatch {id}"

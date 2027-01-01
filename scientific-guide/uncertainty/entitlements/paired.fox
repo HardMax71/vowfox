@@ -1,4 +1,4 @@
-migrate Club.Rewards process Grant at 1 -> 2 {
+migrate Club.Rewards process Grant {
   contract TwoCredits {
     sink Ledger.Credit(points as prior) per 2 requests
     ensuring next.points >= prior + 2

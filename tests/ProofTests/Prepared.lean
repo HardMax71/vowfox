@@ -32,10 +32,10 @@ private def agrees (routes : List Route) (expected : Option Answer) (undo := fal
 -- Migration compares all projected rows, including their order and rule locations.
 private def source : Program := {name := "Dispatch", routes := [denied,accepted]}
 private def renamed : Route :=
-  {accepted with state := "V2.Waiting", handler := .direct 2 (.commit ⟨"V2.Sent",[]⟩ [])}
+  {accepted with state := "Dispatch.Waiting", handler := .direct 2 (.commit ⟨"Dispatch.Sent",[]⟩ [])}
 
-#guard Migration.RouteMap.Compatible ("V2." ++ ·) source
-  {source with routes := [{denied with state := "V2.Waiting"},renamed]}
+#guard Migration.RouteMap.Compatible ("Dispatch." ++ ·) source
+  {source with routes := [{denied with state := "Dispatch.Waiting"},renamed]}
 #guard ¬ Migration.RouteMap.Compatible id source {source with routes := [accepted,denied]}
 #guard ¬ Migration.RouteMap.Compatible id source
   {source with routes := [denied,{accepted with reversible := false}]}

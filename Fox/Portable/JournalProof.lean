@@ -50,30 +50,23 @@ def RecordedPost (b : Book) (x : Receipts.Post) (answer : Answer) (t : Book) : P
   match answer with
   | .reject _ => t = b
   | .commit state _ =>
-    t.state = state ∧ t.accepted = (x.id,(x.revision,x.command)) :: b.accepted
+    t.state = state ∧ t.accepted = (x.id,x.command) :: b.accepted
 
 private theorem recorded {m : Program} {x : Receipts.Post} {answer : Answer}
-    (ok : Journal.submit m j b x.id x.revision x.command = .ok (answer,t)) :
+    (ok : Journal.submit m j b x.id x.command = .ok (answer,t)) :
     RecordedPost b x answer t := by
   simp only [Journal.submit] at ok
-  split at ok <;> try (cases ok; rfl)
-  split at ok <;> try (cases ok; rfl)
-  split at ok <;> try (cases ok; rfl)
-  split at ok <;> try contradiction
-  · cases ok; rfl
-  split at ok <;> try contradiction
-  split at ok <;> try contradiction
-  cases ok
-  exact ⟨rfl,rfl⟩
+  repeat' (split at ok <;> try contradiction)
+  all_goals cases ok; simp [RecordedPost]
 
 def Result (p : DecisionPolicy) (j : Spec) (source : String) (raw reply : Json) : Prop :=
   ∃ prior row b old x keys answer t base,
     priorOf raw (scopeOf source) = .ok prior ∧
-    currentRow raw ["id","revision","event"] = .ok row ∧
+    currentRow raw ["id","event"] = .ok row ∧
     Loaded p j prior b old ∧
     decode p row old = .ok (x,keys) ∧
     Journal.wellFormed p.program x.command ∧
-    Journal.submit p.program j b x.id x.revision x.command = .ok (answer,t) ∧
+    Journal.submit p.program j b x.id x.command = .ok (answer,t) ∧
     RecordedPost b x answer t ∧
     (Honest p.program j prior b → Consistent p.program j b ∧ Consistent p.program j t) ∧
     render p keys answer t = .ok base ∧
@@ -97,7 +90,7 @@ theorem decide_sound {source raw reply}
     split at checked
     · assumption
     · contradiction
-  have submitted : Journal.submit p.program j b x.id x.revision x.command = .ok (answer,t) := by
+  have submitted : Journal.submit p.program j b x.id x.command = .ok (answer,t) := by
     simpa only [Receipts.submit,Journal.submitChecked,valid,ite_true] using checked
   have saved := recorded submitted
   refine ⟨prior,row,b,old,x,keys,answer,t,base,identified,input,before,decoded,valid,

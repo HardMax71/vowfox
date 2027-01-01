@@ -54,7 +54,7 @@ private def syntaxTests : IO Unit := do
   for unit in ["ms","s","min","h","d"] do
     let s := timed s!"after 1{unit} -> A"
     expect (Parser.accepts [s] (← IO.ofExcept (Parser.parse s))) s!"timer in {unit}"
-  let errors := ["format 9 " ++ src, src.replace "module M" "module M 9", src ++ "expect T { S.E -> A }",
+  let errors := [src ++ "expect T { S.E -> A }",
     src ++ "contract C { in fresh on S.E must commit A }", src.replace "-> A" "-> reject R emit T.X",
     src.replace "otherwise reject R" "", src ++ "$", src ++ "module M",
     timed "after 5 -> A", timed "after 0.5min -> A", timed "after 5days -> A",
@@ -147,9 +147,9 @@ private def extensions : IO Unit := do
     "journal certificate missed an altered balance"
   let (m,j) ← IO.ofExcept (Source.journalPlan [good])
   let posted ← IO.ofExcept (Journal.replay m j (Source.histories m).head!)
-  expect (posted.accepted.length == 6) "duplicate consumed a revision"
+  expect (posted.accepted.length == 6) "duplicate added a receipt"
   let (answer,after) ← IO.ofExcept
-    (Journal.submit m j posted "\"void\"" 4 (.adjust "reverse" "Press" "\"b\"" 0))
+    (Journal.submit m j posted "\"void\"" (.adjust "reverse" "Press" "\"b\"" 0))
   expect (answer == .reject "Duplicate" && after.accepted == posted.accepted &&
     after.state == posted.state && after.credits == posted.credits) "retry changed a closed book"
   let delivery ← read "delivery"
@@ -161,7 +161,7 @@ private def extensions : IO Unit := do
   mutate printing "event.left < left" "event.left <= left" "commitment Produce"
   mutate printing "correct by Press" "correct by Desk" "example mismatch"
   mutate printing "left = 7)" "left = 10)" "example mismatch"
-  mutate printing "reject ConflictingId" "reject StaleRevision" "example mismatch"
+  mutate printing "reject ConflictingId" "reject Duplicate" "example mismatch"
   mutate printing "always state.left <= state.total"
     "always state.left <= state.total and state.left <= 99999" "journal Produce"
   mutate printing "journal Produce" "journal Other" "unknown journal"

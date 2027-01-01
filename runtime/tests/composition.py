@@ -11,7 +11,7 @@ from review import population, review
 
 overlay = Path("scientific-guide/uncertainty/substitution")
 sale, packed = "Sale.Store.Purchase", "Pack.Warehouse.Packed"
-scope = dict(populationId="orders", edition="1")
+scope = dict(populationId="orders")
 
 
 def pair(root, extra=None, benches=1):
@@ -48,12 +48,12 @@ def snapshot(before, size, parcel, **extra):
     first, = run(before, dict(sale_event, scope=scope, cases=size, history=[]))
     expected = [dict(port="Pack.Transport.Collect", fields=dict(parcel=parcel))] if extra else []
     assert first["decision"] == "commit" and first["requests"] == expected
-    rows = [dict(caseId=str(i), revision=int(i == size)) for i in range(1, size+1)]
+    rows = [dict(caseId=str(i)) for i in range(1, size+1)]
     return dict(population(rows, checkpoint=first["checkpoint"]), populationId="orders")
 
 
 def continuations(bundle, batch, size, probes):
-    owner = dict(scope, edition=str(batch["edition"]))
+    owner = scope
     replies = run(bundle, *(dict(probe, scope=owner, cases=size, checkpoint=batch["checkpoint"])
                             for probe in probes))
     for reply in replies:
@@ -85,7 +85,7 @@ def preserved(tmp):
     assert left == right
     assert [r["decision"] for r in left] == ["blocked"] * 63 + ["commit"]
     assert left[-1]["requests"] == [dict(port="Pack.Transport.Collect", fields=dict(parcel="X"))]
-    stale = dict(raw["current"], rows=raw["current"]["rows"][:-1] + [dict(caseId="32", revision=2)])
+    stale = dict(raw["current"], rows=raw["current"]["rows"][::-1])
     review(old, new, dict(raw, current=stale), 1)
     print("Five local states, eight transitions. All 64 calls agree with order 32 holding the bench.")
 
@@ -145,7 +145,7 @@ def live_orders(old, new, before, mixed):
     def roster(n):
         last, = run(before, dict(events[n-1], cases=32, scope=scope, history=events[:n-1]))
         assert last["decision"] == "commit"
-        rows = [dict(caseId=str(i), revision=int(i <= n)) for i in range(1, 33)]
+        rows = [dict(caseId=str(i)) for i in range(1, 33)]
         return dict(population(rows, checkpoint=last["checkpoint"]), populationId="orders")
 
     check, = review(old, new, roster(32))["checks"]
@@ -226,7 +226,7 @@ def shared_slot(old, new):
     receive, close = "Notice.Store.Receive", "Notice.Store.Close"
     first, = run(before, dict(event(receive, case=12, parcel="Y"), cases=12, scope=scope, history=[]))
     assert first["decision"] == "commit"
-    rows = [dict(caseId=str(i), revision=int(i == 12)) for i in range(1, 13)]
+    rows = [dict(caseId=str(i)) for i in range(1, 13)]
     raw = dict(population(rows, checkpoint=first["checkpoint"]), populationId="orders")
     passed = review(old, new, raw)
     assert passed["checks"] == [dict(check, sizes=[12])]
@@ -241,7 +241,7 @@ def shared_slot(old, new):
     # A proposal that fits alone can still be blocked by another order.
     # Releasing order 12's slot lets the first order take it.
     for bundle, batch in [(before, raw["current"]), (after, passed["replacement"])]:
-        frame = dict(cases=12, scope=dict(scope, edition=str(batch["edition"])), checkpoint=batch["checkpoint"])
+        frame = dict(cases=12, scope=scope, checkpoint=batch["checkpoint"])
         released, = run(bundle, dict(event(close, case=12), **frame))
         frame["checkpoint"] = released["checkpoint"]
         accepted, = run(bundle, dict(event(receive, case=1, parcel="Y"), **frame))

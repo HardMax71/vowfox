@@ -139,9 +139,11 @@ proof="$stage/proofs/Support_Deadline.lean"
 ./vowfox run --ready --proof "$proof" "$stage/deadline.turn"
 ```
 
-Wait for `{"ready":true,"sourceCertified":true}` before sending requests. Stop if that greeting is missing. Plain `run --ready` trusts the plan you installed. Both modes use the same decision function. Older proof templates require recertification. The current worker requires a freshly packed `vowfox.turn/4` bundle.
+Wait for `{"ready":true,"sourceCertified":true}` before sending requests. Stop if that greeting is missing. Plain `run --ready` trusts the plan you installed. Both modes use the same decision function. Older proof templates require recertification. Build the plan from the approved sources with the executable you deploy.
 
-Use `describe --source FILE.fox` before packing or `describe PLAN.turn` to inspect a bundle directly. The `vowfox.interface/1` reply gives typed inputs, states and outgoing requests. Check `wireFormat` for the JSON Lines version (`vowfox.jsonl/1`) and `protocol` for the request shape (`ordinary`, `journal` or `flow`). For a linked flow, distinguish public events from internal deliveries and respect the listed offers and populations. An event's presence alone cannot tell you whether it will commit.
+Use `describe --source FILE.fox` before packing or `describe PLAN.turn` to inspect a bundle directly. The reply gives typed inputs, states and outgoing requests. Read `protocol` for the request shape (`ordinary`, `journal` or `flow`). For a linked flow, distinguish public events from internal deliveries and respect the listed offers and populations. An event's presence alone cannot tell you whether it will commit.
+
+A module or flow can declare a nonnegative integer label once, for example `module Council.Permits version 2` or `flow Dispatch version 7 {`. The inventory includes `version` only when declared. This number is for people. The worker uses the source and dependencies to bind a checkpoint. Supplying the same number on two different sources cannot make their checkpoints interchangeable.
 
 In an application, start the executable once per serial stream. Send one UTF-8 JSON object and a newline to stdin, flush, and read a complete line from stdout. Leave stderr separate. An invalid request produces an `error` reply and the worker continues. At EOF it exits 1 if any line produced an error and 0 otherwise. A business refusal is an ordinary reply. Startup failure exits 2. A broken connection requires recovery by the host.
 
@@ -154,11 +156,11 @@ diff -u protocol/deadline.replies.jsonl "$stage/actual.jsonl"
 
 Deploy only the compared bytes from a successful run. Protect the file against replacement and disclosure. It contains the full source. The [proof boundary](../../semantics/code.md#what-crosses-the-application-boundary) leaves service inputs, transport and actual effects to the host.
 
-For journals send `history`, `id`, `revision` and `event`. For linked flows send the joint `history`, `cases`, `case`, `afterMs` and a qualified `event`. Begin with `history: []` and persist the returned history intact. Refusals and blocked batches leave it unchanged. The worker checks a supplied history anew on each call. Only this turn's work appears in `requests`.
+For journals send `history`, `id` and `event`. For linked flows send the joint `history`, `cases`, `case`, `afterMs` and a qualified `event`. Begin with `history: []` and persist the returned history intact. Refusals and blocked batches leave it unchanged. The worker checks a supplied history anew on each call. Only this turn's work appears in `requests`.
 
-To start a checkpoint in v0.4.0, add `"scope":{"caseId":"job-A","edition":"2026.1"}` to a journal call with `history`. For a linked flow use `"scope":{"populationId":"bench-7","edition":"2026.1"}` with the joint history. The reply replaces `history` with `checkpoint`. On the next call pass the unchanged `checkpoint`, the same `scope` and the usual input fields. Omit `history`. A refusal or blocked batch keeps the checkpoint and an error supplies no replacement.
+To start a checkpoint, add `"scope":{"caseId":"job-A"}` to a journal call with `history`. For a linked flow use `"scope":{"populationId":"bench-7"}` with the joint history. The reply replaces `history` with `checkpoint`. On the next call pass the unchanged `checkpoint`, the same `scope` and the usual input fields. Omit `history`. A refusal or blocked batch keeps the checkpoint and an error supplies no replacement.
 
-Keep `cases` and the ordered roster fixed. The flow checkpoint covers every case even though the reply shows only the selected case's records. Save the work and `pendingWake` with the checkpoint. Submit any pending wake at zero delay before other inputs. Keep the value private and protect its integrity and freshness in the host. A source change, including an import, or a new edition needs a separate migration. The [integration guide](https://github.com/HardMax71/vowfox/tree/main/runtime) covers the exact formats, clock priority and replay of captured decisions.
+Keep `cases` and the ordered roster fixed. The flow checkpoint covers every case even though the reply shows only the selected case's records. Save the work and `pendingWake` with the checkpoint. Submit any pending wake at zero delay before other inputs. Keep the value private and protect its integrity and freshness in the host. A change to the source or its imports needs a separate migration. The [integration guide](https://github.com/HardMax71/vowfox/tree/main/runtime) covers the exact formats, clock priority and replay of captured decisions.
 
 ## Compare two policies
 
@@ -215,7 +217,7 @@ For fully covered ordinary processes, the same search can explain deadline and u
 
 For fully covered standalone journals, `diff` looks for a `journal_trace` when it detects an edit and cannot establish decision agreement. `ask --auto` can use the same search. Its `probe.request` contains a shared committed history and the final post. Replay it with `run` on each version. The ordinary handlers may agree even when a correction commits on one side and is refused on the other.
 
-The search samples up to 128 ordinary events per history, proposes adjustments to actual receipts, and tries duplicate, conflicting and stale posts. It considers the newest 16 receipts, the oldest and the most recent positive credit. For a trace with `retryChecks`, submit each listed `post` against the same history immediately before the final post. Both versions must refuse it with the stated reason. Keep the history unchanged. It keeps at most 128 histories, looks six steps ahead and makes at most 4,096 attempts. A `journal_search` miss leaves cross-edition journal behaviour unresolved. The host still needs to retain old IDs and their contents.
+The search samples up to 128 ordinary events per history, proposes adjustments to actual receipts and retries the last accepted ID with both the original command and a different one when available. It considers the newest 16 receipts, the oldest and the most recent positive credit. For a trace with `retryChecks`, submit each listed `post` against the same history immediately before the final post. Both versions must refuse it with the stated reason. Keep the history unchanged. The search keeps at most 128 histories, looks six steps ahead and makes at most 4,096 attempts. A `journal_search` miss leaves cross-edition journal behaviour unresolved. The host still needs to retain old IDs and their contents.
 
 ### Check agreement from fresh
 
@@ -356,7 +358,7 @@ sed 's/correct by Press/correct by Desk/' "$tmp/before.fox" > "$tmp/desk.fox"
 .lake/build/bin/vowfox diff --exact --json "$tmp/before.fox" "$tmp/desk.fox"
 ```
 
-The first comparison reports `journal decision agreement`. Of four guard combinations, one selects the rewritten count (`outputCells: 1`). The [Lean proof](../../../../../Fox/Equivalence/Journals.lean) pairs ordinary routes and checks the schemas, invariants, timers, pending states, progress event, balance fields, quantity limit and authorities. The same typed posts then give the same replies and preserve the whole book, including IDs, revisions, actors and zero credits from reversals. The number of receipts and retries is unbounded. A renamed commitment can pass. Ordinary `diff` still reports the changed obligation.
+The first comparison reports `journal decision agreement`. Of four guard combinations, one selects the rewritten count (`outputCells: 1`). The [Lean proof](../../../../../Fox/Equivalence/Journals.lean) pairs ordinary routes and checks the schemas, invariants, timers, pending states, progress event, balance fields, quantity limit and authorities. The same typed posts then give the same replies and preserve the whole book, including IDs, actors and zero credits from reversals. The number of receipts and retries is unbounded. A renamed commitment can pass. Ordinary `diff` still reports the changed obligation.
 
 The second comparison exits with code 1. Replay `changes[0].probe.request` on each edition. The press can correct the referenced count under the first policy. The desk policy returns `Unauthorized`. The two `retryChecks` show why reusing the count ID would hide this change. An exact retry is a duplicate. Using that ID for the edit is a conflict. The distinguishing correction needs a fresh ID.
 
@@ -371,22 +373,22 @@ Use `migrate --review` on two fully checked sources with the same layout. This e
 ```sh
 ./vowfox migrate --review - examples/deadline.fox examples/deadline.fox --json <<'JSON'
 {
-  "roster": ["T7"], "targetEdition": 2,
-  "reviewed": {"edition": 1, "rows": [
-    {"caseId": "T7", "revision": 4,
+  "roster": ["T7"],
+  "reviewed": {"rows": [
+    {"caseId": "T7",
      "saved": {"state": "Waiting", "fields": {"attempt": 1}, "ageMs": 300000, "stack": []}}
   ]},
-  "current": {"edition": 1, "rows": [
-    {"caseId": "T7", "revision": 4,
+  "current": {"rows": [
+    {"caseId": "T7",
      "saved": {"state": "Waiting", "fields": {"attempt": 1}, "ageMs": 300000, "stack": []}}
   ]}
 }
 JSON
 ```
 
-Supply the complete independent `roster`, the snapshot you reviewed and a fresh read of the population. Compare both at the same clock reference. Use nonnegative integer revisions and editions. Increase the edition and keep every saved field, exact age and undo frame. The checker groups equal frames and covers every exact age. This can withhold a proposal even when a particular clock has already passed the disagreement.
+Supply the complete independent `roster`, the snapshot you reviewed and a fresh read of the population. Compare both at the same clock reference. Keep every saved field, exact age and undo frame. The checker groups equal frames and covers every exact age. This can withhold a proposal even when a particular clock has already passed the disagreement.
 
-For a linked flow add `populationId` at the top level. Give both snapshots a single `checkpoint` and ordered `rows` with just `caseId` and `revision`. Position one corresponds to case one. Save the original checkpoint with the decimal spelling of the edition in its scope. The checker explores the whole population together and reconstructs a target checkpoint that loads to the same population. [Linked decision agreement](#compare-timed-participants) covers active clocks, including a checkpoint saved between tied expiries. Keep the pending wake and its priority with the replacement.
+For a linked flow add `populationId` at the top level. Give both snapshots a single `checkpoint` and ordered `rows` with just `caseId`. Position one corresponds to case one. Use the same population ID when saving and restoring the checkpoint. The checker explores the whole population together and reconstructs a target checkpoint that loads to the same population. [Linked decision agreement](#compare-timed-participants) covers active clocks, including a checkpoint saved between tied expiries. Keep the pending wake and its priority with the replacement.
 
 A changed timer can pass [`pending wake closure`](../../../../../Fox/Equivalence/Pending.lean) at a saved checkpoint. For example, shortening five minutes to four leaves an already overdue wake due immediately. Review compares the remaining delays, priority and complete replies across the whole population. Each forced call must reduce the number of overdue participants. When the lock clears, every participant must be finished, with all inlets closed and no active timers. This check requires matching input schemas and offers and excludes linked edits. The replacement keeps the original pending wake. The host still sends it at zero delay.
 
@@ -401,17 +403,17 @@ If the proof cannot establish agreement, the reviewer can still search from the 
 
 For [child substitution](#replace-a-child-process) every participant in every saved case must fall within the checked boundary states. For [case closure](#keep-paired-deliveries-together) each complete case must belong to the checked set. If the editions differ from fresh, [`live case closure`](../../../../../scientific-guide/uncertainty/admission.md#which-orders-still-need-the-old-rule) can start from the distinct saved records instead. It still checks every case and applies shared capacity limits to the whole population. The result covers continuations of this population only. The reviewer withholds the whole proposal if agreement remains unresolved.
 
-For a standalone receipt journal use the ordinary row shape, with the entire checkpoint in `saved` and its number of accepted posts in `revision`. The scope must use the same case ID and decimal edition. After [journal agreement](#compare-receipt-journals), each proposed checkpoint must reload to the exact original book and key dictionary. Keep the entire current edition unless every row passes.
+For a standalone receipt journal use the ordinary row shape, with the entire checkpoint in `saved`. The scope must use the same case ID. After [journal agreement](#compare-receipt-journals), each proposed checkpoint must reload to the exact original book and key dictionary. Keep the entire current population unless every row passes.
 
-Two cases with identical books can share one comparison in `checks`. Each still gets its own checkpoint bound to its case ID, target edition and source. Replacement rows follow the order of `current.rows`. Use the case ID to match them to the roster. If even the last save fails, the [batch conversion](../../../../../Fox/Migration/Reissue.lean) returns an error and supplies no replacement.
+Two cases with identical books can share one comparison in `checks`. Each still gets its own checkpoint bound to its case ID and target source. Replacement rows follow the order of `current.rows`. Use the case ID to match them to the roster. If even the last save fails, the [batch conversion](../../../../../Fox/Migration/Reissue.lean) returns an error and supplies no replacement.
 
-If `incompatiblePost` appears, `rootCaseId` identifies a case that already used an authority the proposal revokes. The checkpoint format recovers the actor from the policy. Reassigning an old edit would change the result of retrying it. If `witness` appears instead, it describes a future disagreement. At that case's checkpoint, submit `witness.steps` in order. Insert `witness.retryChecks` just before the last step. Only commits advance the revision. The reviewer replays each side privately and excludes the proposed checkpoint from the report. Rerun the same review to reproduce both sides. The live search shares a budget of 4,096 candidate posts across the roster. A miss cannot authorise a migration.
+If `incompatiblePost` appears, `rootCaseId` identifies a case that already used an authority the proposal revokes. The checkpoint format recovers the actor from the policy. Reassigning an old edit would change the result of retrying it. If `witness` appears instead, it describes a future disagreement. At that case's checkpoint, submit `witness.steps` in order. Insert `witness.retryChecks` just before the last step. Only commits extend the history. The reviewer replays each side privately and excludes the proposed checkpoint from the report. Rerun the same review to reproduce both sides. The live search shares a budget of 4,096 candidate posts across the roster. A miss cannot authorise a migration.
 
 Only `eligible` (exit 0) supplies a complete `replacement`. [Lean connects that status](../../../../../Fox/CLI/LiveReview/Proof.lean) to a successful roster check and the exact replacement in the JSON reply. A stale snapshot, invalid row or replayed difference holds back the whole proposal (exit 1). Read `witness` if present. An unsupported or unfinished comparison gives `inconclusive` (exit 3). Every result is read-only. Check changes to written requirements separately.
 
-The host binds the source and roster to the edition, authenticates the snapshot and guards pending work, clock references and every revision. Recheck all of these at publication and install the whole proposal atomically or retain the old edition. The check covers future decisions. It cannot establish how the supplied records arose or discharge outstanding work.
+The host authenticates the source, roster and snapshot. At publication, compare the saved values, pending work and clock references atomically. If a case can change and return to the same value between reads, use the host store’s own concurrency control to detect that change. Recheck all of these at publication and install the whole proposal atomically or retain the old edition. The check covers future decisions. It cannot establish how the supplied records arose or discharge outstanding work.
 
-For an ordinary process with a [state or field rename](../generated-code/migrate.md#apply-a-map-to-a-live-roster), use `migrate --review snapshot.json --map rename.fox before.fox after.fox`. This checks the change at every saved case, including the undo stack and remaining time. For a state split or a change of stored quantities, use a [versioned conversion](../generated-code/migrate.md#change-the-representation-of-a-live-case). Supply [`callGapMs`](../generated-code/migrate.md#when-calls-take-time) in the review snapshot when a proposed counterexample must respect a fixed delay or an interval between public calls. This restricts the search for an explanation. The preservation check still covers all timings.
+For an ordinary process with a [state or field rename](../generated-code/migrate.md#apply-a-map-to-a-live-roster), use `migrate --review snapshot.json --map rename.fox before.fox after.fox`. This checks the change at every saved case, including the undo stack and remaining time. For a state split or a change of stored quantities, use a [state conversion](../generated-code/migrate.md#change-the-representation-of-a-live-case). Supply [`callGapMs`](../generated-code/migrate.md#when-calls-take-time) in the review snapshot when a proposed counterexample must respect a fixed delay or an interval between public calls. This restricts the search for an explanation. The preservation check still covers all timings.
 
 ### Compare the export with the source
 
@@ -423,7 +425,7 @@ d=scientific-guide/uncertainty/quotes
   "$d/quote.fox" "$d/revision.fox" --json
 ```
 
-The [independent input](../../../../../scientific-guide/uncertainty/quotes/source.json) contains `roster` and `current`, plus `populationId` for a linked flow. Supply the same roster order. The reader matches ordinary and journal rows by case ID, and linked rows by ID and position. It compares all parsed values before conversion, including the edition, revisions, fields, undo stack, age and checkpoint. The example retains the old edition and identifies `job-1`. A successful `sourceCompared` check still relies on the authenticity, completeness and independence of the read. The MCP `review_migration` tool accepts this object as `source`.
+The [independent input](../../../../../scientific-guide/uncertainty/quotes/source.json) contains `roster` and `current`, plus `populationId` for a linked flow. Supply the same roster order. The reader matches ordinary and journal rows by case ID, and linked rows by ID and position. It compares all parsed values before conversion, including fields, undo stack, age and checkpoint. The example retains the original policy and identifies `job-1`. A successful `sourceCompared` check still relies on the authenticity, completeness and independence of the read. The MCP `review_migration` tool accepts this object as `source`.
 
 Use the same option after the snapshot in both `--review` and `--verify-review` when issuing and rechecking an offline proposal. A proposal issued with this comparison needs the independent record again. The release job must also enforce the flag itself, since a new proposal could be created without it.
 
@@ -438,14 +440,14 @@ vowfox migrate --json --verify-review snapshot.json proposal.json before.turn af
 
 Only an eligible proposal produces a certificate. On the second machine, supply trusted plans and the current snapshot independently. The verifier loads the plans, checks the schemas, reconstructs the agreement from every root and repeats the whole-roster check. It recomputes every scoped replacement and compares the parsed report, including both plans and the input snapshot. The original filename is informational. The verifier never opens paths from the proposal and needs neither Z3 nor the original source directory. Use only the replacement in a successful `verified` response.
 
-Ordinary and linked reviews repeat the comparison, including bounded search where needed. Journal verification needs no search. Its [Lean checker](../../../../../Fox/Migration/JournalCheck.lean) returns a proof with each successful typed batch. It covers the roster, edition increase, exact reload and all subsequent typed posts. The [JSON interface](../../../../../Fox/CLI/ReviewCertificate.lean) relies on the reader and writer, trusted approved plans and the host's roster and snapshot. This check provides no evidence of authorship, source contract coverage or publication. Use `verify` and `pack --against` for source proofs. Recheck freshness at publication.
+Ordinary and linked reviews repeat the comparison, including bounded search where needed. Journal verification needs no search. Its [Lean checker](../../../../../Fox/Migration/JournalCheck.lean) returns a proof with each successful typed batch. It covers the roster, exact reload and all subsequent typed posts. The [JSON interface](../../../../../Fox/CLI/ReviewCertificate.lean) relies on the reader and writer, trusted approved plans and the host's roster and snapshot. This check provides no evidence of authorship, source contract coverage or publication. Use `verify` and `pack --against` for source proofs. Recheck freshness at publication.
 
 ### Check a promised change
 
 A club promises existing members one or two extra points **on every credit**. Each credit used to be worth ten points. Exact equality would reject an eleven-point credit and accept an unchanged ten-point credit. Have the business owner approve the promise separately from both editions.
 
 ```fox
-migrate Club.Rewards process Grant at 1 -> 2 {
+migrate Club.Rewards process Grant {
   contract Bonus {
     sink Ledger.Credit(points as prior)
     ensuring next.points >= prior + 1 and next.points <= prior + 2
@@ -463,7 +465,7 @@ d=scientific-guide/uncertainty/entitlements
 
 The result is `eligible`. Replace `approved.fox` with `loss.fox` and the entire proposal is `retained`. Read `rootCaseId` and `witness.violation`. For `member-3` a late claim first triggers automatic validation. That credit rises to eleven. The second credit still pays ten. The zero-based `answerIndex` and `workIndex` locate the breach within the turn. Replay each side of `witness.steps` with its own packed process. A raw `difference` can be permitted and an identical reply can violate the promise. Use `comparisons` to see which.
 
-The file must name the module, process and both edition numbers. Give each contract a unique name and choose one declared `Int` field on a distinct sink port. The alias denotes its old value. `next.field` denotes its proposed value. Express money in a common minor unit. Changing either argument alone must be capable of changing the predicate's truth within the declared range. A constant, impossible or one-sided test fails. The direction is yours to specify. For example, a fee cap could require `next.fee <= cost`.
+The file must name the module and process. Give each contract a unique name and choose one declared `Int` field on a distinct sink port. The alias denotes its old value. `next.field` denotes its proposed value. Express money in a common minor unit. Changing either argument alone must be capable of changing the predicate's truth within the declared range. A constant, impossible or one-sided test fails. The direction is yours to specify. For example, a fee cap could require `next.fee <= cost`.
 
 By default every occurrence must satisfy its clause. In v0.5.0, an owner can instead require a sum over disjoint pairs. Write `sink Ledger.Credit(points as prior) per 2 requests` with `ensuring next.points >= prior + 2` to compare each pair of future credits for one member. The first pair begins at the migration cut. The second credit may arrive in a later turn. A lone credit has **no individual protection** under this clause and a second credit need never arrive. Each paired clause needs a feasible complete pair within one case. See the [paired example](../../../../../scientific-guide/uncertainty/paired-credits.md) for the difference between nine plus thirteen and two credits of eleven.
 

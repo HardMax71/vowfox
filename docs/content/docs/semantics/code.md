@@ -52,4 +52,4 @@ For ordinary processes [a successful parsed call](../../../../Fox/Portable/Ordin
 
 [Journals and linked flows](../../../../Fox/Portable/History.lean) replay committed inputs. A successful journal reconstruction preserves ledger consistency, and a refusal leaves the ledger unchanged. A reconstructed flow starts from the declared population. Each step needs an authorised scheduling representative and a successful concrete batch. The representative may have different key values or clock ages. These lemmas do not establish that every concrete history satisfies every assertion on an abstract graph.
 
-The host must authenticate facts and supply the right history, edition and clock. The proof does not cover JSON parsing and printing, native compilation, transport, storage or delivery. Test the mapping from service data independently.
+The host must authenticate facts and supply the right history, policy and clock. The proof does not cover JSON parsing and printing, native compilation, transport, storage or delivery. Test the mapping from service data independently.

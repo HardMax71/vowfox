@@ -17,10 +17,10 @@ open Fox Fox.Migration Fox.Migration.Review Fox.CLI.LiveReview
 #print axioms CLI.LiveLayout.eligible
 
 private def reviewed : Rows.Batch (Row Nat) :=
-  ⟨⟨"Policy",3,"v1"⟩,[("A",⟨5,"a",7⟩),("B",⟨5,"b",8⟩)]⟩
+  ⟨⟨"Policy","before"⟩,[("A",⟨"a",7⟩),("B",⟨"b",8⟩)]⟩
 
 private def current := {reviewed with rows := reviewed.rows.reverse}
-private def target : Cohort.Edition := ⟨"Policy",4,"v2"⟩
+private def target : Cohort.PolicyRef := ⟨"Policy","after"⟩
 private def accept : Inspect (fun _ : Nat => True) :=
   fun key _ => .inr ⟨toJson key,trivial⟩
 
@@ -33,8 +33,8 @@ private def stopLast (pending : Bool) : Inspect (fun _ : Nat => True) :=
 
 private def reviewRows (inspect : Inspect (fun _ : Nat => True))
     (ids := ["A","B"]) (now := current) (make : Unit → Check Json := fun _ => .ok (toJson "issued"))
-    (unused : Unit → Check (List String) := fun _ => .ok []) (edition := target) : Check Json := do
-  let v ← gate ids edition reviewed now inspect make unused
+    (unused : Unit → Check (List String) := fun _ => .ok []) : Check Json := do
+  let v ← gate ids target reviewed now inspect make unused
   let v := {v with guarded := true, gap := some (toJson 7), entitlements := some (toJson "rights")}
   return (v.result true).command "migrate" "batch"
 
@@ -54,7 +54,7 @@ private def approvedAll : Bool := Id.run do
   let .ok j := reviewRows accept | return false
   return field j "status" == some (toJson "eligible") && field j "installed" == some (toJson false) &&
     field j "checks" == some (toJson ["B","A"]) && field j "roster" == some (toJson ["A","B"]) &&
-    field j "replacement" == some (toJson "issued") && field j "expectedEdition" == some (toJson 3)
+    field j "replacement" == some (toJson "issued")
 
 #guard approvedAll
 
@@ -69,11 +69,11 @@ private def failed (result : Check Json) := result.toOption.isNone
 #guard failed (reviewRows accept ["A"," "])
 #guard failed (reviewRows accept ["A","A"])
 #guard failed (reviewRows accept (now := {current with rows := current.rows.take 1}))
-#guard failed (reviewRows accept (edition := reviewed.edition))
+#guard failed (reviewRows accept (now := {current with policy := target}))
 #guard failed (reviewRows accept (unused := fun _ => .error "unresolved"))
 #guard failed (reviewRows accept (make := fun _ => .error "failed on the last row"))
 #guard failed (reviewRows accept (now := {current with
-  rows := [("A",⟨5,"a",7⟩),("B",⟨5,"changed",8⟩)]}))
+  rows := [("A",⟨"a",7⟩),("B",⟨"changed",8⟩)]}))
 
 -- A finite first port must not hide an open last field on the next port.
 private def policy (last : Domain) : Program :=

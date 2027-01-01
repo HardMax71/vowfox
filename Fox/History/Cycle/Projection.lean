@@ -78,16 +78,14 @@ def conforms (m : Program) (t : Record) : Journal.Command → Prop
   | .adjust .. => Framed m t
 
 -- The edit projection applies to accepted, well-typed posts. Journal.submit
--- checks revision, authority and the ledger separately. Refusals stutter.
-theorem Transition.post {m : Program} {l : Log} {j b id rev cmd t ws next}
+-- checks identity, authority and the ledger separately. Refusals stutter.
+theorem Transition.post {m : Program} {l : Log} {j b id cmd t ws next}
     (correct : Fox.Correct m) (cleanM : cleanProgram m)
     (current : b.state = l.state) (typed : conforms m t cmd)
-    (posted : Journal.submit m j b id rev cmd = .ok (.commit t ws,next)) :
+    (posted : Journal.submit m j b id cmd = .ok (.commit t ws,next)) :
     next.state = t ∧
     Transition m true l ⟨t,l.work ++ ws,l.state.tag :: l.tags,l.events ++ [eventName cmd]⟩ := by
   simp only [Journal.submit] at posted
-  split at posted
-  · cases posted
   split at posted
   · cases posted
   split at posted

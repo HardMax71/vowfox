@@ -45,11 +45,10 @@ open Journal
 
 structure Post where
   id : String
-  revision : Nat
   command : Command
 
 def submit (m : Program) (j : Spec) (b : Book) (x : Post) :=
-  submitChecked m j b x.id x.revision x.command
+  submitChecked m j b x.id x.command
 
 def accept (m : Program) (j : Spec) (b : Book) (x : Post) : Check Book :=
   match submit m j b x with
@@ -59,7 +58,7 @@ def accept (m : Program) (j : Spec) (b : Book) (x : Post) : Check Book :=
 
 theorem consistent {m j xs b} (ok : restore (accept m j) {} xs = .ok b) :
     Consistent m j b := by
-  refine restore_preserves (P := Consistent m j) (s := {}) ?_ ⟨.nil,rfl,by simp,by simp⟩ ok
+  refine restore_preserves (P := Consistent m j) (s := {}) ?_ ⟨.nil,by simp,by simp⟩ ok
   intro s x t prior step
   unfold accept at step
   split at step <;> try contradiction
