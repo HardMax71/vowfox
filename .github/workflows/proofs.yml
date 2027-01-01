@@ -63,17 +63,22 @@ jobs:
           $ROOTS
 
   interface:
-    name: Proof interface and axioms
+    name: Public proof contracts and axioms
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
       PYTHONPATH: ${{ github.workspace }}/target/lean-proof-audit/src
-      # The modules exported by the Proofs target in lakefile.toml.
+      # Audit the defining modules of decision, flow and migration contracts.
+      # A Lake build root such as Fox.Flow only imports the corresponding proofs.
       MODULES: >-
-        --module Fox.Application.Audit --module Fox.ExtensionProof --module Fox.Portable.DecisionProof
-        --module Fox.Flow --module Fox.Migration.Evidence --module Fox.Migration.Declared
-        --module Fox.Migration.Population --module Fox.Migration.Rows
+        --module Fox.Application.Audit --module Fox.Decision.Soundness --module Fox.ExtensionProof
+        --module Fox.Portable.DecisionProof --module Fox.Portable.OrdinaryProof
+        --module Fox.Portable.JournalProof --module Fox.Portable.LinkedProof
+        --module Fox.Flow.CTL --module Fox.Flow.Evidence --module Fox.Flow.Zone
+        --module Fox.Migration --module Fox.Migration.Branches --module Fox.Migration.Conversion
+        --module Fox.Migration.Declared --module Fox.Migration.Evidence --module Fox.Migration.Population
+        --module Fox.Migration.Reissue --module Fox.Migration.Rows
     steps:
       - *checkout
       - uses: ./.github/actions/linux-build
@@ -89,7 +94,7 @@ jobs:
           path: target/lean-proof-audit
           persist-credentials: false
       - working-directory: target/base
-        run: lake build Proofs
+        run: lake build Fox
       - name: Snapshot the base proof interface
         working-directory: target/base
         run: >-

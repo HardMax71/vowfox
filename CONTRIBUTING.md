@@ -33,6 +33,8 @@ lake test -- reissue
 
 The [proof workflow](.github/workflows/proofs.yml) runs [lean-linter](https://github.com/keithadler/lean-linter) on compiled declarations. Independently proved copies of the same or reversed statement fail the check. Keep a useful domain name by proving it directly from the shared theorem. The report on similar proofs, definitions and instances is advisory. Two callers of the same lemmas can legitimately have different obligations.
 
-Lean's `leanchecker` replays the compiled `Fox` modules. On pull requests [LeanProofAudit](https://github.com/zianyan233/lean-proof-audit) compares the public declarations and reachable axioms of the `Proofs` roots against the base commit. Keep the workflow's module arguments in sync when changing those roots or adding an independent import tree. The playground and CLI each define `main`, so they load separately.
+Lean's `leanchecker` replays the compiled `Fox` modules. On pull requests [LeanProofAudit](https://github.com/zianyan233/lean-proof-audit) compares selected public decision, flow and migration contracts with the base commit. It also checks their reachable axioms. The workflow lists the modules that define these contracts. For example, `Fox.Flow.Zone` defines `System.check_iff`. Importing it through `Fox.Flow` alone would leave the theorem out of the comparison.
+
+When adding a public proof contract, include its defining module in `MODULES` once it exists on both sides of the comparison. When adding an independent import tree, include its entry point in the linter's `ROOTS`. The playground and CLI each define `main`, so they load separately.
 
 See [Running and adding tests](tests/README.md) for test discovery, runtime replay and packaging.
