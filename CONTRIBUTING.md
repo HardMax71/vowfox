@@ -2,7 +2,7 @@
 
 ## Start a verification change by looking for a theorem
 
-Lake pins Lean and Mathlib together. Run `lake exe cache get Mathlib.Data.Rat.Floor` to fetch the precompiled rounding module and its imports before the first build. See the [rounding and typing examples](scientific-guide/uncertainty/lean-reuse.md#used-by-the-checker).
+`lean-toolchain` pins Lean and `lakefile.toml` pins Mathlib. Run `lake exe cache get Mathlib.Data.Rat.Floor` to fetch the precompiled rounding module and its imports before the first build. See the [rounding and typing examples](scientific-guide/uncertainty/lean-reuse.md#used-by-the-checker).
 
 Write down the two observations that must agree, the assumptions on the inputs and one example that would refute a weaker claim. For example, two journal editions can agree on the balance while answering a retry differently. Comparing balances would miss the requirement.
 

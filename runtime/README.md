@@ -177,7 +177,7 @@ For [timed flows](../docs/content/docs/verification/checks/commands.md#compare-t
 
 For ordinary processes the optional [`--entitlements` contract](../docs/content/docs/verification/checks/commands.md#check-a-promised-change) relates specific integer requests across editions. Archive the independently approved text with the result. A failed comparison identifies the case and, for an amount violation, the two values. Keep the deployed plan until the whole population qualifies. The host call and its wire format stay the same.
 
-Keep v0.3.0 with historical standalone files and version 1 bundles. Repack from reviewed sources for version 3. To reuse older solver evidence run `vowfox recertify --out fresh FILE.fox OLD.lean`, then `verify` the new file. This checks exact inputs and a fresh proof. Only the original verifier can establish that a historical file matched its own proof template. If proof obligations have changed, rerun `prove` and review the result.
+Keep v0.3.0 with historical standalone files and version 1 bundles. Repack from reviewed sources using the current executable as described above. To reuse older solver evidence run `vowfox recertify --out fresh FILE.fox OLD.lean`, then `verify` the new file. This checks exact inputs and a fresh proof. Only the original verifier can establish that a historical file matched its own proof template. If proof obligations have changed, rerun `prove` and review the result.
 
 ## Try a change against recorded inputs
 
