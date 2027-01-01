@@ -142,11 +142,6 @@ theorem roundTrip (ok : Guarded.check m n rs) {s} (root : acceptsRoot m rs p s)
     have eq := List.cons.inj (direct.symm.trans h.1)
     rw [eq.1]
     exact h.2.1
-  have stack : (s.stack.map (image m rs)).map back = s.stack := by
-    rw [List.map_map]
-    exact (List.map_congr_left (g := id)
-      (fun r mem => each r (List.mem_cons_of_mem _ mem))).trans (List.map_id _)
-  change (⟨back (image m rs s.current),(s.stack.map (image m rs)).map back⟩ : Ordinary.State) = s
-  rw [stack,each _ List.mem_cons_self]
+  exact Conversion.restore each
 
 end Fox.Migration.Partition

@@ -47,7 +47,7 @@ theorem agrees {m n rows} (ok : check m n rows) :
   Transport.agrees (FrameMap.injective (pairs rows)) (Bool.and_eq_true_iff.mp ok).2
 
 -- Quantify over all field assignments, even those absent from the roster.
-theorem roundTrip {m n rows k fs} (ok : check m n rows) (mem : (k,fs) ∈ m.states)
+theorem roundTrip {m n rows k fs} (ok : exact m n rows) (mem : (k,fs) ∈ m.states)
     (ρ : Assignment) :
     let s := (source k fs).evaluate ρ
     let t := Coordinates.apply (forward rows) s
@@ -55,7 +55,7 @@ theorem roundTrip {m n rows k fs} (ok : check m n rows) (mem : (k,fs) ∈ m.stat
     Coordinates.apply (backward m rows) t = s ∧
     ((History.Cycle.validity m s.tag).Holds (s.assignment "state") ↔
       (History.Cycle.validity n t.tag).Holds (t.assignment "state")) := by
-  have h := List.all_eq_true.mp (Bool.and_eq_true_iff.mp ok).1 _ mem
+  have h := List.all_eq_true.mp ok _ mem
   simp only [Bool.and_eq_true,decide_eq_true_eq] at h
   exact ⟨h.1.1.1,recover h.1.2 ρ,valid_iff h.2 ρ⟩
 
