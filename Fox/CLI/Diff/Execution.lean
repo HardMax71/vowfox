@@ -144,7 +144,7 @@ theorem availability_sound {p r} (h : difference p r = some "availability") :
   cases ha : r.a <;> cases hb : r.b <;> simp [difference,ha,hb,Id.run] at h
   · exact Or.inl ⟨excluded_sound h,rfl⟩
   · exact Or.inr ⟨excluded_sound h,rfl⟩
-  · repeat' first | contradiction | split at h
+  · simp [Pure.pure,apply_ite (· = some "availability"),apply_ite (· = "availability")] at h
 
 theorem different_replies {p r k} (h : difference p r = some k) : r.a ≠ r.b := by
   intro same

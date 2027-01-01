@@ -12,15 +12,28 @@ abbrev Lookup := String → Option Json
 def Reads (j : Json) (f : Lookup) : Prop :=
   ∃ t, j = .obj t ∧ t.WF ∧ ∀ k, t[k]? = f k
 
+-- Convert the tree comparison to equality once in Reads.set. On literal
+-- field names the kernel can then skip the lexicographic comparison.
 def put (f : Lookup) (name : String) (value : Json) : Lookup :=
-  fun k => if compare name k = .eq then some value else f k
+  fun k => if name = k then some value else f k
 
 theorem Reads.set {j f} (h : Reads j f) (name value) :
     Reads (j.setObjVal! name value) (put f name value) := by
   obtain ⟨t,rfl,wf,read⟩ := h
   refine ⟨_,rfl,wf.insert,fun k => ?_⟩
-  rw [Std.TreeMap.Raw.getElem?_insert wf,read]
-  rfl
+  simp only [Std.TreeMap.Raw.getElem?_insert wf,read,Std.compare_eq_iff_eq,put]
+
+-- Test the key first so unrelated lookups reduce even when the value is unknown.
+def put? (f : Lookup) (name : String) (value : Option Json) : Lookup :=
+  fun k => if name = k then value.or (f k) else f k
+
+theorem Reads.set? {j f} (h : Reads j f) (name : String) (value : Option Json) :
+    Reads (value.elim j (j.setObjVal! name)) (put? f name value) := by
+  cases value with
+  | none =>
+    have eq : put? f name none = f := by funext k; simp [put?,Option.or]
+    rw [eq]; exact h
+  | some v => exact h.set name v
 
 theorem Reads.found {j f} (h : Reads j f) {k x} (ok : f k = some x) :
     j.getObjVal? k = .ok x := by

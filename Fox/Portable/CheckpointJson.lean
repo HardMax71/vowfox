@@ -1,3 +1,4 @@
+import Fox.Decision.Traversal
 import Fox.Portable.Checkpoint
 import Fox.CLI.Decision
 
@@ -124,22 +125,22 @@ def save (p : DecisionPolicy) (j : Spec) (scope : Scope) (b : Book) (keys : Keys
     ("edition",toJson scope.edition),("source",toJson scope.source),
     ("data",toJson data),("check",toJson (stamp scope data))])
 
-theorem load_save {p j scope b keys out} (made : save p j scope b keys = .ok out) :
+private theorem load_checked {p j scope b keys raw out} (made : checked p j scope b keys raw = .ok out) :
     load p j scope out = .ok (b,keys) := by
-  cases h : payload p (checkpoint b) keys with
-  | error => simp [save,h,Bind.bind,Except.bind] at made
-  | ok data =>
-    simp only [save,h,Bind.bind,Except.bind,checked] at made
-    split at made <;> try contradiction
-    rename_i copy restored
-    split at made <;> try contradiction
-    rename_i same
-    cases made
-    rw [restored]
+  cases restored : load p j scope raw with
+  | error => simp [checked,restored] at made
+  | ok copy =>
+    simp [checked,restored,apply_ite (· = Except.ok out)] at made
+    obtain ⟨same,rfl⟩ := made
     rcases copy with ⟨⟨s,a,c⟩,k⟩
     cases b
-    simp only [exactCopy] at same
     obtain ⟨rfl,rfl,rfl,rfl⟩ := same
-    rfl
+    exact restored
+
+theorem load_save {p j scope b keys out} (made : save p j scope b keys = .ok out) :
+    load p j scope out = .ok (b,keys) := by
+  unfold save at made
+  obtain ⟨_,_,ok⟩ := Check.bind_ok made
+  exact load_checked ok
 
 end Fox.Portable.Receipts

@@ -187,18 +187,29 @@ private def loop (m : Flow.Model) (expiry : Bool) (u : Cascade.Pending) (n : Nat
   Cascade.run (Cascade.rules m) (turnAt m) false expiry u
     (fun _ => turnAt m u.current u.queue.head!) n
 
+private def agrees (P : Case → Bool) (x y : Cascade.Reply) := x = y ∧ safe P x
+
+-- Both runs test the same guard. Prove agreement on each possible
+-- result without splitting the surrounding cascade or the induction hypothesis.
+omit h in
+private theorem branches {guard : Prop} [Decidable guard] {x y u v : Cascade.Reply}
+    (yes : agrees P x u) (no : agrees P y v) :
+    agrees P (if guard then x else y) (if guard then u else v) := by
+  split <;> assumption
+
 private theorem simulation (expiry : Bool) (n : Nat) (u : Cascade.Pending)
     (hc : R u.current u.queue) :
     loop a expiry u n = loop b expiry u n ∧ safe P (loop a expiry u n) := by
+  change agrees P (loop a expiry u n) (loop b expiry u n)
   induction n generalizing u with
   | zero =>
     simp only [loop,Cascade.run,← h.sameRules]
-    exact ⟨trivial,h.done hc⟩
+    exact ⟨rfl,h.done hc⟩
   | succ n ih =>
     cases q : u.queue with
     | nil =>
       simp only [loop,Cascade.run,← h.sameRules,q]
-      exact ⟨trivial,h.done hc⟩
+      exact ⟨rfl,h.done hc⟩
     | cons e tail =>
       obtain ⟨k,x⟩ := e
       have pending := hc
@@ -206,20 +217,14 @@ private theorem simulation (expiry : Bool) (n : Nat) (u : Cascade.Pending)
       obtain ⟨ans,left,right,step⟩ := h.step pending
       simp only [loop,Cascade.run,← h.sameRules,q,show ((k,x)::tail).head! = (k,x) from rfl,
         left,right,Bind.bind,Except.bind,Pure.pure,Except.pure,throw,throwThe,MonadExceptOf.throw]
-      cases ans with
-      | reject reason =>
-        refine ⟨rfl,?_⟩
-        intro batch trace eq
-        simp only [Bool.false_eq_true,ite_false] at eq
-        repeat' first | split at eq | cases eq
-      | commit t outs =>
-        simp only [Bool.false_eq_true,ite_false]
-        iterate 5
-          split
-          · first | exact ⟨rfl,by intro _ _ he; cases he⟩
-                  | split <;> exact ⟨rfl,by intro _ _ he; cases he⟩
-        simp only [loop,← h.sameRules] at ih
-        exact ih _ (step t outs rfl u.work)
+      cases ans <;> simp only [Bool.false_eq_true,ite_false]
+      all_goals
+        repeat' first
+          | apply branches
+          | refine ⟨rfl,?_⟩; intro _ _ he; cases he
+      rename_i t outs
+      simp only [loop,← h.sameRules] at ih
+      exact ih _ (step t outs rfl u.work)
 
 private theorem proposal {e} (hc : P c) (he : e ∈ a.offers) :
     localBatch a c e = localBatch b c e ∧
