@@ -147,6 +147,15 @@ theorem paired {a b : DecisionPolicy} {left right : FrameData} {s : Stored} {f}
     rw [packed_turn prior,packed_turn current,← eq,h]
     simp only [Bind.bind,Except.bind,mapped,and_self]
 
+-- Unlike the initial export, a subsequent call can rebuild different
+-- key lists on the two sides. Decoding the event never consults them.
+structure Related (a b : DecisionPolicy) (f : Map) (s : Ordinary.State)
+    (left right : FrameData) (lk rk : Keys) : Prop where
+  same : (runtime a).signature = (runtime b).signature
+  prior : left.decode (runtime a) = .ok (s,lk)
+  current : right.decode (runtime b) = .ok (Simulation.frame f s,rk)
+  future : ∃ scope : Inputs a.program, Safe a.program.runtime b.program.runtime f scope.allows s
+
 -- Connect the two raw JSON rows to these calls. The source row comes
 -- from the current export and the target row from the printed replacement.
 def Resumes (a b : DecisionPolicy) (q : LiveReview.Request) (o : LiveReview.Offer) : Prop :=
@@ -157,7 +166,8 @@ def Resumes (a b : DecisionPolicy) (q : LiveReview.Request) (o : LiveReview.Offe
       readAs entry "caseId" = .ok id ∧ readAs entry "revision" = .ok item.revision ∧
       entry.getObjVal? "saved" = .ok saved ∧ rows.lookup id = some (item : Reissue.Snapshot) ∧
       read (runtime a) saved = .ok s ∧ read (runtime b) item.saved = .ok (move f s) ∧
-      frameData saved = .ok left ∧ frameData item.saved = .ok right ∧ Paired a b f s left right
+      frameData saved = .ok left ∧ frameData item.saved = .ok right ∧ Paired a b f s left right ∧
+      Related a b f s.frame left right s.keys s.keys
 
 theorem Released.resumes {a b : DecisionPolicy} {q prior current mapping rules o}
     (same : (runtime a).signature = (runtime b).signature)
@@ -180,7 +190,8 @@ theorem Released.resumes {a b : DecisionPolicy} {q prior current mapping rules o
   obtain ⟨left,oldData,priorRead⟩ := Check.bind_ok l
   obtain ⟨right,newData,nextRead⟩ := Check.bind_ok r
   exact ⟨xs,entry,saved,item,row.root,left,right,array,here,name,revision.symm ▸ rev,source,found,
-    old,new,oldData,newData,paired (s := row.root) (inputs := inputs) same priorRead nextRead safe⟩
+    old,new,oldData,newData,paired (s := row.root) (inputs := inputs) same priorRead nextRead safe,
+    ⟨same,priorRead,nextRead,inputs,safe⟩⟩
 
 theorem eligible_calls {left right : Report} {raw source compared file}
     (v : LiveReview.Verdict (Approved (.inl left) (.inl right) raw source))
@@ -190,5 +201,35 @@ theorem eligible_calls {left right : Report} {raw source compared file}
       Resumes a b q o := by
   obtain ⟨o,q,a,b,_,_,_,_,sent,req,x,y,_,_,_,_,same,_,done⟩ := eligible v visible
   exact ⟨o,q,a,b,sent,req,x,y,done.resumes same⟩
+
+variable {a b : DecisionPolicy} {f : Map} {s : Ordinary.State} {l r : FrameData} {lk rk : Keys}
+    {age : Nat} {event : Json} {e : DecodedEvent} {t : Turn}
+
+theorem Related.next (h : Related a b f s l r lk rk)
+    (read : (runtime a).decoder.read [] event = .ok e)
+    (run : Runtime.turn a.program.runtime {frame := s} age e.input = some t) :
+    Runtime.turn b.program.runtime {frame := Simulation.frame f s} age e.input =
+        some (Simulation.batch f t) ∧
+      ∃ scope : Inputs a.program, Safe a.program.runtime b.program.runtime f scope.allows t.frame := by
+  obtain ⟨scope,safe⟩ := h.future
+  have allowed := scope.decoded (p := a) read
+  have mapped := turns safe (InputSignature.mk.inj h.same).2.2.2 allowed age
+  rw [run] at mapped
+  refine ⟨mapped,scope,?_⟩
+  rcases allowed with ok | ⟨undo,no⟩
+  · obtain ⟨rel,start,step⟩ := safe
+    exact ⟨rel,((step _ start).2 (age,e.input) ok).2 _ _ (by
+      unfold Ordinary.call
+      rw [run]; rfl),step⟩
+  · rw [undo,disabled no] at run
+    contradiction
+
+theorem Related.invalid (h : Related a b f s l r lk rk)
+    {why} (fail : (runtime a).decoder.read [] event = .error why) (age : Nat) (explain : Bool) :
+    (packed a).decide (l.request age event) explain = .error why ∧
+    (packed b).decide (r.request age event) explain = .error why := by
+  rw [packed_turn h.prior,packed_turn h.current,← DecisionPolicy.decoder_eq h.same,
+    EventDecoder.append _ lk,EventDecoder.append _ rk,fail]
+  exact ⟨rfl,rfl⟩
 
 end Fox.CLI.LiveLayout
