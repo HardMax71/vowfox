@@ -247,15 +247,12 @@ private theorem tag_evaluated (t : Record) (ρ) : (t.evaluate ρ).tag = t.tag :=
 private theorem fields_evaluated (t : Record) (ρ) :
     read (t.evaluate ρ) = fun k => (field t k).val ρ := funext (read_evaluated t ρ)
 
-private theorem marker_iff (a b c : String) : ((a == b) = (a == c)) ↔ (a = b ↔ a = c) := by
-  rw [Bool.eq_iff_iff,beq_iff_eq,beq_iff_eq]
-
 private theorem decision_iff (m d s p a ρ) :
     (decision m d s p a).Holds ρ ↔ Required m d s p ρ (evaluateAnswer ρ a) := by
   cases p <;> cases a <;>
     simp [decision,Required,evaluateAnswer,same_iff,tag_evaluated,fields_evaluated,
       Deadline.lateComparison,-Core.Comparison.denote,and_assoc] <;>
-    first | (split <;> simp) | (cases d.deadline <;> simp [marker_iff])
+    first | (split <;> simp) | (cases d.deadline <;> simp)
 
 -- Undo cannot issue, make partial progress, mark a deadline or close a duty.
 inductive Status where

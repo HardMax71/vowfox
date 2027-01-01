@@ -114,7 +114,7 @@ theorem changed_iff (s t : Record) (ρ : Assignment) :
       | nil => simp [differentFields]
       | cons y ys =>
         obtain ⟨l,y⟩ := y
-        by_cases h : k = l <;> simp [differentFields,h,ih] <;> grind
+        by_cases h : k = l <;> simp [differentFields,h,ih]; grind
   · simp [changed,tags,Record.evaluate]
 
 structure Log where

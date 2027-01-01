@@ -206,7 +206,7 @@ theorem dispatch_eq (s : Runtime m) (a : Attempt) :
   unfold dispatch
   split
   · rename_i h; rw [h] at eq
-    cases d : Host.dispatch m s.population a <;> rw [d] at eq <;> cases eq <;> rfl
+    cases d : Host.dispatch m s.population a <;> rw [d] at eq <;> cases eq; rfl
   · rename_i h; rw [h] at eq
     cases d : Host.dispatch m s.population a with
     | error => rw [d] at eq; contradiction

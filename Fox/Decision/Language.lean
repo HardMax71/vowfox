@@ -1,5 +1,5 @@
 import Fox.Syntax.Parser
-import Fox.Decision.Rounding
+import Fox.Decision.Operator
 import Fox.Semantics
 
 namespace Fox
@@ -25,47 +25,6 @@ inductive Domain where
   | number (lo hi : Nat)
   | instant
   deriving BEq, Inhabited, Repr, DecidableEq
-
-namespace Core
-
-inductive Comparison where
-  | eq | ne | lt | le | gt | ge
-  deriving Inhabited, Repr, DecidableEq, Hashable, Ord
-
-@[simp] def Comparison.denote (x y : Int) : Comparison → Prop
-  | .eq => x = y | .ne => x ≠ y | .lt => x < y
-  | .le => x ≤ y | .gt => x > y | .ge => x ≥ y
-
-def Comparison.symbol : Comparison → String
-  | .eq => "==" | .ne => "!=" | .lt => "<" | .le => "<=" | .gt => ">" | .ge => ">="
-
-def Comparison.requiresOrder : Comparison → Bool
-  | .eq | .ne => false
-  | _ => true
-
-def Comparison.read (s : String) : Check Comparison := do
-  let ops : List Comparison := [.eq, .ne, .lt, .le, .gt, .ge]
-  let some op := ops.find? (·.symbol == s) | throw s!"expected a comparison, found {s}"
-  return op
-
--- Execute the same proposition used in Guard.denote.
-instance (a b op) : Decidable (Comparison.denote a b op) := by
-  cases op <;> unfold Comparison.denote <;> infer_instance
-
-end Core
-
--- Source spellings are confined to reading and rendering.
-inductive Operator where
-  | add | sub | mul | round (mode : Core.Rounding)
-  | cmp (rel : Core.Comparison) | both | either | neg
-  deriving Inhabited, DecidableEq, Hashable, Repr, Ord
-
-def Operator.rounds : List Operator := Core.Rounding.all.map Operator.round
-
-instance : ToString Operator where
-  toString
-    | .add => "+" | .sub => "-" | .mul => "*" | .round m => m.symbol
-    | .cmp c => c.symbol | .both => "and" | .either => "or" | .neg => "not"
 
 -- Boolean terms occur only as predicates. The evaluator represents their truth by 1.
 inductive Expr where
@@ -162,7 +121,7 @@ structure SchemaSet where
   fixed : Fields := []
   deriving Inhabited, Repr, DecidableEq
 
-def variables (p : String) (fs : Fields) : Values :=
+def fieldVars (p : String) (fs : Fields) : Values :=
   fs.map fun (f, _) => (f, .var (p ++ "_" ++ f))
 
 def scope (p : String) (fs : Fields) : Env :=
@@ -197,7 +156,7 @@ def duration (n : Node) : Nat :=
   (numeral (String.ofList digits)).get! * (match unit with
     | "ms" => 1 | "s" => 1000 | "min" => 60000 | "h" => 3600000 | _ => 86400000)
 
-private def fields (types : Table Domain) (n : Node) : Check Fields := do
+def Fields.read (types : Table Domain) (n : Node) : Check Fields := do
   let mut fs := []
   for f in n.all "field" do
     let _ ← lookup f types (f.word 2)
@@ -229,14 +188,14 @@ def schemas (unit : Node) : Check SchemaSet := do
       ports ← insert n ports (n.word 1) ()
       for v in n.all "variant" do
         let tag := n.word 1 ++ "." ++ v.word 0
-        let fs ← fields m.types (v.one "fields")
+        let fs ← Fields.read m.types (v.one "fields")
         if n.word 0 == "source" then m := {m with events := ← insert n m.events tag fs}
         else m := {m with sinks := ← insert n m.sinks tag fs}
   let p := unit.one "process"
   ensure p (m.types.lookup (p.word 3) == some .key) "invalid routing key"
-  m := {m with fixed := ← fields m.types p}
+  m := {m with fixed := ← Fields.read m.types p}
   for v in p.all "variant" do
-    let fs ← fields m.types (v.one "fields")
+    let fs ← Fields.read m.types (v.one "fields")
     ensure v (fs.all fun x => (m.fixed.lookup x.1).isNone) "fixed field redeclared"
     m := {m with states := ← insert v m.states (v.word 0) (m.fixed ++ fs)}
   return m

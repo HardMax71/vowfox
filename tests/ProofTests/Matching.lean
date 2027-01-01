@@ -7,7 +7,8 @@ private theorem read_yes {p : Expr} (h : read p = .ok (.truth true)) : p = .yes 
   fun_cases read p <;> simp only [read] at h
   all_goals
     repeat obtain ⟨_,_,h⟩ := Check.bind_ok h
-    cases h <;> rfl
+    cases h
+  rfl
 
 private theorem matchField_read (p x y : Expr) :
     matchField (read p) x y = read (p.conj (.op (.cmp .eq) x y)) := by

@@ -101,7 +101,7 @@ jobs:
           checks=$(.lake/build/bin/cli-tests --list)
           echo "names=$proofs" >> "$GITHUB_OUTPUT"
           echo "checks=$checks" >> "$GITHUB_OUTPUT"
-      - run: tar --zstd -cf linux.tar.zst .lake/build/bin/{vowfox,tests,cli-tests} .lake/build/lib/lean -C /usr/local/bin z3
+      - run: tar --zstd -cf linux.tar.zst .lake/build/bin/{vowfox,tests,cli-tests} .lake/build/lib/lean target/lean-deps -C /usr/local/bin z3
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: linux-build
@@ -178,6 +178,7 @@ jobs:
           cp -R skills/vowfox "$app/.agents/skills"
           cp integrations/vowfox_mcp.py "$app/integrations"
           cp -R "$(lean --print-prefix)"/LICENSE* "$app/licenses"
+          rsync -aR .lake/packages/./*/LICENSE "$app/licenses/"
           # Deploy the same executable with a plan approved in CI.
           mkdir -p "$app-worker"
           cp -R "$app"/{vowfox,LICENSE,licenses} "$app-worker/"
@@ -187,11 +188,14 @@ jobs:
           tar -czf "$app.tar.gz" -C target "$VOWFOX_PACKAGE"
           # The archive for proofs adds the modules that Lean loads when it checks one.
           mv "$app" "$app-proofs"
-          mkdir -p "$app-proofs/runtime/lib/lean"
+          mkdir -p "$app-proofs/runtime/lib"
+          mv target/lean-deps "$app-proofs/runtime/lib/lean"
           cp lean-toolchain "$app-proofs"
           # A restored cache can still hold modules that were deleted, so git names the ones to pack.
           git ls-files 'Fox/*.lean' ':!Fox/CLI/Playground.lean' | sed 's/lean$/olean/' |
             tar -cf - -C .lake/build/lib/lean -T - | tar -xf - -C "$app-proofs/runtime/lib/lean"
+          cp .lake/build/lib/lean/Fox/Decision/Operator.{olean.private,olean.server,ir,ir.sig} \
+            "$app-proofs/runtime/lib/lean/Fox/Decision/"
           tar -czf "$app-proofs.tar.gz" -C target "$VOWFOX_PACKAGE-proofs"
       - run: lake env .lake/build/bin/cli-tests --package
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

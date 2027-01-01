@@ -13,13 +13,13 @@ private def merge (n : Node) : Node := n.fold fun kind line parts =>
   else n
 
 -- Put the alias in front of every name and report problems at the `use` line.
-private def within (alias : String) (line : Nat) (n : Node) : Node :=
+private def within (role : String) (line : Nat) (n : Node) : Node :=
   let states := n.kind == "constraint" || n.kind == "assertion"
   let n := n.fold fun kind _ parts =>
     let n := Node.mk kind line ⟨parts⟩
-    if kind == "endpoint" || (kind == "port" && states) then rename n 0 (alias ++ "." ++ n.word 0) else n
-  if n.kind == "participant" then rename n 3 (alias ++ "." ++ n.word 3)
-  else if n.has "capacity" || (n.kind == "inlet" && !n.has "endpoint") then rename n 1 (alias ++ "." ++ n.word 1)
+    if kind == "endpoint" || (kind == "port" && states) then rename n 0 (role ++ "." ++ n.word 0) else n
+  if n.kind == "participant" then rename n 3 (role ++ "." ++ n.word 3)
+  else if n.has "capacity" || (n.kind == "inlet" && !n.has "endpoint") then rename n 1 (role ++ "." ++ n.word 1)
   else n
 
 -- Only unwrap a single primary. In particular ((AG p) or q) does

@@ -74,7 +74,7 @@ theorem requirement_iff (sep : Local m) (h : valid m cs 1) (x : Rect n) (last j 
     split
     · rename_i e; simp [e]
     · rename_i e
-      rw [System.intersection_iff,available_iff h hp] <;> simp [e]
+      rw [System.intersection_iff,available_iff h hp]; simp [e]
   constructor
   · rintro ⟨q,hq,mem⟩
     obtain ⟨c,rfl⟩ := one_case sep hq

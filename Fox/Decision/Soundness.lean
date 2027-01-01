@@ -31,7 +31,7 @@ structure RouteCorrect (m : Program) (r : Route) : Prop where
 
 structure Correct (m : Program) : Prop where
   inhabited : ∀ s ∈ m.states, ∃ ρ,
-    (m.bounds s.2 (variables "state" s.2)).Holds ρ ∧ (m.inv s.1).Holds ρ
+    (m.bounds s.2 (fieldVars "state" s.2)).Holds ρ ∧ (m.inv s.1).Holds ρ
   opening : ∃ r ∈ m.routes, r.state = "fresh" ∧ CanCommit r
   applicable : ∀ r ∈ m.routes, ∀ c ∈ r.claims, c.label ≠ "fallback" →
     ∃ r' ∈ m.routes, ∃ c' ∈ r'.claims, c'.label = c.label ∧

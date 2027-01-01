@@ -65,7 +65,7 @@ def exhaustive (m : Flow.Model) (p : Population) : IO (List Population) := do
       let events := match firstDue m cur with
         | none => offered m c ++ m.accepts.flatMap fun ep =>
           (Payload.rows (fixedKeys m) (liveKeys c) [] (Host.schema m ep)).map (Host.message m ep)
-        | some alias => [(alias,Record.mk "after" [])]
+        | some role => [(role,Record.mk "after" [])]
       for e in events do
         let result ← IO.ofExcept (batch m p i cur e)
         let reference ← IO.ofExcept (deliverBatch m p i cur e)
@@ -435,12 +435,12 @@ def scale : IO Unit := do
 -- A, only B can act, in the same case and without advancing the clock.
 def indexed : IO Unit := do
   let (m,_) ← pair 5 5 true
-  let step (s : Host.Runtime m) (i dt : Nat) (alias tag : String) := do
+  let step (s : Host.Runtime m) (i dt : Nat) (role tag : String) := do
     let choices := s.availableAt i dt
     unless choices == Host.availableAt m s.population i dt do
       throw <| IO.userError "indexed clock differs"
-    let some a := choices.find? fun a => a.input.1 == alias && a.input.2.tag == tag
-      | throw <| IO.userError s!"missing action {alias}.{tag}"
+    let some a := choices.find? fun a => a.input.1 == role && a.input.2.tag == tag
+      | throw <| IO.userError s!"missing action {role}.{tag}"
     let some b ← IO.ofExcept (s.dispatch a) | throw <| IO.userError "unexpected refusal"
     unless (← IO.ofExcept (Host.dispatch m s.population a)) == some b.batch do
       throw <| IO.userError "indexed batch differs"

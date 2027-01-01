@@ -87,6 +87,7 @@ theorem sound {p q : Expr} (ok : equal p q) (ρ : Assignment) : p.val ρ = q.val
       obtain ⟨rfl,rfl⟩ := h
       simp only [Expr.val,hx ok]
     exact atom_sound ok ρ
-  | _ => cases q <;> simp [equal] at ok <;> simp_all
+  | _ => cases q <;> simp [equal] at ok
+         simp_all
 
 end Fox.Equivalence.Aligned

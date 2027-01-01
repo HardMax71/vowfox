@@ -10,8 +10,10 @@ example (ρ : Assignment) (k : Operator) (u v : Expr) (h : (Expr.op k u v).val �
   guard_target =ₛ (Expr.op k u v).val ρ + 2 = 9
   omega
 
--- Only 1 is true. A negative odd amount distinguishes truncation from floor division.
-#guard (Expr.choose (.num 2) (.num 0) (.op (.round .down) (.num (-3)) (.num 2))).val [] == -1
+-- Only 1 is true. A negative odd amount distinguishes floor from truncation.
+#guard (Expr.choose (.num 2) (.num 0) (.op (.round .down) (.num (-3)) (.num 2))).val [] == -2
+#guard Core.Rounding.all.map (Core.Rounding.denote (-7) 2) == [-4,-3,-3]
+#guard Core.Rounding.all.map (Core.Rounding.denote (-8) 3) == [-3,-2,-3]
 
 private def x := Expr.var "event_amount"
 private def y := Expr.var "state_amount"

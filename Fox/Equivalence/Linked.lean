@@ -12,14 +12,14 @@ abbrev Action := Nat × Delivery
 -- Use all declared offers and current edit targets on either side.
 -- The caller enumerates the full Cartesian products of accepted ports.
 def moves (a b : Flow.Model) (accepted : List Delivery) (s : Population) : List Action :=
-  letI : BEq Delivery := instBEqOfDecidableEq
+  let : BEq Delivery := instBEqOfDecidableEq
   (List.range s.size).flatMap fun i =>
     (accepted ++ offered a s[i]! ++ offered b s[i]!).eraseDups.map (i,·)
 
 theorem moves_iff {a b : Flow.Model} {es : List Delivery} {s : Population} {i e} :
     (i,e) ∈ moves a b es s ↔ i < s.size ∧
       (e ∈ es ∨ e ∈ offered a s[i]! ∨ e ∈ offered b s[i]!) := by
-  letI : BEq Delivery := instBEqOfDecidableEq
+  let _ : BEq Delivery := instBEqOfDecidableEq
   simp [moves,List.mem_eraseDups]
 
 def quiet (m : Flow.Model) (c : Case) : Bool :=

@@ -7,7 +7,7 @@ namespace Fox.CLI.Pack
 open Lean (Json toJson)
 open Recorded
 
-def format := "vowfox.turn/3"
+def format := "vowfox.turn/4"
 
 def encode (source : String) (files : List String) : Json :=
   Json.mkObj [("format",toJson format),("source",toJson source),("dependencies",.arr (files.map Json.str).toArray)]

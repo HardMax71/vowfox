@@ -82,13 +82,11 @@ theorem turn_iff (ok : Correct m) (b : Book) (now : Nat) (input : Input Record) 
   | event e =>
     by_cases h : e.tag = "after"
     · simp [Respond,Program.runtime,guard,h]
-      intro eq; contradiction
     · have off : m.runtime.internal e = false := by simpa [Program.runtime] using h
       simpa [Respond,off,guard,h] using action_iff ok t now e u
   | undo =>
     cases enabled : m.annotations.any (·.kind == "undo") <;>
       simp [Respond,Program.runtime,guard,enabled]
-    · intro eq; contradiction
     · cases t.frame.stack <;> split <;> simp_all <;> exact eq_comm
 
 theorem post_iff (ok : Correct m) (b : Book) (c : Command Record) (ds : List Answer) (last : Book) :

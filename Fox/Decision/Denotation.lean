@@ -34,13 +34,13 @@ theorem op_val_congr {ρ σ : Assignment} (k : Operator) {x y u v : Expr}
     (conj x y).Holds ρ ↔ x.Holds ρ ∧ y.Holds ρ := by
   unfold conj
   split <;> try simp_all
-  split <;> try simp_all
+  split <;> simp_all
 
 @[simp] theorem disj_holds (x y : Expr) (ρ) :
     (disj x y).Holds ρ ↔ x.Holds ρ ∨ y.Holds ρ := by
   unfold disj
   split <;> try simp_all
-  split <;> try simp_all
+  split <;> simp_all
 
 @[simp] theorem someOf_holds (xs : List Expr) (ρ) :
     (someOf xs).Holds ρ ↔ ∃ x ∈ xs, x.Holds ρ := by

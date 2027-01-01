@@ -38,10 +38,10 @@ private def valid (raw : Json) := Id.run do
     ("lane",.num 0),("to",.num (key "a"))] &&
     ks == [(key "a","\"a\""),(key "A","\"A\""),(key "A","\"A\"")]
 
-private def payment := json% {who: "A", to: "a", amt: "1.20", lane: "Regular", ok: true}
+private def payment := json% {who: "A", "to": "a", amt: "1.20", lane: "Regular", ok: true}
 
 #guard valid payment
-#guard valid (json% {lane: "Regular", amt: "1.20", to: "a", ok: 1, who: "A"})
+#guard valid (json% {lane: "Regular", amt: "1.20", "to": "a", ok: 1, who: "A"})
 #guard (read payment none).toOption.isNone
 #guard (read (payment.setObjVal! "amt" (.num ⟨120,2⟩)) none).isOk
 #guard (read (payment.setObjVal! "amt" (.str "1.2"))).toOption.isNone
@@ -49,7 +49,7 @@ private def payment := json% {who: "A", to: "a", amt: "1.20", lane: "Regular", o
 #guard (read (payment.setObjVal! "who" (.str "A B"))).toOption.isNone
 #guard (read (payment.setObjVal! "ok" (.num ⟨2,0⟩))).toOption.isNone
 #guard (read (payment.setObjVal! "extra" .null)).toOption.isNone
-#guard (read (json% {who: "A", to: "a", amt: "1.20", line: "Regular", ok: true})).toOption.isNone
+#guard (read (json% {who: "A", "to": "a", amt: "1.20", line: "Regular", ok: true})).toOption.isNone
 
 private def load (src : String) : IO DecisionPolicy := do
   let .ordinary p ← IO.ofExcept (Portable.prepare src [])

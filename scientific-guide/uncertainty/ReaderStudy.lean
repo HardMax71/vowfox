@@ -13,7 +13,7 @@ theorem read_term {e : Expr} {t : Term} (h : Term.read e = .ok t) :
   all_goals
     repeat obtain ⟨_, _, h⟩ := Check.bind_ok h
     cases h
-    all_goals simp_all [Term.compile]
+  all_goals simp_all [Term.compile]
 
 theorem read_guard {e : Expr} {g : Guard} (h : Guard.read e = .ok g) (ρ : Assignment) :
     e.Holds ρ ↔ g.denote ρ := by
@@ -21,10 +21,9 @@ theorem read_guard {e : Expr} {g : Guard} (h : Guard.read e = .ok g) (ρ : Assig
   all_goals
     repeat obtain ⟨_, _, h⟩ := Check.bind_ok h
     cases h
-    all_goals try solve | simp_all [Guard.denote]
-  all_goals
-    rename_i a ha b hb _
-    rw [← Guard.correct, Guard.compile, read_term ha, read_term hb]
+  all_goals try solve | simp_all [Guard.denote]
+  rename_i a ha b hb _
+  rw [← Guard.correct, Guard.compile, read_term ha, read_term hb]
 
 private theorem read_fields {xs : Table Expr} {ys : Table Term}
     (h : xs.mapM (fun (k,v) => do return (k,← Term.read v)) = .ok ys) :

@@ -16,7 +16,7 @@ def change (kind text : String) (data : List (String × Json) := []) : Change :=
 
 def witness (m : Program) (route : Route) (env : Assignment) : Record × Record :=
   let build (side tag : String) (schema : Schema) :=
-    (Record.mk tag (variables side ((schema.lookup tag).getD []))).evaluate env
+    (Record.mk tag (fieldVars side ((schema.lookup tag).getD []))).evaluate env
   (build "state" route.state m.states,build "event" route.event m.events)
 
 -- A literal is only a possible boundary. For example, a comparison with
@@ -67,7 +67,7 @@ private def proposal (m : Program) (r : Route) (a b : Claim) : Option Answer := 
     (m.states.find? fun (s,_) => s != "fresh" && s != b.target).orElse
       (fun _ => m.states.find? (·.1 != "fresh")) |>.map Prod.fst
   let fs ← m.states.lookup tag
-  let fields := (variables "proposed" fs).map fun (f,x) =>
+  let fields := (fieldVars "proposed" fs).map fun (f,x) =>
     if (m.fixed.lookup f).isSome then
       (f,Expr.var ((if r.state == "fresh" then "event_" else "state_") ++ f))
     else (f,x)
@@ -78,7 +78,7 @@ private def proposal (m : Program) (r : Route) (a b : Claim) : Option Answer := 
       else none
     if let some port := extra then
       let payload ← m.sinks.lookup port
-      work := [⟨port,variables "proposedWork" payload⟩]
+      work := [⟨port,fieldVars "proposedWork" payload⟩]
   return .commit ⟨tag,fields⟩ work
 
 private structure Question where

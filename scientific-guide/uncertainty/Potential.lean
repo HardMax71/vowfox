@@ -118,7 +118,8 @@ def rewardProof {first : Int} (ok : 90 ≤ first) : Certificate (rewards first) 
   zero := rfl
   edge := by
     rintro s e t _ ⟨rfl,rfl⟩
-    cases s <;> simp <;> omega
+    cases s <;> simp
+    omega
 
 theorem too_little : ¬ Safe (rewards 89) false := by
   intro safe

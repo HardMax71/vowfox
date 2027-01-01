@@ -7,7 +7,7 @@ def schema (m : Program) (s : String) := (m.states.lookup s).getD []
 
 def validity (m : Program) (s : String) :=
   let fs := schema m s
-  conj (m.bounds fs (variables "state" fs)) (m.inv s)
+  conj (m.bounds fs (fieldVars "state" fs)) (m.inv s)
 
 -- Any tail of the assignment is allowed. In particular a fresh event
 -- cannot replace a state field or interfere with a state invariant.
@@ -54,7 +54,7 @@ def suitable (m : Program) (e : String) (vs : Values) :=
   ks == ((m.events.lookup e).getD []).map Prod.fst && decide ks.Nodup
 
 def offer (m : Program) (s e : String) :=
-  let sample : Record := ⟨s,variables "state" (schema m s)⟩
+  let sample : Record := ⟨s,fieldVars "state" (schema m s)⟩
   someOf (((choices m sample e).filter (suitable m e)).map fun vs =>
     (admits m s e).subst (eventVars vs))
 

@@ -2,8 +2,8 @@ import Fox.Flow.Evidence
 
 namespace Fox.Flow
 
-private def intervalLabels (n : Numeric.Node) : Zone.Trace.Labels := fun alias r =>
-  match n.parts.find? (·.name == alias) with
+private def intervalLabels (n : Numeric.Node) : Zone.Trace.Labels := fun role r =>
+  match n.parts.find? (·.name == role) with
   | none => concreteRecord r
   | some p =>
     let fmt : Display := { field := fun _ field value =>

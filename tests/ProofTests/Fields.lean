@@ -377,6 +377,9 @@ private def roundingTests : IO Unit := do
     Expr.op (.cmp .eq) (.op mode x d) (.num ((Expr.op mode x d).val []))
   let findings ← solve (Operator.rounds.toArray.map fun mode => Query.mk (toString mode) ((same mode).foldl Expr.conj .yes) true)
   expect (findings.size == 3 && findings.all Finding.matches) "Z3 and Lean round differently"
+  -- Replay signed fees and concrete witnesses through the certificate checker.
+  let report ← analyze (← IO.FS.readFile "tests/cases/rounding.fox")
+  IO.FS.withTempDir fun dir => report.write dir true
 
 def fieldTests : IO Unit := do
   scalarTests

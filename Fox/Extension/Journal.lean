@@ -356,7 +356,7 @@ def query (m : Program) (j : Spec) (s : String) (mode : Adjustment) : Query :=
   let newCredit := if mode == .reverse then num 0 else qty
   let newTotal := if change then total else qty
   let next := op .add left (if change then op .sub old newCredit else op .sub qty total)
-  let base := every [m.bounds fields (variables "state" fields),m.inv s, op (.cmp .ge) rest (.num 0),
+  let base := every [m.bounds fields (fieldVars "state" fields),m.inv s, op (.cmp .ge) rest (.num 0),
     op (.cmp .eq) (op .add left (if change then op .add rest old else rest)) total,
     if change then positive old else yes, if mode == .reverse then yes else room qty,
     op (.cmp .ne) newCredit (if change then old else total), room next, op (.cmp .le) next newTotal]
@@ -385,7 +385,7 @@ def Adjustment.Preserves (m : Program) (j : Spec) (s : String) (mode : Adjustmen
     left + before = total → room nextLeft → nextLeft ≤ nextTotal →
       (m.inv s).Holds (("state_" ++ j.qty.total,nextTotal) :: ("state_" ++ j.qty.left,nextLeft) :: ρ) ∧
         nextLeft + after = nextTotal
-  (m.bounds fields (variables "state" fields)).Holds ρ →
+  (m.bounds fields (fieldVars "state" fields)).Holds ρ →
     (m.inv s).Holds ρ → 0 ≤ other →
     match mode with
     | .amend => room qty → qty ≠ total →

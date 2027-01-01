@@ -24,7 +24,7 @@ theorem search_sound {m pol ps bs} (paths : Sound m ps) (live : Live ps)
     · exact (impossible_invalid _ (AllSatisfied.single.mp h)).elim
     · rename_i done
       rw [ite_eq_right done]
-      constructor <;> try simp [Sound,Live]
+      constructor <;> simp [Sound,Live]
       intro ex p hp
       cases ps <;> simp_all
   | cons b bs ih =>

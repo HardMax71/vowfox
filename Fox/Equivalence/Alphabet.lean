@@ -21,7 +21,7 @@ theorem tuples_iff {ds xs} (ok : finite ds) :
   | cons field ds ih =>
     obtain ⟨_,d⟩ := field
     simp only [finite,List.all_cons,Bool.and_eq_true] at ok
-    cases d <;> try cases ok.1
+    cases d <;> cases ok.1
     cases xs with
     | nil => rfl
     | cons x xs =>

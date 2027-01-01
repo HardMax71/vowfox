@@ -109,8 +109,9 @@ theorem ofRaw (ctx : Context a b) {e : Delivery}
   intro z h
   apply raw.2
   unfold candidate at h
-  repeat' first | split at h | contradiction
-  all_goals first | assumption | cases h <;> assumption
+  repeat' split at h
+  all_goals first | assumption | cases h
+  assumption
 
 theorem timers (h : plain a) (j : String) :
     (a.roles.lookup j).get!.program.timers = [] := by
@@ -230,7 +231,8 @@ private theorem deliver {e i} (hi : i < p.size) (hc : P c) (he : e ∈ a.offers)
         intro t ht
         simp only [Flow.admitted,Pure.pure,Except.pure] at ht
         repeat' first | split at ht | contradiction
-        all_goals cases ht <;> rfl
+        all_goals cases ht
+        rfl
       simp only [e1] at committed
       cases e2 : Flow.admitted a p i e z with
       | error => simp [e2] at committed

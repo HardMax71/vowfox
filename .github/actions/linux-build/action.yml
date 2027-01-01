@@ -13,3 +13,4 @@ runs:
       run: |
         tar --zstd -xf linux.tar.zst
         sudo mv z3 /usr/local/bin
+        echo "LEAN_PATH=$PWD/.lake/build/lib/lean:$PWD/target/lean-deps" >> "$GITHUB_ENV"

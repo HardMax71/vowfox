@@ -1,5 +1,5 @@
 import Lean.Data.Json
-import Fox.Decision.Rounding
+import Fox.Decision.Operator
 import Fox.Timed
 
 namespace Fox.Runtime
@@ -274,7 +274,7 @@ theorem timed_turn (m : Machine S E W) (valid : S → Bool) (expiry : E)
   | some e =>
     cases due : Timed.due m.delay b.frame.current (now - b.entered)
     · cases internal : m.internal e <;> cases run : m.run b.frame.current e <;>
-        simp [turn,expire,ordinary,step,Timed.run,admitted,guard,due,internal,run] <;> rfl
+        simp [turn,expire,ordinary,step,Timed.run,admitted,guard,due,internal,run]
     · cases run : m.run b.frame.current expiry with
       | none =>
         cases internal : m.internal e <;>
@@ -282,5 +282,5 @@ theorem timed_turn (m : Machine S E W) (valid : S → Bool) (expiry : E)
       | some a =>
         cases internal : m.internal e <;> cases a <;>
           simp [turn,expire,ordinary,step,scheduled,Timed.run,admitted,guard,due,internal,run,
-            Result.after,applyResult] <;> split <;> rfl
+            Result.after,applyResult]
 end Fox.Runtime

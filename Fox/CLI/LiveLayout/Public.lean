@@ -103,7 +103,7 @@ theorem packed_turn {p data s keys} (saved : FrameData.decode data (runtime p) =
     | some turn =>
       cases r : renderTurn (runtime p) explain (exactTurn (runtime p) s age e) turn <;>
         simp [Bind.bind,Except.bind,Except.map,Pure.pure,Except.pure,output,exactTurn,runtime,t] at r ⊢ <;>
-        rw [r] <;> rfl
+        rw [r]
 
 
 -- Neither request needs to be assumed successful. Even if a renderer

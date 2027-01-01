@@ -54,8 +54,9 @@ private theorem adjustment_shape {m j b id kind actor receipt amount t ws cs}
     (ok : Journal.execute m j b id (.adjust kind actor receipt amount) = .ok (.commit t ws,cs)) :
     t.tag = b.state.tag ∧ ws = [] := by
   simp only [Journal.execute,Pure.pure,Except.pure] at ok
-  repeat' first | contradiction | split at ok
-  all_goals cases ok <;> exact ⟨rfl,rfl⟩
+  repeat' split at ok
+  all_goals cases ok
+  all_goals exact ⟨rfl,rfl⟩
 
 private theorem ordinary_shape {m j b id e t ws cs}
     (ok : Journal.execute m j b id (.ordinary e) = .ok (.commit t ws,cs)) :
@@ -64,8 +65,9 @@ private theorem ordinary_shape {m j b id e t ws cs}
   | error => simp [Journal.execute,Bind.bind,Except.bind,reply] at ok
   | ok d =>
     cases d <;> simp only [Journal.execute,Bind.bind,Except.bind,Pure.pure,Except.pure,reply] at ok
-    all_goals repeat' first | contradiction | split at ok
-    all_goals cases ok <;> rfl
+    all_goals repeat' split at ok
+    all_goals cases ok
+    all_goals rfl
 
 def eventName : Journal.Command → String
   | .ordinary e => e.tag

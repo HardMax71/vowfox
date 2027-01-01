@@ -131,13 +131,13 @@ private theorem covers_limit (m : Model) (r : Nat) :
     0 < max r (limit m.capacities) ∧
     ∀ item ∈ m.capacities, item.2.1 < max r (limit m.capacities) := by
   induction m.capacities with
-  | nil => simp [limit]; omega
+  | nil => simp [limit]
   | cons item rest ih =>
     obtain ⟨_,c,_⟩ := item
     simp only [limit,List.mem_cons] at *
     refine ⟨by omega,?_⟩
     rintro item (rfl|mem)
-    · simp; omega
+    · simp
     · have := ih.2 item mem; omega
 
 def reserve (m : Model) := if mayExpire m then limit m.capacities else 1

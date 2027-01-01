@@ -53,7 +53,7 @@ def Program.fixedEnv (m : Program) (s : String) (env : Env) (n : Node) : Check E
     ensure n (x.2 == t) s!"missing fixed field {f}"
     return (f,x)
 
-private def bindings (m : Program) (n : Node) (p : String) (env : Env) : Check Env := do
+def Program.bindings (m : Program) (n : Node) (p : String) (env : Env) : Check Env := do
   let mut result := env
   let mut seen := []
   for b in (n.one "bindings").all "binding" do
@@ -61,10 +61,20 @@ private def bindings (m : Program) (n : Node) (p : String) (env : Env) : Check E
     ensure b (!seen.contains name && (p != "state." || (m.fixed.lookup name).isNone))
       s!"invalid repeated or fixed binding {name}"
     seen := name :: seen
-    let alias := b.parts.back!.kind
-    ensure b (name == alias || (m.fixed.lookup alias).isNone) s!"binding shadows fixed field {alias}"
-    result ← insert b result alias (← lookup b env (p ++ name))
+    let some last := b.parts.back? | throw s!"line {b.line}: missing binding name"
+    let localName := last.kind
+    ensure b (name == localName || (m.fixed.lookup localName).isNone) s!"binding shadows fixed field {localName}"
+    result ← insert b result localName (← lookup b env (p ++ name))
   return result
+
+-- A fresh case borrows fixed fields from its opening event. Subsequent
+-- handlers can read them by name without another pattern binding.
+def Program.handlerEnv (m : Program) (s e : String) (pat src : Node) : Check (Env × Env) := do
+  let env := m.env s e
+  let fixed ← m.fixedEnv s env src
+  let env ← m.bindings pat "state." (if s == "fresh" then env else fixed ++ env)
+  let env ← m.bindings (src.one "input") "event." env
+  return (env,fixed)
 
 -- A matching clause introduces equality itself. Keep the tests in source
 -- order and omit the initial true, as Expr.conj does for a first field.
@@ -86,11 +96,8 @@ def matchingGuard (b : Node) (env : Env) (fields : List String) : Check Core.Gua
   eligible
 
 private def bindHandler (m : Program) (s e : String) (pat src : Node) : Check Core.Decision := do
-  let env := m.env s e
+  let (env,fixed) ← m.handlerEnv s e pat src
   let tags := routeTags s e
-  let fixed ← m.fixedEnv s env src
-  let env ← bindings m pat "state." (if s == "fresh" then env else fixed ++ env)
-  let env ← bindings m (src.one "input") "event." env
   let commit := fun (n : Node) => do
     let next ← construct m.toSchemaSet m.states env fixed (n.one "record") tags
     let ws ← (n.all "request").mapM (construct m.toSchemaSet m.sinks env [] · tags)
@@ -243,7 +250,7 @@ def compile (unit : Node) : Check Program := do
         pure (Core.Decision.direct p.line (.reject refusal))
       for b in handler.compile yes do
         if let .reject code := b.result then reasons := code :: reasons
-      let domain := conj (m.bounds fs (variables "state" fs)) (m.bounds es (variables "event" es))
+      let domain := conj (m.bounds fs (fieldVars "state" fs)) (m.bounds es (fieldVars "event" es))
       routes := routes ++ [Route.mk s e domain handler h.isSome (rev.contains k) []]
   m := {m with routes}
   for c in contracts do m ← attach m c reasons
