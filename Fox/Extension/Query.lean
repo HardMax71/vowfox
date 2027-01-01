@@ -19,13 +19,8 @@ def checks (m : Program) (label : String) (post : Route → Answer → Expr) :=
   m.routes.flatMap fun r => r.rules.flatMap fun b => clause label r b (post r b.result)
 
 theorem all_flatMap {α} {xs : List α} {f : α → List Query} :
-    AllSatisfied (xs.flatMap f) ↔ ∀ x ∈ xs, AllSatisfied (f x) := by
-  constructor
-  · intro h x mem q hq
-    exact h q (List.mem_flatMap.mpr ⟨x,mem,hq⟩)
-  · intro h q hq
-    obtain ⟨x,hx,hq⟩ := List.mem_flatMap.mp hq
-    exact h x hx q hq
+    AllSatisfied (xs.flatMap f) ↔ ∀ x ∈ xs, AllSatisfied (f x) :=
+  List.forall_mem_flatMap
 
 private theorem clause_iff (label r b post) :
     AllSatisfied (clause label r b post) ↔

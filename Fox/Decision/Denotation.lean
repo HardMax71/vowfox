@@ -8,6 +8,8 @@ namespace Expr
 
 def Holds (x : Expr) (ρ : Assignment) : Prop := x.val ρ = 1
 
+theorem holds_iff (x : Expr) (ρ : Assignment) : x.holds ρ ↔ x.Holds ρ := beq_iff_eq
+
 -- Substitution and history proofs can compare operands before the operator is known.
 theorem op_val_congr {ρ σ : Assignment} (k : String) {x y u v : Expr}
     (hx : val ρ x = val σ u) (hy : val ρ y = val σ v) :
@@ -16,14 +18,14 @@ theorem op_val_congr {ρ σ : Assignment} (k : String) {x y u v : Expr}
   split <;> simp_all
 
 @[simp] theorem yes_holds (ρ) : yes.Holds ρ := by rfl
-@[simp] theorem no_fails (ρ) : ¬no.Holds ρ := by change ¬ (0 : Int) = 1; decide
+@[simp] theorem no_fails (ρ) : ¬no.Holds ρ := by simp [no, Holds, val]
 
 @[simp] theorem and_holds (x y : Expr) (ρ) :
     (op "and" x y).Holds ρ ↔ x.Holds ρ ∧ y.Holds ρ := by
   simp [Holds, val]
 @[simp] theorem or_holds (x y : Expr) (ρ) :
     (op "or" x y).Holds ρ ↔ x.Holds ρ ∨ y.Holds ρ := by
-  by_cases h : x.val ρ = 1 <;> simp [Holds, val, h]
+  simp [Holds, val, -not_or]
 @[simp] theorem neg_holds (x y : Expr) (ρ) :
     (op "not" x y).Holds ρ ↔ ¬x.Holds ρ := by
   simp [Holds, val]

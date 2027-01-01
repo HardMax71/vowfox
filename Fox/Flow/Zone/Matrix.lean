@@ -37,10 +37,10 @@ private def tighten (b : Bound) : Matrix → Matrix
     else a :: tighten b as
 
 @[simp] theorem sat_cons (b : Bound) (z : Matrix) (v : Valuation) :
-    Sat (b :: z) v ↔ b.holds v ∧ Sat z v := by simp [Sat]
+    Sat (b :: z) v ↔ b.holds v ∧ Sat z v := List.forall_mem_cons
 
 @[simp] theorem sat_append (x y : Matrix) (v : Valuation) :
-    Sat (x ++ y) v ↔ Sat x v ∧ Sat y v := by simp [Sat]; grind
+    Sat (x ++ y) v ↔ Sat x v ∧ Sat y v := List.forall_mem_append
 
 private theorem tighten_iff (b : Bound) (z : Matrix) (v : Valuation) :
     Sat (tighten b z) v ↔ b.holds v ∧ Sat z v := by

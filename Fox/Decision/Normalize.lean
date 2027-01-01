@@ -10,7 +10,7 @@ theorem lowerBit (c : Prop) [Decidable c] : (0 : Int) ≤ if c then 1 else 0 := 
 theorem upperBit (c : Prop) [Decidable c] : (if c then 1 else 0 : Int) ≤ 1 := by omega
 
 theorem guardTrue (a b : Prop) : (a ∧ True ∨ ¬a ∧ b) ↔ (a ∨ b) := by
-  by_cases h : a <;> simp [h]
+  simp [or_and_left, Classical.em]
 theorem guardFalse (a b : Prop) : (a ∧ False ∨ ¬a ∧ b) ↔ (¬a ∧ b) := by simp
 
 -- Give simp a literal symbol to match for each instance of Comparison.correct.

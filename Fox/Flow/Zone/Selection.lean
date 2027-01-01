@@ -28,14 +28,7 @@ theorem allowed_iff :
 
 theorem split_sum (w : Nat → Nat) (hi : i ∈ xs) :
     (xs.map w).sum = w i + ((xs.erase i).map w).sum := by
-  induction xs with
-  | nil => contradiction
-  | cons j xs ih =>
-    by_cases h : j = i
-    · simp [h]
-    rw [List.erase_cons_tail (by simpa using h)]
-    simp only [List.map_cons,List.sum_cons,ih ((List.mem_cons.mp hi).resolve_left (Ne.symm h))]
-    omega
+  simpa only [List.map_cons, List.sum_cons] using ((List.perm_cons_erase hi).map w).sum_nat
 
 -- Deleting indices cannot increase resource use. If all omitted
 -- contributions vanish, the selected sum is the entire sum.
@@ -64,21 +57,11 @@ theorem selected_sum (w : Nat → Nat) (hx : xs.Nodup) (hy : ys.Nodup) (sub : xs
     exact zero j inY (by simp [ne,out])
 
 theorem lookup (h : i ∈ xs) : xs[xs.idxOf i]! = i := by
-  have found : ∃ y ∈ xs, y == i := ⟨i,h,by simp⟩
-  rw [getElem!_pos xs _ (List.idxOf_lt_length_of_mem h)]
-  exact beq_iff_eq.mp (List.findIdx_getElem (p := fun y => y == i) (xs := xs)
-    (w := List.findIdx_lt_length_of_exists found))
+  rw [getElem!_pos xs _ (List.idxOf_lt_length_of_mem h), List.getElem_idxOf]
 
 theorem distinct (h : xs.Nodup)
-    (inj : ∀ i ∈ xs, ∀ j ∈ xs, f i = f j → i = j) : (xs.map f).Nodup := by
-  induction xs with
-  | nil => simp
-  | cons i xs ih =>
-    obtain ⟨no,uniq⟩ := List.nodup_cons.mp h
-    simp only [List.map_cons,List.nodup_cons,List.mem_map]
-    refine ⟨?_,ih uniq (fun j hj k hk => inj j (by simp [hj]) k (by simp [hk]))⟩
-    rintro ⟨j,hj,eq⟩
-    exact no ((inj j (by simp [hj]) i (by simp) eq) ▸ hj)
+    (inj : ∀ i ∈ xs, ∀ j ∈ xs, f i = f j → i = j) : (xs.map f).Nodup :=
+  List.pairwise_map.mpr (h.imp_of_mem fun hi hj ne eq => ne (inj _ hi _ hj eq))
 
 structure Selection (n k : Nat) (xs : List Nat) (f : Nat → Nat) : Prop where
   unique : xs.Nodup

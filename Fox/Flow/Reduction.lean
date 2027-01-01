@@ -12,23 +12,15 @@ def normalize (live : List Int) (x : Int) :=
 def pool (fixed live : List Int) (arity : Nat) :=
   fixed ++ (List.range (live.eraseDups.length + arity)).map (fun i => -Int.ofNat (i+1))
 
-private theorem get_index {xs : List Int} {x : Int} (h : x ∈ xs) :
-    xs[xs.idxOf x]? = some x := by
-  have found : ∃ y ∈ xs, y == x := ⟨x,h,by simp⟩
-  have e := List.findIdx_getElem?_eq_getElem_of_exists found
-  exact e.trans (congrArg some (beq_iff_eq.mp (List.findIdx_getElem
-    (p := fun y => y == x) (xs := xs) (w := List.findIdx_lt_length_of_exists found))))
-
-private theorem index_injective {xs : List Int} {x y : Int} (hx : x ∈ xs) (hy : y ∈ xs)
-    (eq : xs.idxOf x = xs.idxOf y) : x = y := by
-  have h := get_index hx
-  rw [eq,get_index hy] at h
-  exact Option.some.inj h.symm
-
 private theorem code_injective {xs : List Int} {x y : Int} (hx : x ∈ xs) (hy : y ∈ xs)
     (eq : code xs x = code xs y) : x = y := by
   simp only [code,Int.neg_inj,Int.ofNat_inj,Nat.add_right_cancel_iff] at eq
-  exact index_injective hx hy eq
+  have ix := List.idxOf_lt_length_of_mem hx
+  have iy := List.idxOf_lt_length_of_mem hy
+  calc
+    x = xs[xs.idxOf x] := (List.getElem_idxOf ix).symm
+    _ = xs[xs.idxOf y] := getElem_congr rfl eq ix
+    _ = y := List.getElem_idxOf iy
 
 theorem normalize_eq {live : List Int} {x y : Int}
     (hx : x < 0 → x ∈ live) (hy : y < 0 → y ∈ live) :

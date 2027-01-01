@@ -3,6 +3,7 @@ import Fox.Application.Prepared
 /- Separate Boolean structure from integer predicates. Each leaf in
    the lowered test keeps the truth value of the original expression. -/
 namespace Fox.Equivalence.Guards
+open Proof.Normalize
 
 inductive Test where
   | atom (e : Expr)
@@ -58,22 +59,21 @@ def truth (ρ : Assignment) : Valuation := fun e => e.holds ρ
 
 theorem cut_eval (ρ : Assignment) (x y : Expr) :
     (cut x y).eval (truth ρ) = decide (x.val ρ ≤ y.val ρ) := by
-  have lt (a b : Expr) : truth ρ (.op "<" a b) = decide (a.val ρ < b.val ρ) := by
-    by_cases h : a.val ρ < b.val ρ <;> simp [truth,Expr.holds,Expr.val,h]
-  cases y <;> simp only [cut,Test.eval,lt] <;> apply Bool.eq_iff_iff.mpr <;>
-    simp only [Bool.not_eq_true',decide_eq_true_eq,decide_eq_false_iff_not] <;> try omega
-  simp [Expr.val]; omega
+  apply Bool.eq_iff_iff.mpr
+  cases y <;> simp [cut, Test.eval, truth, ← Bool.not_eq_true, Expr.holds_iff, holdsLt]
+  simp [Expr.val, Int.lt_add_one_iff]
 
 theorem correct (ρ : Assignment) (e : Expr) :
     (lower e).eval (truth ρ) = e.holds ρ := by
   induction e with
-  | truth b => cases b <;> rfl
+  | truth b => apply Bool.eq_iff_iff.mpr; simp [lower, Test.eval, Expr.holds_iff]
   | op op x y hx hy =>
     rw [lower]
     repeat' split
     all_goals first | rfl | subst op
     all_goals simp only [Test.eval,hx,hy,cut_eval]
-    all_goals apply Bool.eq_iff_iff.mpr <;> simp [truth,Expr.holds,Expr.val] <;> try omega
+    all_goals apply Bool.eq_iff_iff.mpr <;>
+      simp [truth, ← Bool.not_eq_true, Expr.holds_iff, holdsLt, holdsLe, holdsGt, holdsGe, holdsNe, holdsEq]
   | _ => rfl
 
 end Fox.Equivalence.Guards

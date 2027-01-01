@@ -168,16 +168,11 @@ structure Safe (m : Program) (pol : Policy) (l : Log) : Prop where
 
 theorem flat_ok {α} {xs : List α} {f : α → List Query} (h : AllSatisfied (xs.flatMap f))
     {x} (hx : x ∈ xs) : AllSatisfied (f x) :=
-  fun q hq => h q (List.mem_flatMap.mpr ⟨x,hx,hq⟩)
+  Extension.all_flatMap.mp h x hx
 
 theorem sent_evaluate (k : String) (ws : List Record) (ρ : Assignment) :
-    sent k (ws.map (·.evaluate ρ)) = (sent k ws).map (·.evaluate ρ) := by
-  induction ws with
-  | nil => rfl
-  | cons w ws ih =>
-    unfold sent at *
-    simp only [List.map_cons,List.filter_cons,show (w.evaluate ρ).tag = w.tag from rfl,ih]
-    split <;> rfl
+    sent k (ws.map (·.evaluate ρ)) = (sent k ws).map (·.evaluate ρ) :=
+  List.filter_map
 
 theorem field_evaluate (r : Record) (k : String) (ρ : Assignment) :
     (field (r.evaluate ρ) k).val [] = (field r k).val ρ :=

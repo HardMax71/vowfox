@@ -27,7 +27,7 @@ theorem represented (ok : represents m r) :
   cases h : m.states.lookup r.tag with
   | none => simp [h] at ok
   | some fs =>
-    simp only [h,Bool.and_eq_true,decide_eq_true_eq,Expr.holds,beq_iff_eq] at ok
+    simp only [h,Bool.and_eq_true,decide_eq_true_eq,Expr.holds_iff] at ok
     obtain ⟨l,t,eq,_⟩ := List.lookup_eq_some_iff.mp h
     exact ⟨⟨r.tag,fs,r.assignment "state",by rw [eq]; simp,ok.1.symm,ok.2⟩,ok.1⟩
 

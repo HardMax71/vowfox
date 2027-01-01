@@ -71,16 +71,8 @@ private theorem spareCase (free : idle m) (hp : Host.Reachable m n p)
       (Host.lock m p = none → ∃ j < p.size, t[0]! = p[j]!) := by
   by_cases unlockedP : Host.lock m p = none
   · obtain ⟨size,ok⟩ := invariant free hp
-    obtain ⟨xs,uniq,sz,_,zero⟩ := holders ok
-    have spare : ∃ j < p.size, j ∉ xs := by
-      apply Classical.byContradiction
-      intro no
-      have sub : List.range p.size ⊆ xs :=
-        fun j h => Classical.byContradiction fun out => no ⟨j,List.mem_range.mp h,out⟩
-      have bound := (selected_sum (fun _ => 1) List.nodup_range uniq sub).1
-      simp [List.map_const',List.sum_replicate_nat] at bound
-      omega
-    obtain ⟨j,hj,out⟩ := spare
+    obtain ⟨xs,_,sz,_,zero⟩ := holders ok
+    obtain ⟨j,hj,out⟩ := spare (xs := xs) (k := p.size) (by omega)
     have s : Selection n 1 [j] (fun _ => 0) := by constructor <;> simp <;> omega
     obtain ⟨t,ht,v⟩ := project free s hp
     have same : t[0]! = p[j]! := v.same _ List.mem_cons_self

@@ -8,21 +8,16 @@ open Independent
 
 variable {xs : List Nat} {f : Nat → Nat} {n k i : Nat} {m : Model} {p : Population}
 
-theorem spare (uniq : xs.Nodup) (short : xs.length < k) : ∃ j < k, j ∉ xs := by
-  apply Classical.byContradiction
-  intro no
-  have sub : List.range k ⊆ xs := by
-    intro j h
-    exact Classical.byContradiction fun out => no ⟨j,List.mem_range.mp h,out⟩
-  have le := (selected_sum (fun _ => 1) List.nodup_range uniq sub).1
-  simp [List.map_const',List.sum_replicate_nat] at le
-  omega
+theorem spare (short : xs.length < k) : ∃ j < k, j ∉ xs := by
+  have missing : ¬ List.Subset (List.range k) xs := fun sub =>
+    Nat.not_le.mpr short (by simpa using List.nodup_range.length_le_of_subset sub)
+  simpa [List.Subset] using missing
 
 theorem extend (sel : Selection n k xs f) (room : xs.length < k) (hi : i < n) :
     ∃ ys g, Selection n k ys g ∧ i ∈ ys ∧ (∀ j ∈ xs, j ∈ ys ∧ g j = f j) ∧ ys.length ≤ xs.length + 1 := by
   by_cases mem : i ∈ xs
   · exact ⟨_,_,sel,mem,(fun _ h => ⟨h,rfl⟩),by omega⟩
-  obtain ⟨j,hj,out⟩ := spare (distinct sel.unique sel.inj) (by simpa using room)
+  obtain ⟨j,hj,out⟩ := spare (xs := xs.map f) (k := k) (by simpa using room)
   have ne (a) (ha : a ∈ xs) : f a ≠ j := fun eq => out (List.mem_map.mpr ⟨_,ha,eq⟩)
   let g := fun a => if a = i then j else f a
   have same (a) (ha : a ∈ xs) : g a = f a := ite_eq_right (by rintro rfl; contradiction)

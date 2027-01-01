@@ -67,15 +67,15 @@ theorem RouteCorrect.meets {m r} (ok : RouteCorrect m r) {ρ a}
     exact post.1 prior
 
 namespace AllSatisfied
-theorem nil : AllSatisfied [] := by simp [AllSatisfied]
-theorem cons {q qs} (h : Query.Valid q) (hs : AllSatisfied qs) : AllSatisfied (q :: qs) := by
-  simpa [AllSatisfied] using And.intro h hs
-theorem append {xs ys} : AllSatisfied (xs ++ ys) ↔ AllSatisfied xs ∧ AllSatisfied ys := by
-  simp [AllSatisfied, or_imp, forall_and]
+theorem nil : AllSatisfied [] := List.forall_mem_nil Query.Valid
+theorem cons {q qs} (h : Query.Valid q) (hs : AllSatisfied qs) : AllSatisfied (q :: qs) :=
+  List.forall_mem_cons.mpr ⟨h,hs⟩
+theorem append {xs ys} : AllSatisfied (xs ++ ys) ↔ AllSatisfied xs ∧ AllSatisfied ys :=
+  List.forall_mem_append
 theorem map {α : Type} {xs : List α} {f : α → Query} :
-    AllSatisfied (xs.map f) ↔ ∀ x ∈ xs, (f x).Valid := by
-  simp [AllSatisfied]
-theorem single {q} : AllSatisfied [q] ↔ Query.Valid q := by simp [AllSatisfied]
+    AllSatisfied (xs.map f) ↔ ∀ x ∈ xs, (f x).Valid :=
+  List.forall_mem_map
+theorem single {q} : AllSatisfied [q] ↔ Query.Valid q := List.forall_mem_singleton
 end AllSatisfied
 
 namespace VC
@@ -121,13 +121,7 @@ private theorem output_ok {m r b} (h : AllSatisfied (output m r b)) {ρ}
 
 theorem some_map {α : Type} (f : α → Expr) (xs : List α) (ρ) :
     (someOf (xs.map f)).Holds ρ ↔ ∃ x ∈ xs, (f x).Holds ρ := by
-  rw [someOf_holds]
-  constructor
-  · rintro ⟨_,mem,ok⟩
-    obtain ⟨x,hx,rfl⟩ := List.mem_map.mp mem
-    exact ⟨x,hx,ok⟩
-  · rintro ⟨x,hx,ok⟩
-    exact ⟨_,List.mem_map.mpr ⟨x,hx,rfl⟩,ok⟩
+  simp only [someOf_holds, List.exists_mem_iff_exists_getElem, List.length_map, List.getElem_map]
 
 private theorem remaining_iff (bs : List Rule) (ρ : Assignment) :
     (remaining bs).Holds ρ ↔ ∃ b ∈ bs, b.enabled.Holds ρ := by
@@ -225,6 +219,6 @@ theorem verification_sound (m : Program) (h : AllSatisfied (generateVCs m)) : Co
     obtain ⟨c',hc',rfl⟩ := List.mem_map.mp inRoute
     exact ⟨r',hr',c',(List.mem_filter.mp hc').1,beq_iff_eq.mp eq,ρ,(conj_holds ..).mp holds⟩
   · intro r hr
-    exact VC.route_ok (fun q hq => routes q (List.mem_flatMap.mpr ⟨r,hr,hq⟩))
+    exact VC.route_ok (List.forall_mem_flatMap.mp routes r hr)
 
 end Fox

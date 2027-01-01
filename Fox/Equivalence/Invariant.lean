@@ -40,8 +40,6 @@ theorem decision_eq (I : String → Expr) (m : Program) (s e : Record)
   | error msg => rfl
   | ok r =>
     have st := route_state h
-    have d : ∀ (x : Expr) (ρ : Assignment), x.holds ρ ↔ x.Holds ρ := by
-      simp [Expr.holds,Expr.Holds]
     have active : I r.state ≠ .no := by
       rw [st]
       intro impossible
@@ -51,7 +49,7 @@ theorem decision_eq (I : String → Expr) (m : Program) (s e : Record)
         r.domain.holds (s.assignment "state" ++ e.assignment "event") := by
       apply Bool.eq_iff_iff.mpr
       simp only [limitRoute,ite_eq_right active]
-      simp only [d,Expr.conj_holds,st,ok,true_and]
+      simp only [Expr.holds_iff,Expr.conj_holds,st,ok,true_and]
     simp only [Bind.bind, Except.bind, Except.map, same]
     rfl
 

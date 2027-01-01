@@ -33,8 +33,7 @@ abbrev Compatible (f : String → String) (m n : Program) :=
 
 theorem eq_tag {f : String → String} (inj : Function.Injective f) (s t : String) :
     (f s == f t) = (s == t) := by
-  rw [Bool.eq_iff_iff,beq_iff_eq,beq_iff_eq]
-  exact ⟨fun h => inj h,congrArg f⟩
+  rw [Bool.eq_iff_iff, beq_iff_eq, beq_iff_eq, inj.eq_iff]
 
 theorem find (m : Program) (s e : String) :
     (m.routes.map project).find? (fun r => r.state == s && r.event == e) =

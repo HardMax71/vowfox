@@ -27,16 +27,15 @@ private theorem enabled_singleton (ρ : Assignment) (bs : List Rule) (a : Answer
   | nil => cases one
   | cons b bs ih =>
     rw [List.map_cons] at one
-    have test (x : Rule) : x.enabled.holds ρ = true ↔ (x.denote ρ).enabled := by
-      simp [Rule.denote, Expr.holds, Expr.Holds]
     cases one with
     | head en none =>
       have empty : bs.filter (·.enabled.holds ρ) = [] :=
         List.filter_eq_nil_iff.mpr fun x hx ht =>
-          none _ (List.mem_map.mpr ⟨x,hx,rfl⟩) ((test x).mp ht)
-      exact ⟨b,by rw [List.filter_cons_of_pos (p := fun v : Rule => v.enabled.holds ρ) ((test b).mpr en),empty],rfl⟩
+          none _ (List.mem_map.mpr ⟨x,hx,rfl⟩) ((x.enabled.holds_iff ρ).mp ht)
+      have active := (b.enabled.holds_iff ρ).mpr en
+      exact ⟨b,by rw [List.filter_cons_of_pos (p := fun v : Rule => v.enabled.holds ρ) active,empty],rfl⟩
     | tail off other =>
-      rw [List.filter_cons_of_neg (p := fun v : Rule => v.enabled.holds ρ) (fun h => off ((test b).mp h))]
+      rw [List.filter_cons_of_neg (p := fun v : Rule => v.enabled.holds ρ) (mt (b.enabled.holds_iff ρ).mp off)]
       exact ih other
 
 theorem route_mem {m : Program} {s e r} (h : m.route s e = .ok r) :
@@ -57,10 +56,10 @@ theorem decideStep_correct (m : Program) (ok : Correct m) (s e : Record) (a : An
     by_cases dom : r.domain.Holds ρ
     · obtain ⟨d,one,unique⟩ := (ok.routes r (route_mem found)).decision ρ dom
       obtain ⟨b,selected,ret⟩ := enabled_singleton ρ r.rules d one
-      have valid : r.domain.holds ρ = true := beq_iff_eq.mpr dom
+      have valid := (r.domain.holds_iff ρ).mpr dom
       dsimp [ρ] at valid selected ret dom unique
       simp [decideStep, Program.Answers, found, Bind.bind, Except.bind, Pure.pure, Except.pure, valid, selected, ret, dom, unique]
-    · have invalid : r.domain.holds ρ = false := by simp [Expr.holds, Expr.Holds] at dom ⊢; exact dom
+    · have invalid : r.domain.holds ρ = false := beq_eq_false_iff_ne.mpr dom
       simp [decideStep, Program.Answers, found, Bind.bind, Except.bind, ρ] at invalid dom ⊢
       simp [invalid,dom]
 
