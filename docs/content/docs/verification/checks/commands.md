@@ -143,7 +143,7 @@ Wait for `{"ready":true,"sourceCertified":true}` before sending requests. Stop i
 
 Use `describe --source FILE.fox` before packing or `describe PLAN.turn` to inspect a bundle directly. The reply gives typed inputs, states and outgoing requests. Read `protocol` for the request shape (`ordinary`, `journal` or `flow`). For a linked flow, distinguish public events from internal deliveries and respect the listed offers and populations. An event's presence alone cannot tell you whether it will commit.
 
-A module or flow can declare a nonnegative integer label once, for example `module Council.Permits version 2` or `flow Dispatch version 7 {`. The inventory includes `version` only when declared. This number is for people. The worker uses the source and dependencies to bind a checkpoint. Supplying the same number on two different sources cannot make their checkpoints interchangeable.
+A module or flow can declare a nonnegative integer label once, for example `module Council.Permits version 2` or `flow Dispatch version 7 {`. The inventory includes `version` only when declared. This number is for people. The worker binds checkpoints to the exact source and dependencies. Even editing just the label changes the source. Supplying the same number on two different sources cannot make their checkpoints interchangeable.
 
 In an application, start the executable once per serial stream. Send one UTF-8 JSON object and a newline to stdin, flush, and read a complete line from stdout. Leave stderr separate. An invalid request produces an `error` reply and the worker continues. At EOF it exits 1 if any line produced an error and 0 otherwise. A business refusal is an ordinary reply. Startup failure exits 2. A broken connection requires recovery by the host.
 
