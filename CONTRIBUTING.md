@@ -29,4 +29,10 @@ lake test -- reissue
 
 `Review.approved` supplies a fact for every case. `load_save` applies to one successful save. The missing argument connects the actual traversal of all rows to the checked cases. For repeated compaction, the old continuation theorem required a history. Its proof used only consistency and receipt alignment, so we extracted [`fromBook`](Fox/Portable/Checkpoint.lean) and reused it for both callers. [The CSLib experiment](scientific-guide/uncertainty/cslib/) checks the same claim with a simulation.
 
+## Reviewing proof reuse
+
+The [proof workflow](.github/workflows/proofs.yml) runs [lean-linter](https://github.com/keithadler/lean-linter) on compiled declarations. Independently proved copies of the same or reversed statement fail the check. Keep a useful domain name by proving it directly from the shared theorem. The report on similar proofs, definitions and instances is advisory. Two callers of the same lemmas can legitimately have different obligations.
+
+Lean's `leanchecker` replays the compiled `Fox` modules. On pull requests [LeanProofAudit](https://github.com/zianyan233/lean-proof-audit) compares the public declarations and reachable axioms of the `Proofs` roots against the base commit. Keep the workflow's module arguments in sync when changing those roots or adding an independent import tree. The playground and CLI each define `main`, so they load separately.
+
 See [Running and adding tests](tests/README.md) for test discovery, runtime replay and packaging.
