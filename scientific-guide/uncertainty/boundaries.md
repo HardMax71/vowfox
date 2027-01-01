@@ -202,6 +202,25 @@ The future agreement cannot be restricted to a convenient sample. [`alphabet_cov
 
 The [tests](../../tests/ProofTests/Approval.lean) inject the false approval above and a failed final save. The [command test](../../runtime/tests/live_layout.py) changes just the second undo entry, preserving the visible record and revision. Review with and without the independent source withholds the proposal. Lean checks the command object of a typed review. File selection, I/O, byte serialisation, the truth of the export and atomic publication remain outside this result. A JSON object received from elsewhere carries no such guarantee on its own.
 
+### Can the caller send the same event after migration?
+
+The [pricing example](../../docs/examples/rates/before.fox) stores `Regular` as zero and `Express` as one. Reversing the declaration keeps the integer bounds but makes the same label decode to a different integer. Moving the declaration down two lines changes neither label. The [executable comparison](../../Fox/CLI/Decision.lean) retains the compiled domains, choice labels in order, decimal bounds with their spelling, event schemas and undo capability. It ignores source line numbers. Equality is a sufficient condition for two decoders to agree. Comparing whole domain tables can reject differences in unused declarations too.
+
+**Reading a public message.** [`Codec.read_iff`](../../Fox/Recorded/Fields/Proof.lean) characterises success for a parsed fields object. Its size must equal the number of declarations. Each declared name must occur, its scalar must decode under the declared type and the resulting integer must satisfy its bounds. The typed record follows declaration order. `Codec.reordered` transfers a successful read to an object with the same size and member lookups, regardless of how its tree was built. These are statements about parsed objects. They do not decide how a JSON parser handles duplicate names in the input text.
+
+In the [signing process](../../tests/cases/signing.fox) only a second person can mark a request as large. At a total of 150, changing the final `A` in the signer’s key to `a` can change the outcome. `Codec.key_identity` proves that two accepted strings have the same encoded value exactly when the strings are equal. `Codec.read_key` follows a named key through the typed record and the lookup used to recover its spelling. [`Decoded.faithful`](../../Fox/CLI/Decision/Proof.lean) includes keys introduced by the current record, the undo stack and the new event. Repeated occurrences agree.
+
+**The next call.** Take an eligible ordinary review with a map. For each supplied ID, [`eligible_calls`](../../Fox/CLI/LiveLayout/Public.lean) finds the existing row in `current` and the corresponding row in the printed replacement. Form two requests from their respective states, fields and stacks. Give both the same exact age and any JSON event. The theorem covers both outcomes.
+
+* If the event fails to decode, both prepared policies return the same error.
+* Otherwise the decoders produce the same event and key table. If the old machine produces a turn, the new machine maps its committed states, final frame and undo stack while preserving the ordered work, refusal reasons and entry time. If there is no turn, neither side has one. A disabled undo is such a case. The runtime checks that permission after validating the clock.
+
+The conclusion identifies each result of `Portable.Policy.decide` with its own call to the renderer, including when explanations are requested. It does not show that rendering always succeeds or that every rendered reply can be decoded as the following request. This is a one-call result for the issued rows. The [continuation result](#what-does-an-eligible-review-establish) concerns arbitrarily many typed calls. For a single correct program, `packed_conforms` also recovers the allowed source turn and the existing interval guarantee from a successful decision. The paired theorem uses an exact age. Neither result verifies which bundle a host loaded or how it measured the age.
+
+The [tests](../../runtime/tests/decoder.py) vary field order, scale, choice labels and key spelling. They resume a signed case with undo and both permit rounds immediately before, at and after expiry. A request for disabled undo with an interval spanning the deadline must still report the ambiguous interval. Checking undo permission during field decoding would lose that diagnostic.
+
+A comparison with `00e025a` covered 1,321 calls through five packed policies. All 884 successful replies and 435 error replies matched. The remaining two requests had multiple defects. Both editions rejected them, but the new reader reported the missing choice before the malformed decimal and the malformed stack before the unknown state. The proof does not prescribe which error an earlier version of the decoder would have reported.
+
 ### Why these techniques
 
 [Under-approximating loops in C programs](https://www.kroening.com/papers/fmsd2015.pdf#page=6) combines closed forms with a universally quantified intermediate test. Certain monotone guards allow endpoint elimination. The blocked payment is a counterexample to doing that for every guard. [Frohn's modular calculus](https://arxiv.org/pdf/2001.01516) motivates classifying individual conjuncts. A next optimisation can prove which conjuncts are monotone and keep explicit checks for the rest. [Counterexample-guided refinement](https://cse.usf.edu/~haozheng/lib/verification/abstraction/cegar-smc.pdf) motivates learning from the concrete failure. Here each added constraint concerns two positions of one selected run. No global abstraction of the process is inferred.
@@ -340,7 +359,7 @@ The [reader study](reader-pilot.md) remains a protocol. No reader outcomes or ev
 
 ## Order of further work
 
-1. **Increase assurance at the boundary of each proof.** [Eligibility](#what-does-an-eligible-review-establish) now implies a successful review. Next, connect typed future calls to the public decision format. In particular, show which caller payloads the decoder admits and whether its choice of keys and field order commutes with the conversion. For shared resources, require an independence or admission theorem before decomposing the population. For snapshots and external work, document the evidence the host must supply. A proof about legal inputs cannot establish their provenance.
+1. **Increase assurance at the boundary of each proof.** [The next call](#can-the-caller-send-the-same-event-after-migration) now follows from an eligible mapped review. Next, establish when rendering succeeds and when reusing the printed state, fields, stack and time recovers the next typed frame. A refusal after expiry must preserve the preceding work and its clock update. For shared resources, require an independence or admission theorem before decomposing the population. For snapshots and external work, document the evidence the host must supply. A proof about legal inputs cannot establish their provenance.
 2. **Validate the human assumptions independently.** Use the [reader protocol](reader-pilot.md) and a frozen comparison problem. Do not rank language features by solver throughput alone. If readers miss the same condition despite correct machine results, change the expression of that condition and repeat the withheld exercise.
 
 ### Reproduce
@@ -355,6 +374,8 @@ lake env .lake/build/bin/tests timing
 lake env .lake/build/bin/tests livetrace
 lake env .lake/build/bin/tests decoded
 lake env .lake/build/bin/tests approval
+lake env .lake/build/bin/tests decoder
+python3 -B runtime/tests/decoder.py "$v"
 python3 -B runtime/tests/live_layout.py "$v"
 lake env .lake/build/bin/tests acceleration
 lake env .lake/build/bin/tests preimages

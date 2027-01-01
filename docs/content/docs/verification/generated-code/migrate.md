@@ -61,6 +61,8 @@ The proposed record is `Submitted` at revision 4 with the same job and age. One 
 
 For a pure state rename the [structural check](../../../../../Fox/Migration/FrameMap.lean) works even with open keys. For a field rename the [symbolic comparison](../../../../../Fox/Migration/Transport.lean) rewrites the candidate's guards and outputs in terms of the old fields. The [deadline test](../../../../../runtime/tests/live_layout.py) renames `Waiting(attempt)` to `Submitted(number)`. The public input still carries `attempt`. Work, refusal codes, stage changes and timer readings must agree. Each [proposed record](../../../../../Fox/CLI/LiveLayout.lean) must decode under the new policy with the same keys and age.
 
+To [resume a migrated case](../../../../../Fox/CLI/LiveLayout/Public.lean), use its replacement `state`, `fields` and `stack`. Advance the saved age by the elapsed milliseconds and send the same public event. At that exact age both policies decode the event identically. The new policy takes the corresponding turn with the new private names. Each policy renders its own reply.
+
 The pricing map above now passes live review with `method: symbolic layout`. It checks two record templates and two routes, covering all 199,998 combinations of price and tier. A different payment promise, a changed public message or a merger of states falls outside a rename.
 
 ## Change the representation of a live case

@@ -74,6 +74,8 @@ The timeout commits `Queued` and requests `Human.Assign`. Then the late answer r
 
 Start with `{"state":"fresh","event":{"port":"Desk.Request","fields":{"amount":5000}}}` for the [refund limit](../../../../examples/limit.fox). For later calls, carry over the returned `state`, `fields` and undo `stack`. Add elapsed milliseconds to `ageMs` for a timed state. `wakeInMs` gives the delay until expiry, or `null` for an untimed state. Use `"wake"` for a timer poll and `"undo"` for a reversible process. Decimal fields accept strings such as `"42.00"` and return strings to preserve scale.
 
+For an ordinary process, send fields by name in any order. [The decoder](../../../../../Fox/Recorded/Fields/Proof.lean) reads them in declaration order. Supply every declared field and omit extras. Key strings are case-sensitive. Use the label for a choice and the declared scale for a decimal. For example, `"1.20"` supplies two fractional digits and `"1.2"` supplies one.
+
 `decide` requires complete coverage. For an ordinary process it checks the supplied state against its invariants. For a journal or linked flow supply a [history or checkpoint](#run-a-checked-process). A flow always needs the whole population. The caller owns persistence and delivery IDs. Use [replay](replay.md) to check a recorded sequence of decisions.
 
 ### Find the rule behind each answer

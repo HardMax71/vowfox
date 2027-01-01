@@ -152,3 +152,13 @@ See the [scope and counterexamples](boundaries.md#which-rule-produced-the-saved-
 * [`alphabet_covers`](../../Fox/CLI/Diff/Exact.lean) uses `List.forIn_cons` and `Check.bind_ok` for two loops with a running payload count. A successful iteration must yield the next count and cannot finish the loop early. This suffices to apply `Ordinary.covered` and its existing tuple enumeration proof. The [approval suite](../../tests/ProofTests/Approval.lean) audits the axioms.
 
 See the [limits of eligibility](boundaries.md#what-does-an-eligible-review-establish).
+
+## From a JSON event to the next decision
+
+The observations are the typed input, the keys available to the renderer and the turn taken at a common age. An equality check on integer bounds alone would accept a swapped pair of labels. A comparison of syntax nodes including their line numbers would reject adding a blank line.
+
+* [The field proof](../../Fox/Recorded/Fields/Proof.lean) uses `bounds_iff`, `List.mapM_cons` and `Check.bind_ok`. `Check.traversed` gives membership but loses the association between positions. A short induction relates each declaration to its own JSON lookup. `List.lookup_eq_findSome?`, `List.map_findSome?` and `List.findSome?_map` justify comparing the literal tables without source positions.
+* [`Portable.Linked.keyName_quoted`](../../Fox/Portable/FlowCheckpoint.lean) already inverts the encoding for accepted names. Applying that inverse to both sides of an equality gives `Codec.key_identity`. `List.lookup_isSome_iff` and `List.lookup_eq_some_iff` then connect membership to the first occurrence in the key table. [`frame_keys`](../../Fox/CLI/Decision/Proof.lean) uses `Array.forIn_toList` and `List.forIn_cons` to preserve that property through the stack.
+* [`Inputs.decoded`](../../Fox/CLI/LiveLayout/Public.lean) applies `finite_of_checkAlphabet` and `alphabet_covers` to the typed values in declaration order. `Option.map_inj_right` recovers the turn from `Ordinary.observe`. `Portable.ordinary_eq` supplies the prepared machine used by the executable. For a correct source program, `OrdinaryProof.decide_iff` supplies the separate source and interval result.
+
+See [the exact scope](boundaries.md#can-the-caller-send-the-same-event-after-migration) and [the axiom audit](../../tests/ProofTests/Decoder.lean).
