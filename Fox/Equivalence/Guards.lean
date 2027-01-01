@@ -38,42 +38,31 @@ theorem Test.agree {u v : Valuation} (x : Test) (same : ∀ a ∈ x.atoms, u a =
 
 def cut (x y : Expr) : Test :=
   match y with
-  | .num c => .atom (.op "<" x (.num (c+1)))
-  | _ => .neg (.atom (.op "<" y x))
+  | .num c => .atom (.op (.cmp .lt) x (.num (c+1)))
+  | _ => .neg (.atom (.op (.cmp .lt) y x))
 
 def lower : Expr → Test
   | .truth b => .const b
-  | .op op x y =>
-    if op = "and" then .both (lower x) (lower y)
-    else if op = "or" then .either (lower x) (lower y)
-    else if op = "not" then .neg (lower x)
-    else if op = "<=" then cut x y
-    else if op = ">" then .neg (cut x y)
-    else if op = ">=" then .neg (.atom (.op "<" x y))
-    else if op = "!=" then .neg (.atom (.op "==" x y))
-    else .atom (.op op x y)
+  | .op .both x y => .both (lower x) (lower y)
+  | .op .either x y => .either (lower x) (lower y)
+  | .op .neg x _ => .neg (lower x)
+  | .op (.cmp .le) x y => cut x y
+  | .op (.cmp .gt) x y => .neg (cut x y)
+  | .op (.cmp .ge) x y => .neg (.atom (.op (.cmp .lt) x y))
+  | .op (.cmp .ne) x y => .neg (.atom (.op (.cmp .eq) x y))
   | e => .atom e
 
 def truth (ρ : Assignment) : Valuation := fun e => e.holds ρ
 
 theorem cut_eval (ρ : Assignment) (x y : Expr) :
     (cut x y).eval (truth ρ) = decide (x.val ρ ≤ y.val ρ) := by
-  have lt (a b : Expr) : truth ρ (.op "<" a b) = decide (a.val ρ < b.val ρ) := by
-    by_cases h : a.val ρ < b.val ρ <;> simp [truth,Expr.holds,Expr.val,h]
-  cases y <;> simp only [cut,Test.eval,lt] <;> apply Bool.eq_iff_iff.mpr <;>
-    simp only [Bool.not_eq_true',decide_eq_true_eq,decide_eq_false_iff_not] <;> try omega
-  simp [Expr.val]; omega
+  apply Bool.eq_iff_iff.mpr
+  cases y <;> simp [cut, Test.eval, truth, ← Bool.not_eq_true, Expr.holds_iff]
+  simp [Expr.val, Int.lt_add_one_iff]
 
 theorem correct (ρ : Assignment) (e : Expr) :
     (lower e).eval (truth ρ) = e.holds ρ := by
-  induction e with
-  | truth b => cases b <;> rfl
-  | op op x y hx hy =>
-    rw [lower]
-    repeat' split
-    all_goals first | rfl | subst op
-    all_goals simp only [Test.eval,hx,hy,cut_eval]
-    all_goals apply Bool.eq_iff_iff.mpr <;> simp [truth,Expr.holds,Expr.val] <;> try omega
-  | _ => rfl
+  fun_induction lower e <;> first | rfl | simp only [Test.eval, *, cut_eval]
+  all_goals apply Bool.eq_iff_iff.mpr <;> simp [truth, ← Bool.not_eq_true, Expr.holds_iff]
 
 end Fox.Equivalence.Guards

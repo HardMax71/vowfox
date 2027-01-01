@@ -18,10 +18,10 @@ def solve (key : String) (out : String × Expr) : Option Expr :=
   let v := Expr.var ("state_" ++ out.1)
   match out.2 with
   | .var x => if x == key then some v else none
-  | .op "-" (.num c) (.var x) => if x == key then some (.op "-" (.num c) v) else none
-  | .op "-" (.var x) (.num c) => if x == key then some (.op "+" v (.num c)) else none
-  | .op "+" (.var x) (.num c) | .op "+" (.num c) (.var x) =>
-    if x == key then some (.op "-" v (.num c)) else none
+  | .op .sub (.num c) (.var x) => if x == key then some (.op .sub (.num c) v) else none
+  | .op .sub (.var x) (.num c) => if x == key then some (.op .add v (.num c)) else none
+  | .op .add (.var x) (.num c) | .op .add (.num c) (.var x) =>
+    if x == key then some (.op .sub v (.num c)) else none
   | _ => none
 
 def backward (m : Program) (rows : Rows) : Templates := fun dst =>

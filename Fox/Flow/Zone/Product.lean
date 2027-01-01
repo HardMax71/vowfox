@@ -12,9 +12,9 @@ abbrev World := List Box
 def Holds (z : Box) (v : Clocks) := ∀ p ∈ z, Sat p.2 (v p.1)
 def Member (xs : World) (v : Clocks) := ∃ z ∈ xs, Holds z v
 
-@[simp] theorem holds_nil (v : Clocks) : Holds [] v := by simp [Holds]
+@[simp] theorem holds_nil (v : Clocks) : Holds [] v := List.forall_mem_nil _
 @[simp] theorem holds_cons (i : Nat) (m : Matrix) (z : Box) (v : Clocks) :
-    Holds ((i,m)::z) v ↔ Sat m (v i) ∧ Holds z v := by simp [Holds]
+    Holds ((i,m)::z) v ↔ Sat m (v i) ∧ Holds z v := List.forall_mem_cons
 @[simp] theorem member_nil (v : Clocks) : ¬ Member [] v := by simp [Member]
 @[simp] theorem member_cons (z : Box) (xs : World) (v : Clocks) :
     Member (z::xs) v ↔ Holds z v ∨ Member xs v := by simp [Member, or_and_right, exists_or]

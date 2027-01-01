@@ -6,7 +6,6 @@ import Fox.Decision.Normalize
    Check its value on the actual emitted records of every transition. -/
 namespace Fox.History.Cycle
 open Expr
-open Proof.Normalize (holdsLe holdsLt)
 
 structure Attempt where
   key : String
@@ -32,21 +31,21 @@ def spent (a : Attempt) (m : Program) (c : Correlation) (s : String) : Expr := I
   let some (name,_) := (fields.find? (·.1 == a.key)).or fields.head?
     | return .num a.capacity
   let offset := if c.pending.contains s then 1 else 0
-  return .op "+" (.op "-" (.var ("state_" ++ name)) (.num a.low)) (.num offset)
+  return .op .add (.op .sub (.var ("state_" ++ name)) (.num a.low)) (.num offset)
 
 def number (a : Attempt) (w : Record) :=
-  op "+" (op "-" (field w a.key) (.num a.low)) (.num 1)
+  op .add (op .sub (field w a.key) (.num a.low)) (.num 1)
 
 private def interval (a : Attempt) (before after : Expr) : List Record → Expr
-  | [] => op "<=" before after
-  | [w] => conj (op "<" before (a.number w)) (op "<=" (a.number w) after)
+  | [] => op (.cmp .le) before after
+  | [w] => conj (op (.cmp .lt) before (a.number w)) (op (.cmp .le) (a.number w) after)
   | _ => no
 
 def check (a : Attempt) (m : Program) (c : Correlation) (e : Effect) : Query :=
   let before := a.spent m c e.src
   let next := a.spent m c e.dst
   let after := replaceFields "state" e.target.fields next
-  let test := conj (op "<=" after (.num a.capacity))
+  let test := conj (op (.cmp .le) after (.num a.capacity))
     (a.interval before after (sent c.send e.work))
   if closed e.target next then
     certify (c.name ++ ": attempt order on " ++ e.src ++ " / " ++ e.event) e.guard test
@@ -65,7 +64,7 @@ private theorem append {a : Attempt} {c : Correlation} {ws n next ρ extra}
     a.Issued c (ws ++ extra.map (·.evaluate ρ)) (next.val ρ) := by
   cases extra with
   | nil =>
-    simp only [interval,holdsLe,val] at ok
+    simp only [interval,Core.Comparison.correct, Core.Comparison.denote,val] at ok
     simp only [List.map_nil,List.append_nil]
     exact ⟨Int.le_trans prior.length ok,fun w hw => Int.le_trans (prior.upper w hw) ok,prior.distinct⟩
   | cons w rest =>
@@ -73,10 +72,10 @@ private theorem append {a : Attempt} {c : Correlation} {ws n next ρ extra}
     | cons => exact (no_fails _ ok).elim
     | nil =>
       have eq : a.value (w.evaluate ρ) = (a.number w).val ρ := by
-        simp only [value,number,val,field_evaluate]
+        simp only [value,number,val,Extension.read_evaluated]
       simp only [interval,conj_holds] at ok
-      have lo : n < a.value (w.evaluate ρ) := by rw [eq]; simpa [holdsLe,holdsLt,val] using ok.1
-      have hi : a.value (w.evaluate ρ) ≤ next.val ρ := by rw [eq]; simpa [holdsLe,holdsLt,val] using ok.2
+      have lo : n < a.value (w.evaluate ρ) := by rw [eq]; simpa [val] using ok.1
+      have hi : a.value (w.evaluate ρ) ≤ next.val ρ := by rw [eq]; simpa [val] using ok.2
       simp only [List.map_cons,List.map_nil]
       constructor
       · have := prior.length
@@ -110,12 +109,12 @@ private theorem step {a : Attempt} {m c e ρ}
     simp [replaceFields,subst_preserves_semantics,Record.assignment,Record.evaluate,
       Function.comp_def,val]
   constructor
-  · simpa [holdsLe,holdsLt,val,update] using bounded
+  · simpa [val,update] using bounded
   · cases h : sent c.send e.work with
-    | nil => simpa [h,interval,holdsLe,val,update] using intervalOk
+    | nil => simpa [h,interval,val,update] using intervalOk
     | cons w ws =>
       cases ws with
-      | nil => simpa [h,interval,holdsLe,holdsLt,val,update] using intervalOk
+      | nil => simpa [h,interval,val,update] using intervalOk
       | cons => simp [h,interval] at intervalOk
 
 theorem sound {a : Attempt} {m c l}

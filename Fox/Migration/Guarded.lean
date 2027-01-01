@@ -38,7 +38,7 @@ theorem domain_iff (m : Program) (s : Record) (ρ : Assignment) :
     (domain m s).holds ρ ↔
       (History.Cycle.validity m s.tag).Holds ((s.evaluate ρ).assignment "state") := by
   have empty : Tail false ρ [] := fun _ => rfl
-  simp [domain,Expr.holds,Expr.Holds,read_val empty]
+  simp [domain,Expr.holds_iff,Expr.Holds,read_val empty]
 
 -- One commit for each active alternative preserves multiplicity. Distinct
 -- guards producing the same record must still be disjoint.
@@ -77,22 +77,19 @@ private theorem lawful_result {n d xs} (ok : xs.all (lawful n d))
   have good : (g.conj (domain n u)).Holds ρ := by
     apply Classical.byContradiction
     intro bad
-    have ne : (g.conj (domain n u)).holds ρ = false := by
-      unfold Expr.Holds at bad
-      simp [Expr.holds,bad]
+    have ne : (g.conj (domain n u)).holds ρ = false := beq_eq_false_iff_ne.mpr bad
     simp [ne] at eq
   constructor
   · simpa [Record.evaluate,List.map_map,Function.comp_def] using h.1
-  · exact (domain_iff n u ρ).mp (by simpa [Expr.holds,Expr.Holds] using
-      ((Expr.conj_holds ..).mp good).2)
+  · exact (domain_iff n u ρ).mp ((Expr.holds_iff ..).mpr ((Expr.conj_holds ..).mp good).2)
 
 -- Synthesis is a proposal only. A tag may carry a value formerly
 -- stored in a field. Inverting every branch checks this guess even when
 -- several source tags or several guards produce the same destination.
 private def constant (key : String) : Expr → Option Expr
-  | .op "==" (.var x) (.num k) | .op "==" (.num k) (.var x) =>
+  | .op (.cmp .eq) (.var x) (.num k) | .op (.cmp .eq) (.num k) (.var x) =>
     if x == key then some (.num k) else none
-  | .op "and" x y => constant key x <|> constant key y
+  | .op .both x y => constant key x <|> constant key y
   | _ => none
 
 def inverse (m : Program) (rules : Rules) : Templates :=

@@ -53,7 +53,7 @@ theorem search_sound {m pol ps bs} (paths : Sound m ps) (live : Live ps)
       exact (List.mem_append.mp hp).elim (live p) (tail.live p)
     · intro p hp
       rcases List.mem_append.mp hp with mem | mem
-      · exact fun _ => safety_ok (paths p mem) (flat_ok checks mem)
+      · exact fun _ => safety_ok (paths p mem) (List.forall_mem_flatMap.mp checks p mem)
       · exact tail.safe p mem
     · intro name hn
       rcases List.mem_append.mp hn with mem | mem

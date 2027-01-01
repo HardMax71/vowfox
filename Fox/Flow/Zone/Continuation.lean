@@ -7,17 +7,6 @@ open Independent
 
 variable {m : Model} {p q : Population} {n k i : Nat} {xs : List Nat} {f : Nat → Nat}
 
-theorem framed (saved : Nat → Case) :
-    Simulation m (fun p q => Related m n k xs f p q ∧ Outside (xs.map f) saved q) where
-  advance := by
-    rintro p q y ⟨⟨hp,hq,v⟩,rest⟩ (step|⟨_,rfl⟩)
-    · obtain ⟨i,act⟩ := step_iff.mp step
-      by_cases mem : i ∈ xs
-      · obtain ⟨z,h,w,keep⟩ := v.selected hp hq mem act
-        exact ⟨z,.inr h,⟨hp.next step,hq.next h,w⟩,keep saved rest⟩
-      exact ⟨q,.inl rfl,⟨hp.next step,hq,v.skipped mem act⟩,rest⟩
-    exact ⟨q,.inl rfl,⟨hp,hq,v⟩,rest⟩
-
 abbrev Eventually (m : Model) (P : Population → Prop) :=
   Solver.Until m false (fun _ => True) P
 

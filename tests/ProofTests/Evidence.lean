@@ -136,7 +136,7 @@ private def mutations : IO Unit := do
     cover Reach { in A on S.Finish when state.x == 3 }"
   discard <| analyze hidden
   mutate hidden "-> A(x)" "-> A(x = 1)" "unreachable cover"
-  expect (replayModel ⟨"bogus", .op ">" (.var "x") (.num 5), true⟩ ["x","2"]).toOption.isNone "forged SAT witness"
+  expect (replayModel ⟨"bogus", .op (.cmp .gt) (.var "x") (.num 5), true⟩ ["x","2"]).toOption.isNone "forged SAT witness"
   IO.println "Mutations and witness rejection OK"
 
 private def extensions : IO Unit := do

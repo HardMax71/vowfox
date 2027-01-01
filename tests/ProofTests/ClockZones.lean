@@ -1,4 +1,5 @@
 import Fox.Flow
+import TestSupport.Proof
 
 /- Differential tests against both sampled and raw scheduler graphs. -/
 open Fox Fox.Flow Fox.Flow.Zone
@@ -575,13 +576,11 @@ def certificate : IO Unit := IO.FS.withTempDir fun dir => do
     check EF(A.Paused and B.Waiting)
     check EG(not finished)
     check 2 cases EF(A.Paused[2] and B.Waiting[1]) }"
-  let file := dir / "Restart-Flow.lean"
   let large := (src.replace "2 cases" "10000 cases").replace "[2]" "[10000]"
   for flow in [large,src.replace "EF(A.Paused[2] and B.Waiting[1])" "AG(not deadlock)"] do
     let v ← Flow.analyze dir flow
     unless v.zones.isSome do throw <| IO.userError "missing clock proof"
-    IO.FS.writeFile file v.certificate
-    kernelCheck file
+    TestSupport.checkFlow dir v
 
 end ClockZones
 open ClockZones

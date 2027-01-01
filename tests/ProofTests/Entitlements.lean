@@ -3,9 +3,9 @@ import Fox.Migration.Entitlement
 open Fox Fox.Migration.Entitlement Fox.Equivalence.Ordinary
 
 private def bonus : Clause :=
-  ⟨"Bonus","points",.op ">=" (.var "newValue") (.op "+" (.var "oldValue") (.num 2)),.group 2⟩
+  ⟨"Bonus","points",.op (.cmp .ge) (.var "newValue") (.op .add (.var "oldValue") (.num 2)),.group 2⟩
 private def cheaper : Clause :=
-  ⟨"Discount","points",.op "<" (.var "newValue") (.var "oldValue"),.each⟩
+  ⟨"Discount","points",.op (.cmp .lt) (.var "newValue") (.var "oldValue"),.each⟩
 private def rules : Rules := [("Credit",bonus),("Match",bonus),("Fee",cheaper)]
 
 private def pay (n : Int) (name := "Credit") : Record := ⟨name,[("points",.num n)]⟩

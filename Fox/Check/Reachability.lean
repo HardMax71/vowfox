@@ -69,7 +69,7 @@ private def probes (m : Program) (p : Path) (seen : List String) : Array Probe :
   return ps
 
 private def conjuncts : Expr → List Expr
-  | .op "and" x y => conjuncts x ++ conjuncts y
+  | .op .both x y => conjuncts x ++ conjuncts y
   | x => [x]
 
 -- Past inputs are existential in reachability. If an equality pins a
@@ -85,11 +85,11 @@ private def projected (p : Path) : List Expr := Id.run do
   let mut terms := conjuncts p.condition
   for _ in [:terms.length] do
     let some eq := terms.findSome? (fun
-      | .op "==" x y => (binding live x y).or (binding live y x)
+      | .op (.cmp .eq) x y => (binding live x y).or (binding live y x)
       | _ => none) | break
     terms := terms.map (·.subst [eq])
   return (terms.filter fun x => match x with
-    | .op "==" a b => a != b && !ground x
+    | .op (.cmp .eq) a b => a != b && !ground x
     | _ => !ground x).eraseDups
 
 -- Use projection only as a cache key after a satisfying prefix. Keep the

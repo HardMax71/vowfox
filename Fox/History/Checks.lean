@@ -51,10 +51,10 @@ theorem impossible_invalid (s) (h : (impossible s).Valid) : False :=
 
 def sent (port : String) (ws : List Record) := ws.filter (·.tag == port)
 
-def field (r : Record) (k : String) := (r.fields.lookup k).getD (.num 0)
+export Fox.Extension (field)
 
 def sameKey (c : Correlation) (a b : Record) :=
-  every (c.keys.map fun f => op "==" (field a f) (field b f))
+  every (c.keys.map fun f => op (.cmp .eq) (field a f) (field b f))
 
 def Different (c : Correlation) (a b : Record) : Prop :=
   ¬∀ k ∈ c.keys, (field a k).val [] = (field b k).val []
@@ -69,8 +69,7 @@ def pending (c : Response) : List String → Bool
   | [] => false
   | t :: ts => !c.targets.contains t && (c.sources.contains t || pending c ts)
 
-def commits (b : Rule) : Bool :=
-  match b.result with | .commit .. => true | _ => false
+export Fox.VC (commits)
 
 def promised (c : Response) (s : String) (r : Route) :=
   r.state == s && r.event != "timers" && c.assumptions.contains r.event
@@ -166,22 +165,9 @@ structure Safe (m : Program) (pol : Policy) (l : Log) : Prop where
   enabled : ∀ c ∈ pol.progress, ∀ e, driver m c l.state.tag = some e → Enabled m l e
   progress : ∀ c ∈ pol.progress, pending c (l.state.tag :: l.tags) → forced m c l.state.tag
 
-theorem flat_ok {α} {xs : List α} {f : α → List Query} (h : AllSatisfied (xs.flatMap f))
-    {x} (hx : x ∈ xs) : AllSatisfied (f x) :=
-  fun q hq => h q (List.mem_flatMap.mpr ⟨x,hx,hq⟩)
-
 theorem sent_evaluate (k : String) (ws : List Record) (ρ : Assignment) :
-    sent k (ws.map (·.evaluate ρ)) = (sent k ws).map (·.evaluate ρ) := by
-  induction ws with
-  | nil => rfl
-  | cons w ws ih =>
-    unfold sent at *
-    simp only [List.map_cons,List.filter_cons,show (w.evaluate ρ).tag = w.tag from rfl,ih]
-    split <;> rfl
-
-theorem field_evaluate (r : Record) (k : String) (ρ : Assignment) :
-    (field (r.evaluate ρ) k).val [] = (field r k).val ρ :=
-  Extension.read_evaluated r ρ k
+    sent k (ws.map (·.evaluate ρ)) = (sent k ws).map (·.evaluate ρ) :=
+  List.filter_map
 
 private theorem pairwise_ok {p c ws ρ} (h : AllSatisfied (pairs p c ws))
     (ok : p.condition.Holds ρ) :
@@ -198,16 +184,17 @@ private theorem pairwise_ok {p c ws ρ} (h : AllSatisfied (pairs p c ws))
     simp only [sameKey,every_holds,List.forall_mem_map]
     intro k hk
     have e := eq k hk
-    rw [field_evaluate,field_evaluate] at e
+    rw [Extension.read_evaluated,Extension.read_evaluated] at e
     simp [Holds,val,e]
 
 theorem safety_ok {m pol ρ} {p : Path} (sound : ∀ a, p.condition.Holds a → Reached m a (p.read a))
     (h : AllSatisfied (safety m pol p)) (ok : p.condition.Holds ρ) :
     Safe m pol (p.read ρ) := by
-  simp only [safety,AllSatisfied.append] at h
+  simp only [safety,AllSatisfied.append,Extension.all_flatMap] at h
+  obtain ⟨⟨⟨bounds,silence⟩,drivers⟩,pairs⟩ := h
   constructor
   · intro c hc
-    have b := flat_ok h.1.1.1 hc
+    have b := bounds c hc
     simp only [Path.read,sent_evaluate,List.length_map]
     unfold boundChecks at b
     split at b
@@ -215,9 +202,9 @@ theorem safety_ok {m pol ρ} {p : Path} (sound : ∀ a, p.condition.Holds a → 
     · exact (impossible_invalid _ (AllSatisfied.single.mp b)).elim
   · intro c hc
     simp only [Path.read,sent_evaluate]
-    exact pairwise_ok (flat_ok h.2 hc) ok
+    exact pairwise_ok (pairs c hc) ok
   · intro c hc e he
-    have checks := flat_ok h.1.2 hc
+    have checks := drivers c hc
     change driver m c p.state.tag = some e at he
     simp only [enabledChecks,he,Option.toList_some,List.map_cons,List.map_nil,
       AllSatisfied.single] at checks
@@ -225,7 +212,7 @@ theorem safety_ok {m pol ρ} {p : Path} (sound : ∀ a, p.condition.Holds a → 
     exact Classical.byContradiction fun no =>
       checks ρ ((conj_holds ..).mpr ⟨ok,(not_holds ..).mpr no⟩)
   · intro c hc hp
-    have b := flat_ok h.1.1.2 hc
+    have b := silence c hc
     change pending c (p.state.tag :: p.tags) = true at hp
     change forced m c p.state.tag = true
     cases hf : forced m c p.state.tag with

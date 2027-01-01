@@ -15,10 +15,10 @@ private def discount : Record := ⟨"Discount",[("units",.num 1223)]⟩
   | _ => false
 
 private def p : History.Path :=
-  {state := ⟨"Ready",[("net",.op "-" (.var (History.slot 0 "units")) (.var (History.slot 2 "units")))]⟩,
+  {state := ⟨"Ready",[("net",.op .sub (.var (History.slot 0 "units")) (.var (History.slot 2 "units")))]⟩,
    events := ["Quote","after","Discount"]}
 private def earlier := specialise examplePlan p "Invoice" .yes
-  ⟨1,.op "==" (.var "state_net") (.num 7777),.reject "Manual"⟩
+  ⟨1,.op (.cmp .eq) (.var "state_net") (.num 7777),.reject "Manual"⟩
 private def paid : Preimage.Arm := ⟨.yes,.commit ⟨"Sent",[]⟩ []⟩
 private def query := conflict (.guarded []) .yes earlier paid
 #guard query.holds assignment
@@ -52,7 +52,7 @@ private def heard := Distinguish.separates (alarm "A") (alarm "B") id Ordinary.s
 #print axioms Distinguish.refutes
 
 private def refuse (code : String) : Program :=
-  {examplePlan with routes := [⟨"fresh","Quote",.op "==" (.var "event_units") (.num 9000),
+  {examplePlan with routes := [⟨"fresh","Quote",.op (.cmp .eq) (.var "event_units") (.num 9000),
     .direct 1 (.reject code),true,false,[]⟩]}
 
 -- An unknown or malformed solver reply cannot become a replay. Even a

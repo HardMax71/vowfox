@@ -28,6 +28,7 @@ def storageNames (domain : Node) (field : String) : List String := Id.run do
   return shape.count :: shape.indices.map shape.slot
 
 open Scalar (num choose)
+open Core (Comparison)
 private abbrev leaf := Scalar.token
 private abbrev bin := Scalar.binary
 private def ref (l : Nat) (owner f : String) : Node :=
@@ -43,7 +44,7 @@ private def unbox (n : Node) : Node := Id.run do
 private def member (s : Shape) (owner : String) (x : Node) (limit : Nat) : Node :=
   let field := ref x.line owner
   let tests := (List.range limit).map fun i =>
-    bin (bin (field s.count) ">" (num x.line i)) "and" (bin (field (s.slot i)) "==" x)
+    bin (bin (field s.count) Comparison.gt.symbol (num x.line i)) "and" (bin (field (s.slot i)) Comparison.eq.symbol x)
   tests.drop 1 |>.foldl (bin · "or" ·) tests.head!
 
 private def projection (shapes : List Shape) (n : Node) : Check (String × Shape) := do
@@ -87,7 +88,7 @@ private def update (shapes : List Shape) (s : Shape) (a : Node) : Check (List No
     let push := op == "append"
     let next := bin count (if push then "+" else "-") (num l 1)
     return arg s.count next :: s.indices.map fun i =>
-      let v := if push then choose (bin count "<=" (num l i)) args[1]! (slot i)
+      let v := if push then choose (bin count Comparison.le.symbol (num l i)) args[1]! (slot i)
         else slot (min (i+1) (s.cap-1))
       arg (s.slot i) v
   let key := args[1]!
@@ -98,7 +99,7 @@ private def update (shapes : List Shape) (s : Shape) (a : Node) : Check (List No
   return arg s.count next :: s.indices.map fun i =>
     -- A repeated insertion must preserve even the unused slots. Otherwise
     -- an exact record contract could distinguish the retry from a no-op.
-    let free := bin count "==" (num l i)
+    let free := bin count Comparison.eq.symbol (num l i)
     let fresh := if i == 0 then free else
       bin free "and" (.mk "negation" l #[t "not",member src owner key i])
     let value := if add then choose fresh key (slot i)
@@ -125,9 +126,9 @@ private def rewrite (shapes : List Shape) (n : Node) : Check Node := do
     if op == "atOr" then
       let some i := numeral args[1]!.text | throw s!"line {l}: expected a literal index"
       ensure n (s.kind == "sequence" && i < s.cap) "expected sequence index within capacity"
-      return choose (bin count ">" (num l i)) (ref l owner (s.slot i)) args[2]!
+      return choose (bin count Comparison.gt.symbol (num l i)) (ref l owner (s.slot i)) args[2]!
     ensure n (s.kind == "optional") "expected an optional field"
-    let test := bin count "==" (num l 1)
+    let test := bin count Comparison.eq.symbol (num l 1)
     if op == "present" then return test
     return choose test (ref l owner (s.slot 0)) args[1]!
   if n.kind == "binding" && shapes.any (·.name == n.word 0) then
@@ -157,8 +158,8 @@ private def distinct (s : Shape) (v : Node) : Node := Id.run do
   let mut checks := []
   for j in s.indices do
     for i in [:j] do
-      checks := bin (bin (field s.count) "<=" (num l j)) "or"
-        (bin (field (s.slot i)) "!=" (field (s.slot j))) :: checks
+      checks := bin (bin (field s.count) Comparison.le.symbol (num l j)) "or"
+        (bin (field (s.slot i)) Comparison.ne.symbol (field (s.slot j))) :: checks
   let test := checks.drop 1 |>.foldl (bin · "and" ·) checks.head!
   let name := "Distinct" ++ v.word 0 ++ s.name.capitalize
   .mk "annotation" l #[.mk "invariant" l #[t "invariant", t name, t "{", t "in",

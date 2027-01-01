@@ -1,4 +1,5 @@
 import Fox.Decision.Denotation
+import Fox.Decision.Scope
 
 namespace Fox
 open Expr
@@ -43,10 +44,8 @@ def Program.inv (m : Program) (s : String) : Expr :=
 def Program.env (m : Program) (s e : String) : Env :=
   scope "state" (m.states.lookup s).get! ++ scope "event" ((m.events.lookup e).getD [])
 
--- These keys cannot be written as Fox identifiers. Resolve tag comparisons
--- separately on each concrete route, including shared contracts.
-def withTags (env : Env) (s : String) (e := "") : Env :=
-  ("@state",yes,s) :: (if e == "" then env else ("@event",yes,e) :: env)
+-- Tag tests use route metadata, never a placeholder expression in Env.
+def routeTags (s e : String) : Table String := [("state",s),("event",e)]
 
 def Program.fixedEnv (m : Program) (s : String) (env : Env) (n : Node) : Check Env :=
   m.fixed.mapM fun (f,t) => do
@@ -67,44 +66,34 @@ private def bindings (m : Program) (n : Node) (p : String) (env : Env) : Check E
     result ← insert b result alias (← lookup b env (p ++ name))
   return result
 
--- Every expansion of a shared handler must give a referenced state field
--- the same nominal type, even if its only use is a comparison with a literal.
-private def stateRefs (n : Node) : List String :=
-  (Node.fold (α := String × List String) (fun k _ parts =>
-    let text := if parts.isEmpty then k else String.join (parts.map Prod.fst)
-    let refs := if k == "atom" && text.startsWith "state." && parts.length == 3
-      then [(text.drop 6).toString] else parts.flatMap Prod.snd
-    (text,refs)) n).2.eraseDups
+-- A matching clause introduces equality itself. Keep the tests in source
+-- order and omit the initial true, as Expr.conj does for a first field.
+def Core.Guard.matchField (prior : Check Core.Guard) (x y : Expr) : Check Core.Guard := do
+  let g ← prior
+  let test : Check Core.Guard := do return .compare .eq (← Core.Term.read x) (← Core.Term.read y)
+  match g with
+  | .truth true => test
+  | _ => return .both g (← test)
 
-private def sharedTypes (m : Program) (node : Node) (states : List String) : Check Unit := do
-  if states.length < 2 then return
-  let refs := stateRefs node
-  for f in refs do
-    let types ← states.mapM fun s => do lookup node (← lookup node m.states s) f
-    ensure node (types.eraseDups.length == 1) s!"inconsistent type of state.{f}"
-
-private def sharedBindings (m : Program) (block : Node) : Check Unit := do
-  let pats := block.all "pattern"
-  if pats.length < 2 then return
-  sharedTypes m block (pats.map (·.word 0))
-  let mut expected : Option Fields := none
-  for pat in pats do
-    let fs ← lookup pat m.states (pat.word 0)
-    let names ← ((pat.one "bindings").all "binding").mapM fun b => do
-      return (b.parts.back!.kind, ← lookup b fs (b.word 0))
-    if let some prev := expected then
-      ensure pat (prev.length == names.length && prev.all names.contains)
-        "inconsistent bindings in shared state block"
-    expected := some names
+def matchingGuard (b : Node) (env : Env) (fields : List String) : Check Core.Guard := do
+  -- Finish nominal checks before reporting a malformed term.
+  let mut eligible : Check Core.Guard := pure (.truth true)
+  for f in fields do
+    let (x,tx) ← lookup b env ("state." ++ f)
+    let (y,ty) ← lookup b env ("event." ++ f)
+    ensure b (tx == ty) s!"matching incompatible {f}"
+    eligible := Core.Guard.matchField eligible x y
+  eligible
 
 private def bindHandler (m : Program) (s e : String) (pat src : Node) : Check Core.Decision := do
-  let env := withTags (m.env s e) s e
+  let env := m.env s e
+  let tags := routeTags s e
   let fixed ← m.fixedEnv s env src
   let env ← bindings m pat "state." (if s == "fresh" then env else fixed ++ env)
   let env ← bindings m (src.one "input") "event." env
   let commit := fun (n : Node) => do
-    let next ← construct m.toSchemaSet m.states env fixed (n.one "record")
-    let ws ← (n.all "request").mapM (construct m.toSchemaSet m.sinks env [])
+    let next ← construct m.toSchemaSet m.states env fixed (n.one "record") tags
+    let ws ← (n.all "request").mapM (construct m.toSchemaSet m.sinks env [] · tags)
     pure (Result.commit (← Core.Template.read next) (← ws.mapM Core.Template.read))
   if e == "after" then
     ensure src (((src.one "move").arg 0).word 0 != s) "timer must leave its state"
@@ -113,15 +102,9 @@ private def bindHandler (m : Program) (s e : String) (pat src : Node) : Check Co
   ensure b (!b.has "match") "match outside local profile"
   let mut gates := []
   if let some names := b.find? "names" then
-    let mut eligible := yes
     ensure b (names.names.eraseDups == names.names) "repeated matching field"
-    for f in names.names do
-      let (x,tx) ← lookup b env ("state." ++ f)
-      let (y,ty) ← lookup b env ("event." ++ f)
-      ensure b (tx == ty) s!"matching incompatible {f}"
-      eligible := conj eligible (.op "==" x y)
-    gates := [(names.line, ← Core.Guard.read eligible, (b.one "refusal").word 1)]
-  let mut guards ← (b.all "expr").mapM fun n => predicate m.toSchemaSet env n >>= Core.Guard.read
+    gates := [(names.line, ← matchingGuard b env names.names, (b.one "refusal").word 1)]
+  let mut guards ← (b.all "expr").mapM fun n => predicate m.toSchemaSet env n tags >>= Core.Guard.read
   if b.has "require" then
     let r := (b.all "refusal").getLast!
     gates := (r.line, guards.head!, r.word 1) :: gates
@@ -140,10 +123,11 @@ private def bindHandler (m : Program) (s e : String) (pat src : Node) : Check Co
   for (line,test,reason) in gates do handler := .gate line test reason handler
   return handler
 
-def claim (m : Program) (c : Node) (s : String) (env : Env) : Check Claim := do
+def claim (m : Program) (c : Node) (s e : String) (env : Env) : Check Claim := do
+  let tags := routeTags s e
   let q := c.one "premise"
   let o := c.one "outcome"
-  let test ← if let some p := q.find? "expr" then predicate m.toSchemaSet env p else pure yes
+  let test ← if let some p := q.find? "expr" then predicate m.toSchemaSet env p tags else pure yes
   let condition := if c.has "within" then conj (m.inv s) test else test
   let base : Claim := { label := c.word 1, condition }
   if o.word 0 == "reject" then return {base with reason := o.word 1}
@@ -153,14 +137,14 @@ def claim (m : Program) (c : Node) (s : String) (env : Env) : Check Claim := do
     return {base with forbidden}
   let wc := o.one "requestCheck"
   let work ← if wc.word 0 == "any" then pure none else
-    some <$> (wc.all "request").mapM (construct m.toSchemaSet m.sinks env [])
+    some <$> (wc.all "request").mapM (construct m.toSchemaSet m.sinks env [] · tags)
   if let some recNode := o.find? "record" then
-    let target ← construct m.toSchemaSet m.states env (← m.fixedEnv s env c) recNode
+    let target ← construct m.toSchemaSet m.states env (← m.fixedEnv s env c) recNode tags
     return {base with target := target.tag, fields := some target.fields, work}
   let target := o.word 2
   let fs ← lookup o m.states target
   let guarantee ← if let some expr := o.find? "expr" then
-    predicate m.toSchemaSet (scope "next" fs ++ env) expr else pure yes
+    predicate m.toSchemaSet (scope "next" fs ++ env) expr tags else pure yes
   return {base with target, guarantee, work}
 
 private def attach (m : Program) (c : Node) (reasons : List String) : Check Program := do
@@ -177,14 +161,13 @@ private def attach (m : Program) (c : Node) (reasons : List String) : Check Prog
   let selected := m.routes.filter applies
   ensure q (!selected.isEmpty) "no matching route or unknown event"
   let first := selected.head!
-  let common := (m.env first.state first.event).filter fun f =>
-    selected.all fun r => (m.env r.state r.event).contains f
+  let common := Table.common (selected.map fun r => m.env r.state r.event)
   if c.kind == "cover" && !c.has "outcome" then
-    if let some test := q.find? "expr" then discard <| predicate m.toSchemaSet (withTags common first.state first.event) test
+    if let some test := q.find? "expr" then discard <| predicate m.toSchemaSet common test (routeTags first.state first.event)
     return m
   let routes ← m.routes.mapM fun r => do
     if !applies r then return r
-    let req ← claim m c r.state (withTags common r.state r.event)
+    let req ← claim m c r.state r.event common
     ensure c (req.reason == "" || reasons.contains req.reason) s!"unknown refusal {req.reason}"
     return {r with claims := r.claims ++ [req]}
   return {m with routes}
@@ -200,7 +183,7 @@ def compile (unit : Node) : Check Program := do
     let _ ← lookup src m.events e
     handlers ← insert src handlers ("fresh/" ++ e) (default,src)
   for b in p.all "block" do
-    sharedBindings m b
+    if (b.all "pattern").length > 1 then discard <| Schema.blockScope m.states b
     for pat in b.all "pattern" do
       let s := pat.word 0
       let _ ← lookup pat m.states s
@@ -228,10 +211,10 @@ def compile (unit : Node) : Check Program := do
         names ← insert cancel names (cancel.word (i+1)) ()
     match n.kind with
     | "invariant" =>
-      sharedTypes m n (n.one "tags").names
+      discard <| Schema.sharedState m.states n (n.one "tags").names
       for s in (n.one "tags").names do
         let fs ← lookup n m.states s
-        let test ← predicate schemas (withTags (scope "state" fs) s) (n.one "expr")
+        let test ← predicate schemas (scope "state" fs) (n.one "expr") [("state",s)]
         let xs := (m.invs.lookup s).getD []
         m := {m with invs := (s, (n.word 1,test) :: xs) :: m.invs}
     | "contract" => if n.has "premise" then contracts := contracts ++ [n]

@@ -13,7 +13,7 @@ private theorem recurring {e : String} {names : List String} (h : e ∈ names) (
   exact ⟨i+n*names.length,by omega,by
     simp [schedule,Nat.add_mul_mod_self_right,Nat.mod_eq_of_lt lt,hi]⟩
 
-private def dispatch (name : String) := if name == "timers" then "after" else name
+def fired (name : String) := if name == "timers" then "after" else name
 
 -- A round-robin scheduler witnesses consistency even when the assumed
 -- events keep re-enabling one another. It can stutter at a disabled port.
@@ -23,7 +23,7 @@ theorem schedule_fair {m : Program} {c : Response} {l : Log}
     (expiry : "timers" ∈ c.assumptions → ∀ t, P t →
       (m.timers.lookup t.state.tag).isSome → EnabledFor step t "after") :
     ∃ x, RunFor step l x ∧ FairFor step m c x := by
-  let port := fun k => dispatch (schedule c.assumptions k)
+  let port := fun k => fired (schedule c.assumptions k)
   have pick (k : Nat) (a : Log) : ∃ b, (b = a ∨ step a b) ∧
       (EnabledFor step a (port k) → b.events = a.events ++ [port k]) := by
     by_cases h : EnabledFor step a (port k)
@@ -48,11 +48,11 @@ theorem schedule_fair {m : Program} {c : Response} {l : Log}
     cases t : m.timers.lookup (x k).state.tag with
     | none => exact .inl rfl
     | some _ =>
-      have d : port k = "after" := by simp [port,eq,dispatch]
+      have d : port k = "after" := by simp [port,eq,fired]
       exact .inr (.inr (by rw [← d]; exact take k (by rw [d]; exact expiry ht _ (active k) (by simp [t]))))
   · intro e he ne n
     obtain ⟨k,hk,eq⟩ := recurring he n
-    have d : port k = e := by simp [port,eq,dispatch,ne]
+    have d : port k = e := by simp [port,eq,fired,ne]
     exact ⟨k,hk,Classical.or_iff_not_imp_left.mpr fun h =>
       (show EnabledFor step (x k) e → Took x k e by rw [← d]; exact take k) (Classical.byContradiction h)⟩
 

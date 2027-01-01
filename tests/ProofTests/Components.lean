@@ -1,11 +1,11 @@
+import TestSupport.Proof
 import Fox.Equivalence.Components
 import Fox.Equivalence.CaseClosure
 import Fox.Flow.Evidence
 
 open Fox Fox.Flow Fox.Equivalence Fox.Portable.Linked
 
-private def expect (ok : Bool) (message : String) : IO Unit := do
-  unless ok do throw (IO.userError message)
+open TestSupport (expect)
 
 private def pair : IO (Flow.Model × Flow.Model) := do
   let dir : System.FilePath := "scientific-guide/uncertainty/substitution"

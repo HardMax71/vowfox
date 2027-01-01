@@ -31,7 +31,6 @@ local instance : DecidableEq Node := nodeEq
 deriving instance DecidableEq for Program
 deriving instance DecidableEq for Flow.Role
 deriving instance DecidableEq for Flow.Model
-deriving instance DecidableEq for Journal.Book
 
 def linked (a b : Flow.Model) := decide (a = b)
 

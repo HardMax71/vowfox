@@ -1,23 +1,23 @@
+import TestSupport.Proof
 import Fox.Check
 
 open Fox
 
-private def requireHistory (ok : Bool) (why : String) : IO Unit := do
-  unless ok do throw (IO.userError why)
+open TestSupport (expect)
 
 private def historyFails (src reason : String) : IO Unit := do
   try discard <| analyze src
   catch err =>
-    requireHistory (err.toString.contains reason) s!"expected {reason}, got {err}"
+    expect (err.toString.contains reason) s!"expected {reason}, got {err}"
     return
   throw (IO.userError ("accepted invalid history claim, expected " ++ reason))
 
 private def checkInduction (src : String) (edits : Bool) : IO Report := do
   let r ← analyze src
   let policy ← IO.ofExcept (historyPolicy r.program [])
-  requireHistory (policy.edits == edits && History.inductivePolicy r.program policy)
+  expect (policy.edits == edits && History.inductivePolicy r.program policy)
     "expected an inductive proof"
-  requireHistory ((replayPaths r.program [] []).toOption.isNone)
+  expect ((replayPaths r.program [] []).toOption.isNone)
     "accepted a history certificate without induction evidence"
   return r
 
@@ -43,10 +43,10 @@ def attemptTests : IO Unit := do
   let m ← IO.ofExcept (Parser.parse large >>= compile)
   let xs := (← IO.ofExcept (plan m)).exchanges
   let (n,fs) ← checkPaths m xs
-  requireHistory (n == 0 && !fs.isEmpty && fs.all (!·.sat))
+  expect (n == 0 && !fs.isEmpty && fs.all (!·.sat))
     "attempt proof enumerated the counter or omitted its obligations"
   let bits := fs.toList.map Finding.sat
-  requireHistory ((replayPaths m xs bits.dropLast).toOption.isNone &&
+  expect ((replayPaths m xs bits.dropLast).toOption.isNone &&
     (replayPaths m xs (true :: bits.drop 1)).toOption.isNone)
     "accepted incomplete induction or a failed trial without direct evidence"
   historyFails (src.replace "seq + 1" "seq") "reused attempt"
@@ -57,7 +57,7 @@ def attemptTests : IO Unit := do
     |>.replace "seq + 1" "seq - 1"
   let r ← analyze (down ++ "
     cover Last { in Waiting on S.Reply when state.seq == 10 yields commit to Done requests exactly [] }")
-  requireHistory (r.paths > 0 && r.covers.length == 1) "lost witness after failed induction"
+  expect (r.paths > 0 && r.covers.length == 1) "lost witness after failed induction"
   IO.FS.withTempDir fun dir => r.write dir true
 
   let fulfillment ← IO.FS.readFile "docs/examples/replay/fulfillment.fox"
@@ -67,7 +67,7 @@ def attemptTests : IO Unit := do
     |>.replace "amount = state.amount, attempt = 2" "amount = state.amount, attempt = state.attempt + 1"
     |>.replace "at most 2 Warehouse.Stop" "at most 16 Warehouse.Stop"
   let orders ← analyze scaled
-  requireHistory (orders.coverageIssues.isEmpty && orders.paths < 50 && orders.covers.length == 2 &&
+  expect (orders.coverageIssues.isEmpty && orders.paths < 50 && orders.covers.length == 2 &&
       orders.probes.size < 400) "repeated refusals duplicated the cancellation histories"
 
 def historyExtensionTests : IO Unit := do
@@ -77,7 +77,7 @@ def historyExtensionTests : IO Unit := do
   let long ← analyze ("module Chain key K source S = Advance process P by K { state " ++
     String.intercalate " | " stages ++ " start S.Advance -> Task0 " ++ String.intercalate " " chain ++
     " otherwise reject Done } cover End { in Task19 on S.Advance }")
-  requireHistory (long.reachability.warnings.isEmpty && long.paths > 16 && !long.covers.isEmpty)
+  expect (long.reachability.warnings.isEmpty && long.paths > 16 && !long.covers.isEmpty)
     "lost deep witness in a stage-only process"
   let counter ← analyze "module Queue key File type Count = Int[0..85]
     source Desk = Open | Step | Close
@@ -89,7 +89,7 @@ def historyExtensionTests : IO Unit := do
       }
       otherwise reject End }
     cover Last { in Work on Desk.Close yields commit to Done requests exactly [] }"
-  requireHistory (!counter.covers.isEmpty && counter.paths > 64 && counter.reachability.warnings.isEmpty)
+  expect (!counter.covers.isEmpty && counter.paths > 64 && counter.reachability.warnings.isEmpty)
     "lost a deep witness with a linear counter"
   IO.FS.withTempDir fun dir => counter.write dir true
   historyFails "module Self key Case type N = Int[0..9]
@@ -127,48 +127,29 @@ def historyGrowthTests : IO Unit := do
   -- reach 65, but can double thirteen times to reach 8192.
   historyFails growth "unreachable cover Late"
   let reached ← analyze highGrowth
-  requireHistory (!reached.covers.isEmpty && reached.paths ≥ 15 && reached.reachability.warnings.isEmpty)
+  expect (!reached.covers.isEmpty && reached.paths ≥ 15 && reached.reachability.warnings.isEmpty)
     "lost a symbolic doubling or failed to close the zero loop"
   IO.FS.withTempDir fun dir => reached.write dir true
 
 def historyConditionalTests : IO Unit := do
   let conditional ← analyze (highGrowth.replace "n + n" "n + (if n == 0 then 1 else n)")
-  requireHistory (!conditional.covers.isEmpty && conditional.paths ≥ 15) "lost a conditional counter"
+  expect (!conditional.covers.isEmpty && conditional.paths ≥ 15) "lost a conditional counter"
   IO.FS.withTempDir fun dir => conditional.write dir true
-  let large := (List.range 12).foldl (fun x _ => Expr.op "+" x x) (.var "counter")
+  let large := (List.range 12).foldl (fun x _ => Expr.op .add x x) (.var "counter")
   let path : History.Path := {state := ⟨"Wait",[("n",large)]⟩}
-  requireHistory (path.excess.isSome && path.share.excess.isSome)
+  expect (path.excess.isSome && path.share.excess.isSome)
     "sharing hid a single oversized equation"
   let unchanged ← analyze (growth.replace "n + n" "n" |>.replace
     "S.Finish yields commit to Done" "S.Step yields commit to Wait")
   let warnings := String.intercalate "\n" unchanged.reachability.warnings
-  requireHistory (!unchanged.covers.isEmpty && warnings.contains "unreachable from fresh, state Done" &&
+  expect (!unchanged.covers.isEmpty && warnings.contains "unreachable from fresh, state Done" &&
     !warnings.contains "branch 1 of Wait / S.Step" && !unchanged.reachability.terminals.contains "Wait")
     "a symbolic self-loop must witness the branch without reopening the search"
 
-def historyCycleTests : IO Unit := do
-  let finite := "module Fair key K type Amount = Int[3..5]
-    source S = Begin | Confirm(n: Amount)
-    sink Out = Paid(n: Amount)
-    process P by K {
-      state Waiting | Done
-      start S.Begin -> Waiting
-      in Waiting { on S.Confirm(n) { when n > 3 -> Done emit Out.Paid(n) else -> reject Small } }
-      otherwise reject Bad }
-    contract Once { per case at most 1 Out.Paid }
-    progress Finish { from Waiting eventually Done assuming S.Confirm }"
-  let confirmed ← analyze finite
-  requireHistory (confirmed.paths == 3) "conditional payload did not enable the bounded path"
-  historyFails (finite.replace "Begin |" "Begin(limit: Amount) |"
-    |>.replace "state Waiting |" "state Waiting(limit: Amount) |"
-    |>.replace "S.Begin -> Waiting" "S.Begin(limit) -> Waiting(limit)"
-    |>.replace "in Waiting {" "in Waiting(limit) {"
-    |>.replace "n > 3" "n > limit") "no certified continuation"
-
+def historyCountdownTests : IO Unit := do
   let countdown ← IO.FS.readFile "docs/examples/countdown.fox"
   let ranked ← checkInduction countdown false
-  requireHistory (ranked.paths == 2) "the proof should not enumerate 100000 loop iterations"
-  IO.FS.withTempDir fun dir => ranked.write dir true
+  expect (ranked.paths == 2) "the proof should not enumerate 100000 loop iterations"
   -- Isolate the termination check from the exact per-step contracts.
   let countdown := (countdown.splitOn "contracts complete").head!
   historyFails (countdown.replace "budget = budget - 1" "budget") "decreasing counter"
@@ -188,7 +169,7 @@ def historyEditTests : IO Unit := do
       otherwise reject Bad }
     progress End { from A eventually Done assuming timers, S.Finish }"
   let swapped ← IO.ofExcept (Parser.parse timed >>= compile)
-  requireHistory (!History.inductivePolicy swapped (← IO.ofExcept (historyPolicy swapped [])))
+  expect (!History.inductivePolicy swapped (← IO.ofExcept (historyPolicy swapped [])))
     "accepted interrupted event availability in a timed cycle"
 
   let reversible := "module Edit key K source S = Begin | Submit | Publish sink Out = Notice

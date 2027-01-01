@@ -6,6 +6,7 @@ import Fox.Equivalence.Symbolic
    codes are public observations. -/
 namespace Fox.Migration.Transport
 open Fox.Equivalence Coordinates RouteMap
+open Prepared (Entry project findEntry select execute reverse_flag)
 
 private def pull (t : Record) : Answer → Answer
   | .reject c => .reject c
@@ -21,22 +22,22 @@ private theorem push_val (f : Templates) (a : Answer) (ρ : Assignment) :
       Simulation.answer (Coordinates.apply f) (evaluateAnswer ρ a) := by
   cases a <;> simp [Simulation.answer,evaluateAnswer,convert_val]
 
-def pushRules (f : Templates) (r : Row) : Symbolic.Arms :=
+def pushRules (f : Templates) (r : Entry) : Symbolic.Arms :=
   r.rules.map fun a => (a.enabled,Simulation.answer (convert f) a.result)
 
-def pullRules (t : Record) (r : Row) : Symbolic.Arms :=
+def pullRules (t : Record) (r : Entry) : Symbolic.Arms :=
   r.rules.map fun a => (read t true a.enabled,pull t a.result)
 
-private def results (r : Row) (ρ : Assignment) :=
+private def results (r : Entry) (ρ : Assignment) :=
   (r.rules.filter (·.enabled.holds ρ)).map (fun a => evaluateAnswer ρ a.result)
 
-private theorem pushResults (f : Templates) (a : Row) (ρ : Assignment) :
+private theorem pushResults (f : Templates) (a : Entry) (ρ : Assignment) :
     (Symbolic.select (pushRules f a) (Guards.truth ρ)).map (evaluateAnswer ρ) =
       (results a ρ).map (Simulation.answer (Coordinates.apply f)) := by
   simp [Symbolic.select,pushRules,List.filter_map,Function.comp_def,
     Guards.correct,List.map_map,push_val,results]
 
-private theorem pullResults {ρ tail} (h : Tail true ρ tail) (t : Record) (b : Row) :
+private theorem pullResults {ρ tail} (h : Tail true ρ tail) (t : Record) (b : Entry) :
     (Symbolic.select (pullRules t b) (Guards.truth ρ)).map (evaluateAnswer ρ) =
       results b ((t.evaluate ρ).assignment "state" ++ tail) := by
   simp [Symbolic.select,pullRules,List.filter_map,Function.comp_def,
@@ -46,7 +47,7 @@ private def unique : List Answer → Option Answer
   | [a] => some a
   | _ => none
 
-private theorem selection (r : Row) (ρ : Assignment) :
+private theorem selection (r : Entry) (ρ : Assignment) :
     select ρ r = if r.domain.holds ρ then unique (results r ρ) else none := by
   unfold select results
   cases r.domain.holds ρ
@@ -69,7 +70,7 @@ private theorem equivalent_sound {active x y} (ok : equivalent active x y) {ρ}
   cases l : x.holds ρ <;> cases r : y.holds ρ <;>
     simp [Symbolic.select,Guards.correct,l,r] at both ⊢
 
-def compatibleOn (active : Expr) (f : Templates) (a b : Row) : Bool :=
+def compatibleOn (active : Expr) (f : Templates) (a b : Entry) : Bool :=
   let t := f a.state
   decide (b.state = t.tag ∧ b.event = a.event ∧ b.reversible = a.reversible) &&
     privateOnly t && equivalent active a.domain (read t true b.domain) &&
@@ -103,7 +104,7 @@ theorem rowOn {active f a b} (ok : compatibleOn active f a b) (s e : Record) (st
     match results a (s.assignment "state" ++ e.assignment "event") with
     | [] | [_] | _::_::_ => rfl
 
-def paired (f : Templates) : List Row → List Row → Bool
+def paired (f : Templates) : List Entry → List Entry → Bool
   | [],[] => true
   | a::xs,b::ys => compatible f a b && paired f xs ys
   | _,_ => false
@@ -114,18 +115,15 @@ def check (f : Templates) (m n : Program) :=
   decide (n.timers = m.timers.map (renameTimer (tag f)) ∧ n.runtime.canUndo = m.runtime.canUndo) &&
     paired f (m.routes.map project) (n.routes.map project)
 
-private def lookup (xs : List Row) (s e : String) :=
-  xs.find? fun r => r.state == s && r.event == e
-
 variable {f : Templates} {m n : Program}
 
 private theorem matchRows (inj : Function.Injective (tag f)) {xs ys} (ok : paired f xs ys)
     (s e : String) :
-    (lookup xs s e = none ∧ lookup ys (tag f s) e = none) ∨
-    ∃ a b, lookup xs s e = some a ∧ lookup ys (tag f s) e = some b ∧
+    (findEntry xs s e = none ∧ findEntry ys (tag f s) e = none) ∨
+    ∃ a b, findEntry xs s e = some a ∧ findEntry ys (tag f s) e = some b ∧
       a.state = s ∧ compatible f a b := by
   induction xs generalizing ys with
-  | nil => cases ys <;> simp_all [paired,lookup]
+  | nil => cases ys <;> simp_all [paired,findEntry]
   | cons a xs ih =>
     cases ys with
     | nil => contradiction
@@ -134,7 +132,7 @@ private theorem matchRows (inj : Function.Injective (tag f)) {xs ys} (ok : paire
       have h := both
       simp only [compatible,compatibleOn,Bool.and_eq_true,decide_eq_true_eq] at h
       have st : b.state = tag f a.state := h.1.1.1.1
-      simp only [lookup,List.find?_cons,st,h.1.1.1.2.1,eq_tag inj]
+      simp only [findEntry,List.find?_cons,st,h.1.1.1.2.1,eq_tag inj]
       split
       · rename_i hit
         exact Or.inr ⟨a,b,rfl,rfl,beq_iff_eq.mp (Bool.and_eq_true_iff.mp hit).1,both⟩
@@ -143,15 +141,15 @@ private theorem matchRows (inj : Function.Injective (tag f)) {xs ys} (ok : paire
 theorem agrees (inj : Function.Injective (tag f)) (ok : check f m n) :
     Simulation.Agrees m.runtime n.runtime (Coordinates.apply f) id where
   run s e := by
-    rw [execute,execute,← RouteMap.find,← RouteMap.find]
-    change (lookup _ (tag f s.tag) e.tag).bind _ = ((lookup _ s.tag e.tag).bind _).map _
+    rw [execute,execute]
+    change (findEntry _ (tag f s.tag) e.tag).bind _ = ((findEntry _ s.tag e.tag).bind _).map _
     rcases matchRows inj (Bool.and_eq_true_iff.mp ok).2 s.tag e.tag with ⟨x,y⟩ | ⟨a,b,x,y,st,h⟩
     · rw [x,y]; rfl
     · rw [x,y]; exact rowOn h s e st (Expr.yes_holds _)
   reversible s e := by
-    rw [reverse_flag,reverse_flag,← RouteMap.find,← RouteMap.find]
-    change ((lookup _ (tag f s.tag) e.tag).map Row.reversible).getD false =
-      ((lookup _ s.tag e.tag).map Row.reversible).getD false
+    rw [reverse_flag,reverse_flag]
+    change ((findEntry _ (tag f s.tag) e.tag).map Entry.reversible).getD false =
+      ((findEntry _ s.tag e.tag).map Entry.reversible).getD false
     rcases matchRows inj (Bool.and_eq_true_iff.mp ok).2 s.tag e.tag with ⟨x,y⟩ | ⟨a,b,x,y,_,h⟩
     · rw [x,y]
     · simp only [compatible,compatibleOn,Bool.and_eq_true,decide_eq_true_eq] at h

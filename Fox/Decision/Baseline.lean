@@ -15,10 +15,8 @@ def matchesCore (m n : Program) : Bool :=
 private theorem found (m : Program) (s e : String) :
     (m.routes.map project).find? (fun r => r.state == s && r.event == e) =
       (m.route s e).toOption.map project := by
-  rw [List.find?_map]
-  change (m.routes.find? (fun r => r.state == s && r.event == e)).map project = _
-  unfold Program.route
-  cases (m.routes.find? (fun r => r.state == s && r.event == e)) <;> rfl
+  rw [List.find?_map,Program.route_toOption]
+  rfl
 
 theorem execution {m n : Program} (same : matchesCore m n) (ok : Correct n)
     {s e : Record} {a : Answer} (returned : decideStep n s e = .ok a) :

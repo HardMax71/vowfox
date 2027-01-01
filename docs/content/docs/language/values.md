@@ -24,6 +24,8 @@ Call it with `route(tier, price)`. A policy reads its parameters and can call an
 
 Use `100.00` for a two-place price. Fox rejects `100` and `100.0` in that position. Use separate types for different currencies. Two amounts with the same scale can still have different types. For a percentage, [divide and round in the rule](#can-a-rule-work-out-a-3-fee). A converted amount has to arrive ready. A rule can only multiply or divide by a number written in the file, and the result keeps the type of the amount.
 
+Fox checks every argument before expanding a policy call. Suppose `allow(n, limit)` currently uses only `limit`. The caller must still supply an `n` of the declared type. If two states store `n` as `Count` and `Cost`, they cannot share a call to `allow(state.n, event.limit)`, even if the types have identical bounds. Split the handlers or pass a field they share.
+
 [See how the compiler compares decimals](../semantics/index.md#why-a-decimal-threshold-is-exact).
 
 ## Can a rule work out a 3% fee?

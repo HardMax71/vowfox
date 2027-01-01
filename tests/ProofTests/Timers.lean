@@ -125,8 +125,7 @@ private def batchTests : IO Unit := IO.FS.withTempDir fun dir => do
   fails "failed 1 case assertion EG" (run self)
   let forced ← Flow.analyze dir (self.replace "EG(not finished)" "AF(finished)")
   expect (forced.numeric.isSome && forced.graphs.head!.nodes.size == 3) "missed forced expiry"
-  IO.FS.writeFile (dir / "Forced.lean") forced.certificate
-  kernelCheck (dir / "Forced.lean")
+  checkFlow dir forced
   write (typed.replace "key K" "type T = Int[0..5000] key K" |>.replace "x: K" "x: T, y: T")
   fails "at most one key and one bounded number" (run self)
   write "module Watch key K type Count = Int[1..3]
@@ -152,7 +151,8 @@ private def batchTests : IO Unit := IO.FS.withTempDir fun dir => do
   let openInput ← Flow.analyze dir (offered.replace "offer Service.S.Begin(n = 2, keyId = \"t-5\")"
     "accept Service.S.Begin")
   expect (openInput.graphs.head!.nodes.size == 5) "accepted numeric range was not explored"
-  openInput.write dir true
+  -- The participant was certified by sample.write above.
+  checkFlow dir openInput
   fails "out of domain" (run (offered.replace "n = 2" "n = 4"))
   -- A finished role must not consume the attempt budget while its peer
   -- is still open. The host can still receive and refuse its inputs.

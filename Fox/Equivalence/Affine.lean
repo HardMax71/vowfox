@@ -12,68 +12,68 @@ private structure Form where
 
 -- Keep the original atom when no law applies. One residual can cancel
 -- even when the whole multiples occur elsewhere in the expression.
-private def quotient (op : String) (orig x : Expr) (k d : Int) (a : Form) : Form :=
-  if op ∈ roundings ∧ 0 < d ∧ d ∣ k then
+private def quotient (op : Operator) (orig x : Expr) (k d : Int) (a : Form) : Form :=
+  if op ∈ Operator.rounds ∧ 0 < d ∧ d ∣ k then
     ⟨a.atoms, fun ts => .mulR (a.build ts) (k/d)⟩
-  else if 0 < d ∧ 0 < k ∧ op = "round_down" then
+  else if 0 < d ∧ 0 < k ∧ op = (.round .down) then
     let r := Fractions.atom x (k%d) d
     ⟨r :: a.atoms, fun ts => .add (.mulR (a.build ts) (k/d)) (.var (ts.idxOf r))⟩
-  else if 0 < d ∧ 0 < k ∧ (op = "round_up" ∨ op = "round_half_up" ∧ d = 2) then
+  else if 0 < d ∧ 0 < k ∧ (op = (.round .up) ∨ op = (.round .halfUp) ∧ d = 2) then
     let r := Fractions.atom x (d - k%d) d
     ⟨r :: a.atoms, fun ts => .sub (.mulR (a.build ts) (k/d+1)) (.var (ts.idxOf r))⟩
-  else if 0 < d ∧ 0 < k ∧ op = "round_half_up" then
+  else if 0 < d ∧ 0 < k ∧ op = (.round .halfUp) then
     if d % 2 = 1 ∧ 2*(k%d) > d then
-      let r := Expr.op op (.op "*" x (.num (d-k%d))) (.num d)
+      let r := Expr.op op (.op .mul x (.num (d-k%d))) (.num d)
       ⟨r :: a.atoms, fun ts => .sub (.mulR (a.build ts) (k/d+1)) (.var (ts.idxOf r))⟩
     else
-      let r := Expr.op op (.op "*" x (.num (k%d))) (.num d)
+      let r := Expr.op op (.op .mul x (.num (k%d))) (.num d)
       ⟨r :: a.atoms, fun ts => .add (.mulR (a.build ts) (k/d)) (.var (ts.idxOf r))⟩
   else
     let e := Expr.op op orig (.num d)
     ⟨[e], fun ts => .var (ts.idxOf e)⟩
 
-private def reduced (op : String) (orig x : Expr) (k d : Int) (a : Form) : Form :=
-  if op = "round_half_up" ∧ 0 < d then
+private def reduced (op : Operator) (orig x : Expr) (k d : Int) (a : Form) : Form :=
+  if op = (.round .halfUp) ∧ 0 < d then
     let g : Int := Int.gcd k d
-    quotient op (.op "*" x (.num (k/g))) x (k/g) (d/g) a
+    quotient op (.op .mul x (.num (k/g))) x (k/g) (d/g) a
   else quotient op orig x k d a
 
-private def factored (op : String) (orig x : Expr) (k d : Int) (a : Form) : Form :=
+private def factored (op : Operator) (orig x : Expr) (k d : Int) (a : Form) : Form :=
   if k < 0 then
-    reduced op orig (.op "*" x (.num (-1))) (-k) d
+    reduced op orig (.op .mul x (.num (-1))) (-k) d
       ⟨a.atoms,fun ts => .mulR (a.build ts) (-1)⟩
   else reduced op orig x k d a
 
 private def reify : Expr → Form
   | .num n => ⟨[], fun _ => .num n⟩
-  | .op "+" x y =>
+  | .op .add x y =>
     let a := reify x
     let b := reify y
     ⟨a.atoms ++ b.atoms, fun ts => .add (a.build ts) (b.build ts)⟩
-  | .op "-" x y =>
+  | .op .sub x y =>
     let a := reify x
     let b := reify y
     ⟨a.atoms ++ b.atoms, fun ts => .sub (a.build ts) (b.build ts)⟩
-  | .op "*" (.num n) x =>
+  | .op .mul (.num n) x =>
     let a := reify x
     ⟨a.atoms, fun ts => .mulL n (a.build ts)⟩
-  | .op "*" x (.num n) =>
+  | .op .mul x (.num n) =>
     let a := reify x
     ⟨a.atoms, fun ts => .mulR (a.build ts) n⟩
-  | .op op (.op "*" x (.num k)) (.num d) =>
-    factored op (.op "*" x (.num k)) x k d (reify x)
-  | .op op (.op "*" (.num k) x) (.num d) =>
-    factored op (.op "*" (.num k) x) x k d (reify x)
+  | .op op (.op .mul x (.num k)) (.num d) =>
+    factored op (.op .mul x (.num k)) x k d (reify x)
+  | .op op (.op .mul (.num k) x) (.num d) =>
+    factored op (.op .mul (.num k) x) x k d (reify x)
   | .op op x (.num d) => factored op x x 1 d (reify x)
   | x => ⟨[x], fun ts => .var (ts.idxOf x)⟩
 
-private theorem scaled {op : String} {x : Expr} {k d : Int} (ρ : Assignment)
-    (h : op ∈ roundings ∧ 0 < d ∧ d ∣ k) :
-    x.val ρ * (k/d) = (Expr.op op (.op "*" x (.num k)) (.num d)).val ρ := by
+private theorem scaled {op : Operator} {x : Expr} {k d : Int} (ρ : Assignment)
+    (h : op ∈ Operator.rounds ∧ 0 < d ∧ d ∣ k) :
+    x.val ρ * (k/d) = (Expr.op op (.op .mul x (.num k)) (.num d)).val ρ := by
   obtain ⟨mode,pos,dvd⟩ := h
   have exactScale := round_exact (x.val ρ * (k/d)) pos
   rw [Int.mul_assoc,Int.ediv_mul_cancel_of_dvd dvd] at exactScale
-  simp only [roundings,List.mem_cons,List.not_mem_nil,or_false] at mode
+  simp only [Operator.rounds,Core.Rounding.all,List.map,List.mem_cons,List.not_mem_nil,or_false] at mode
   rcases mode with rfl | rfl | rfl
   · exact exactScale.1.symm
   · exact exactScale.2.1.symm
@@ -90,14 +90,14 @@ private theorem read {ts : List Expr} {x : Expr} (mem : x ∈ ts) (ρ : Assignme
   rw [Lean.RArray.get_ofFn _ _ ⟨ts.idxOf x,by omega⟩]
   simp [List.getElem?_eq_getElem lt]
 
-private theorem quotient_correct (ts : List Expr) (ρ : Assignment) (op : String)
+private theorem quotient_correct (ts : List Expr) (ρ : Assignment) (op : Operator)
     (orig x : Expr) (k d : Int) (a : Form) (value : orig.val ρ = x.val ρ * k)
     (ih : (∀ t ∈ a.atoms, t ∈ ts) → (a.build ts).denote (context ts ρ) = x.val ρ)
     (mem : ∀ t ∈ (quotient op orig x k d a).atoms, t ∈ ts) :
     ((quotient op orig x k d a).build ts).denote (context ts ρ) = (Expr.op op orig (.num d)).val ρ := by
   have asProduct : (Expr.op op orig (.num d)).val ρ =
-      (Expr.op op (.op "*" x (.num k)) (.num d)).val ρ := by
-    simp only [Expr.val,value]
+      (Expr.op op (.op .mul x (.num k)) (.num d)).val ρ :=
+    Expr.op_val_congr op value rfl
   unfold quotient at mem ⊢
   split at mem <;> rename_i exactQ
   · rw [ite_eq_left exactQ,asProduct]
@@ -144,16 +144,16 @@ private theorem quotient_correct (ts : List Expr) (ρ : Assignment) (op : String
   · rw [ite_eq_right near]
     exact read (mem _ (by simp)) ρ
 
-private theorem reduced_correct (ts : List Expr) (ρ : Assignment) (op : String)
+private theorem reduced_correct (ts : List Expr) (ρ : Assignment) (op : Operator)
     (orig x : Expr) (k d : Int) (a : Form) (value : orig.val ρ = x.val ρ * k)
     (ih : (∀ t ∈ a.atoms, t ∈ ts) → (a.build ts).denote (context ts ρ) = x.val ρ)
     (mem : ∀ t ∈ (reduced op orig x k d a).atoms, t ∈ ts) :
     ((reduced op orig x k d a).build ts).denote (context ts ρ) = (Expr.op op orig (.num d)).val ρ := by
-  by_cases near : op = "round_half_up" ∧ 0 < d
+  by_cases near : op = (.round .halfUp) ∧ 0 < d
   · obtain ⟨rfl,pos⟩ := near
     simp only [reduced,true_and,pos,ite_true] at mem ⊢
     let g : Int := Int.gcd k d
-    refine (quotient_correct ts ρ "round_half_up" (.op "*" x (.num (k/g))) x (k/g) (d/g) a
+    refine (quotient_correct ts ρ (.round .halfUp) (.op .mul x (.num (k/g))) x (k/g) (d/g) a
       rfl ih mem).trans ?_
     change round_half_up (x.val ρ * (k/g)) (d/g) = round_half_up (orig.val ρ) d
     rw [value]
@@ -161,7 +161,7 @@ private theorem reduced_correct (ts : List Expr) (ρ : Assignment) (op : String)
   · simp only [reduced,ite_eq_right near] at mem ⊢
     exact quotient_correct _ _ _ _ _ _ _ _ value ih mem
 
-private theorem factored_correct (ts : List Expr) (ρ : Assignment) (op : String)
+private theorem factored_correct (ts : List Expr) (ρ : Assignment) (op : Operator)
     (orig x : Expr) (k d : Int) (a : Form) (value : orig.val ρ = x.val ρ * k)
     (ih : (∀ t ∈ a.atoms, t ∈ ts) → (a.build ts).denote (context ts ρ) = x.val ρ)
     (mem : ∀ t ∈ (factored op orig x k d a).atoms, t ∈ ts) :
@@ -217,7 +217,7 @@ private theorem linear_sound {x y : Expr} (ok : linear x y) (ρ : Assignment) : 
 -- Compare the entire numerator against the proposed exact result.
 private def integral (x y : Expr) : Bool :=
   match x with
-  | .op op a (.num d) => decide (op ∈ roundings ∧ 0 < d) && linear a (.op "*" y (.num d))
+  | .op op a (.num d) => decide (op ∈ Operator.rounds ∧ 0 < d) && linear a (.op .mul y (.num d))
   | _ => false
 
 private theorem integral_sound {x y : Expr} (ok : integral x y) (ρ : Assignment) :
@@ -230,7 +230,7 @@ private theorem integral_sound {x y : Expr} (ok : integral x y) (ρ : Assignment
     have same := linear_sound eq ρ
     have whole := scaled (x := y) (k := d) (op := op) ρ ⟨mem,pos,Int.dvd_refl d⟩
     rw [Int.ediv_self (Int.ne_of_gt pos),Int.mul_one] at whole
-    simp only [roundings,List.mem_cons,List.not_mem_nil,or_false] at mem
+    simp only [Operator.rounds,Core.Rounding.all,List.map,List.mem_cons,List.not_mem_nil,or_false] at mem
     rcases mem with rfl | rfl | rfl <;> simp only [Expr.val] at same whole ⊢ <;>
       rw [same] <;> exact whole.symm
   · contradiction
@@ -240,8 +240,8 @@ private theorem integral_sound {x y : Expr} (ok : integral x y) (ρ : Assignment
 private def ratio (x y : Expr) : Bool :=
   match x,y with
   | .op op a (.num d),.op oq b (.num e) =>
-    decide (op = oq ∧ op ∈ roundings ∧ 0 < d ∧ 0 < e) &&
-      linear (.op "*" a (.num e)) (.op "*" b (.num d))
+    decide (op = oq ∧ op ∈ Operator.rounds ∧ 0 < d ∧ 0 < e) &&
+      linear (.op .mul a (.num e)) (.op .mul b (.num d))
   | _,_ => false
 
 private theorem ratio_sound {x y : Expr} (ok : ratio x y) (ρ : Assignment) :
@@ -252,7 +252,7 @@ private theorem ratio_sound {x y : Expr} (ok : ratio x y) (ρ : Assignment) :
     obtain ⟨mode,eq⟩ := Bool.and_eq_true_iff.mp ok
     obtain ⟨rfl,mem,dp,ep⟩ := of_decide_eq_true mode
     have same : a.val ρ * e = b.val ρ * d := linear_sound eq ρ
-    simp only [roundings,List.mem_cons,List.not_mem_nil,or_false] at mem
+    simp only [Operator.rounds,Core.Rounding.all,List.map,List.mem_cons,List.not_mem_nil,or_false] at mem
     rcases mem with rfl | rfl | rfl
     · change round_down _ d = round_down _ e
       rw [← Fractions.cancelDown _ dp ep, same, Int.mul_comm d e, Fractions.cancelDown _ ep dp]

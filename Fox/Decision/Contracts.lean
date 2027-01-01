@@ -1,3 +1,4 @@
+import Fox.Decision.Normalize
 import Fox.Decision.Obligations
 
 namespace Fox
@@ -27,7 +28,7 @@ theorem subst_preserves_semantics (e : Expr) (ρ : Assignment) (env : Values) :
   induction e with
   | var k => exact lookup_subst ρ env k
   | choose p x y ip ix iy => simp only [subst,val,ip,ix,iy]
-  | op op a b ih il => simp only [subst,val,ih,il]
+  | op k _ _ ih il => exact op_val_congr k ih il
   | _ => rfl
 
 theorem updated_fields (p : String) (r : Record) (e : Expr) (ρ : Assignment) :
@@ -36,38 +37,17 @@ theorem updated_fields (p : String) (r : Record) (e : Expr) (ρ : Assignment) :
   simp [Holds, replaceFields, subst_preserves_semantics, Record.assignment,
     Record.evaluate, List.map_map, Function.comp_def, val]
 
-@[simp] theorem truth_iff (b : Bool) (ρ) : (Expr.truth b).Holds ρ ↔ b = true := by
-  cases b <;> simp [Holds, val]
-
 private theorem fields_iff (a b : Values) (ρ : Assignment) :
     (sameFields a b).Holds ρ ↔
       a.map (fun (k,v) => (k,Expr.num (v.val ρ))) =
       b.map (fun (k,v) => (k,Expr.num (v.val ρ))) := by
-  induction a generalizing b with
-  | nil => cases b <;> simp [sameFields]
-  | cons x a ih =>
-    rcases x with ⟨k,v⟩
-    cases b with
-    | nil => simp [sameFields]
-    | cons y b =>
-      rcases y with ⟨l,w⟩
-      by_cases h : k = l
-      · subst l
-        simp only [sameFields, ite_true, beq_self_eq_true, conj_holds, ih]
-        simp [Holds,val]
-      · simp [sameFields,h]
+  induction a generalizing b <;> cases b <;> simp [sameFields]
+  split <;> simp_all
 
 theorem work_iff (a b : List Record) (ρ : Assignment) :
     (sameWork a b).Holds ρ ↔ a.map (·.evaluate ρ) = b.map (·.evaluate ρ) := by
-  induction a generalizing b with
-  | nil => cases b <;> simp [sameWork]
-  | cons x a ih =>
-    cases b with
-    | nil => simp [sameWork]
-    | cons y b =>
-      by_cases h : x.tag = y.tag
-      · simp [sameWork, h, fields_iff, ih, Record.evaluate]
-      · simp [sameWork, h, Record.evaluate]
+  induction a generalizing b <;> cases b <;> simp [sameWork]
+  split <;> simp_all [fields_iff, Record.evaluate]
 
 -- Step contracts inspect the actual destination and the entire ordered
 -- output list. A postcondition sees the evaluated destination as "next".

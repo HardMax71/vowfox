@@ -29,11 +29,8 @@ def load (data : Json) : Check Portable.Policy := do
 
 private theorem strings (files : List String) :
     (files.map Json.str).mapM Json.getStr? = .ok files := by
-  induction files with
-  | nil => rfl
-  | cons x xs ih =>
-    simp [List.mapM_cons, Json.getStr?, ih]
-    rfl
+  rw [List.mapM_map]
+  simpa only [List.map_id] using! (List.mapM_pure (m := Except String) (l := files) (f := id))
 
 -- The packaged entry point implements the source entry point for every
 -- policy and request. The statement starts at JSON values, before printing.

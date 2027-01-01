@@ -83,9 +83,7 @@ private def pairedNumericTests (dir : System.FilePath) (prices : String) : IO Un
   let view ← IO.FS.readFile (dir / "PairedCheckout-Flow.review.md")
   expect (view.contains "Cart.Held(session = -1, amount = 1..99999), Second.Held(session = -2, amount = 1..99999)")
     "each participant needs its own range in the review"
-  let path := dir / "Pair.lean"
-  IO.FS.writeFile path pair.certificate
-  kernelCheck path
+  checkFlow dir pair
   IO.println "Paired amounts, shared and distinct keys, capacity and simultaneous expiry OK"
 
 private def numericFlowTests : IO Unit := IO.FS.withTempDir fun dir => do
@@ -106,15 +104,14 @@ private def numericFlowTests : IO Unit := IO.FS.withTempDir fun dir => do
     | throw <| IO.userError "refused upper bound"
   expect (batch.population[0]!.head!.2.state.tag == "Review") "wrong branch at upper bound"
   for fs in [[],[("amount",Expr.num 0)],[("amount",.num 1000000001)],[("other",.num 1)],
-      [("amount",.op "+" (.num 1) (.num 1))],[("amount",.num 1),("amount",.num 2)]] do
+      [("amount",.op .add (.num 1) (.num 1))],[("amount",.num 1),("amount",.num 2)]] do
     let bad := {a with input := ("Desk",⟨"Desk.Request",fs⟩)}
     fails "not permitted" (discard <| IO.ofExcept (Flow.Host.dispatch large.model p bad))
-  let path := dir / "Refunds.lean"
-  IO.FS.writeFile path v.certificate
-  kernelCheck path
+  checkFlow dir v
   -- Keep the source, claims and graph intact, but falsify one interval.
   let damaged := v.certificate.replace "y ≤ 4999" "y ≤ 5000"
   expect (damaged != v.certificate) "stale numeric mutation"
+  let path := dir / "Damaged.lean"
   IO.FS.writeFile path damaged
   fails "Lean did not certify" (kernelCheck path)
   let source ← read "advanced/checkout"
@@ -140,9 +137,7 @@ private def numericFlowTests : IO Unit := IO.FS.withTempDir fun dir => do
   expect (paid.population[0]!.head!.2.state.tag == "Shipping") "matching payment"
   let wrong := source.replace "always(not deadlock)" "always(not Cart.Review)"
   fails "+1800001 ms" (discard <| Flow.analyze "docs/examples/advanced" wrong)
-  let path := dir / "Checkout.lean"
-  IO.FS.writeFile path checkout.certificate
-  kernelCheck path
+  checkFlow dir checkout
   pairedNumericTests dir prices
   IO.println "Numeric intervals, matching payments, expiry and changed evidence OK"
 

@@ -14,13 +14,21 @@ variable {m : Model} {n k : Nat} {xs : List Nat} {f : Nat → Nat}
 def Related (m : Model) (n k : Nat) (xs : List Nat) (f : Nat → Nat) (p q : Population) :=
   Host.Reachable m n p ∧ Host.Reachable m k q ∧ View m xs f p q
 
+-- Projection leaves every slot outside the selected image unchanged.
+theorem framed (saved : Nat → Case) :
+    Simulation m (fun p q => Related m n k xs f p q ∧ Outside (xs.map f) saved q) where
+  advance := by
+    rintro p q y ⟨⟨hp,hq,v⟩,rest⟩ (step|⟨_,rfl⟩)
+    · obtain ⟨z,edge,w,keep⟩ := v.advance hp hq step
+      have hz : Host.Reachable m k z := edge.elim (fun eq => eq.symm ▸ hq) hq.next
+      exact ⟨z,edge,⟨hp.next step,hz,w⟩,keep saved rest⟩
+    exact ⟨q,.inl rfl,⟨hp,hq,v⟩,rest⟩
+
 theorem simulation : Simulation m (Related m n k xs f) where
   advance := by
-    rintro p q y ⟨hp,hq,v⟩ (step|⟨_,rfl⟩)
-    · obtain ⟨z,rfl|h,w⟩ := v.advance hp hq step
-      · exact ⟨_,.inl rfl,hp.next step,hq,w⟩
-      exact ⟨_,.inr h,hp.next step,hq.next h,w⟩
-    exact ⟨_,.inl rfl,hp,hq,v⟩
+    intro p q y rel move
+    obtain ⟨z,edge,w,_⟩ := (framed (fun j => q[j]!)).advance ⟨rel,fun _ _ _ => rfl⟩ move
+    exact ⟨z,edge,w⟩
 
 def Preserves (R : Population → Population → Prop) (P Q : Population → Prop) :=
   ∀ ⦃p q⦄, R p q → P p → Q q

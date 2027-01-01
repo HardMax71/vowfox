@@ -128,7 +128,7 @@ theorem holds_cell {keys : List Expr} {domain : Guards.Test} {v : Guards.Valuati
 -- Try to refute x ≠ y using this cell. Give both endpoints priority.
 -- Omitting other terms can only lose opportunities to prove equality.
 def forcesEqual (fs : Facts) (x y : Expr) : Bool :=
-  let query := Expr.op "==" x y
+  let query := Expr.op (.cmp .eq) x y
   let ts := (terms (query :: fs.map Prod.fst)).take termLimit
   !consistent ts ((query,false) :: fs)
 
@@ -147,7 +147,7 @@ theorem forced_value {fs : Facts} {x y : Expr} {ρ : Assignment}
 -- A disequality can remove the last competing value on an integer
 -- interval. Difference bounds alone cannot express the missing point.
 def fixedByCuts (fs : Facts) (x y : Expr) :=
-  let q := Expr.op "==" x y
+  let q := Expr.op (.cmp .eq) x y
   let k := axis q
   let localFacts := fs.filter fun f => decide (axis f.1 = k)
   localFacts.any (fun f => !f.2 && match (describe f.1).test with
@@ -159,7 +159,7 @@ def fixedByCuts (fs : Facts) (x y : Expr) :=
 
 theorem fixed_value {fs : Facts} {x y : Expr} {ρ : Assignment}
     (valid : Holds ρ fs) (ok : fixedByCuts fs x y) : x.val ρ = y.val ρ := by
-  let q := Expr.op "==" x y
+  let q := Expr.op (.cmp .eq) x y
   let facts := fs.filter fun f => decide (axis f.1 = axis q)
   obtain ⟨n,mem,same⟩ := covers_axis (axis q) (q :: facts.map Prod.fst) ρ
   have yes : Guards.truth ρ q := by

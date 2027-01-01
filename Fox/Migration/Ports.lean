@@ -3,14 +3,15 @@ import Fox.Migration.Transport
 /- Pair routes by state and public port. Test the union of both alphabets,
    so an extra route in either edition cannot silently disappear. -/
 namespace Fox.Migration.Ports
-open Coordinates RouteMap
+open Coordinates
+open Prepared (Entry project findEntry select execute reverse_flag)
 
 private def routes (m : Program) := m.routes.map project
 
 private def atPort (m : Program) (s e : String) :=
-  (routes m).find? fun r => r.state == s && r.event == e
+  findEntry (routes m) s e
 
-private def ports (m n : Program) := ((routes m ++ routes n).map Row.event).eraseDups
+private def ports (m n : Program) := ((routes m ++ routes n).map Entry.event).eraseDups
 
 private def pairedAt (m n : Program) (f : Templates) (k : String) (guard : Expr) (e : String) :=
   match atPort m k e,atPort n (f k).tag e with
@@ -23,7 +24,7 @@ def check (m n : Program) (f : Templates) (k : String) (guard : Expr) :=
 
 variable {m n : Program} {f : Templates} {guard : Expr}
 
-private theorem hit {a : Row} {k e : String} (ok : atPort m k e = some a) :
+private theorem hit {a : Entry} {k e : String} (ok : atPort m k e = some a) :
     a ∈ routes m ∧ a.state = k ∧ a.event = e := by
   exact ⟨List.mem_of_find?_eq_some ok,by simpa using List.find?_some ok⟩
 
@@ -50,7 +51,7 @@ theorem decision (s e : Record) (ok : check m n f s.tag guard)
     n.runtime.run (Coordinates.apply f s) e =
       (m.runtime.run s e).map (Simulation.answer (Coordinates.apply f)) ∧
     n.runtime.reversible (Coordinates.apply f s) e = m.runtime.reversible s e := by
-  rw [execute,execute,reverse_flag,reverse_flag,← RouteMap.find,← RouteMap.find]
+  rw [execute,execute,reverse_flag,reverse_flag]
   have h := paired ok e.tag
   unfold pairedAt at h
   let t := Coordinates.apply f s
@@ -58,8 +59,8 @@ theorem decision (s e : Record) (ok : check m n f s.tag guard)
     (select (t.assignment "state" ++ e.assignment "event")) =
       ((atPort m s.tag e.tag).bind (select (s.assignment "state" ++ e.assignment "event"))).map
         (Simulation.answer (Coordinates.apply f)) ∧
-    ((atPort n (f s.tag).tag e.tag).map Row.reversible).getD false =
-      ((atPort m s.tag e.tag).map Row.reversible).getD false
+    ((atPort n (f s.tag).tag e.tag).map Entry.reversible).getD false =
+      ((atPort m s.tag e.tag).map Entry.reversible).getD false
   cases a : atPort m s.tag e.tag <;> cases b : atPort n (f s.tag).tag e.tag <;>
     rw [a,b] at h <;> try contradiction
   · exact ⟨rfl,rfl⟩

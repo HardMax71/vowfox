@@ -42,13 +42,13 @@ private def literal : Expr → Bool
 private def boundaries : Expr → Check (List Nat)
   | .truth _ => .ok []
   | .op op a b => do
-    if op == "and" || op == "or" || op == "not" then
+    if op matches .both | .either | .neg then
       return (← boundaries a) ++ (← boundaries b)
-    unless literal a && literal b && ["==","!=","<",">","<=",">="].contains op do
-      unsupported "comparisons without arithmetic"
+    let .cmp rel := op | unsupported "comparisons without arithmetic"
+    unless literal a && literal b do unsupported "comparisons without arithmetic"
     match a,b with
     | .var _,.var _ =>
-      unless op == "==" || op == "!=" do unsupported "equality tests between fields"
+      if rel.requiresOrder then unsupported "equality tests between fields"
       return []
     | .num n,_ | _,.num n => return [n.toNat,n.toNat+1]
     | _,_ => unsupported "literal comparisons"

@@ -123,8 +123,7 @@ private theorem track_match {g : Nat → Nat} (t : Tracking m n k ys g p q)
 
 private theorem fresh_slot {r : Nat} (t : Tracking m n k xs f p q) (free : idle m)
     (room : xs.length + r ≤ k) (need : 0 < r) : ∃ j < q.size, q[j]! = fresh m := by
-  have v := t.1.2.2
-  obtain ⟨j,hj,out⟩ := spare (k := q.size) (distinct v.sel.unique v.sel.inj)
+  obtain ⟨j,hj,out⟩ := spare (xs := xs.map f) (k := q.size)
     (by rw [List.length_map,(invariant free t.1.2.1).1]; omega)
   exact ⟨j,hj,t.2 j hj out⟩
 

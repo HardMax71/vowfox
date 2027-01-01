@@ -1,3 +1,4 @@
+import TestSupport.Proof
 import Fox.CLI.LiveTrace.Proof
 
 open Lean (toJson Json)
@@ -12,8 +13,7 @@ open Fox Fox.CLI Fox.Migration Fox.Equivalence Fox.CLI.LiveTrace
 #print axioms schedule_sound
 #print axioms schedule_impossible
 
-private def expect (ok : Bool) (why : String) : IO Unit := do
-  unless ok do throw (IO.userError why)
+open TestSupport (expect)
 
 private def load (file : String) (delay := "5min") : IO DecisionPolicy := do
   let src ← IO.FS.readFile ("scientific-guide/uncertainty/instalments/" ++ file ++ ".fox")

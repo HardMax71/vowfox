@@ -31,9 +31,9 @@ def expr : Expr → String
     | side :: field :: rest => side ++ "." ++ String.intercalate "_" (field :: rest)
     | _ => x
   | .choose p x y => s!"(if {expr p} then {expr x} else {expr y})"
-  | .op "not" x _ => s!"not {expr x}"
+  | .op .neg x _ => s!"not {expr x}"
   | .op symbol x y =>
-    if roundings.contains symbol then s!"{symbol}({expr x} / {expr y})" else s!"({expr x} {symbol} {expr y})"
+    if symbol matches .round _ then s!"{symbol}({expr x} / {expr y})" else s!"({expr x} {symbol} {expr y})"
 
 private def fields (vs : Values) : String :=
   if vs.isEmpty then "" else

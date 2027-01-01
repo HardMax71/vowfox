@@ -45,17 +45,18 @@ private def lower (flags names : List String) (k : String) (l : Nat)
   if k == "atom" then
     if (parts.size == 1 && names.contains (n.word 0)) ||
         (parts.size == 3 && n.word 1 == "." && flags.contains (n.word 2)) then
-      return (.mk "expr" l #[n,t "==",literal l true],true)
+      return (.mk "expr" l #[n,t Core.Comparison.eq.symbol,literal l true],true)
     if n.word 0 == "(" && parts.size == 3 then return (n,xs[1]!.2)
     if n.word 0 == "(" && parts.size == 8 && xs[4]!.2 && xs[6]!.2 then
       return (select (n.arg 2) (n.arg 4) (n.arg 6),true)
     return (n,n.text == "true" || n.text == "false")
   if k == "argument" && parts.size == 3 && flags.contains (n.word 0) then
     return (.mk k l #[n.arg 0,t "=",.mk "expr" l #[write (n.arg 2)]],false)
-  if k == "comparison" && parts.size == 3 && ["==","!="].contains (n.word 1) &&
-      xs[0]!.2 && xs[2]!.2 then
-    let b := if n.word 1 == "==" then n.arg 2 else negate (n.arg 2)
-    return (select (n.arg 0) b (negate b),true)
+  if k == "comparison" && parts.size == 3 && xs[0]!.2 && xs[2]!.2 then
+    if let .ok rel := Core.Comparison.read (n.word 1) then
+      if !rel.requiresOrder then
+        let b := if rel == .eq then n.arg 2 else negate (n.arg 2)
+        return (select (n.arg 0) b (negate b),true)
   if xs.length == 1 then return (n,xs.head!.2)
   return (n,["comparison","negation","conjunction","disjunction","expr"].contains k)
 

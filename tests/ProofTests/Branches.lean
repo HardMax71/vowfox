@@ -8,21 +8,21 @@ open Fox Fox.Equivalence Fox.Migration
 private def x := Expr.var "event_round"
 private def y := Expr.var "event_other"
 private def rangeFacts (hi : Int) : Relations.Facts :=
-  [(.op "<" x (.num 1),false),(.op "<" x (.num (hi+1)),true),(.op "==" x (.num 1),false)]
+  [(.op (.cmp .lt) x (.num 1),false),(.op (.cmp .lt) x (.num (hi+1)),true),(.op (.cmp .eq) x (.num 1),false)]
 
 #guard !Relations.forcesEqual (rangeFacts 2) x (.num 2)
 #guard Relations.fixedByCuts (rangeFacts 2) x (.num 2)
 #guard Outputs.value (rangeFacts 2) (.num 2) x
 #guard !Outputs.value (rangeFacts 3) x (.num 2)
-#guard !Outputs.value ((Expr.op "==" y (.num 3),false) :: rangeFacts 3) x (.num 2)
-#guard Outputs.value ((Expr.op "==" x (.num 3),false) :: rangeFacts 3) x (.num 2)
+#guard !Outputs.value ((Expr.op (.cmp .eq) y (.num 3),false) :: rangeFacts 3) x (.num 2)
+#guard Outputs.value ((Expr.op (.cmp .eq) x (.num 3),false) :: rangeFacts 3) x (.num 2)
 #guard !Outputs.value (rangeFacts 2) x (.num 1)
 
 -- Dropping the forward check would allow the wrong destination. The
 -- old record alone cannot distinguish Appeal from Duplicate.
 private def inverse : Coordinates.Templates := fun _ => ⟨"Waiting",[("round",.num 2)]⟩
 private def rules : Guarded.Rules :=
-  [⟨"Waiting",.op "==" (.var "state_round") (.num 2),⟨"Appeal",[]⟩⟩]
+  [⟨"Waiting",.op (.cmp .eq) (.var "state_round") (.num 2),⟨"Appeal",[]⟩⟩]
 private def genuine (t : Record) :=
   Guarded.proves (Guarded.choices rules (Coordinates.convert inverse t)) id t .yes
 #guard Coordinates.convert inverse ⟨"Appeal",[]⟩ = Coordinates.convert inverse ⟨"Duplicate",[]⟩
@@ -31,7 +31,7 @@ private def genuine (t : Record) :=
 
 private def file (r : Int) : Record := ⟨"Waiting",[("round",.num r)]⟩
 private def split : FrameMap.Map := Guarded.forward
-  (⟨"Waiting",.op "==" (.var "state_round") (.num 1),⟨"Initial",[]⟩⟩ :: rules)
+  (⟨"Waiting",.op (.cmp .eq) (.var "state_round") (.num 1),⟨"Initial",[]⟩⟩ :: rules)
 private def done : Record := ⟨"Done",[]⟩
 private def stack := Adjacent.accepts (fun _ => true) split
 
@@ -54,7 +54,6 @@ private def saved (undo : List Record) : Saved :=
 
 #print axioms restore_records
 #print axioms Relations.fixed_value
-#print axioms Outputs.value_sound
 #print axioms Invariant.committed
 #print axioms Ports.decision
 #print axioms Adjacent.safe

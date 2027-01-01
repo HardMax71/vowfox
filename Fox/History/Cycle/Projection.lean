@@ -3,15 +3,6 @@ import Fox.Extension.Journal
 
 namespace Fox.History.Cycle
 
-private theorem route_labels {m : Program} {s e r} (found : m.route s e = .ok r) :
-    r.state = s ∧ r.event = e := by
-  unfold Program.route at found
-  split at found
-  · rename_i x eq
-    cases found
-    simpa using List.find?_some eq
-  · cases found
-
 -- Concrete records use the schema's field order. Assigning the next slot
 -- with their literal values supplies exactly the executable handler input.
 theorem Transition.decision {m : Program} {l : Log} {e t : Record} {ws edits}

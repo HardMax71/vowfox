@@ -29,37 +29,20 @@ abbrev Valid (p : Program) (t : Batch) :=
 
 variable {m n : Program}
 
-private theorem selected {r : RouteMap.Row} {ρ : Assignment} {d : Answer}
-    (ready : ∀ a ∈ r.rules, Gives m a.result)
-    (ok : RouteMap.select ρ r = some d) : Gives m d := by
-  unfold RouteMap.select at ok
-  simp only [Bind.bind,Option.bind,Pure.pure] at ok
-  by_cases dom : r.domain.holds ρ
-  · rw [ite_eq_left dom] at ok
-    cases h : r.rules.filter (·.enabled.holds ρ) with
-    | nil => simp [h] at ok
-    | cons a rest =>
-      have mem : a ∈ r.rules :=
-        (List.mem_filter.mp (show a ∈ r.rules.filter (·.enabled.holds ρ) by rw [h]; simp)).1
-      cases rest with
-      | cons => simp [h] at ok
-      | nil =>
-        rw [h] at ok
-        cases ok
-        have result := ready a mem
-        cases eq : a.result <;> rw [eq] at result <;> exact result
-  · rw [ite_eq_right dom] at ok
-    contradiction
-
 private theorem enabled (closed : Closed m) {s e : Record} {d : Answer}
     (ok : m.runtime.run s e = some d) : Gives m d := by
-  rw [RouteMap.execute] at ok
-  cases found : m.route s.tag e.tag with
-  | error => rw [found] at ok; contradiction
-  | ok r =>
-    rw [found] at ok
-    exact selected (r := RouteMap.project r) (ρ := s.assignment "state" ++ e.assignment "event")
-      (closed r (route_mem found)) ok
+  rw [Prepared.execute,Option.bind_eq_some_iff] at ok
+  obtain ⟨entry,found,answer⟩ := ok
+  obtain ⟨r,mem,rfl⟩ := List.mem_map.mp (List.mem_of_find?_eq_some found)
+  unfold Prepared.select at answer
+  split at answer <;> try contradiction
+  split at answer <;> try contradiction
+  rename_i a enabled
+  cases answer
+  have ha := List.mem_singleton_self a
+  rw [← enabled,List.mem_filter] at ha
+  have result := closed r mem a ha.1
+  cases eq : a.result <;> rw [eq] at result <;> exact result
 
 private theorem action (closed : Closed m) {t u : Batch} {now e}
     (prior : Valid m t) (ok : step m.runtime t now e = some u) : Valid m u := by

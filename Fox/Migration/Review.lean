@@ -174,6 +174,8 @@ theorem substitution {r : Roster K} {name : K → String}
 
 abbrev SavedBook := Journal.Book × Recorded.Keys
 
+variable [DecidableEq Journal.Book]
+
 theorem journal {r : Roster K} {name : K → String}
     {a b : Rows.Batch (Row SavedBook)} {old target : Edition}
     {m n : Program} {j l : Journal.Spec}

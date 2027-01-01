@@ -52,10 +52,10 @@ private def Translation.moving (t : Translation) := t.fields.any (·.2.2 != 0)
 
 private def Translation.image (t : Translation) (i : Expr) : Record :=
   ⟨t.tag,t.fields.map fun (k,x,d) =>
-    (k,if d == 0 then x else op "+" x (op "*" i (num d)))⟩
+    (k,if d == 0 then x else op .add x (op .mul i (num d)))⟩
 
 private def Translation.frame (t : Translation) (saved : Nat) (k : Expr) : Ordinary.State :=
-  ⟨t.image k, (List.range saved).map fun (j : Nat) => t.image (op "-" k (num (j+1)))⟩
+  ⟨t.image k, (List.range saved).map fun (j : Nat) => t.image (op .sub k (num (j+1)))⟩
 
 private def path (p : Paths.Node) (s : Record) : History.Path :=
   {state := s,events := p.events.map Prod.snd}
@@ -65,8 +65,8 @@ private def candidate (c : Change) (p : Paths.Node) (name : String) (saved cap :
   let body := conj (joint yes a b) (agrees c a.answer b.answer)
   let first := test (instanceAt body (.num 0))
   guard (first != no)
-  let last := instanceAt body (op "-" k (num 1))
-  let bounds := conj (op ">=" k (num (max 2 saved))) (op "<=" k (num cap))
+  let last := instanceAt body (op .sub k (num 1))
+  let bounds := conj (op (.cmp .ge) k (num (max 2 saved))) (op (.cmp .le) k (num cap))
   let condition := conj p.condition (conj bounds (conj first last))
   guard (nodes condition ≤ expressionLimit)
   let left := l.frame saved k

@@ -3,18 +3,11 @@ from itertools import product
 import json
 from pathlib import Path
 import subprocess
-import sys
 import tempfile
 
-cli = sys.argv[1]
+from checkpoints import call, cli
+
 examples = Path("docs/examples")
-
-
-def call(*args, rows=(), code=0):
-    p = subprocess.run([cli, *args], input="".join(json.dumps(r) + "\n" for r in rows),
-                       capture_output=True, timeout=120, text=True)
-    assert p.returncode == code, (args, p.returncode, p.stdout[:500], p.stderr[:500])
-    return p.stdout
 
 
 def window(lo, hi):

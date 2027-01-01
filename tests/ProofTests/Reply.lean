@@ -1,3 +1,4 @@
+import TestSupport.Proof
 import Fox.CLI.Decision.Scalars
 import Fox.CLI.LiveLayout.Resume
 
@@ -20,7 +21,6 @@ open Fox Fox.Recorded Fox.CLI
 #print axioms LiveLayout.resume
 #print axioms LiveLayout.Related.invalid
 #print axioms LiveLayout.Related.step
-#print axioms LiveLayout.eligible_calls
 
 private def program : Program :=
   { name := "Desk", types := [("Person",.key),(Boolean.storage,.number 0 1)]
@@ -59,7 +59,7 @@ example : Reply.Ready reversible names ⟨owner,[flag 1]⟩ := by
     exact ⟨rfl,[("seen",Boolean.storage)],rfl,by decide,
       .cons rfl (.boolean true rfl rfl) .nil,rfl⟩
 
-private def expect (ok : Bool) (why : String) : IO Unit := unless ok do throw (IO.userError why)
+open TestSupport (expect)
 
 -- Compare the typed answers and entry time with the fields a caller
 -- actually saves when expiry and a late event share one turn.

@@ -98,20 +98,13 @@ def subtract (k : Nat) (x y : Rect n) : Family n :=
 private theorem first {P : Fin n → Prop} (h : ¬∀ i, P i) :
     ∃ i, ¬ P i ∧ ∀ j < i, P j := by
   obtain ⟨i,hi⟩ := Classical.not_forall.mp h
-  suffices ∀ k, ∀ i : Fin n, i.val ≤ k → ¬P i → ∃ t, ¬P t ∧ ∀ j < t, P j from
-    this _ i (Nat.le_refl _) hi
-  intro k
-  induction k with
-  | zero =>
-    intro i le bad
-    exact ⟨i,bad,fun j hj => by omega⟩
-  | succ k ih =>
-    intro i le bad
+  induction i using WellFounded.induction (measure Fin.val).wf with
+  | h i ih =>
     by_cases prior : ∀ j < i, P j
-    · exact ⟨i,bad,prior⟩
+    · exact ⟨i,hi,prior⟩
     obtain ⟨j,hj⟩ := Classical.not_forall.mp prior
     obtain ⟨lt,no⟩ := Classical.not_imp.mp hj
-    exact ih j (by omega) no
+    exact ih j lt no
 
 theorem subtract_iff (k : Nat) (x y : Rect n) :
     Mem s (subtract k x y) p ↔ Accept s x p ∧ ¬Accept s y p := by

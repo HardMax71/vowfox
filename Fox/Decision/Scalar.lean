@@ -1,4 +1,5 @@
 import Fox.Decision.Decimal
+import Fox.Decision.Scope
 
 /- Lower finite choices and fixed-point values only after checking their
    nominal types. Policies are closed expression templates. An argument
@@ -38,7 +39,8 @@ structure Context where
   labels : Table (String × Nat) := []
   policies : Table Policy := []
   states : Schema := []
-  ports : Schema := []
+  events : Schema := []
+  sinks : Schema := []
   fixed : Fields := []
 
 def advanced (d : Node) := d.has "domain" &&
@@ -50,9 +52,10 @@ def literalTypes (unit : Node) : Table Node :=
 private def declare (ctx : Context) (n : Node) : Check (Context × Node) := do
   let name := n.word 1
   if n.has "variant" then
-    let mut ports := ctx.ports
+    let source := n.word 0 == "source"
+    let mut ports := if source then ctx.events else ctx.sinks
     for v in n.all "variant" do ports ← insert v ports (name ++ "." ++ v.word 0) (fields v)
-    return ({ctx with ports},n)
+    return (if source then {ctx with events := ports} else {ctx with sinks := ports},n)
   let d := n.one "domain"
   let kind := if n.word 0 != "type" then n.word 0 else if d.has "|" then "choice" else d.word 0
   let c := {ctx with kinds := ← insert n ctx.kinds name kind}
@@ -159,16 +162,17 @@ private def read : Nat → Context → Fields → Node → Check Value
       let (y,u) ← eval (n.arg (i+1))
       ensure n (fits c u ty || fits c ty u) s!"type mismatch between {describe c ty} and {describe c u}"
       if ty.toList.head? == some '#' then ty := u
-      if ty == "Bool" && ["==","!="].contains op then
-        x := if op == "==" then conditional ty x y (negate y) else conditional ty x (negate y) y
-        continue
       if ["and","or","implies"].contains op then
         requireType c n ty "Bool"
       else if op == "+" || op == "-" then
         ensure n (arithmetic c ty) s!"arithmetic on {ty}"
       else
-        ensure n (["==","!="].contains op || arithmetic c ty ||
-          c.kinds.lookup ty == some "instant") s!"ordered comparison on {ty}"
+        let rel ← Core.Comparison.read op
+        if ty == "Bool" && !rel.requiresOrder then
+          x := if rel == .eq then conditional ty x y (negate y) else conditional ty x (negate y) y
+          continue
+        ensure n (!rel.requiresOrder || arithmetic c ty || c.kinds.lookup ty == some "instant")
+          s!"ordered comparison on {ty}"
         ty := "Bool"
       x := binary x op y
     return (x,ty)
@@ -187,7 +191,7 @@ private def matchGuards (c : Context) (env : Fields) (arg : Node) (groups : List
       let (owner,i) ← lookup group c.labels label
       ensure group (owner == t && !seen.contains label) s!"invalid or repeated {t} choice {label}"
       seen := label :: seen
-      tests := binary x "==" (num group.line i) :: tests
+      tests := binary x Core.Comparison.eq.symbol (num group.line i) :: tests
     guards := guards ++ [tests.tail!.foldl (binary · "or" ·) tests.head!]
   ensure arg (seen.length == names.length) s!"incomplete match, missing {names.filter (!seen.contains ·)}"
   return guards
@@ -226,19 +230,14 @@ private def policy (c : Context) (n : Node) : Check Context := do
 private def qualify (side : String) (fs : Fields) : Fields :=
   fs.map fun (name,t) => (side ++ "." ++ name,t)
 
-private def bindings (part : Node) (fs : Fields) : Check Fields :=
-  ((part.one "bindings").all "binding").mapM fun b => do
-    return (b.parts.back!.kind,← lookup b fs (b.word 0))
-
 private def extendScope (c : Context) (n : Node) (env : Fields) : Check Fields := do
   if n.kind == "block" then
-    let pat := n.one "pattern"
-    let fs ← lookup pat c.states (pat.word 0)
-    return (← bindings pat fs) ++ c.fixed ++ qualify "state" fs
+    let (aliases,fs) ← Schema.blockScope c.states n
+    return aliases ++ c.fixed ++ qualify "state" fs
   if n.kind == "start" || (n.kind == "route" && n.has "input") then
     let input := n.one "input"
-    let fs ← lookup input c.ports (input.one "port").text
-    return (← bindings input fs) ++ qualify "event" fs ++ env
+    let fs ← lookup input c.events (input.one "port").text
+    return (← bindingTypes input fs) ++ qualify "event" fs ++ env
   if n.kind == "example" then
     let mut given := []
     for i in [:n.parts.size] do
@@ -246,13 +245,14 @@ private def extendScope (c : Context) (n : Node) (env : Fields) : Check Fields :
         given := given ++ (n.arg i).names.map fun f => (f,n.word (i+2))
     return given
   if n.kind == "invariant" then
-    return qualify "state" (← lookup n c.states ((n.one "tags").word 0))
+    return qualify "state" (← Schema.sharedState c.states n (n.one "tags").names)
   if (n.kind == "contract" || n.kind == "cover") && n.has "premise" then
     let q := n.one "premise"
-    let states := if q.has "tags" then ((q.one "tags").names.map fun k =>
-      (c.states.lookup k).getD []) else if q.has "any" && q.word 1 == "any" then c.states.map Prod.snd else []
-    let ports := if q.has "port" then [(c.ports.lookup (q.one "port").text).getD []] else c.ports.map Prod.snd
-    return qualify "state" states.flatten ++ qualify "event" ports.flatten
+    -- Both "fresh" and "any" include a case without saved fields.
+    let states ← Schema.sharedState c.states n (q.one "tags").names
+    let events ← if let some port := q.find? "port" then lookup port c.events port.text
+      else if q.has "duration" then pure [] else Fields.shared n "event" (c.events.map Prod.snd)
+    return qualify "state" states ++ qualify "event" events
   if n.kind == "outcome" && n.has "ensuring" then
     return qualify "next" (← lookup n c.states (n.word 2)) ++ env
   return env
@@ -266,7 +266,8 @@ private def visit : Nat → Context → Fields → Node → Check Node
     let env ← extendScope c n env
     let map := visit fuel c env
     if n.kind == "record" || n.kind == "request" then
-      let fs ← lookup n (if n.kind == "record" then c.states else c.ports) (n.arg 0).text
+      -- The grammar also uses "request" for the input of an example step.
+      let fs ← lookup n (if n.kind == "record" then c.states else c.events ++ c.sinks) (n.arg 0).text
       if !n.has "arguments" then return n
       let args := n.one "arguments"
       let mut parts := #[]
