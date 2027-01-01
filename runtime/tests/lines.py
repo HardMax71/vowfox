@@ -67,7 +67,7 @@ def recorded(cli, plan, name, source):
                         if step['delivery'] in seen:
                             continue
                         seen.add(step['delivery'])
-                    row = dict(id=step['id'], revision=step['revision'], event=event)
+                    row = dict(id=step['id'], event=event)
                     scope = {}
                     reply = send(history=history, **row)
                     outcome = step.get('outcome', defaults[step['name']])
@@ -75,11 +75,10 @@ def recorded(cli, plan, name, source):
                         assert reply['decision'] == 'reject' and reply['reason'] == outcome.split()[1]
                     else:
                         assert reply['decision'] == 'commit' and reply['state'] == outcome, reply
-                    assert reply['revision'] == len(reply['history'])
                     if row['id'] == 'a':
                         assert reply['credits'] == [dict(receipt='a', amount=4)]
-                owner = (dict(populationId=trace['key'], edition='1') if 'cases' in trace
-                         else dict(caseId=trace['key'], edition='1'))
+                owner = (dict(populationId=trace['key']) if 'cases' in trace
+                         else dict(caseId=trace['key']))
                 compact = send(**scope, **saved, scope=owner, **row)
                 saved = dict(checkpoint=compact.pop('checkpoint'))
                 assert compact == {k: v for k, v in reply.items() if k != 'history'}
@@ -148,12 +147,7 @@ def main(executable):
     with tempfile.TemporaryDirectory() as tmp:
         plan = Path(tmp) / 'loaded bundle.turn'
         packed = subprocess.check_output([cli, 'pack', ROOT / 'deadline.fox'])
-        assert b'vowfox.turn/4' in packed
-        for version in [b'vowfox.turn/1', b'vowfox.turn/2', b'vowfox.turn/3', b'vowfox.turn/99']:
-            plan.write_bytes(packed.replace(b'vowfox.turn/4', version, 1))
-            for command in [['run', '--ready'], ['describe']]:
-                failed = subprocess.run([cli, *command, plan], input=b'{}\n', capture_output=True)
-                assert failed.returncode != 0 and not failed.stdout and failed.stderr, failed
+        assert set(json.loads(packed)) == {'source', 'dependencies'}
         plan.write_bytes(packed)
         with session(cli, plan) as send:
             plan.unlink()

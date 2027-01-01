@@ -41,7 +41,7 @@ theorem whole_release {K A B : Type} (roster : Roster K)
     Possible observe (fun h (p : Proposal K A B) =>
       ∃ out, publish roster (observe h) p = .activated out ∧ rights h out) ↔
     Common observe (fun h (p : Proposal K A B) =>
-      ∃ out, (out.edition = p.target ∧ Valid (observe h) p out.records) ∧ rights h out) := by
+      ∃ out, (out.policy = p.target ∧ Valid (observe h) p out.records) ∧ rights h out) := by
   rw [common_iff]
   simp only [activated_iff]
 

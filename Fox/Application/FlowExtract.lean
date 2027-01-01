@@ -195,6 +195,12 @@ private def gap (last : Bool) (s : String) : Bool :=
 
 def recover (text : String) : Except String (String × List String) := do
   let words ← readModel text
+  let words ← match ← metadata text "label" with
+    | [] => pure words
+    | [n] =>
+      unless n.toNat?.isSome do throw "invalid policy label"
+      pure (words.take 2 ++ ["version",n] ++ words.drop 2)
+    | _ => throw "multiple policy labels"
   let gaps ← metadata text "spacing"
   unless gaps.length == words.length + 1 do throw "flow layout does not match declarations"
   unless gaps.dropLast.all (gap false) && gap true (gaps.getLast?.getD "") do

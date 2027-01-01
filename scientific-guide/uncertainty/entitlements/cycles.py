@@ -70,7 +70,7 @@ def main(cli, tmp, baseline=False):
         assert ("replacement" in result) == (code == 0)
         if code == 0:
             assert result["status"] == "eligible"
-            assert result["replacement"] == dict(data["current"], edition=data["targetEdition"])
+            assert result["replacement"] == data["current"]
             assert len(result["checks"]) == 3
             for check in result["checks"]:
                 assert check["method"] == "running floor" and check["maxCreditBound"] == 40

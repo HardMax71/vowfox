@@ -1,4 +1,4 @@
-# Vowfox JSON Lines protocol v1
+# Vowfox JSON Lines protocol
 
 The application starts `vowfox run PLAN.turn` once. It supplies the saved facts and one observation per line. The executable holds the policy in memory, evaluates each request independently and returns the complete decision. Your application chooses its process management, storage, timer service and delivery mechanism.
 
@@ -56,15 +56,15 @@ An event without data can be a string. For a payload use `{"port":"Desk.Request"
 | `protocol` | Supply on each line | Save and handle |
 | --- | --- | --- |
 | `ordinary` | `state`, `fields`, `stack` and `event`. Begin at `fresh`. Empty fields and stack can be omitted. For timed states supply `ageMs` or inclusive `ageRangeMs` with `min` and `max`. | The returned frame, age and wake information. `answers` lists the ordered transitions. `decision` describes the last answer. Use the top-level `requests` once, including work from any earlier expiry. |
-| `journal` | Prior data, `id`, `revision` and `event`. Give each new command a unique ID and the expected revision. | The returned history or checkpoint, revision, credits and work. A refusal preserves the journal. |
+| `journal` | Prior data, `id` and `event`. Give each new command a unique ID. | The returned history or checkpoint, credits and work. A refusal preserves the journal. |
 | `flow` | Joint prior data, checked `cases`, one-based `case`, elapsed `afterMs` and a qualified `event`. Follow the declared offers. The evaluator handles internal links. | Save the whole population's history or checkpoint, work and `pendingWake`. `records` describes the selected case. A blocked batch leaves the population unchanged. |
 
-For a journal or flow, begin with `"history":[]`. Return the committed history intact on each call. To switch to a checkpoint, add `scope` with `edition` and either `caseId` or `populationId` as nonblank strings. Supply the returned `checkpoint` unchanged with the same scope on subsequent calls. Supply exactly one of `history` and `checkpoint`. Protect ownership, freshness and provenance outside Vowfox.
+For a journal or flow, begin with `"history":[]`. Return the committed history intact on each call. To switch to a checkpoint, add `scope` with one nonblank string, `caseId` for a journal or `populationId` for a flow. Supply the returned `checkpoint` unchanged with the same scope on subsequent calls. Supply exactly one of `history` and `checkpoint`. Protect ownership, freshness and provenance outside Vowfox.
 
-For an ordinary case, the host supplies elapsed age and schedules `wake` from `wakeInMs` or handles the returned range. For a linked case, measure `afterMs` from its last commit, including time across blocked attempts. Deliver a pending wake at zero delay before other work. Keep the roster and its order fixed. Changing editions requires a separate whole-roster migration.
+For an ordinary case, the host supplies elapsed age and schedules `wake` from `wakeInMs` or handles the returned range. For a linked case, measure `afterMs` from its last commit, including time across blocked attempts. Deliver a pending wake at zero delay before other work. Keep the roster and its order fixed. Changing policies requires a separate whole-roster migration.
 
-## Versions
+## Identifying the policy
 
-`describe` reports `wireFormat: "vowfox.jsonl/1"` for this conversation and `format: "vowfox.interface/1"` for the inventory itself. The saved plan has its own `vowfox.turn/4` format. None of these identifies the business edition. Check the version on the same executable you deploy. Treat an absent or unfamiliar wire version as unknown.
+A module or flow can carry a label such as `version 7` after its name. `vowfox describe` reports the number when present. The host supplies no version in a call. A journal recognises an exact retry by ID and command, even after intervening commits. Reusing the ID for another command returns `ConflictingId`.
 
-Within v1, readers should tolerate additional optional response members. Changes to required fields, framing, decision meanings or ordering require another wire version. Pin the approved policy separately because changing the business rules can change a decision without changing the protocol.
+The plan contains the source and its dependencies. Checkpoints bind to those inputs, even when two policies have the same label. Keep the executable, approved plan and proof together. Repack from reviewed source when upgrading. The protocol is under development and has no compatibility negotiation.

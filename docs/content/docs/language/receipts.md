@@ -55,17 +55,17 @@ journal Produce by Entry {
 The first four commands in `history Recount` show how the balance changes.
 
 ```fox
-  "open" at 0 Desk.Start(job = "A", total = 12) -> Printing(job = "A", total = 12, left = 12)
-  "a" at 1 Press.Count(job = "A", left = 8) -> Printing(job = "A", total = 12, left = 8)
-  "b" at 2 Press.Count(job = "A", left = 5) -> Printing(job = "A", total = 12, left = 5)
-  "fix" at 3 correct "a" by Press to 2 -> Printing(job = "A", total = 12, left = 7)
+  "open" Desk.Start(job = "A", total = 12) -> Printing(job = "A", total = 12, left = 12)
+  "a" Press.Count(job = "A", left = 8) -> Printing(job = "A", total = 12, left = 8)
+  "b" Press.Count(job = "A", left = 5) -> Printing(job = "A", total = 12, left = 5)
+  "fix" correct "a" by Press to 2 -> Printing(job = "A", total = 12, left = 7)
 ```
 
 [Receipt correction](../../playground.md?example=printing "by Press to 2 -> Printing")
 
 That leaves seven copies to print. The second receipt still accounts for three.
 
-A `journal` names the commitment, the entry key and who can amend a total, correct a receipt or reverse a receipt. A `history` supplies command IDs and expected revisions. Only accepted posts consume an ID and increment the revision. Reusing an accepted ID gives `Duplicate` for the same command or `ConflictingId` for a different one. While work is pending, the remaining quantity plus current receipt credits must equal the total.
+A `journal` names the commitment, the entry key and who can amend a total, correct a receipt or reverse a receipt. A `history` supplies command IDs in order. Only accepted posts consume an ID. Reusing an accepted ID gives `Duplicate` for the same command or `ConflictingId` for a different one. While work is pending, the remaining quantity plus current receipt credits must equal the total.
 
 Use one journal per process. Undo cannot be combined with a journal or an exchange.
 

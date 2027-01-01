@@ -52,7 +52,7 @@ private def edits (a b : Journal.Spec) (credits : Table Int) : List Json := Id.r
 -- Reconstruct the original post, including an adjustment's actual actor.
 -- In particular, do not infer an old author from the proposed policy.
 private def original (p : DecisionPolicy) (root : Root) (id : String) : Option Json := do
-  let (rev,cmd) ← root.1.accepted.lookup id
+  let cmd ← root.1.accepted.lookup id
   let event ← match cmd with
     | .ordinary e => (recordOf p.program p.types root.2 p.program.events "port" e).toOption
     | .adjust kind actor target amount => do
@@ -60,7 +60,7 @@ private def original (p : DecisionPolicy) (root : Root) (id : String) : Option J
       if kind != "amend" then fields := fields.setObjVal! "receipt" (toJson (bare target))
       if kind != "reverse" then fields := fields.setObjVal! "amount" (toJson amount)
       pure (Json.mkObj [("port",toJson kind),("fields",fields)])
-  return Json.mkObj [("id",toJson (bare id)),("revision",toJson rev),("event",event)]
+  return Json.mkObj [("id",toJson (bare id)),("event",event)]
 
 private def posts (p : DecisionPolicy) (s : Prefix) (events : List Json) : List Json := Id.run do
   let log := s.root.1.accepted
@@ -72,13 +72,10 @@ private def posts (p : DecisionPolicy) (s : Prefix) (events : List Json) : List 
     for i in [:n+1] do
       name := s!"p{n}_{i}"
       if !ids.contains ("\"" ++ name ++ "\"") then break
-  let head := Json.mkObj [("id",toJson name),("revision",toJson n)]
+  let head := Json.mkObj [("id",toJson name)]
   let mut trials := #[]
   if let some previous := log.head?.bind (fun x => original p s.root x.1) then
     trials := trials.push previous
-    trials := trials.push (previous.setObjVal! "revision" (toJson n))
-    trials := trials.push ((head.setObjVal! "revision" (toJson (n-1))).setObjVal!
-      "event" (previous.getObjValD "event"))
     if let some changed := events.find? (· != previous.getObjValD "event") then
       trials := trials.push (previous.setObjVal! "event" changed)
   return trials.toList ++ events.map (head.setObjVal! "event")
@@ -152,13 +149,12 @@ private def search (a b : DecisionPolicy) (j k : Journal.Spec) (root : Root) (li
 
 private def report {a b : Policy} (w : Witness a b) (stats checks : Json) : Change :=
   let event := (w.request.getObjValD "event").compress
-  let count := (w.request.getObjValD "revision").compress
-  let key := (["reason","decision","requests","fields","state","credits","answers","revision"].find?
+  let key := (["reason","decision","requests","fields","state","credits","answers"].find?
     fun k => w.left.getObjValD k != w.right.getObjValD k).getD "reply"
   let summary := fun reply : Json =>
     if key == "reply" then reply.compress else (reply.getObjValD key).compress
   change "journal_trace"
-    s!"At revision {count}, {event} changes {key} from {summary w.left} to {summary w.right}."
+    s!"{event} changes {key} from {summary w.left} to {summary w.right}."
     [("start",toJson "fresh"),("probe",Json.mkObj [("request",w.request)]),
       ("beforeReply",w.left),("afterReply",w.right),("search",stats),("retryChecks",checks)]
 
@@ -176,7 +172,7 @@ def compare (a b : Policy) : Option Change := do
   return change "journal_search" "No distinguishing journal request found in the bounded search."
     (("status",toJson "inconclusive") :: (stats.getObj?.toOption.getD {}).toList)
 
--- Use each edition's actual wire codec, including the scope and the check
+-- Use each policy's actual wire codec, including the scope and the check
 -- on every new checkpoint. Checkpoint stamps themselves are not decisions.
 private def replay (p : Policy) (start : Json) (c : Candidate) : Option Json := do
   let mut frame := start

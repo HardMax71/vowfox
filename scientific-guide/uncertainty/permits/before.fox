@@ -1,4 +1,5 @@
 module Council.Permits
+version 1
 key Permit
 type Round = Int[1..2]
 source Office = File(round: Round) | Accept

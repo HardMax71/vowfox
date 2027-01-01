@@ -11,14 +11,12 @@ open Fox.Migration.Conversion Fox.Equivalence
 private def declarations (unit : Node) :=
   (unit.all "declaration").map Node.spelling
 
-def compatible (a b : DecisionPolicy) (n : Node) (old target : Nat) : Check Unit := do
+def compatible (a b : DecisionPolicy) (n : Node) : Check Unit := do
   let process := a.root.one "process"
   let other := b.root.one "process"
   ensure n ((n.arg 1).text == a.program.name && a.program.name == b.program.name &&
     n.word 3 == process.word 1 && n.word 3 == other.word 1 && process.word 3 == other.word 3)
     "the conversion must name both processes with the same routing key"
-  ensure n (numeral (n.word 5) == some old && numeral (n.word 7) == some target)
-    "the conversion is for different editions"
   ensure n (declarations a.root == declarations b.root && a.program.fixed == b.program.fixed &&
     a.program.events == b.program.events && a.program.sinks == b.program.sinks &&
     a.machine.canUndo == b.machine.canUndo)
@@ -33,7 +31,7 @@ private def privateFields (p : DecisionPolicy) : Bool :=
 
 def supported (a b : DecisionPolicy) : Check Unit := do
   unless privateFields a && privateFields b do
-    throw "Versioned conversions require bounded Int state fields."
+    throw "Conversions require bounded Int state fields."
 
 
 private def bind (a b : Program) (clause : Node) : Check Migration.Conversion.Rule := do

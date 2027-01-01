@@ -136,7 +136,7 @@ def main(cli, tmp, baseline):
     print("One millisecond later the losing cycle is unreachable. No witness returned.")
 
     stale = deepcopy(data)
-    stale["current"]["rows"][-1]["revision"] += 1
+    stale["current"]["rows"][-1]["saved"]["ageMs"] += 1
     held = check(cli, stale, a, b, 1)
     assert "stale" in held["reason"] and "witness" not in held
 

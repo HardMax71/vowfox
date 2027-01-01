@@ -58,10 +58,9 @@ private def portable (archive host : System.FilePath) : IO Unit := do
     require (name.extension == some "requests") s!"unrecognised transcript {path}"
     let rel := (base.toString.drop (root.toString.length + 1)).toString
     let plan ← packed archive #["pack", s!"examples/{rel}.fox"] (path := empty)
-    contains plan "vowfox.turn/4"
     IO.FS.writeFile (host / "policy.turn") plan
     let info ← packed host #["describe","policy.turn"] (path := empty)
-    expect (← parse info) <| json% {wireFormat: "vowfox.jsonl/1", sourceCertified: false}
+    expect (← parse info) <| json% {sourceCertified: false}
     let input ← IO.FS.readFile path
     let replies ← IO.FS.readFile (base.toString ++ ".replies.jsonl")
     require (!input.isEmpty && input.endsWith "\n" && replies.endsWith "\n" &&

@@ -1,12 +1,11 @@
 import Std
 
 /- A logical release, indexed by a fixed key universe. There is only
-   one edition on each side and a different record type is allowed. -/
+   one policy on each side and a different record type is allowed. -/
 namespace Fox.Migration.Cohort
 
-structure Edition where
+structure PolicyRef where
   process : String
-  number : Nat
   snapshot : String
   deriving DecidableEq
 
@@ -16,7 +15,7 @@ structure Roster (K : Type) where
   complete : ∀ k, k ∈ keys
 
 structure Live (K A : Type) where
-  edition : Edition
+  policy : PolicyRef
   records : K → A
 
 inductive Release (K A B : Type)
@@ -28,16 +27,15 @@ inductive Verdict | pass | fail | unknown deriving DecidableEq
 variable {K A B : Type}
 
 structure Proposal (K A B : Type) where
-  expected : Edition
-  target : Edition
+  expected : PolicyRef
+  target : PolicyRef
   convert : K → A → Option B
   localCheck : K → A → B → Verdict
   globalCheck : (K → A) → (K → B) → Verdict
 
 def Valid (old : Live K A) (p : Proposal K A B) (next : K → B) :=
-  old.edition = p.expected ∧
-  p.target.process = old.edition.process ∧
-  old.edition.number < p.target.number ∧
+  old.policy = p.expected ∧
+  p.target.process = old.policy.process ∧
   (∀ k, p.convert k (old.records k) = some (next k)) ∧
   (∀ k, p.localCheck k (old.records k) (next k) = .pass) ∧
   p.globalCheck old.records next = .pass
@@ -46,8 +44,7 @@ def Valid (old : Live K A) (p : Proposal K A B) (next : K → B) :=
     The roster is used only to discharge finite universal checks. -/
 def publish (roster : Roster K) (old : Live K A) (p : Proposal K A B) :
     Release K A B :=
-  if old.edition = p.expected ∧ p.target.process = old.edition.process ∧
-      old.edition.number < p.target.number then
+  if old.policy = p.expected ∧ p.target.process = old.policy.process then
     let row := fun k => p.convert k (old.records k)
     if all : ∀ k ∈ roster.keys, (row k).isSome then
       let next := fun k => (row k).get (all k (roster.complete k))
@@ -59,7 +56,7 @@ def publish (roster : Roster K) (old : Live K A) (p : Proposal K A B) :
   else .retained old
 
 theorem activated_iff (roster : Roster K) (old : Live K A) (p : Proposal K A B) (out : Live K B) :
-    publish roster old p = .activated out ↔ out.edition = p.target ∧ Valid old p out.records := by
+    publish roster old p = .activated out ↔ out.policy = p.target ∧ Valid old p out.records := by
   constructor
   · intro eq
     unfold publish at eq
@@ -70,13 +67,13 @@ theorem activated_iff (roster : Roster K) (old : Live K A) (p : Proposal K A B) 
       · split at eq
         · rename_i checks
           cases eq
-          exact ⟨rfl,h.1,h.2.1,h.2.2,fun _ => Option.eq_some_of_isSome _,
+          exact ⟨rfl,h.1,h.2,fun _ => Option.eq_some_of_isSome _,
             fun k => checks.1 k (roster.complete k),checks.2⟩
         · contradiction
       · contradiction
     · contradiction
   · rcases out with ⟨ed,next⟩
-    rintro ⟨rfl,version,process,later,existsRow,checks,global⟩
+    rintro ⟨rfl,source,process,existsRow,checks,global⟩
     have present : ∀ k ∈ roster.keys, (p.convert k (old.records k)).isSome := by
       intro k _
       simpa using congrArg Option.isSome (existsRow k)
@@ -84,7 +81,7 @@ theorem activated_iff (roster : Roster K) (old : Live K A) (p : Proposal K A B) 
         (present k (roster.complete k))) = next :=
       funext fun k => Option.get_of_eq_some _ (existsRow k)
     unfold publish
-    rw [ite_eq_left ⟨version,process,later⟩]
+    rw [ite_eq_left ⟨source,process⟩]
     dsimp only
     rw [dite_eq_left present]
     split
@@ -124,17 +121,17 @@ theorem one_gap (roster : Roster K) (old : Live K A) (p : Proposal K A B)
     (k : K) (gap : p.convert k (old.records k) = none) :
     publish roster old p = .retained old := by
   apply (retained_iff ..).mpr
-  rintro ⟨next,_,_,_,rows,_⟩
+  rintro ⟨next,_,_,rows,_⟩
   have some := rows k
   rw [gap] at some
   contradiction
 
-/- The same edition may have advanced since review. Compare the complete
+/- Records may have changed since review. Compare the complete
    source value when accepting a previously inspected proposal. A host must
    supply a coherent current snapshot and protect its actual publication. -/
 def install [DecidableEq A] (roster : Roster K) (reviewed current : Live K A)
     (p : Proposal K A B) : Release K A B :=
-  if reviewed.edition = current.edition ∧
+  if reviewed.policy = current.policy ∧
       ∀ k ∈ roster.keys, reviewed.records k = current.records k then
     publish roster current p
   else .retained current
@@ -142,7 +139,7 @@ def install [DecidableEq A] (roster : Roster K) (reviewed current : Live K A)
 theorem install_iff [DecidableEq A] (roster : Roster K) (reviewed current : Live K A)
     (p : Proposal K A B) (out : Live K B) :
     install roster reviewed current p = .activated out ↔
-      reviewed = current ∧ out.edition = p.target ∧ Valid current p out.records := by
+      reviewed = current ∧ out.policy = p.target ∧ Valid current p out.records := by
   unfold install
   split
   · rename_i same

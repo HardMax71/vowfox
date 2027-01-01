@@ -177,44 +177,42 @@ private def adapterTests : IO Unit := IO.FS.withTempDir fun dir => do
     kernelCheck use
   check "budget" "
 def reserveThenUndo : Except String (Runtime.Store S W) := do
-  let (_,a) ← post initial \"open\" 0 0 (.event (.E_Owner_Open 50))
-  let (_,b) ← post a \"reserve\" 1 1 (.event (.E_Owner_Reserve 20))
-  let (_,c) ← post b \"undo\" 2 2 .undo
+  let (_,a) ← post initial \"open\" 0 (.event (.E_Owner_Open 50))
+  let (_,b) ← post a \"reserve\" 1 (.event (.E_Owner_Reserve 20))
+  let (_,c) ← post b \"undo\" 2 .undo
   pure c
 example : (reserveThenUndo.toOption.map (·.frame.current)) = some (.S_Draft 50 0) := by rfl
 "
   check "support" "
-def ask : Runtime.Command E := ⟨\"open\",0,42,.event (.E_Customer_Ask 1)⟩
-def wake : Runtime.Command E := ⟨\"wake\",1,300043,.wake⟩
+def ask : Runtime.Command E := ⟨\"open\",42,.event (.E_Customer_Ask 1)⟩
+def wake : Runtime.Command E := ⟨\"wake\",300043,.wake⟩
 example : (Runtime.replay machine initial [ask]).toOption.bind
     (fun p => Runtime.nextWake machine p.1) = some 300043 := by rfl
 example : (Runtime.replay machine initial [ask,wake]).toOption.map Prod.snd =
     some [[.W_AI_Draft 1],[.W_ReviewQueue_Assign 1]] := by rfl
 example : Runtime.replay machine initial [ask,ask] = .error \"Duplicate\" := by rfl
-example : Runtime.replay machine initial [ask,{wake with revision := 0}] =
-    .error \"StaleRevision\" := by rfl
 def late : Except String (Runtime.Store S W) := do
-  let (_,a) ← post initial \"open\" 0 0 (.event (.E_Customer_Ask 1))
-  let (_,b) ← post a \"late\" 1 300001 (.event (.E_Agent_Confident 2))
+  let (_,a) ← post initial \"open\" 0 (.event (.E_Customer_Ask 1))
+  let (_,b) ← post a \"late\" 300001 (.event (.E_Agent_Confident 2))
   pure b
 example : late.toOption.map (·.outbox) =
     some [.W_AI_Draft 1,.W_ReviewQueue_Assign 1] := by rfl
-example : (late.bind fun b => post b \"late\" 2 300002 .wake) =
+example : (late.bind fun b => post b \"late\" 300002 .wake) =
     .error \"Duplicate\" := by rfl
 "
   check "replay/fulfillment" "
 def retry : List (Runtime.Command E) := [
-  ⟨\"paid\",0,0,.event (.E_Shop_Paid 71 1999)⟩,
-  ⟨\"first\",1,1,.event .E_Shop_Cancel⟩,
-  ⟨\"declined\",2,2,.event (.E_Depot_Declined 71 1)⟩,
-  ⟨\"second\",3,3,.event .E_Shop_Cancel⟩,
-  ⟨\"stale\",4,300003,.event (.E_Depot_Stopped 71 1)⟩]
+  ⟨\"paid\",0,.event (.E_Shop_Paid 71 1999)⟩,
+  ⟨\"first\",1,.event .E_Shop_Cancel⟩,
+  ⟨\"declined\",2,.event (.E_Depot_Declined 71 1)⟩,
+  ⟨\"second\",3,.event .E_Shop_Cancel⟩,
+  ⟨\"stale\",300003,.event (.E_Depot_Stopped 71 1)⟩]
 example : (Runtime.replay machine initial retry).toOption.bind
     (fun p => Runtime.nextWake machine p.1) = some 300004 := by rfl
 example : (Runtime.replay machine initial (retry ++ [
-    ⟨\"stopped\",5,300004,.event (.E_Depot_Stopped 71 2)⟩,
-    ⟨\"late\",6,300005,.event (.E_Agent_ConfirmedStop 71 2)⟩,
-    ⟨\"bank\",7,300006,.event (.E_Bank_Refunded 71 1999)⟩])).toOption.map
+    ⟨\"stopped\",300004,.event (.E_Depot_Stopped 71 2)⟩,
+    ⟨\"late\",300005,.event (.E_Agent_ConfirmedStop 71 2)⟩,
+    ⟨\"bank\",300006,.event (.E_Bank_Refunded 71 1999)⟩])).toOption.map
     (fun p => (p.1.frame.current, p.1.outbox)) =
     some (.S_Refunded 71, [.W_Warehouse_Ship 71, .W_Warehouse_Stop 71 1,
       .W_Warehouse_Stop 71 2, .W_Desk_Investigate 71 2, .W_Desk_Close 71 2,
@@ -225,26 +223,26 @@ example : runTimed (.S_Refunding 71 1999) 0 (some (.E_Bank_Refunded 72 1999)) =
     some [.reject \"WrongOrder\"] := by rfl
 "
   check "handoff" "
-def openTicket : Runtime.Command E := ⟨\"open\",0,10,.event .E_Desk_Ask⟩
+def openTicket : Runtime.Command E := ⟨\"open\",10,.event .E_Desk_Ask⟩
 def host : Runtime.Adapter Id String S W where
   load := fun _ => initial
-  commit := fun key rev next wake =>
-    key == \"ticket\" && rev == 0 && next.revision == 1 && wake == some 300011
+  commit := fun key prior next wake =>
+    key == \"ticket\" && prior.processed.isEmpty && next.processed == [\"open\"] && wake == some 300011
 example : (host.submit machine \"ticket\" openTicket).toOption.isSome = true := by rfl
-example : host.submit machine \"conflict\" openTicket = .error \"StaleRevision\" := by rfl
-def waiting := (post initial \"open\" 0 10 (.event .E_Desk_Ask)).toOption.map Prod.snd
+example : host.submit machine \"conflict\" openTicket = .error \"StaleStore\" := by rfl
+def waiting := (post initial \"open\" 10 (.event .E_Desk_Ask)).toOption.map Prod.snd
 def lateHost : Runtime.Adapter Id String S W where
   load := fun _ => waiting.getD initial
-  commit := fun _ rev next wake =>
-    rev == 1 && next.outbox.length == 1 && wake.isNone
-example : lateHost.submit machine \"ticket\" ⟨\"late\",1,300011,.event .E_AI_Answer⟩ =
+  commit := fun _ prior next wake =>
+    prior.processed == [\"open\"] && next.outbox.length == 1 && wake.isNone
+example : lateHost.submit machine \"ticket\" ⟨\"late\",300011,.event .E_AI_Answer⟩ =
     .ok [.commit .S_Queued [.W_Human_Assign], .reject \"Closed\"] := by rfl
 example : lateHost.submit machine \"ticket\" openTicket = .error \"Duplicate\" := by rfl
 "
   check "printing" "
-example : postJournal {} \"bad\" 0 (.ordinary ⟨\"Desk.Start\",[]⟩) =
+example : postJournal {} \"bad\" (.ordinary ⟨\"Desk.Start\",[]⟩) =
     .error \"InvalidInput\" := by rfl
-example : (postJournal {} \"open\" 0 (.ordinary ⟨\"Desk.Start\",[(\"job\",.num 7),(\"total\",.num 12)]⟩)).toOption.map
+example : (postJournal {} \"open\" (.ordinary ⟨\"Desk.Start\",[(\"job\",.num 7),(\"total\",.num 12)]⟩)).toOption.map
     (fun p => p.2.state.tag) = some \"Printing\" := by rfl
 "
   let src ← readSource "docs/examples/dispatch/sale.fox"
@@ -257,8 +255,8 @@ example : (postJournal {} \"open\" 0 (.ordinary ⟨\"Desk.Start\",[(\"job\",.num
 private def replayTests : IO Unit := IO.FS.withTempDir fun dir => do
   let m ← IO.ofExcept (Snapshot.compile ⟨← readSource "docs/examples/printing.fox",[]⟩)
   let some j := (← IO.ofExcept (plan m)).journal | throw <| IO.userError "no journal"
-  let entry : String × Nat × Journal.Command :=
-    ("open",0,.ordinary ⟨"Desk.Start",[("job",.num 7),("total",.num 12)]⟩)
+  let entry : String × Journal.Command :=
+    ("open",.ordinary ⟨"Desk.Start",[("job",.num 7),("total",.num 12)]⟩)
   let (book,_) ← IO.ofExcept (Audit.replayJournal m j [entry])
   expect (book.accepted == [entry] && book.state.tag == "Printing") "journal replay"
   rejects "invalid journal entry" (Audit.replayJournal m j [entry,entry])
@@ -273,10 +271,10 @@ private def replayTests : IO Unit := IO.FS.withTempDir fun dir => do
   let input :: _ := Flow.Host.available v.model pop | throw <| IO.userError "no dispatch"
   let some batch ← IO.ofExcept (Flow.Host.dispatch v.model pop input)
     | throw <| IO.userError "dispatch refused"
-  let first := ("done",0,input)
+  let first := ("done",input)
   let (last,work) ← IO.ofExcept (Audit.replayFlow v.model pop [first])
   expect (last.population == batch.population && work == [batch.work]) "flow replay"
-  rejects "repeated ID" (Audit.replayFlow v.model pop [first,("done",1,input)])
+  rejects "repeated ID" (Audit.replayFlow v.model pop [first,("done",input)])
 
 private def deliveryTests : IO Unit := do
   let id : Delivery.Id := ⟨"Support","case",1,0⟩
@@ -302,7 +300,7 @@ private def deliveryTests : IO Unit := do
   expect (restored.acknowledged == 2 && restored.pending == [(3,0,"next")] &&
     restored.inbox.state == 2) "lost outstanding work after two missing acknowledgements"
   let again ← IO.ofExcept (Delivery.accept restored.inbox id "draft" apply)
-  let sent ← IO.ofExcept (Delivery.accept again {id with revision := 3} "next" apply)
+  let sent ← IO.ofExcept (Delivery.accept again {id with turn := 3} "next" apply)
   expect (again.state == 2 && sent.state == 3) "retry applied twice after restart"
   rejects "ConflictingDelivery" (Delivery.accept restored.inbox id "changed" apply)
   rejects "receipt count" (recover 0 1 receipts)

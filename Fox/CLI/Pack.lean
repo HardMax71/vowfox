@@ -7,24 +7,15 @@ namespace Fox.CLI.Pack
 open Lean (Json toJson)
 open Recorded
 
-def format := "vowfox.turn/4"
-
 def encode (source : String) (files : List String) : Json :=
-  Json.mkObj [("format",toJson format),("source",toJson source),("dependencies",.arr (files.map Json.str).toArray)]
+  Json.mkObj [("source",toJson source),("dependencies",.arr (files.map Json.str).toArray)]
 
 private def dependencies (data : Json) : Check (List String) := do
   let values ← (← data.getObjVal? "dependencies").getArr?
   values.toList.mapM Json.getStr?
 
 def load (data : Json) : Check Portable.Policy := do
-  let version : String ← readAs data "format"
-  if version == "vowfox.turn/1" then throw "v0.3.0 plan: repack the approved .fox sources with this version"
-  -- A version 2 bundle may have omitted a parenthesised child assertion.
-  -- Loading trusts a prior check, so require a fresh pack before readiness.
-  if version == "vowfox.turn/2" then
-    throw "v0.3.1 plan: recheck nested flow assertions and repack the approved .fox sources with this version"
-  unless version == format do throw s!"unsupported plan format, expected {format}"
-  fieldsOnly data ["format","source","dependencies"]
+  fieldsOnly data ["source","dependencies"]
   Portable.prepare (← readAs data "source") (← dependencies data)
 
 private theorem strings (files : List String) :

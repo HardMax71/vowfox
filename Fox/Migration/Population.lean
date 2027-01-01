@@ -41,25 +41,25 @@ theorem preserved (f g : Layout) (s t : Saved) (ok : checked f g s = some t) :
 
 variable {K : Type}
 
-def renameAll (before after : Edition) (f g : Layout)
+def renameAll (before after : PolicyRef) (f g : Layout)
     (check : K → Saved → Saved → Verdict)
     (joint : (K → Saved) → (K → Saved) → Verdict) : Proposal K Saved Saved :=
   { expected := before, target := after, convert := fun _ => checked f g
     localCheck := check, globalCheck := joint }
 
 theorem population (keys : Roster K) (old : Live K Saved)
-    (before after : Edition) (f g : Layout) (check joint) (out : Live K Saved)
+    (before after : PolicyRef) (f g : Layout) (check joint) (out : Live K Saved)
     (ok : publish keys old (renameAll before after f g check joint) = .activated out) :
-    out.edition = after ∧ joint old.records out.records = .pass ∧
+    out.policy = after ∧ joint old.records out.records = .pass ∧
       ∀ k, Preserved f g (old.records k) (out.records k) ∧
         check k (old.records k) (out.records k) = .pass := by
-  obtain ⟨ed,_,_,_,rows,localOK,globalOK⟩ := (activated_iff ..).mp ok
+  obtain ⟨ed,_,_,rows,localOK,globalOK⟩ := (activated_iff ..).mp ok
   exact ⟨ed,globalOK,fun k => ⟨preserved _ _ _ _ (rows k),localOK k⟩⟩
 
 theorem installed (keys : Roster K) (reviewed current : Live K Saved)
-    (before after : Edition) (f g : Layout) (check joint) (out : Live K Saved)
+    (before after : PolicyRef) (f g : Layout) (check joint) (out : Live K Saved)
     (ok : install keys reviewed current (renameAll before after f g check joint) = .activated out) :
-    reviewed = current ∧ out.edition = after ∧ joint current.records out.records = .pass ∧
+    reviewed = current ∧ out.policy = after ∧ joint current.records out.records = .pass ∧
       ∀ k, Preserved f g (current.records k) (out.records k) ∧
         check k (current.records k) (out.records k) = .pass := by
   have pass := (install_iff ..).mp ok
@@ -67,7 +67,7 @@ theorem installed (keys : Roster K) (reviewed current : Live K Saved)
     ((activated_iff ..).mpr pass.2)⟩
 
 theorem failed_inverse (keys : Roster K) (old : Live K Saved)
-    (before after : Edition) (f g : Layout) (check joint)
+    (before after : PolicyRef) (f g : Layout) (check joint)
     (k : K) (bad : ¬ recoverable f g (old.records k)) :
     publish keys old (renameAll before after f g check joint) = .retained old := by
   apply one_gap keys old _ k
@@ -89,7 +89,7 @@ theorem aligned (f g : Layout) (s t : Saved) (b : RuntimeBook) (matchOld : Align
     when the two machines satisfy the stated local simulation obligations.
     The roster and the authentic old snapshot are inputs to this theorem. -/
 theorem continuations (keys : Roster K) (old : Live K Saved)
-    (before after : Edition) (f g : Layout) (check joint) (out : Live K Saved)
+    (before after : PolicyRef) (f g : Layout) (check joint) (out : Live K Saved)
     (ok : publish keys old (renameAll before after f g check joint) = .activated out)
     {m n : Runtime.Machine Record Record Record}
     (laws : Simulation.Agrees m n f.record id) (k : K) (b : RuntimeBook)
@@ -101,7 +101,7 @@ theorem continuations (keys : Roster K) (old : Live K Saved)
   refine ⟨aligned f g _ _ b prior (all k).1,fun cs => ?_⟩
   have same (c : Runtime.Command Record) : Simulation.command id c = c := by
     cases c with
-    | mk _ _ _ i => cases i <;> rfl
+    | mk _ _ i => cases i <;> rfl
   have fixed : Simulation.command (id : Record → Record) = id := funext same
   simpa only [fixed,List.map_id] using Simulation.all_commands laws b cs
 
@@ -116,10 +116,10 @@ theorem answers {m n : Runtime.Machine Record Record Record} (f : Layout)
   | nil => rfl
   | cons c cs ih =>
     have fixed : Simulation.input id c.input = c.input := by cases c.input <;> rfl
-    have step := Simulation.stored_command laws b c.id c.revision c.now c.input
+    have step := Simulation.stored_command laws b c.id c.now c.input
     rw [fixed] at step
     rw [Conformance.execute,Conformance.execute,step]
-    cases Runtime.post m b c.id c.revision c.now c.input with
+    cases Runtime.post m b c.id c.now c.input with
     | error => rfl
     | ok pair =>
       obtain ⟨ds,t⟩ := pair

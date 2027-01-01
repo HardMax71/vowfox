@@ -166,15 +166,10 @@ def prompts(tmp):
     assert lost["permittedAnswer"] == lost["before"] and not lost["alsoBlockedBy"]
     assert ask(policies, [lost["probe"]])["status"] == "ask"
     journal = variants(tmp, examples / "printing.fox", "WrongJob", "OtherJob")
-    start = dict(history=[], id="start", revision=0,
+    start = dict(history=[], id="start",
                  event=dict(port="Desk.Start", fields=dict(job="J", total=12)))
     assert ask(journal, [dict(request=start)], 3)["status"] == "indistinguishable"
     flow = examples / "review/release.fox"
-    legacy = tmp / "old.turn"
-    legacy.write_text(call("pack", flow).replace("vowfox.turn/4", "vowfox.turn/2", 1))
-    refused = subprocess.run([cli, "run", "--ready", legacy], input="", text=True,
-                             capture_output=True, timeout=30)
-    assert refused.returncode == 2 and not refused.stdout and "repack" in refused.stderr
     paths = [flow, flow.resolve()]
     draft = dict(cases=1, case=1, afterMs=0, history=[],
                  event=dict(port="Text.Editorial.Desk.Submit", fields=dict(document="R7")))

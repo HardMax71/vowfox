@@ -9,7 +9,7 @@ open Cohort Rows
 inductive Difference (K : Type) where
   | sourceKeys
   | currentKeys
-  | edition
+  | policy
   | value (key : K)
 
 variable {K A : Type} [DecidableEq A] (r : Roster K) (name : K → String)
@@ -19,9 +19,9 @@ def difference (source current : Batch A) : Option (Difference K) :=
   | none, _ => some .sourceKeys
   | _, none => some .currentKeys
   | some a, some b =>
-    if a.edition = b.edition then
+    if a.policy = b.policy then
       (r.keys.find? fun k => decide (a.records k ≠ b.records k)).map .value
-    else some .edition
+    else some .policy
 
 theorem agreed {source current : Batch A}
     (ok : difference r name source current = none) :

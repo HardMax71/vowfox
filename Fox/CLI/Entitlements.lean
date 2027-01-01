@@ -28,7 +28,7 @@ private def fieldType (r : Report) (unit c : Node) (port field : String) : Check
   ensure c int s!"{port}.{field} requires a declared Int quantity"
   return (ty,← lookup c r.program.types ty)
 
-def bind (a b : Report) (raw : Json) (source : String) : Check Contract := do
+def bind (a b : Report) (source : String) : Check Contract := do
   let n ← Parser.parse source
   ensure n (n.kind == "migration" && n.has "entitlement") "expected migration entitlements"
   let l ← a.snapshot.surface
@@ -38,10 +38,6 @@ def bind (a b : Report) (raw : Json) (source : String) : Check Contract := do
   ensure n (name == a.program.name && name == b.program.name &&
     (l.one "process").word 1 == process && (r.one "process").word 1 == process)
     "the contract must name both processes"
-  let fromEdition : Nat ← readAs (← raw.getObjVal? "reviewed") "edition"
-  let target : Nat ← readAs raw "targetEdition"
-  ensure n (numeral (n.word 5) == some fromEdition && numeral (n.word 7) == some target)
-    "the contract is for different editions"
   let mut rules : Rules := []
   let mut queries := #[]
   let mut clauses := #[]
@@ -80,7 +76,7 @@ def bind (a b : Report) (raw : Json) (source : String) : Check Contract := do
       | .running => clause.setObjVal! "everyPrefix" (toJson true)
       | .each => clause)
   return ⟨rules,queries,Json.mkObj [("module",toJson name),("process",toJson process),
-    ("fromEdition",toJson fromEdition),("targetEdition",toJson target),("clauses",.arr clauses)]⟩
+    ("clauses",.arr clauses)]⟩
 
 -- Closure also considers ages earlier than a holder's saved age. For
 -- non-vacuity, follow only feasible old turns. At each frame we can wait

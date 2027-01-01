@@ -26,15 +26,14 @@ def jobs():
     x = case("A", "Waiting", 300000, job="key-A")
     y = case("B", "Waiting", 90000, job="key-B")
     data = population([x, y])
-    raw = dict(data, current=dict(edition=1, rows=[y, x]))
+    raw = dict(data, current=dict(rows=[y, x]))
     out = mapped(*paths, raw)
-    assert out["replacement"] == dict(edition=2, rows=[
+    assert out["replacement"] == dict(rows=[
         case("B", "Submitted", 90000, job="key-B"), case("A", "Submitted", 300000, job="key-A")])
     assert out["checks"][0]["method"] == "state rename"
-    for wrong in ([x], [y, y], [x, dict(y, revision=6)],
+    for wrong in ([x], [y, y],
                   [y, case("A", "Waiting", 300001, job="key-A")]):
-        mapped(*paths, dict(data, current=dict(edition=1, rows=wrong)), 1)
-    mapped(*paths, dict(data, targetEdition=1), 1)
+        mapped(*paths, dict(data, current=dict(rows=wrong)), 1)
 
 
 def field(folder):
@@ -98,12 +97,12 @@ def conversion(folder):
     assert moved["checks"][0]["records"] == 4
     # The reverse map reconstructs every stored field, without a new opening.
     reverse = folder / "reverse.fox"
-    reverse.write_text("""migrate Council.Permits process Review at 2 -> 3 {
+    reverse.write_text("""migrate Council.Permits process Review convert {
       state Initial -> Waiting(round = 1)
       state Appeal -> Waiting(round = 2)
     }""")
     back = mapped(new, reverse, old, dict(raw, current=moved["replacement"],
-                  reviewed=moved["replacement"], targetEdition=3))
+                  reviewed=moved["replacement"]))
     assert back["replacement"]["rows"] == raw["current"]["rows"]
     # A missing destination or collision matters even if only A is live.
     source = mapping.read_text()
@@ -111,8 +110,7 @@ def conversion(folder):
     for bad, reason in [
             (source.replace("== 2", "== 1"), "exactly one"),
             (source.replace("== 2", "== 3"), "exactly one"),
-            (source.replace("-> Appeal", "-> Initial"), "merges"),
-            (source.replace("1 -> 2", "2 -> 3"), "editions")]:
+            (source.replace("-> Appeal", "-> Initial"), "merges")]:
         edited.write_text(bad)
         held = mapped(old, edited, new, population([raw["current"]["rows"][0]]), 1)
         assert reason in held["reason"], held
@@ -171,7 +169,7 @@ def conversion(folder):
 
 def shared_histories():
     # A proof can be shared across identical roots. Reissue still owes
-    # each case its own revision and the full stack in the supplied order.
+    # each case its full stack in the supplied order.
     folder = Path("scientific-guide/uncertainty/allocation")
     paths = [folder / f"{n}.fox" for n in ("before", "map", "after")]
     histories = [seq[::-1] for n in range(1, 6) for seq in combinations(range(5), n)]
@@ -179,17 +177,16 @@ def shared_histories():
     def record(i, field, value):
         current, *undo = histories[i % len(histories)]
         entry = case(f"P{i:04}", "Draft", i % 3, **{field: value(current)})
-        entry["revision"] = i % 11
         entry["saved"]["stack"] = [dict(state="Draft", fields={field: value(k)}) for k in undo]
         return entry
 
     ids = range(1000)
     rows = [record(i, "used", lambda k: k) for i in ids]
     batch = population(rows)
-    batch["current"] = dict(edition=1, rows=rows[::-1])
+    batch["current"] = dict(rows=rows[::-1])
     out = mapped(*paths, batch)
     expected = [record(i, "available", lambda k: 4 - k) for i in reversed(ids)]
-    assert out["replacement"] == dict(edition=2, rows=expected)
+    assert out["replacement"] == dict(rows=expected)
     assert len(out["checks"]) == 3 * len(histories)
 
     # Break the final row in both snapshots to rule out a stale review.
@@ -210,7 +207,8 @@ def guarded(folder):
     assert all(r["method"] == "symbolic partition" for r in out["checks"])
     assert all(r["recovery"] == "guarded" for r in out["checks"])
     first, second = raw["current"]["rows"]
-    stale = dict(raw, current=dict(edition=1, rows=[first, dict(second, revision=6)]))
+    changed = dict(second, saved=dict(second["saved"], ageMs=1))
+    stale = dict(raw, current=dict(rows=[first, changed]))
     assert "stale" in mapped(old, mapping, new, stale, 1)["reason"]
     one = population([first])
     source = mapping.read_text()
@@ -304,7 +302,7 @@ def wide(folder):
             assert left.get(key) == right.get(key)
         if left["state"] == "Draft":
             assert left["fields"]["used"] + right["fields"]["available"] == 10000
-    stale = dict(batch, current=dict(edition=1, rows=[prior, case("B", "Draft", used=1)]))
+    stale = dict(batch, current=dict(rows=[prior, case("B", "Draft", used=1)]))
     assert "stale" in mapped(old, mapping, new, stale, 1)["reason"]
 
     # Every current value converts but the map fails elsewhere in the declared domain.

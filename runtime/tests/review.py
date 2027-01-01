@@ -1,4 +1,4 @@
-"""An edition proposal is whole, current, and checked from the actual saved roots."""
+"""Review the full population against the supplied saved roots."""
 from itertools import product
 import json
 from copy import deepcopy
@@ -18,9 +18,8 @@ def review(a, b, raw, code=0):
     assert ("replacement" in out) == (code == 0)
     if code == 0:
         assert out["roster"] == raw["roster"]
-        assert out["replacement"]["edition"] == raw["targetEdition"]
         for arow, brow in zip(out["replacement"]["rows"], raw["current"]["rows"], strict=True):
-            if "format" in brow.get("saved", {}):
+            if "data" in brow.get("saved", {}):
                 assert arow["saved"]["data"] == brow["saved"]["data"]
                 assert dict(arow, saved=brow["saved"]) == brow
             else:
@@ -29,12 +28,12 @@ def review(a, b, raw, code=0):
 
 
 def population(rows, **more):
-    batch = dict(rows=rows, edition=1, **more)
-    return dict(roster=[r["caseId"] for r in rows], reviewed=batch, current=batch, targetEdition=2)
+    batch = dict(rows=rows, **more)
+    return dict(roster=[r["caseId"] for r in rows], reviewed=batch, current=batch)
 
 
 def case(name, state, age=0, **fields):
-    return dict(caseId=name, revision=5, saved=dict(state=state, ageMs=age, fields=fields, stack=[]))
+    return dict(caseId=name, saved=dict(state=state, ageMs=age, fields=fields, stack=[]))
 
 
 def certificate(tmp, old, new, raw, expected, protocol):
@@ -44,7 +43,7 @@ def certificate(tmp, old, new, raw, expected, protocol):
     for plan, src in ((a, old), (b, new)):
         plan.write_text(call("pack", src))
     cert = json.loads(call("migrate", "--json", "--review", data, "--certificate", old, new))
-    assert cert["format"] == f"vowfox.{protocol}-review/1"
+    assert cert["protocol"] == protocol
     assert cert["replacement"] == expected["replacement"]
 
     def verify(evidence, code=1):
@@ -64,7 +63,7 @@ def certificate(tmp, old, new, raw, expected, protocol):
     verify(edited)
     stale = deepcopy(raw)
     stale["current"] = deepcopy(raw["current"])
-    stale["current"]["rows"][0]["revision"] += 1
+    stale["current"]["rows"].pop()
     data.write_text(json.dumps(stale))
     verify(dict(cert, snapshot=stale))
     data.write_text(json.dumps(raw))
@@ -102,17 +101,20 @@ def independent_source(tmp, old, new, raw):
         assert "replacement" not in check
 
     rejected(dict(reference, roster=[]), "roster")
-    for field in ("revision", "duplicate", "edition"):
+    for field in ("changed", "duplicate"):
         altered = deepcopy(reference)
         current = altered["current"]
         first = current["rows"][0]
-        if field == "revision":
-            first["revision"] += 1
-        elif field == "duplicate":
-            current["rows"].append(first)
+        if field == "changed":
+            if "checkpoint" in current:
+                current["checkpoint"]["check"] = "changed"
+            else:
+                first["saved"] = {}
+            reason = "checkpoint" if "checkpoint" in current else first["caseId"]
         else:
-            current["edition"] += 1
-        rejected(altered, {"revision": first["caseId"], "duplicate": "roster", "edition": "edition"}[field])
+            current["rows"].append(first)
+            reason = "roster"
+        rejected(altered, reason)
     if "populationId" in raw:
         rejected(dict(reference, populationId="other"), "population ID")
         rejected(dict(reference, current=dict(reference["current"], checkpoint={})), "checkpoint")
@@ -177,12 +179,12 @@ def inherited(tmp):
                 assert actual["requests"][0]["fields"]["value"] == value
     snapshot = raw["current"]
     review(old, new, dict(raw, current=dict(snapshot, rows=[live, done])))
-    for rows in ([done], [done, done], [done, live, done], [done, dict(live, revision=6)],
+    for rows in ([done], [done, done], [done, live, done],
                  [done, case("B", "Active", 571, quoted=x, revised=y)]):
         for key in ("current", "reviewed"):
             review(old, new, dict(raw, **{key: dict(snapshot, rows=rows)}), 1)
-    for change in (dict(targetEdition=1), dict(roster=["A", "A"]), dict(roster=["A"]),
-                   dict(roster=["A", "B", "C"]), dict(current=dict(snapshot, edition=2))):
+    for change in (dict(roster=["A", "A"]), dict(roster=["A"]),
+                   dict(roster=["A", "B", "C"])):
         review(old, new, dict(raw, **change), 1)
     for field in live["saved"]:
         bad = {k: v for k, v in live["saved"].items() if k != field}
@@ -254,18 +256,18 @@ def pending_wake(tmp):
         plan = path.parent / "test.turn"
         plan.write_text(call("pack", path))
         plans.append(plan)
-    scope = dict(populationId="clock", edition="1")
+    scope = dict(populationId="clock")
     initial = dict(cases=1, case=1, scope=scope)
     opening = dict(initial, afterMs=0, history=[], event="Start.Desk.Open")
     prior = run(plans[0], opening)[0]["checkpoint"]
     first = run(plans[0], dict(initial, checkpoint=prior, afterMs=300001, event="A.wake"))[0]
     assert first["pendingWake"]["event"] == "B.wake"
     cp = first["checkpoint"]
-    raw = dict(population([dict(caseId="A", revision=2)], checkpoint=cp), populationId="clock")
+    raw = dict(population([dict(caseId="A")], checkpoint=cp), populationId="clock")
     updated = review(old, new, raw)["replacement"]["checkpoint"]
     replies = []
-    for plan, checkpoint, edition in zip(plans, [cp, updated], ["1", "2"]):
-        query = dict(first["pendingWake"], cases=1, scope=dict(scope, edition=edition), checkpoint=checkpoint)
+    for plan, checkpoint in zip(plans, [cp, updated]):
+        query = dict(first["pendingWake"], cases=1, scope=scope, checkpoint=checkpoint)
         answer, = run(plan, query)
         answer.pop("checkpoint")
         replies.append(answer)
@@ -280,7 +282,7 @@ def pending_wake(tmp):
     assert result["checks"][0]["method"] == same["method"]
     updated = result["replacement"]["checkpoint"]
     plans[1].write_text(call("pack", new))
-    resumed, = run(plans[1], dict(first["pendingWake"], cases=1, scope=dict(scope, edition="2"),
+    resumed, = run(plans[1], dict(first["pendingWake"], cases=1, scope=scope,
                                   checkpoint=updated))
     resumed.pop("checkpoint")
     assert resumed == replies[0]
@@ -301,13 +303,13 @@ def pending_wake(tmp):
     assert result["checks"] == [dict(method="pending wake closure", states=2, transitions=1)]
     certificate(tmp, old, new, raw, result, "linked")
     independent_source(tmp, old, new, raw)
-    earlier = dict(population([dict(caseId="A", revision=1)], checkpoint=prior), populationId="clock")
+    earlier = dict(population([dict(caseId="A")], checkpoint=prior), populationId="clock")
     step, = review(old, new, earlier, 1)["witness"]["steps"]
     assert step["afterMs"] == 240001 and step["difference"] == "availability"
     updated = result["replacement"]["checkpoint"]
     plans[1].write_text(call("pack", new))
-    for plan, checkpoint, edition in zip(plans, [cp, updated], ["1", "2"]):
-        query = dict(first["pendingWake"], cases=1, scope=dict(scope, edition=edition), checkpoint=checkpoint)
+    for plan, checkpoint in zip(plans, [cp, updated]):
+        query = dict(first["pendingWake"], cases=1, scope=scope, checkpoint=checkpoint)
         for override in [dict(afterMs=1), dict(event="A.wake"), dict(event="B.AI.Answer")]:
             error, = run(plan, dict(query, **override), code=1)
             assert "error" in error and "checkpoint" not in error
@@ -363,17 +365,17 @@ contract Finish {
         plan = d / "flow.turn"
         plan.write_text(call("pack", source))
         plans.append(plan)
-    scope = dict(populationId="filing", edition="1")
+    scope = dict(populationId="filing")
     initial = dict(cases=1, case=1, scope=scope)
     begin, = run(plans[0], dict(initial, afterMs=0, history=[], event="Start.Desk.Open"))
     cut, = run(plans[0], dict(initial, checkpoint=begin["checkpoint"], afterMs=300001, event="A.wake"))
     assert cut["pendingWake"]["event"] == "B.wake"
-    raw = dict(population([dict(caseId="A", revision=2)], checkpoint=cut["checkpoint"]), populationId="filing")
+    raw = dict(population([dict(caseId="A")], checkpoint=cut["checkpoint"]), populationId="filing")
     proposal = review(*paths, raw)
     assert proposal["checks"][0]["method"] == "wake and offer closure"
     certificate(tmp, *paths, raw, proposal, "linked")
-    for edition, plan, batch in zip(("1","2"), plans, (raw["current"],proposal["replacement"])):
-        initial = dict(initial, scope=dict(scope, edition=edition), checkpoint=batch["checkpoint"])
+    for plan, batch in zip(plans, (raw["current"], proposal["replacement"])):
+        initial = dict(initial, scope=scope, checkpoint=batch["checkpoint"])
         early, = run(plan, dict(initial, afterMs=0, event="Final.Desk.File"), code=1)
         assert "error" in early
         last, = run(plan, dict(initial, afterMs=0, event="B.wake"))
@@ -410,7 +412,7 @@ def pending_population(tmp):
 
     plan = old.with_suffix(".turn")
     plan.write_text(call("pack", old))
-    scope = dict(populationId="two", edition="1")
+    scope = dict(populationId="two")
 
     def step(cp, case, event, ms=0):
         prior = dict(history=[]) if cp is None else dict(checkpoint=cp)
@@ -418,25 +420,26 @@ def pending_population(tmp):
         reply, = run(plan, request)
         return reply["checkpoint"]
 
-    def roster(cp, x, y):
-        rows = [dict(caseId="X", revision=x), dict(caseId="Y", revision=y)]
+    def roster(cp):
+        rows = [dict(caseId="X"), dict(caseId="Y")]
         return dict(population(rows, checkpoint=cp), populationId="two")
 
     cp = step(step(None, 1, "Start.Desk.Open"), 1, "A.wake", 300001)
     # Both pending calls agree. The second job can still open and expose
     # the changed deadline, so neither job receives a new checkpoint.
-    held = review(old, new, roster(cp, 2, 0), 1)
+    held = review(old, new, roster(cp), 1)
     assert "checkpoint" not in json.dumps(held)
     trace = held["witness"]["steps"]
     assert [(s["case"], s["event"]) for s in trace[:2]] == [(1, "B.wake"), (1, "C.wake")]
     assert trace[-1]["case"] == 2 and trace[-1]["difference"] == "availability"
 
+    prior = cp
     cp = step(step(cp, 1, "B.wake"), 1, "C.wake")
     cp = step(step(cp, 2, "Start.Desk.Open"), 2, "A.wake", 300001)
-    raw = roster(cp, 4, 2)
+    raw = roster(cp)
     result = review(old, new, raw)
     assert result["checks"] == [dict(method="pending wake closure", states=3, transitions=2)]
-    stale = dict(raw, current=roster(cp, 3, 2)["current"])
+    stale = dict(raw, current=roster(prior)["current"])
     assert "stale" in review(old, new, stale, 1)["reason"]
 
     # Every active timer still reads zero. C now has priority over B.
@@ -460,25 +463,24 @@ def receipts(tmp):
         plans.append(plan)
     rows = []
     for name in ("X", "Y"):
-        scope = dict(caseId=name, edition="1")
+        scope = dict(caseId=name)
         prior, = run(plans[0], dict(history=[start], **count, scope=scope))
-        rows.append(dict(caseId=name, revision=2, saved=prior["checkpoint"]))
+        rows.append(dict(caseId=name, saved=prior["checkpoint"]))
     raw = population(rows)
     out = review(old, new, raw)
     independent_source(tmp, old, new, raw)
     for oldrow, newrow in zip(rows, out["replacement"]["rows"]):
         replies = []
-        for plan, row, edition in zip(plans, (oldrow, newrow), ("1", "2")):
-            scope = dict(caseId=row["caseId"], edition=edition)
+        for plan, row in zip(plans, (oldrow, newrow)):
+            scope = dict(caseId=row["caseId"])
             answers = run(plan, *(dict(post, checkpoint=row["saved"], scope=scope)
-                                 for post in (count, dict(count, revision=2), dict(edit, revision=2))))
+                                 for post in (count, dict(count, event=edit["event"]), edit)))
             for answer in answers:
                 answer.pop("checkpoint")
             replies.append(answers)
         assert replies[0] == replies[1]
         assert [a.get("reason", a["decision"]) for a in replies[1]] == ["Duplicate", "ConflictingId", "commit"]
-    for change in (dict(revision=1), dict(saved=rows[0]["saved"])):
-        review(old, new, population([rows[0], dict(rows[1], **change)]), 1)
+    review(old, new, population([rows[0], dict(rows[1], saved=rows[0]["saved"])]), 1)
     new.write_text(core.replace("correct by Press", "correct by Desk"))
     retained = review(old, new, raw, 1)
     assert retained["witness"]["after"]["reason"] == "Unauthorized"
@@ -492,11 +494,11 @@ def linked(tmp):
     new.write_text(old.read_text() + "\n")
     plan = tmp / "old.turn"
     plan.write_text(call("pack", old))
-    scope = dict(populationId="lab", edition="1")
+    scope = dict(populationId="lab")
     issue = dict(case=1, afterMs=0, event="Pass.Desk.Issue")
     initial = dict(cases=3, scope=scope, history=[], **issue)
     cp = run(plan, initial)[0]["checkpoint"]
-    rows = [dict(caseId=k, revision=3) for k in "ABC"]
+    rows = [dict(caseId=k) for k in "ABC"]
     raw = dict(population(rows, checkpoint=cp), populationId="lab")
     swapped = dict(raw["current"], rows=rows[::-1])
     review(old, new, dict(raw, reviewed=swapped, current=swapped), 1)
@@ -506,7 +508,7 @@ def linked(tmp):
     fresh.write_text(call("pack", new))
     enter = dict(case=1, cases=3, afterMs=7, event="Pass.Holder.Enter")
     before = run(plan, dict(enter, checkpoint=cp, scope=scope))[0]
-    resumed = run(fresh, dict(enter, checkpoint=after, scope=dict(scope, edition="2")))[0]
+    resumed = run(fresh, dict(enter, checkpoint=after, scope=scope))[0]
     assert before.pop("checkpoint") != resumed.pop("checkpoint") and before == resumed
     new.write_text(old.read_text().replace("Seats 3", "Seats 2"))
     out = review(old, new, raw, 1)

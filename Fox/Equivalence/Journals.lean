@@ -1,8 +1,7 @@
 import Fox.Equivalence.Symbolic
 import Fox.Equivalence.Bound
 
-/- Compare decisions on the same book, including each accepted (id, revision,
-   command) and each credit, even the zero credits left by reversals. Neither
+/- Compare decisions on the same book, including each accepted (id, command) and each credit, even the zero credits left by reversals. Neither
    the number of receipts nor the number of distinct IDs is bounded. -/
 namespace Fox.Equivalence.Journals
 open Journal Portable Portable.Receipts
@@ -18,7 +17,7 @@ def check (a b : Program) (j k : Spec) :=
     rules j k && Symbolic.paired a.routes b.routes
 
 def revoked (k : Spec) (book : Book) :=
-  book.accepted.find? fun p => !Authorized k p.2.2
+  book.accepted.find? fun p => !Authorized k p.2
 
 -- A checkpoint omits the actor. Reinterpreting it using a different role
 -- can produce a valid-looking book that answers old retries differently.
@@ -34,25 +33,24 @@ variable {a b : Program} {j k : Spec}
 
 -- Even changing the representation cannot preserve the retry if the new
 -- book must itself be consistent. Keeping the ID forces a conflict. Dropping
--- it leaves the caller with a stale revision or an unauthorised edit.
-theorem lostRetry {old next : Book} {id rev kind actor target amount}
-    (recorded : old.accepted.lookup id = some (rev,.adjust kind actor target amount))
+-- it leaves the caller with an unauthorised edit.
+theorem lostRetry {old next : Book} {id kind actor target amount}
+    (recorded : old.accepted.lookup id = some (.adjust kind actor target amount))
     (denied : Authorized k (.adjust kind actor target amount) = false)
     (valid : Consistent b k next) :
-    let x : Receipts.Post := ⟨id,rev,.adjust kind actor target amount⟩
+    let x : Receipts.Post := ⟨id,.adjust kind actor target amount⟩
     (attempt a j old x).1 ≠ (attempt b k next x).1 := by
   dsimp only
   cases h : next.accepted.lookup id with
   | none =>
     simp only [attempt,Receipts.submit,submitChecked,wellFormed,ite_true,duplicate recorded]
-    by_cases same : rev = next.accepted.length <;>
-      simp [Journal.submit,h,same,denied]
+    simp [Journal.submit,h,denied]
   | some prior =>
-    have diff : prior ≠ (rev,.adjust kind actor target amount) := by
+    have diff : prior ≠ (.adjust kind actor target amount) := by
       intro eq
       subst prior
       obtain ⟨xs,ys,found,_⟩ := List.lookup_eq_some_iff.mp h
-      have authorized := valid.authority (id,rev,.adjust kind actor target amount)
+      have authorized := valid.authority (id,.adjust kind actor target amount)
         (by rw [found]; simp)
       simp [denied] at authorized
     simp [attempt,Receipts.submit,submitChecked,wellFormed,duplicate recorded,conflict h diff]

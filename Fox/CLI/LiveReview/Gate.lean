@@ -21,14 +21,12 @@ def Stop.result (s : Stop) : Result :=
   -- Never copy an alleged approval or replacement out of diagnostic data.
   let facts := s.facts.getObj?.toOption.toList.flatMap (·.toList)
   let info := facts.filter fun p => !["replacement","status","exitCode","reason"].contains p.1
-  {text := "Keep the whole current edition. " ++ s.reason,
+  {text := "Keep the whole current policy. " ++ s.reason,
    status := if s.pending then "inconclusive" else "retained", code := s.code,
    details := Json.mkObj (("reason",toJson s.reason) :: info)}
 
 structure Offer where
   ids : List String
-  expected : Nat
-  target : Nat
   counts : Array Json
   replacement : Json
 
@@ -87,9 +85,9 @@ def body (v : Verdict P) : Result :=
       text := explanation s.result c}
   | .inr ⟨o,_⟩ =>
     {status := "eligible"
-     text := s!"All {o.ids.length} cases passed. Review edition {o.target} for atomic publication."
+     text := s!"All {o.ids.length} cases passed. Review the replacement for atomic publication."
      details := Json.mkObj ([("roster",toJson o.ids),("checks",.arr o.counts),
-       ("expectedEdition",toJson o.expected),("replacement",o.replacement)] ++
+       ("replacement",o.replacement)] ++
          v.entitlements.toList.map fun c => ("entitlements",c))}
 
 def result (v : Verdict P) (compared : Bool) : Result :=
@@ -123,19 +121,18 @@ def collect (inspect : Inspect P) (rows : Table (Row S)) :
 -- This generic gate records the exact callback, without imposing one
 -- wire format on ordinary, journal and linked offers. For mapped rows,
 -- LiveLayout.Ready fixes it to reissue and LiveLayout.eligible proves
--- the target edition, ordered roster and recovery of every undo record.
-def Passed (ids : List String) (target : Edition) (reviewed current : Rows.Batch (Row S))
+-- the target policy, ordered roster and recovery of every undo record.
+def Passed (ids : List String) (target : PolicyRef) (reviewed current : Rows.Batch (Row S))
     (inspect : Inspect P) (replace : Unit → Check Json) (unused : Unit → Check (List String))
     (o : Offer) : Prop :=
   (ids.isEmpty || ids.any (·.trimAscii.isEmpty)) = false ∧
   ∃ distinct : ids.Nodup, ∃ checks out,
     collect inspect current.rows = .inr (checks,o.counts) ∧ unused () = .ok [] ∧
     Rows.install (Rows.roster ids distinct) Subtype.val reviewed current
-      (proposal reviewed.edition target checks) = .installed out ∧
-    replace () = .ok o.replacement ∧ o.ids = ids ∧
-    o.expected = reviewed.edition.number ∧ o.target = target.number
+      (proposal reviewed.policy target checks) = .installed out ∧
+    replace () = .ok o.replacement ∧ o.ids = ids
 
-def gate (ids : List String) (target : Edition) (reviewed current : Rows.Batch (Row S))
+def gate (ids : List String) (target : PolicyRef) (reviewed current : Rows.Batch (Row S))
     (inspect : Inspect P) (replace : Unit → Check Json)
     (unused : Unit → Check (List String) := fun _ => .ok []) :
     Check (Verdict (Passed ids target reviewed current inspect replace unused)) := do
@@ -145,9 +142,8 @@ def gate (ids : List String) (target : Edition) (reviewed current : Rows.Batch (
     let roster := Rows.roster ids distinct
     let some a := Rows.read roster Subtype.val reviewed | throw "Reviewed rows do not match the roster."
     let some b := Rows.read roster Subtype.val current | throw "Current rows do not match the roster."
-    unless a.edition == b.edition && roster.keys.all (fun k => Decidable.decide (a.records k = b.records k)) do
-      throw "The reviewed edition, revisions or saved values are stale."
-    unless target.number > a.edition.number do throw "The target edition must increase."
+    unless a.policy == b.policy && roster.keys.all (fun k => Decidable.decide (a.records k = b.records k)) do
+      throw "The reviewed source or saved values are stale."
     match checked : collect inspect current.rows with
     | .inl stop => return .stop stop
     | .inr (checks,counts) =>
@@ -160,32 +156,31 @@ def gate (ids : List String) (target : Edition) (reviewed current : Rows.Batch (
           (Json.mkObj [("unexercised",toJson missing)]))
       | .ok [] =>
         match approved : Rows.install roster Subtype.val reviewed current
-            (proposal reviewed.edition target checks) with
+            (proposal reviewed.policy target checks) with
         | .unchanged _ => throw "The complete population failed review."
         | .installed out =>
           match made : replace () with
           | .error msg => throw msg
           | .ok payload =>
-            let offer := Offer.mk ids reviewed.edition.number target.number counts payload
+            let offer := Offer.mk ids counts payload
             return {decision := .inr ⟨offer,by
-              exact ⟨by simpa using blank,distinct,checks,out,checked,applied,approved,made,rfl,rfl,rfl⟩⟩}
+              exact ⟨by simpa using blank,distinct,checks,out,checked,applied,approved,made,rfl⟩⟩}
   else throw "Duplicate roster key."
 
 -- Keep the concrete gate premises available when the continuation
 -- argument varies between roots, timed cases, journals and linked flows.
-def Through (ids : List String) (number : Nat) (o : Offer) : Prop :=
-  ∃ (α : Type) (eq : DecidableEq α) (claim : α → Prop) (edition : Edition)
+def Through (ids : List String) (o : Offer) : Prop :=
+  ∃ (α : Type) (eq : DecidableEq α) (claim : α → Prop) (policy : PolicyRef)
     (prior current : Rows.Batch (Row α)) (inspect : Inspect claim)
     (make : Unit → Check Json) (unused : Unit → Check (List String)),
-    edition.number = number ∧
-    Verdict.Produced (@gate α eq claim ids edition prior current inspect make unused) o
+    Verdict.Produced (@gate α eq claim ids policy prior current inspect make unused) o
 
-def reviewGate (ids : List String) (target : Edition) (reviewed current : Rows.Batch (Row S))
+def reviewGate (ids : List String) (target : PolicyRef) (reviewed current : Rows.Batch (Row S))
     (inspect : Inspect P) (replace : Unit → Check Json)
     (unused : Unit → Check (List String) := fun _ => .ok []) :
-    Check (Verdict (Through ids target.number)) :=
+    Check (Verdict (Through ids)) :=
   Verdict.trace (gate ids target reviewed current inspect replace unused) fun _ h =>
-    ⟨S,_,P,target,reviewed,current,inspect,replace,unused,rfl,h⟩
+    ⟨S,_,P,target,reviewed,current,inspect,replace,unused,h⟩
 
 -- Retain an equality in Prop when reading a request in a do block.
 def observed {α : Type} (x : Check α) : Check {a // x = .ok a} :=
@@ -195,12 +190,11 @@ def observed {α : Type} (x : Check α) : Check {a // x = .ok a} :=
 
 structure Request where
   ids : List String
-  target : Nat
   reviewed : Json
   current : Json
 
 def request (raw : Json) : Check Request := do
-  return ⟨← Recorded.readAs raw "roster",← Recorded.readAs raw "targetEdition",
+  return ⟨← Recorded.readAs raw "roster",
     ← raw.getObjVal? "reviewed",← raw.getObjVal? "current"⟩
 
 end Fox.CLI.LiveReview

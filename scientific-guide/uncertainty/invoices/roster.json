@@ -7,7 +7,6 @@
     "rows": [
       {
         "caseId": "settled",
-        "revision": 5,
         "saved": {
           "state": "Sent",
           "ageMs": 0,
@@ -17,7 +16,6 @@
       },
       {
         "caseId": "London",
-        "revision": 5,
         "saved": {
           "state": "fresh",
           "ageMs": 0,
@@ -25,14 +23,12 @@
           "stack": []
         }
       }
-    ],
-    "edition": 1
+    ]
   },
   "current": {
     "rows": [
       {
         "caseId": "settled",
-        "revision": 5,
         "saved": {
           "state": "Sent",
           "ageMs": 0,
@@ -42,7 +38,6 @@
       },
       {
         "caseId": "London",
-        "revision": 5,
         "saved": {
           "state": "fresh",
           "ageMs": 0,
@@ -50,8 +45,6 @@
           "stack": []
         }
       }
-    ],
-    "edition": 1
-  },
-  "targetEdition": 2
+    ]
+  }
 }

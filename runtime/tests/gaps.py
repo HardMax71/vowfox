@@ -153,7 +153,7 @@ def protection(tmp):
         assert "witness" not in held and "search" not in held
     a, b = policies(tmp)
     stale = dict(checked, current=deepcopy(checked["current"]))
-    stale["current"]["rows"][1]["revision"] += 1
+    stale["current"]["rows"][1]["saved"]["ageMs"] += 1
     for invalid in (stale, dict(checked, roster=["A"])):
         held = mapped(a, change, b, invalid, 1)
         assert "search" not in held and "witness" not in held

@@ -6,9 +6,10 @@ document
 
 library : 'library' path declaration+ ;
 unit
-    : 'module' path include* declaration* policy* process
+    : 'module' path versionLabel? include* declaration* policy* process
       annotation*
     ;
+versionLabel : 'version' NAT ;
 path : NAME ('.' NAME)* ;
 include : 'import' path '{' selection (',' selection)* '}' ;
 selection : NAME ('as' NAME)? ;
@@ -161,15 +162,15 @@ journal
     ;
 history : 'history' NAME '{' posting+ '}' ;
 posting
-    : KEY 'at' NAT ( request
-                  | 'amend' 'by' NAME 'to' NAT
-                  | 'correct' KEY 'by' NAME 'to' NAT
-                  | 'reverse' KEY 'by' NAME )
+    : KEY ( request
+        | 'amend' 'by' NAME 'to' NAT
+        | 'correct' KEY 'by' NAME 'to' NAT
+        | 'reverse' KEY 'by' NAME )
       '->' result
     ;
 
 flow
-    : 'flow' NAME '{' participant+ connection* constraint* inlet* assertion* '}'
+    : 'flow' NAME versionLabel? '{' participant+ connection* constraint* inlet* assertion* '}'
     ;
 participant : 'use' path 'as' NAME ('finish' tags)? ;
 endpoint : NAME '.' (port | endpoint) ;
@@ -204,7 +205,8 @@ migration
       ( 'state' pattern '->' record
       | ('source' | 'sink') input '->' request
       )+ '}'
-    | 'migrate' path 'process' NAME 'at' NAT '->' NAT '{' (entitlement+ | conversion+) '}'
+    | 'migrate' path 'process' NAME '{' entitlement+ '}'
+    | 'migrate' path 'process' NAME 'convert' '{' conversion+ '}'
     ;
 conversion : 'state' pattern ('when' expr)? '->' record ;
 entitlement

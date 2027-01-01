@@ -23,7 +23,7 @@ def review(new, code, snapshot=holders, rule=promise, before=old):
     assert out["installed"] is out["certified"] is out["contractsCompared"] is False
     assert ("replacement" in out) == (code == 0), out
     if code == 0:
-        assert out["replacement"] == dict(snapshot["current"], edition=snapshot["targetEdition"])
+        assert out["replacement"] == snapshot["current"]
     return out
 
 
@@ -68,7 +68,7 @@ def outcomes(tmp):
         out = review(loss, 1, raw)
         assert out["rootCaseId"] == "member-3"
     for row in holders["current"]["rows"]:
-        batch = dict(edition=1, rows=[row])
+        batch = dict(rows=[row])
         raw = dict(holders, roster=[row["caseId"]], current=batch, reviewed=batch)
         review(loss, 1 if row["caseId"] == "member-3" else 0, raw)
     w = review(loss, 1)["witness"]
@@ -92,7 +92,6 @@ def outcomes(tmp):
 
 def adversarial(tmp):
     for change in (lambda r: r["rows"].pop(), lambda r: r["rows"].append(r["rows"][0]),
-                   lambda r: r["rows"][2].update(revision=3), lambda r: r.update(edition=3),
                    lambda r: r["rows"][0]["saved"].update(ageMs=999)):
         raw = deepcopy(holders)
         change(raw["current"])
@@ -101,7 +100,7 @@ def adversarial(tmp):
     text = promise.read_text()
     condition = text.split("ensuring ")[1].splitlines()[0]
     bad = tmp / "wrong.fox"
-    for key, value in [("Rewards", "Other"), ("Grant", "Other"), ("1 -> 2", "2 -> 3"),
+    for key, value in [("Rewards", "Other"), ("Grant", "Other"),
                        ("Credit", "Missing"), ("points as", "missing as"), ("next.points", "next.tier"),
                        (condition, "true"), (condition, "next.points == next.points and prior == prior"),
                        (condition, "next.points >= 0 and prior > 0"), (condition, "next.points > prior + 100"),
@@ -233,7 +232,7 @@ def pairs(tmp):
             row["saved"]["state"] = "Active"
     assert review(even, 3, raw, rule)["unexercised"] == ["TwoCredits"]
     raw = deepcopy(holders)
-    raw["current"]["rows"][2]["revision"] += 1
+    raw["current"]["rows"][2]["saved"]["ageMs"] += 1
     assert "stale" in review(even, 1, raw, rule)["reason"]
 
     # Test the range of the sum, not the range of an individual payment.

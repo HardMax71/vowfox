@@ -11,7 +11,7 @@ A club used to give ten points on validation and ten on claim. A new edition giv
 Vowfox v0.5.0 supports the following contract.
 
 ```fox
-migrate Club.Rewards process Grant at 1 -> 2 {
+migrate Club.Rewards process Grant {
   contract TwoCredits {
     sink Ledger.Credit(points as prior) per 2 requests
     ensuring next.points >= prior + 2

@@ -11,21 +11,18 @@ open Journal Recorded CLI
 
 structure Scope where
   caseId : String
-  edition : String
   source : String
 
 def scopeOf (source : String) (raw : Json) : Check Scope := do
   let value ← raw.getObjVal? "scope"
-  fieldsOnly value ["caseId","edition"]
+  fieldsOnly value ["caseId"]
   let caseId : String ← readAs value "caseId"
-  let edition : String ← readAs value "edition"
-  if caseId.trimAscii.isEmpty || edition.trimAscii.isEmpty then
-    throw "$.scope requires a nonempty caseId and edition"
-  return ⟨caseId,edition,source⟩
+  if caseId.trimAscii.isEmpty then
+    throw "$.scope requires a nonempty caseId"
+  return ⟨caseId,source⟩
 
-private def format := "vowfox.journal/1"
 private def stamp (scope : Scope) (data : String) :=
-  toString (hash (format,scope.caseId,scope.edition,scope.source,data))
+  toString (hash (scope.caseId,scope.source,data))
 
 private def bare (quoted : String) := ((quoted.drop 1).dropEnd 1).toString
 
@@ -94,10 +91,8 @@ private def readPayload (p : DecisionPolicy) (j : Spec) (data : String) : Check 
   return (b,keys)
 
 def load (p : DecisionPolicy) (j : Spec) (scope : Scope) (raw : Json) : Check (Book × Keys) := do
-  fieldsOnly raw ["format","caseId","edition","source","data","check"]
-  unless (← readAs raw "format") == format do throw "unsupported journal checkpoint format"
+  fieldsOnly raw ["caseId","source","data","check"]
   unless (← readAs raw "caseId") == scope.caseId do throw "checkpoint belongs to another case"
-  unless (← readAs raw "edition") == scope.edition do throw "checkpoint belongs to another edition"
   unless (← readAs raw "source") == scope.source do throw "checkpoint source or dependencies changed"
   let data : String ← readAs raw "data"
   unless (← readAs raw "check") == stamp scope data do throw "journal checkpoint checksum mismatch"
@@ -121,8 +116,8 @@ private def checked (p : DecisionPolicy) (j : Spec) (scope : Scope)
 def save (p : DecisionPolicy) (j : Spec) (scope : Scope) (b : Book) (keys : Keys) :
     Check Json := do
   let data ← payload p (checkpoint b) keys
-  checked p j scope b keys (Json.mkObj [("format",toJson format),("caseId",toJson scope.caseId),
-    ("edition",toJson scope.edition),("source",toJson scope.source),
+  checked p j scope b keys (Json.mkObj [("caseId",toJson scope.caseId),
+    ("source",toJson scope.source),
     ("data",toJson data),("check",toJson (stamp scope data))])
 
 private theorem load_checked {p j scope b keys raw out} (made : checked p j scope b keys raw = .ok out) :

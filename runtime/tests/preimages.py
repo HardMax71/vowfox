@@ -82,7 +82,7 @@ def gate():
     assert held["rootCaseId"] == "last" and held["search"]["roots"] == 2
     stale = deepcopy(data)
     stale["current"] = deepcopy(data["current"])
-    stale["current"]["rows"][400]["revision"] += 1
+    stale["current"]["rows"][400]["saved"]["ageMs"] += 1
     stopped = mapped(before, change, candidate, stale, 1)
     assert "stale" in stopped["reason"] and "search" not in stopped and "witness" not in stopped
 

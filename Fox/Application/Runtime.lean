@@ -5,16 +5,14 @@ import Fox.Timed
 namespace Fox.Runtime
 variable {S E W : Type}
 
-/-- The host saves the entire returned store with a compare-and-swap on
-    revision. Each position in the append-only outbox identifies one request. -/
+/-- The host compares the store it read before replacing it. Each position
+    in the append-only outbox identifies one request. -/
 structure Store (S W : Type) where
   frame : Frame S
   entered : Nat := 0
   clock : Nat := 0
   processed : List String := []
   outbox : List W := []
-
-def Store.revision (b : Store S W) := b.processed.length
 
 inductive Input (E : Type) where
   | event (e : E)
@@ -76,23 +74,22 @@ def turn (m : Machine S E W) (b : Store S W) (now : Nat) (input : Input E) :
 def save (b : Store S W) (id : String) (now : Nat) (t : Turn S W) : Store S W :=
   ⟨t.frame,t.entered,now,id :: b.processed,b.outbox ++ t.answers.flatMap Result.work⟩
 
-def post (m : Machine S E W) (b : Store S W) (id : String) (rev now : Nat) (input : Input E) :
+def post (m : Machine S E W) (b : Store S W) (id : String) (now : Nat) (input : Input E) :
     Except String (List (Result S W) × Store S W) :=
   if id ∈ b.processed then .error "Duplicate"
-  else if rev ≠ b.revision then .error "StaleRevision"
   else if now < b.clock then .error "StaleTime"
   else match turn m b now input with
     | none => .error "InvalidInput"
     | some t => .ok (t.answers,save b id now t)
 
-theorem duplicate {m : Machine S E W} {b id rev now input} (seen : id ∈ b.processed) :
-    post m b id rev now input = .error "Duplicate" := by simp [post,seen]
+theorem duplicate {m : Machine S E W} {b id now input} (seen : id ∈ b.processed) :
+    post m b id now input = .error "Duplicate" := by simp [post,seen]
 
-theorem atomic {m : Machine S E W} {b id rev now input ds next}
-    (ok : post m b id rev now input = .ok (ds,next)) :
-    id ∉ b.processed ∧ rev = b.revision ∧ b.clock ≤ now ∧
-    next.revision = rev + 1 ∧ next.outbox = b.outbox ++ ds.flatMap Result.work ∧
-    (∀ retry clock cmd, post m next id retry clock cmd = .error "Duplicate") ∧
+theorem atomic {m : Machine S E W} {b id now input ds next}
+    (ok : post m b id now input = .ok (ds,next)) :
+    id ∉ b.processed ∧ b.clock ≤ now ∧
+    next.processed = id :: b.processed ∧ next.outbox = b.outbox ++ ds.flatMap Result.work ∧
+    (∀ clock cmd, post m next id clock cmd = .error "Duplicate") ∧
     ∃ t, turn m b now input = some t ∧ t.answers = ds ∧ next = save b id now t := by
   unfold post at ok
   split at ok
@@ -100,17 +97,12 @@ theorem atomic {m : Machine S E W} {b id rev now input ds next}
   rename_i fresh
   split at ok
   · contradiction
-  rename_i revision
-  split at ok
-  · contradiction
   rename_i time
   split at ok
   · contradiction
   rename_i t run
   cases ok
-  refine ⟨fresh,Classical.byContradiction revision,Nat.le_of_not_gt time,?_,rfl,?_,t,run,rfl,rfl⟩
-  · simp [save,Classical.byContradiction revision,Store.revision]
-  · exact fun _ _ _ => duplicate (by simp [save])
+  exact ⟨fresh,Nat.le_of_not_gt time,rfl,rfl,fun _ _ => duplicate (by simp [save]),t,run,rfl,rfl⟩
 
 variable {m : Machine S E W} {spec : Model S E W}
 
@@ -152,10 +144,10 @@ theorem turn_sound (h : Refines m spec) {b now input t} (prior : Reachable spec 
     cases out
     exact .back reached
 
-theorem post_sound (h : Refines m spec) {b id rev now input ds next} (prior : Reachable spec b.frame)
-    (ok : post m b id rev now input = .ok (ds,next)) :
+theorem post_sound (h : Refines m spec) {b id now input ds next} (prior : Reachable spec b.frame)
+    (ok : post m b id now input = .ok (ds,next)) :
     Reachable spec next.frame ∧ next.outbox = b.outbox ++ ds.flatMap Result.work := by
-  obtain ⟨_,_,_,_,work,_,t,run,_,rfl⟩ := atomic ok
+  obtain ⟨_,_,_,work,_,t,run,_,rfl⟩ := atomic ok
   exact ⟨turn_sound h prior run,work⟩
 
 /-- A sequence of persisted turns, including refusals, wake-ups and undo.
@@ -163,22 +155,22 @@ theorem post_sound (h : Refines m spec) {b id rev now input ds next} (prior : Re
 inductive Posts (m : Machine S E W) (base : Store S W) :
     Store S W → List String → List (Result S W) → Prop where
   | start : Posts m base base [] []
-  | next {prior ids answers id revision now input ds after} :
+  | next {prior ids answers id now input ds after} :
       Posts m base prior ids answers →
-      post m prior id revision now input = .ok (ds,after) →
+      post m prior id now input = .ok (ds,after) →
       Posts m base after (ids ++ [id]) (answers ++ ds)
 
 theorem posts_sound (h : Refines m spec) {base final ids answers}
     (started : Reachable spec base.frame) (run : Posts m base final ids answers) :
     Reachable spec final.frame ∧ final.outbox = base.outbox ++ answers.flatMap Result.work ∧
     final.processed = ids.reverse ++ base.processed ∧ ids.Nodup ∧
-    ∀ id ∈ ids, ∀ rev now cmd, post m final id rev now cmd = .error "Duplicate" := by
+    ∀ id ∈ ids, ∀ now cmd, post m final id now cmd = .error "Duplicate" := by
   induction run with
   | start => simp [started]
-  | @next prior ids answers id rev now input ds after _ ok ih =>
+  | @next prior ids answers id now input ds after _ ok ih =>
     obtain ⟨priorOk,outbox,processed,unique,_⟩ := ih
     obtain ⟨reached,work⟩ := post_sound h priorOk ok
-    obtain ⟨fresh,_,_,_,_,_,t,_,_,rfl⟩ := atomic ok
+    obtain ⟨fresh,_,_,_,_,t,_,_,rfl⟩ := atomic ok
     have unseen : id ∉ ids := by
       intro member
       exact fresh (by simp [processed,member])
@@ -187,7 +179,7 @@ theorem posts_sound (h : Refines m spec) {base final ids answers}
     · simp [save,processed]
     · rw [List.nodup_append]
       exact ⟨unique,by simp,by simp; grind⟩
-    · intro k mem rev now cmd
+    · intro k mem now cmd
       apply duplicate
       simp [save,processed]
       simp at mem
@@ -195,32 +187,31 @@ theorem posts_sound (h : Refines m spec) {base final ids answers}
 
 structure Command (E : Type) where
   id : String
-  revision : Nat
   now : Nat
   input : Input E
 
 /-- The host decides how to read one case and atomically replace its
-    store, outbox and wake time if the saved revision still matches. -/
+    store, outbox and wake time if the original store still matches. -/
 structure Adapter (M : Type → Type) (Key S W : Type) where
   load : Key → M (Store S W)
-  commit : Key → Nat → Store S W → Option Nat → M Bool
+  commit : Key → Store S W → Store S W → Option Nat → M Bool
 
 def Adapter.submit {M : Type → Type} [Monad M] {Key : Type}
     (host : Adapter M Key S W) (machine : Machine S E W) (key : Key) (c : Command E) :
     M (Except String (List (Result S W))) := do
   let store ← host.load key
-  match post machine store c.id c.revision c.now c.input with
+  match post machine store c.id c.now c.input with
   | .error why => return .error why
   | .ok (answers,next) =>
-    if ← host.commit key c.revision next (nextWake machine next) then return .ok answers
-    return .error "StaleRevision"
+    if ← host.commit key store next (nextWake machine next) then return .ok answers
+    return .error "StaleStore"
 
 
 def replay (m : Machine S E W) (b : Store S W) :
     List (Command E) → Except String (Store S W × List (List W))
   | [] => .ok (b,[])
   | c :: cs => do
-    let (ds,next) ← post m b c.id c.revision c.now c.input
+    let (ds,next) ← post m b c.id c.now c.input
     let (last,rest) ← replay m next cs
     return (last,ds.flatMap Result.work :: rest)
 
@@ -234,7 +225,7 @@ private theorem replay_posts {m : Machine S E W} {base b ids ds cmds last batche
     obtain ⟨rfl,rfl⟩ := ok
     exact ⟨ds,by simpa using prior,by simp⟩
   | cons c cs ih =>
-    cases h : post m b c.id c.revision c.now c.input with
+    cases h : post m b c.id c.now c.input with
     | error => simp [replay,h,Bind.bind,Except.bind] at ok
     | ok pair =>
       obtain ⟨step,next⟩ := pair

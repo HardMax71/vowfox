@@ -60,7 +60,7 @@ def compare(cli, file, path, reference=None):
     pack.check_returncode()
     path.write_bytes(pack.stdout)
     plan = json.loads(pack.stdout)
-    assert plan['format'] == 'vowfox.turn/4' and plan['source'] == file.read_text()
+    assert plan['source'] == file.read_text()
     if re.match(r'flow\b', source) or re.search(r'(?m)^\s*journal\s', source):
         subprocess.run([cli, 'run', path], input=b'', check=True, timeout=30)
         print('HISTORY',file)

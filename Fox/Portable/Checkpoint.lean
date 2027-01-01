@@ -1,8 +1,8 @@
 import Fox.Portable.History
 
 /- The caller holds this value. Preserve the exact input of every accepted
-   ID, including old adjustments. Positions determine revisions. Progress
-   commands determine receipt names and their order, even after reversal. -/
+   ID, including old adjustments. Progress commands determine receipt
+   names and their order, even after reversal. -/
 namespace Fox.Portable.Receipts
 open Journal
 
@@ -12,7 +12,7 @@ structure Checkpoint where
   amounts : List Int
 
 def checkpoint (b : Book) : Checkpoint :=
-  ⟨b.state,b.accepted.map (fun p => (p.1,p.2.2)),b.credits.map Prod.snd⟩
+  ⟨b.state,b.accepted,b.credits.map Prod.snd⟩
 
 private def receipt (j : Spec) (p : String × Command) : Option String :=
   match p.2 with
@@ -22,9 +22,7 @@ private def receipt (j : Spec) (p : String × Command) : Option String :=
 def Checkpoint.receipts (c : Checkpoint) (j : Spec) := c.commands.filterMap (receipt j)
 
 def Checkpoint.expand (c : Checkpoint) (j : Spec) : Book :=
-  let revs := (List.range c.commands.length).reverse
-  let accepted := (c.commands.zip revs).map fun ((id,cmd),rev) => (id,rev,cmd)
-  ⟨c.state,accepted,(c.receipts j).zip c.amounts⟩
+  ⟨c.state,c.commands,(c.receipts j).zip c.amounts⟩
 
 -- Only the progress tag affects how implicit receipt names are rebuilt.
 theorem Checkpoint.expand_eq (c : Checkpoint) {j k : Spec}
@@ -58,8 +56,8 @@ private theorem names_after {m j b id cmd s ws cs}
 
 def Aligned (j : Spec) (b : Book) := b.credits.map Prod.fst = (checkpoint b).receipts j
 
-private theorem aligned_step {m j b id rev cmd s ws t} (prior : Aligned j b)
-    (ok : Journal.submit m j b id rev cmd = .ok (.commit s ws,t)) : Aligned j t := by
+private theorem aligned_step {m j b id cmd s ws t} (prior : Aligned j b)
+    (ok : Journal.submit m j b id cmd = .ok (.commit s ws,t)) : Aligned j t := by
   unfold Journal.submit at ok
   repeat' (split at ok <;> try solve | cases ok)
   rename_i state work cs run _ _
@@ -67,12 +65,12 @@ private theorem aligned_step {m j b id rev cmd s ws t} (prior : Aligned j b)
   have names := names_after run
   unfold Aligned at prior ⊢
   rw [names,prior]
-  simp only [checkpoint,Checkpoint.receipts,List.map_cons,List.filterMap_cons]
+  simp only [checkpoint,Checkpoint.receipts,List.filterMap_cons]
   cases receipt j (id,cmd) <;> rfl
 
 theorem aligned {m j xs b} (ok : restore (accept m j) {} xs = .ok b) : Aligned j b := by
   refine restore_preserves (P := fun s => Consistent m j s ∧ Aligned j s) (s := {})
-    ?_ ⟨⟨.nil,rfl,by simp,by simp⟩,rfl⟩ ok |>.2
+    ?_ ⟨⟨.nil,by simp,by simp⟩,rfl⟩ ok |>.2
   intro s x t prior step
   unfold accept at step
   split at step <;> try contradiction
@@ -81,19 +79,16 @@ theorem aligned {m j xs b} (ok : restore (accept m j) {} xs = .ok b) : Aligned j
   have checked := checked_sound prior.1 h
   exact ⟨checked.1,aligned_step prior.2 checked.2⟩
 
-theorem expand_checkpoint {m j b} (ok : Consistent m j b) (names : Aligned j b) :
+theorem expand_checkpoint {j b} (names : Aligned j b) :
     (checkpoint b).expand j = b := by
-  have revs := congrArg List.reverse ok.revisions
-  rw [List.reverse_reverse] at revs
-  unfold Aligned at names
-  unfold Checkpoint.expand
-  rw [← names]
-  simp only [checkpoint,List.length_map,← revs,List.zip_map',List.map_map,Function.comp_def]
-  simp
+  have credits : b.credits = ((checkpoint b).receipts j).zip (checkpoint b).amounts :=
+    List.zip_of_prod names rfl
+  rw [Checkpoint.expand, ← credits]
+  rfl
 
 theorem of_history {m j xs b} (ok : restore (accept m j) {} xs = .ok b) :
     (checkpoint b).expand j = b :=
-  expand_checkpoint (consistent ok) (aligned ok)
+  expand_checkpoint (aligned ok)
 
 -- A failed attempt reports its error and the caller keeps the old value.
 -- Thus a continuation may include invalid commands and continue after them.
@@ -103,19 +98,19 @@ def attempt (m : Program) (j : Spec) (b : Book) (x : Post) : Check Answer × Boo
   | .ok (answer,next) => (.ok answer,next)
 
 /-- A summary from which the evaluator can answer every retry cannot
-    identify two books recording different commands or revisions for an ID.
+    identify two books recording different commands for an ID.
     No assumption about the representation of the summary is needed. -/
 theorem retry_separates {S : Type} {m : Program} {j : Spec}
     (summary : Book → S) (reply : S → Post → Check Answer)
     {a b : Book}
     (left : ∀ x, reply (summary a) x = (attempt m j a x).1)
     (right : ∀ x, reply (summary b) x = (attempt m j b x).1)
-    {key rev cmd prev} (valid : wellFormed m cmd)
-    (first : a.accepted.lookup key = some (rev,cmd))
-    (other : b.accepted.lookup key = some prev) (diff : prev ≠ (rev,cmd)) :
+    {key cmd prev} (valid : wellFormed m cmd)
+    (first : a.accepted.lookup key = some cmd)
+    (other : b.accepted.lookup key = some prev) (diff : prev ≠ cmd) :
     summary a ≠ summary b := by
   intro same
-  have eq := left ⟨key,rev,cmd⟩
+  have eq := left ⟨key,cmd⟩
   rw [same,right] at eq
   simp [attempt,submit,submitChecked,valid,duplicate first,conflict other diff] at eq
 
@@ -154,10 +149,10 @@ theorem fromBook {m j b} (ok : Consistent m j b) (names : Aligned j b)
     let resumed := turns (resumeStep m j) (checkpoint b) xs
     resumed.1 = full.1 ∧ resumed.2 = checkpoint full.2 ∧ resumed.2.expand j = full.2 := by
   induction xs generalizing b with
-  | nil => exact ⟨rfl,rfl,expand_checkpoint ok names⟩
+  | nil => exact ⟨rfl,rfl,expand_checkpoint names⟩
   | cons x xs ih =>
     have next := maintain ok names x
-    simp only [turns,resumeStep,expand_checkpoint ok names,Prod.map,id_eq,
+    simp only [turns,resumeStep,expand_checkpoint names,Prod.map,id_eq,
       List.cons.injEq,true_and]
     exact ih next.1 next.2
 

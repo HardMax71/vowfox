@@ -4,13 +4,10 @@
     "member-2",
     "member-3"
   ],
-  "targetEdition": 2,
   "reviewed": {
-    "edition": 1,
     "rows": [
       {
         "caseId": "member-1",
-        "revision": 1,
         "saved": {
           "state": "Pending",
           "fields": {
@@ -22,7 +19,6 @@
       },
       {
         "caseId": "member-2",
-        "revision": 1,
         "saved": {
           "state": "Pending",
           "fields": {
@@ -34,7 +30,6 @@
       },
       {
         "caseId": "member-3",
-        "revision": 1,
         "saved": {
           "state": "Pending",
           "fields": {
@@ -47,11 +42,9 @@
     ]
   },
   "current": {
-    "edition": 1,
     "rows": [
       {
         "caseId": "member-1",
-        "revision": 1,
         "saved": {
           "state": "Pending",
           "fields": {
@@ -63,7 +56,6 @@
       },
       {
         "caseId": "member-2",
-        "revision": 1,
         "saved": {
           "state": "Pending",
           "fields": {
@@ -75,7 +67,6 @@
       },
       {
         "caseId": "member-3",
-        "revision": 1,
         "saved": {
           "state": "Pending",
           "fields": {

@@ -41,8 +41,8 @@ inductive Command where
 
 structure Book where
   state : Record := {tag := "fresh"}
-  -- Command identity includes the expected revision. Rejected posts never enter this log.
-  accepted : Table (Nat × Command) := []
+  -- A retry is identified by its ID and command. Only commits enter the log.
+  accepted : Table Command := []
   credits : Table Int := []
   deriving Inhabited
 
@@ -110,7 +110,7 @@ def execute (m : Program) (j : Spec) (b : Book) (id : String) (cmd : Command) :
     let t := updated s [(q.left,.num next.left),(q.total,.num next.total)]
     return (.commit t [], next.credits)
 
--- Revision and identity checks precede authorization and execution. This
+-- Command identity is checked before authorisation and execution. This
 -- lets a retry of an accepted post report Duplicate even after a later edit.
 def Authorized (j : Spec) : Command → Bool
   | .ordinary _ => true
@@ -156,45 +156,40 @@ private theorem audited {j s cs} (ok : audit j s cs) : Balanced j s cs := by
     Bool.not_eq_true',beq_iff_eq] at ok
   exact ⟨ok.1.1,ok.1.2,fun active => ok.2.resolve_left (by rw [active]; decide)⟩
 
-def submit (m : Program) (j : Spec) (b : Book) (id : String) (rev : Nat) (cmd : Command) :
+def submit (m : Program) (j : Spec) (b : Book) (id : String) (cmd : Command) :
     Check (Answer × Book) :=
   let refuse := fun reason => Except.ok (Result.reject reason,b)
   match b.accepted.lookup id with
-  | some prev => refuse (if prev = (rev,cmd) then "Duplicate" else "ConflictingId")
+  | some prev => refuse (if prev = cmd then "Duplicate" else "ConflictingId")
   | none =>
-    if rev ≠ b.accepted.length then refuse "StaleRevision"
-    else if !Authorized j cmd then refuse "Unauthorized"
+    if !Authorized j cmd then refuse "Unauthorized"
     else match execute m j b id cmd with
     | .error msg => .error msg
     | .ok (.reject reason,_) => refuse reason
     | .ok (.commit s ws,cs) =>
       if !(m.inv s.tag).holds (s.assignment "state") then .error "journal invariant violation"
       else if !audit j s cs then .error "unbalanced receipt journal"
-      else .ok (.commit s ws,⟨s,(id,(rev,cmd)) :: b.accepted,cs⟩)
+      else .ok (.commit s ws,⟨s,(id,cmd) :: b.accepted,cs⟩)
 
-theorem duplicate {m j} {b : Book} {id rev cmd} (old : b.accepted.lookup id = some (rev,cmd)) :
-    submit m j b id rev cmd = .ok (.reject "Duplicate",b) := by simp [submit,old]
+theorem duplicate {m j} {b : Book} {id cmd} (old : b.accepted.lookup id = some cmd) :
+    submit m j b id cmd = .ok (.reject "Duplicate",b) := by simp [submit,old]
 
-theorem conflict {m j} {b : Book} {id rev cmd prev} (old : b.accepted.lookup id = some prev)
-    (diff : prev ≠ (rev,cmd)) :
-    submit m j b id rev cmd = .ok (.reject "ConflictingId",b) := by simp [submit,old,diff]
-
-theorem stale {m j} {b : Book} {id rev cmd} (fresh : b.accepted.lookup id = none) (wrong : rev ≠ b.accepted.length) :
-    submit m j b id rev cmd = .ok (.reject "StaleRevision",b) := by simp [submit,fresh,wrong]
+theorem conflict {m j} {b : Book} {id cmd prev} (old : b.accepted.lookup id = some prev)
+    (diff : prev ≠ cmd) :
+    submit m j b id cmd = .ok (.reject "ConflictingId",b) := by simp [submit,old,diff]
 
 structure Consistent (m : Program) (j : Spec) (b : Book) : Prop where
   unique : (b.accepted.map Prod.fst).Nodup
-  revisions : (b.accepted.map fun x => x.2.1).reverse = List.range b.accepted.length
-  authority : ∀ p ∈ b.accepted, Authorized j p.2.2
+  authority : ∀ p ∈ b.accepted, Authorized j p.2
   accounting : b.accepted ≠ [] → (m.inv b.state.tag).holds (b.state.assignment "state") ∧
     Balanced j b.state b.credits
 
-theorem submit_sound {m j b id rev cmd d next}
-    (prior : Consistent m j b) (ok : submit m j b id rev cmd = .ok (d,next)) :
+theorem submit_sound {m j b id cmd d next}
+    (prior : Consistent m j b) (ok : submit m j b id cmd = .ok (d,next)) :
     Consistent m j next ∧
     match d with
     | .reject _ => next = b
-    | .commit s _ => next.state = s ∧ next.accepted = (id,(rev,cmd)) :: b.accepted := by
+    | .commit s _ => next.state = s ∧ next.accepted = (id,cmd) :: b.accepted := by
   simp only [submit] at ok
   split at ok
   · cases ok
@@ -203,53 +198,47 @@ theorem submit_sound {m j b id rev cmd d next}
   split at ok
   · cases ok
     exact ⟨prior,rfl⟩
-  next revOk =>
+  next auth =>
     split at ok
+    · contradiction
     · cases ok
       exact ⟨prior,rfl⟩
-    next auth =>
+    next s ws cs _ =>
       split at ok
       · contradiction
-      · cases ok
-        exact ⟨prior,rfl⟩
-      next s ws cs _ =>
+      next inv =>
         split at ok
         · contradiction
-        next inv =>
-          split at ok
-          · contradiction
-          next balanced =>
-            cases ok
-            refine ⟨⟨?_,?_,?_,?_⟩,rfl,rfl⟩
-            · simp only [List.map_cons,List.nodup_cons]
-              refine ⟨?_,prior.unique⟩
-              intro mem
-              obtain ⟨p,hp,eq⟩ := List.mem_map.mp mem
-              have := List.lookup_eq_none_iff.mp fresh p hp
-              simp [eq] at this
-            · simp [prior.revisions,List.range_succ,Classical.byContradiction revOk]
-            · intro p hp
-              rcases List.mem_cons.mp hp with rfl | mem
-              · simpa using auth
-              · exact prior.authority p mem
-            · exact fun _ => ⟨by simpa using inv,audited (by simpa using balanced)⟩
+        next balanced =>
+          cases ok
+          refine ⟨⟨?_,?_,?_⟩,rfl,rfl⟩
+          · simp only [List.map_cons,List.nodup_cons]
+            refine ⟨?_,prior.unique⟩
+            intro mem
+            obtain ⟨p,hp,eq⟩ := List.mem_map.mp mem
+            have := List.lookup_eq_none_iff.mp fresh p hp
+            simp [eq] at this
+          · intro p hp
+            rcases List.mem_cons.mp hp with rfl | mem
+            · simpa using auth
+            · exact prior.authority p mem
+          · exact fun _ => ⟨by simpa using inv,audited (by simpa using balanced)⟩
 
 private def parseCommand (m : Program) (n : Node) : Check Command := do
   if let some input := n.find? "request" then do
     pure (Command.ordinary (← sample m [] m.events input))
   else do
-    let kind := n.word 3
+    let kind := n.word 1
     let actor := n.afterWord "by"
     ensure n (m.events.any fun (tag,_) => tag.startsWith (actor ++ ".")) s!"unknown authority {actor}"
     let qty := if kind == "reverse" then 0 else (numeral (n.afterWord "to")).get!
-    pure (Command.adjust kind actor (if kind == "amend" then "" else n.word 4) qty)
+    pure (Command.adjust kind actor (if kind == "amend" then "" else n.word 2) qty)
 
 
 private def posting (m : Program) (j : Spec) (b : Book) (n : Node) : Check Book := do
   let cmd ← parseCommand m n
   let id := n.word 0
-  let rev := (numeral (n.word 2)).get!
-  let (d,next) ← submit m j b id rev cmd
+  let (d,next) ← submit m j b id cmd
   expectResult m [] (n.one "result") d
   return next
 
@@ -261,7 +250,7 @@ private theorem posting_sound {m j b n next}
   cases parse : parseCommand m n with
   | error => simp [posting,parse,Bind.bind,Except.bind] at ok
   | ok cmd =>
-    cases step : submit m j b (n.word 0) (numeral (n.word 2)).get! cmd with
+    cases step : submit m j b (n.word 0) cmd with
     | error => simp [posting,parse,step,Bind.bind,Except.bind] at ok
     | ok result =>
       obtain ⟨answer,book⟩ := result
@@ -286,7 +275,7 @@ theorem replay_sound {m j history b} (ok : replay m j history = .ok b) :
       | ok next =>
         rw [step] at steps
         exact ih next (posting_sound prior step) steps
-  exact preserve _ {} ⟨.nil,rfl,by simp,by simp⟩ ok
+  exact preserve _ {} ⟨.nil,by simp,by simp⟩ ok
 
 -- One replacement changes the sum by precisely new - old. IDs are unique.
 theorem replaceCredit {α : Type} [DecidableEq α] (id : α) (v old : Int)
@@ -460,8 +449,8 @@ theorem decide_executable (m : Program) (s e : Record) :
       | cons a bs => cases bs <;> rfl
     · rfl
 
-theorem submit_executable (m : Program) (j : Spec) (b : Book) (id : String) (rev : Nat) (cmd : Command) :
-    submit (executable m) j b id rev cmd = submit m j b id rev cmd := by
+theorem submit_executable (m : Program) (j : Spec) (b : Book) (id : String) (cmd : Command) :
+    submit (executable m) j b id cmd = submit m j b id cmd := by
   have act : execute (executable m) j b id cmd = execute m j b id cmd := by
     cases cmd <;> simp only [execute,decide_executable]
   simp only [submit,act]
@@ -477,12 +466,12 @@ def wellFormed (m : Program) : Command → Bool
       e.fields.all (fun (_,x) => match x with | .num _ => true | _ => false) &&
       (m.bounds fs e.fields).holds []
 
-def submitChecked (m : Program) (j : Spec) (b : Book) (id : String) (rev : Nat) (cmd : Command) :=
-  if wellFormed m cmd then submit m j b id rev cmd else .error "InvalidInput"
+def submitChecked (m : Program) (j : Spec) (b : Book) (id : String) (cmd : Command) :=
+  if wellFormed m cmd then submit m j b id cmd else .error "InvalidInput"
 
-theorem checked_sound {m j b id rev cmd d next}
-    (prior : Consistent m j b) (ok : submitChecked m j b id rev cmd = .ok (d,next)) :
-    Consistent m j next ∧ submit m j b id rev cmd = .ok (d,next) := by
+theorem checked_sound {m j b id cmd d next}
+    (prior : Consistent m j b) (ok : submitChecked m j b id cmd = .ok (d,next)) :
+    Consistent m j next ∧ submit m j b id cmd = .ok (d,next) := by
   unfold submitChecked at ok
   split at ok
   · exact ⟨(submit_sound prior ok).1,ok⟩

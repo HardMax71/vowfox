@@ -2,43 +2,43 @@ module Review.Clarification
 key Request
 type Generation = Int[0..1]
 source Desk = Open | Clarify | Resume
-source Calendar = Due(version: Generation)
-sink Schedule = Arm(version: Generation) | Cancel(version: Generation)
+source Calendar = Due(generation: Generation)
+sink Schedule = Arm(generation: Generation) | Cancel(generation: Generation)
 sink Office = Escalate
 
 process Access by Request {
-  state Running(version: Generation) | Paused | Escalated
-  start Desk.Open -> Running(version = 0) emit Schedule.Arm(version = 0)
-  in Running(version) {
+  state Running(generation: Generation) | Paused | Escalated
+  start Desk.Open -> Running(generation = 0) emit Schedule.Arm(generation = 0)
+  in Running(generation) {
     on Desk.Clarify {
-      when version == 0 -> Paused emit Schedule.Cancel(version = 0)
+      when generation == 0 -> Paused emit Schedule.Cancel(generation = 0)
       else -> reject AlreadyUsed
     }
     on Calendar.Due {
-      when event.version == version -> Escalated emit Office.Escalate
+      when event.generation == generation -> Escalated emit Office.Escalate
       else -> reject StaleTimer
     }
   }
-  in Paused { on Desk.Resume -> Running(version = 1) emit Schedule.Arm(version = 1) }
+  in Paused { on Desk.Resume -> Running(generation = 1) emit Schedule.Arm(generation = 1) }
   otherwise reject Unavailable
 }
 
 contracts complete otherwise reject Unavailable
 contract Open {
-  in fresh on Desk.Open must commit Running(version = 0) requests exactly [Schedule.Arm(version = 0)]
+  in fresh on Desk.Open must commit Running(generation = 0) requests exactly [Schedule.Arm(generation = 0)]
 }
 contract Pause {
-  in Running on Desk.Clarify when state.version == 0
-  must commit Paused requests exactly [Schedule.Cancel(version = 0)]
+  in Running on Desk.Clarify when state.generation == 0
+  must commit Paused requests exactly [Schedule.Cancel(generation = 0)]
 }
-contract Once { in Running on Desk.Clarify when state.version == 1 must reject AlreadyUsed }
+contract Once { in Running on Desk.Clarify when state.generation == 1 must reject AlreadyUsed }
 contract Restart {
-  in Paused on Desk.Resume must commit Running(version = 1) requests exactly [Schedule.Arm(version = 1)]
+  in Paused on Desk.Resume must commit Running(generation = 1) requests exactly [Schedule.Arm(generation = 1)]
 }
 contract Deadline {
-  in Running on Calendar.Due when event.version == state.version
+  in Running on Calendar.Due when event.generation == state.generation
   must commit Escalated requests exactly [Office.Escalate]
 }
 contract Cancelled {
-  in Running on Calendar.Due when event.version != state.version must reject StaleTimer
+  in Running on Calendar.Due when event.generation != state.generation must reject StaleTimer
 }

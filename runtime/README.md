@@ -2,11 +2,9 @@
 
 Start `vowfox run` once and use the [JSON Lines protocol](protocol/). Your application supplies a case and event on stdin and reads a complete decision on stdout. The executable holds the policy in memory between calls. Your service owns case state, credentials, clocks, delivery IDs and external effects.
 
-**After v0.5.0.** The worker requires `vowfox.turn/4`. For −3.5 the three results are now −4 (floor), −3 (ceiling) and −3 (nearest, ties towards positive infinity). Check negative intermediate amounts, prove the approved policy again, then repack it and compare it with the proof. A version 3 plan fails before readiness. The request and reply protocol remains `vowfox.jsonl/1`.
+Use `version 7` after a module or flow name to label the source. The label is optional. Read it with `vowfox describe`. The host never copies it into requests, checkpoints or migration maps.
 
-**Moving from the v0.4.0 library.** Vowfox v0.5.0 retires the native library and language clients. Replace the old open call with a persistent subprocess, pass the same request objects and consume the same replies. That release continued to accept `vowfox.turn/3` bundles. For a previously approved and protected plan, deploy just the executable and plan with the required licence notices. Proof-backed startup also needs the evidence, proof modules and Lean.
-
-**Upgrading from v0.3.1.** Vowfox v0.4.0 uses `vowfox.turn/3`. All earlier bundles require repacking, including ordinary policies. Version 2 could miss a parenthesised local safety assertion when checking a nested flow. Recheck the approved sources, reprove affected flows, and use [the comparison below](#bind-a-plan-to-a-source-proof) before deployment. An old bundle fails before `--ready`. The format is a compatibility check. It cannot authenticate a hand-edited file. Keep the executable and approved bundle together.
+When upgrading, check the approved source and its dependencies, regenerate the proof and repack with the executable you deploy. Review negative intermediate amounts. For −3.5, floor gives −4, ceiling gives −3 and nearest gives −3 because ties round towards positive infinity.
 
 | Release archive | Use |
 | --- | --- |
@@ -74,7 +72,7 @@ The [certificate contract](../Fox/Portable/DecisionProof.lean) covers the policy
 
 ### Inspect the interface
 
-`vowfox describe --source FILE.fox` checks the source. `vowfox describe PLAN.turn` inspects the actual plan. Add `--proof CERTIFICATE.lean` before the plan to recheck it. Each returns a `vowfox.interface/1` inventory with the protocol, states, field types, public events and outgoing requests. For flows, consult the checked population sizes, allowed offers and internal links. A declared event may still be refused in the supplied state. The `wireFormat` field identifies the conversation as `vowfox.jsonl/1`. The `protocol` field selects `ordinary`, `journal` or `flow`. The plan format, inventory format and business edition serve separate purposes.
+`vowfox describe --source FILE.fox` checks the source. `vowfox describe PLAN.turn` inspects the actual plan. Add `--proof CERTIFICATE.lean` before the plan to recheck it. Each returns an inventory with the protocol, states, field types, public events and outgoing requests. For flows, consult the checked population sizes, allowed offers and internal links. A declared event may still be refused in the supplied state. The `protocol` field selects `ordinary`, `journal` or `flow`. The optional `version` label comes from the source.
 
 ## Open once, decide many times
 
@@ -118,23 +116,23 @@ This input assumes one timer and a trustworthy containing interval. Flow `afterM
 
 ## Journal
 
-A journal accepts either a committed history or a [checkpoint](#resume-a-journal). Send the next command with its id and expected revision. For [printing](../docs/examples/printing.fox) the first two requests are shown below.
+A journal accepts either a committed history or a [checkpoint](#resume-a-journal). Send the next command with its unique id. For [printing](../docs/examples/printing.fox) the first two requests are shown below.
 
 ```jsonl
-{"history":[],"id":"open","revision":0,"event":{"port":"Desk.Start","fields":{"job":"A","total":12}}}
-{"history":[{"id":"open","revision":0,"event":{"port":"Desk.Start","fields":{"job":"A","total":12}}}],"id":"c","revision":1,"event":{"port":"Press.Count","fields":{"job":"A","left":8}}}
+{"history":[],"id":"open","event":{"port":"Desk.Start","fields":{"job":"A","total":12}}}
+{"history":[{"id":"open","event":{"port":"Desk.Start","fields":{"job":"A","total":12}}}],"id":"c","event":{"port":"Press.Count","fields":{"job":"A","left":8}}}
 ```
 
-The second reply has revision 2 and a credit of 4 for receipt `c`. Use the returned `history` and `revision` with a fresh id. To correct the count supply `{"port":"correct","fields":{"actor":"Press","receipt":"c","amount":2}}`. For `reverse` omit the amount. For `amend` omit the receipt. A stale revision, duplicate id or unauthorised correction is refused and leaves the book intact. The host authenticates the actor. A repeated transport delivery is the host's responsibility.
+The second reply has a credit of 4 for receipt `c`. Use the returned `history` with a fresh id. To correct the count supply `{"port":"correct","fields":{"actor":"Press","receipt":"c","amount":2}}`. For `reverse` omit the amount. For `amend` omit the receipt. A repeated ID with the original command returns `Duplicate`. A different command with the same ID returns `ConflictingId`. Both leave the book intact. The host authenticates the actor. A repeated transport delivery is the host's responsibility.
 
 ### Resume a journal
 
-Vowfox v0.4.0 can skip execution of the old decisions. Add `scope` to the first request above or to a call with an existing committed history. The evaluator checks the history once, processes the current command and returns `checkpoint` in place of `history`. Supply that value unchanged on the next call. For example, send `"scope":{"caseId":"job-A","edition":"2026.1"}` alongside the first line of the [printing transcript](protocol/printing.requests.jsonl). On each later line replace `history` with the latest `checkpoint` and supply the same `scope`. The correction reduces the credit from four to two. The duplicate leaves revision 3 and a balance of ten, with no new work.
+A checkpoint avoids replaying prior decisions. Add `scope` to the first request above or to a call with an existing committed history. The evaluator checks the history once, processes the current command and returns `checkpoint` in place of `history`. Supply that value unchanged on the next call. For example, send `"scope":{"caseId":"job-A"}` alongside the first line of the [printing transcript](protocol/printing.requests.jsonl). On each later line replace `history` with the latest `checkpoint` and supply the same `scope`. The correction reduces the credit from four to two. The duplicate leaves a balance of ten, with no new work.
 
-* Send exactly one of `history` and `checkpoint`. Omit `scope` for the original replay format. To resume, the host must supply its own nonblank `caseId` and `edition` strings each time. Obtain them from the case and deployment records independently of the checkpoint.
-* Save the checkpoint, revision and ordered work together. A refusal keeps the prior checkpoint. An `error` has no replacement. A worker restart needs only the matching plan and the saved value. Keep the original log separately for audits, policy comparisons or reconstruction.
-* Treat `vowfox.journal/1` as private, opaque data. It contains old command values. Its checksum and source fingerprint (including imports) help catch mix-ups. Anyone able to replace a checkpoint can also replace its checksum. The host must authenticate the stored value, bind the exact approved plan and prevent rollback. An earlier valid checkpoint for the same case will still load.
-* A changed edition or source requires a separately reviewed whole migration. Never relabel a checkpoint, reset a case or retry against an empty history after a load error. A restart under the same plan is a different operation from an edition change.
+* Send exactly one of `history` and `checkpoint`. Omit `scope` for the original replay format. To resume, the host must supply a nonblank `caseId` each time. Obtain it from the case record independently of the checkpoint.
+* Save the checkpoint and ordered work together. A refusal keeps the prior checkpoint. An `error` has no replacement. A worker restart needs only the matching plan and the saved value. Keep the original log separately for audits, policy comparisons or reconstruction.
+* Treat the checkpoint as private, opaque data. It contains old command values. Its checksum and source fingerprint (including imports) help catch mix-ups. Anyone able to replace a checkpoint can also replace its checksum. The host must authenticate the stored value, bind the exact approved plan and prevent rollback. An earlier valid checkpoint for the same case will still load.
+* A changed source or dependency requires a separately reviewed whole migration. Never relabel a checkpoint, reset a case or retry against an empty history after a load error. A restart under the same plan is a different operation from a policy change.
 
 The [continuation theorem](../Fox/Portable/Checkpoint.lean) covers arbitrary subsequent typed commands. The [wire check](../Fox/Portable/CheckpointJson.lean) reloads each new checkpoint and compares the entire book and key dictionary before returning it. Replaying a history validates how the book was reached. Resuming trusts the host to return the checkpoint that was actually saved. [Measurements](../scientific-guide/uncertainty/assessment.md#what-must-survive-a-correction) show where the smaller format starts to help. It still grows with the number of accepted IDs.
 
@@ -153,23 +151,23 @@ The second purchase is `blocked` until the first parcel is packed. A blocked bat
 
 ### Resume a linked flow
 
-In v0.4.0, add `scope` with two nonblank strings, `populationId` and `edition`, to a history request. Use the same `cases` count and stable case numbering throughout. The evaluator checks the committed prefix and returns one opaque `vowfox.flow/1` checkpoint in place of `history`. Next time send the checkpoint, the same scope from the host and the next input. Try the [dispatch transcript](protocol/dispatch/flow.requests.jsonl) with `"scope":{"populationId":"bench-7","edition":"2026.1"}`. Carry the returned checkpoint from case 1 to case 2. Although case 2 is fresh, its purchase is blocked while case 1 holds the bench. The blocked reply retains the same checkpoint.
+Add `scope` with a nonblank `populationId` to a history request. Use the same `cases` count and stable case numbering throughout. The evaluator checks the committed prefix and returns one opaque checkpoint in place of `history`. Next time send the checkpoint, the same scope from the host and the next input. Try the [dispatch transcript](protocol/dispatch/flow.requests.jsonl) with `"scope":{"populationId":"bench-7"}`. Carry the returned checkpoint from case 1 to case 2. Although case 2 is fresh, its purchase is blocked while case 1 holds the bench. The blocked reply retains the same checkpoint.
 
 * Save the checkpoint with the ordered `requests`, any `pendingWake` and the host's time reference for each case. The `records` in the reply describe only the selected case. The checkpoint covers **all** cases, including undo frames, exact ages and live credits. On `blocked` keep the previous reference time. On `error` there is no replacement.
 * When `pendingWake` names a case and event, use that row with `afterMs: 0` for the next call, before any other input. The evaluator checks this priority across the population, including after a worker restart. It owns no timer or storage.
-* Keep the checkpoint private and protect it against substitution and rollback. Bind the exact approved plan, edition and ordered case roster independently. The checksum catches accidental damage. A valid older value can still load, and a reordered roster of the same size is invisible to the evaluator. Never merge per-case fragments, change the scope to force a load or migrate only part of the population.
+* Keep the checkpoint private and protect it against substitution and rollback. Bind the exact approved plan and ordered case roster independently. The checksum catches accidental damage. A valid older value can still load, and a reordered roster of the same size is invisible to the evaluator. Never merge per-case fragments, change the scope to force a load or migrate only part of the population.
 
 The [continuation proof](../Fox/Portable/FlowCheckpoint.lean) covers arbitrary future inputs after a committed prefix. The [wire check](../Fox/Portable/FlowCheckpointJson.lean) decodes and compares every new checkpoint before returning it. As with journals, the host must establish where the saved value came from. Retain the audit log separately. Use unscoped full histories for `ask`.
 
 ## History boundaries and upgrades
 
-For both forms of history pass `[]` only at the start. Save the returned history intact, oldest first, and bind it to the case or population and the approved edition. [Reconstruction](../Fox/Portable/History.lean) accepts only committed entries. Previous work is never returned again by replay of that prefix. An omitted or substituted valid prefix can still represent the wrong case. Protect completeness, ordering and provenance at the service boundary.
+For both forms of history pass `[]` only at the start. Save the returned history intact, oldest first, and bind it to the case or population and the approved policy. [Reconstruction](../Fox/Portable/History.lean) accepts only committed entries. Previous work is never returned again by replay of that prefix. An omitted or substituted valid prefix can still represent the wrong case. Protect completeness, ordering and provenance at the service boundary.
 
-Each call with `history` decodes and replays the full prefix. Transport grows with the history, and repeated ledger checks can cost more than linear time. Measure long histories before deploying. An ordinary frame avoids this cost. The host owns atomic persistence, retries and delivery. A migration covers the entire affected population or leaves every case on the original edition.
+Each call with `history` decodes and replays the full prefix. Transport grows with the history, and repeated ledger checks can cost more than linear time. Measure long histories before deploying. An ordinary frame avoids this cost. The host owns atomic persistence, retries and delivery. A migration covers the entire affected population or leaves every case on the original policy.
 
-Use [`migrate --review`](../docs/content/docs/verification/checks/commands.md#review-a-complete-live-population) for a read-only proposal across an independent roster, a reviewed snapshot and the latest snapshot. Ordinary frames need exact ages and complete stacks. A journal needs a checkpoint per case. A linked flow needs one checkpoint for the entire ordered population. Retain the original version on any mismatch or inconclusive result. At publication, the host rechecks that revisions, pending work, clock references and roster still match the approved snapshot.
+Use [`migrate --review`](../docs/content/docs/verification/checks/commands.md#review-a-complete-live-population) for a read-only proposal across an independent roster, a reviewed snapshot and the latest snapshot. Ordinary frames need exact ages and complete stacks. A journal needs a checkpoint per case. A linked flow needs one checkpoint for the entire ordered population. Retain the original version on any mismatch or inconclusive result. At publication, the host rechecks that saved values, pending work, clock references and roster still match the approved snapshot.
 
-For [journal comparisons](../docs/content/docs/verification/checks/commands.md#compare-receipt-journals), preserve the original command IDs, revisions, actors and targets. Every proposed checkpoint must reload to the same book and key dictionary. `incompatiblePost` names an old adjustment whose actor the new policy would change. A `witness` instead gives a future sequence from `rootCaseId`. Retry checks are refused posts and stay outside the committed history.
+For [journal comparisons](../docs/content/docs/verification/checks/commands.md#compare-receipt-journals), preserve the original command IDs, actors and targets. Every proposed checkpoint must reload to the same book and key dictionary. `incompatiblePost` names an old adjustment whose actor the new policy would change. A `witness` instead gives a future sequence from `rootCaseId`. Retry checks are refused posts and stay outside the committed history.
 
 When a [child comparison](../docs/content/docs/verification/checks/commands.md#replace-a-child-process) succeeds, the review checks the participant records in the complete checkpoint against the local tables. Keep the public offers, internal deliveries and capacity limits with the review. A new caller can invalidate the result by sending a different value through a link. The application still calls the same evaluator.
 
@@ -177,7 +175,7 @@ For [timed flows](../docs/content/docs/verification/checks/commands.md#compare-t
 
 For ordinary processes the optional [`--entitlements` contract](../docs/content/docs/verification/checks/commands.md#check-a-promised-change) relates specific integer requests across editions. Archive the independently approved text with the result. A failed comparison identifies the case and, for an amount violation, the two values. Keep the deployed plan until the whole population qualifies. The host call and its wire format stay the same.
 
-Keep v0.3.0 with historical standalone files and version 1 bundles. Repack from reviewed sources using the current executable as described above. To reuse older solver evidence run `vowfox recertify --out fresh FILE.fox OLD.lean`, then `verify` the new file. This checks exact inputs and a fresh proof. Only the original verifier can establish that a historical file matched its own proof template. If proof obligations have changed, rerun `prove` and review the result.
+To reuse older solver evidence run `vowfox recertify --out fresh FILE.fox OLD.lean`, then `verify` the new file. This checks exact inputs and a fresh proof. Only the original verifier can establish that a historical file matched its own proof template. If proof obligations have changed, rerun `prove` and review the result.
 
 ## Try a change against recorded inputs
 

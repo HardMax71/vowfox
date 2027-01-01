@@ -4,9 +4,9 @@ Yes, for the change studied here. The old evaluator retains a full book. The new
 
 ## What must survive
 
-A book stores the case record, the accepted commands with their IDs and revisions, and the receipt amounts with their names. The [compact representation](../../../Fox/Portable/Checkpoint.lean) stores the record, commands with IDs, and amounts. Positions reconstruct revisions. Progress commands reconstruct receipt names. A reversal leaves a zero amount in its original position.
+A book stores the case record, the accepted commands with their IDs, and the receipt amounts with their names. The [compact representation](../../../Fox/Portable/Checkpoint.lean) stores the record, commands with IDs, and amounts. Progress commands reconstruct receipt names. A reversal leaves a zero amount in its original position.
 
-The distinction matters on a retry. Suppose a press corrected a count under ID `fix`. A later edition gives the desk sole authority to correct counts. Both books might show eight copies left, yet retrying `fix` must return `Duplicate` under the first edition. A consistent book under the second edition cannot preserve that answer. Retaining the ID with a different actor gives a conflict. Dropping the ID leaves a revision or authority failure. The theorem `revoked` uses [`Journals.lostRetry`](../../../Fox/Equivalence/Journals.lean) to rule out **any** simulation relating those two starting states under the specified observations.
+The distinction matters on a retry. Suppose a press corrected a count under ID `fix`. A later edition gives the desk sole authority to correct counts. Both books might show eight copies left, yet retrying `fix` must return `Duplicate` under the first edition. A consistent book under the second edition cannot preserve that answer. Retaining the ID with a different actor gives a conflict. Dropping the ID leaves an authority failure. The theorem `revoked` uses [`Journals.lostRetry`](../../../Fox/Equivalence/Journals.lean) to rule out **any** simulation relating those two starting states under the specified observations.
 
 ## The proof
 

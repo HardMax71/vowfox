@@ -41,7 +41,7 @@ def Allows (m : Program) (b : Book) (now : Nat) (input : Input Record) (u : Batc
   ∃ t, DueFirst m b now t ∧ Respond m t now input u
 
 def Records (m : Program) (b : Book) (c : Command Record) (ds : List Answer) (last : Book) :=
-  c.id ∉ b.processed ∧ c.revision = b.processed.length ∧ b.clock ≤ c.now ∧
+  c.id ∉ b.processed ∧ b.clock ≤ c.now ∧
     ∃ t, Allows m b c.now c.input t ∧ t.answers = ds ∧
       last = ⟨t.frame,t.entered,c.now,c.id :: b.processed,b.outbox ++ ds.flatMap Result.work⟩
 
@@ -90,15 +90,15 @@ theorem turn_iff (ok : Correct m) (b : Book) (now : Nat) (input : Input Record) 
     · cases t.frame.stack <;> split <;> simp_all <;> exact eq_comm
 
 theorem post_iff (ok : Correct m) (b : Book) (c : Command Record) (ds : List Answer) (last : Book) :
-    post (Prepared.machine m) b c.id c.revision c.now c.input = .ok (ds,last) ↔
+    post (Prepared.machine m) b c.id c.now c.input = .ok (ds,last) ↔
       Records m b c ds last := by
   rw [Prepared.correct]
   constructor
   · intro h
-    obtain ⟨fresh,rev,clock,_,_,_,t,done,eq,store⟩ := atomic h
-    exact ⟨fresh,rev,clock,t,(turn_iff ok _ _ _ _).mp done,eq,by rw [← eq]; exact store⟩
-  · rintro ⟨fresh,rev,clock,t,done,rfl,rfl⟩
-    rw [post,ite_eq_right fresh,ite_eq_right (show ¬c.revision ≠ b.revision from fun n => n rev),ite_eq_right (Nat.not_lt.mpr clock),
+    obtain ⟨fresh,clock,_,_,_,t,done,eq,store⟩ := atomic h
+    exact ⟨fresh,clock,t,(turn_iff ok _ _ _ _).mp done,eq,by rw [← eq]; exact store⟩
+  · rintro ⟨fresh,clock,t,done,rfl,rfl⟩
+    rw [post,ite_eq_right fresh,ite_eq_right (Nat.not_lt.mpr clock),
       (turn_iff ok _ _ _ _).mpr done]
     rfl
 
@@ -112,7 +112,7 @@ def execute (machine : Machine Record Record Record) (b : Book) :
     List (Command Record) → Except String (List (List Answer) × Book)
   | [] => .ok ([],b)
   | c :: cs => do
-    let (a,t) ← post machine b c.id c.revision c.now c.input
+    let (a,t) ← post machine b c.id c.now c.input
     let (answers,last) ← execute machine t cs
     return (a :: answers,last)
 
@@ -127,7 +127,7 @@ theorem trace_iff (ok : Correct m) (b : Book) (cs : List (Command Record))
       exact .nil _
     | cons c cs ih =>
       rw [execute]
-      cases done : post (Prepared.machine m) b c.id c.revision c.now c.input with
+      cases done : post (Prepared.machine m) b c.id c.now c.input with
       | error => intro h; contradiction
       | ok pair =>
         obtain ⟨a,t⟩ := pair

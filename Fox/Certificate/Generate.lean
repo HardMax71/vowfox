@@ -338,11 +338,11 @@ theorem journalBound :
 
 theorem sameJournalProgram : journalModel = Journal.executable typedProgram := by rfl
 
-theorem postJournalVerified {b id rev cmd d next}
+theorem postJournalVerified {b id cmd d next}
     (prior : Journal.Consistent journalModel journalSpec b)
-    (ok : postJournal b id rev cmd = .ok (d,next)) :
+    (ok : postJournal b id cmd = .ok (d,next)) :
     Journal.Consistent journalModel journalSpec next ∧
-    Journal.submit typedProgram journalSpec b id rev cmd = .ok (d,next) := by
+    Journal.submit typedProgram journalSpec b id cmd = .ok (d,next) := by
   obtain ⟨consistency,run⟩ := Journal.checked_sound prior ok
   rw [sameJournalProgram,Journal.submit_executable] at run
   exact ⟨consistency,run⟩
@@ -355,8 +355,8 @@ theorem machineRefines : Runtime.Refines machine model := by
   · intro s e
     cases s <;> cases e <;> rfl
 
-theorem postVerified {b id rev now input ds next}
-    (prior : Reachable model b.frame) (ok : post b id rev now input = .ok (ds,next)) :
+theorem postVerified {b id now input ds next}
+    (prior : Reachable model b.frame) (ok : post b id now input = .ok (ds,next)) :
     Reachable model next.frame ∧ Valid model next.frame ∧
       next.outbox = b.outbox ++ ds.flatMap Result.work := by
   have reached := Runtime.post_sound machineRefines prior ok

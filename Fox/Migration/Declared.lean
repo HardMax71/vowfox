@@ -88,10 +88,10 @@ theorem turn_closed (closed : Closed m) {b : Conformance.Book} {now i} {t : Batc
     cases stack : u.frame.stack <;>
       simp [Valid,Ready,Fox.undo,stack,Gives] at prior ⊢ <;> grind
 
-theorem post_closed (closed : Closed m) {b : Conformance.Book} {id rev now i ds next}
-    (ready : Ready m b.frame) (ok : post m.runtime b id rev now i = .ok (ds,next)) :
+theorem post_closed (closed : Closed m) {b : Conformance.Book} {id now i ds next}
+    (ready : Ready m b.frame) (ok : post m.runtime b id now i = .ok (ds,next)) :
     Ready m next.frame ∧ ∀ a ∈ ds, Gives m a := by
-  obtain ⟨_,_,_,_,_,_,t,h,rfl,rfl⟩ := atomic ok
+  obtain ⟨_,_,_,_,_,t,h,rfl,rfl⟩ := atomic ok
   exact turn_closed closed ready h
 
 variable {f g : Record → Record}
@@ -116,14 +116,14 @@ private theorem answers_eq (same : ∀ r, Tag m r → f r = g r) (ds : List Answ
 theorem command (closed : Closed m) (laws : Simulation.Agrees m.runtime n.runtime g id)
     (same : ∀ r, Tag m r → f r = g r)
     (b : Conformance.Book) (ready : Ready m b.frame) (c : Command Record) :
-    post n.runtime (Simulation.store f b) c.id c.revision c.now c.input =
-      (post m.runtime b c.id c.revision c.now c.input).map (fun p =>
+    post n.runtime (Simulation.store f b) c.id c.now c.input =
+      (post m.runtime b c.id c.now c.input).map (fun p =>
         (p.1.map (Simulation.answer f),Simulation.store f p.2)) := by
   have fixed : Simulation.input id c.input = c.input := by cases c.input <;> rfl
-  have step := Simulation.stored_command laws b c.id c.revision c.now c.input
+  have step := Simulation.stored_command laws b c.id c.now c.input
   rw [fixed] at step
   rw [store_eq same b ready,step]
-  cases done : post m.runtime b c.id c.revision c.now c.input with
+  cases done : post m.runtime b c.id c.now c.input with
   | error => rfl
   | ok pair =>
     obtain ⟨ds,t⟩ := pair
@@ -142,7 +142,7 @@ theorem continuation (closed : Closed m) (laws : Simulation.Agrees m.runtime n.r
   | nil => rfl
   | cons c cs ih =>
     rw [Conformance.execute,Conformance.execute,command closed laws same b ready c]
-    cases done : post m.runtime b c.id c.revision c.now c.input with
+    cases done : post m.runtime b c.id c.now c.input with
     | error => rfl
     | ok pair =>
       obtain ⟨ds,t⟩ := pair

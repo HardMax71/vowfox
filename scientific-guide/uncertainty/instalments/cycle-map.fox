@@ -1,4 +1,4 @@
-migrate Council.Instalments process Review at 1 -> 2 {
+migrate Council.Instalments process Review convert {
   state Waiting(round, left) when round == 1 -> Initial(left)
   state Waiting(round, left) when round == 2 -> Appeal(left)
   state Waiting(round, left) when round == 3 -> Round3(left)

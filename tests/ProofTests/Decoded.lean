@@ -10,20 +10,19 @@ open Fox Fox.Migration Fox.Equivalence
 #print axioms CLI.LiveLayout.Converted.origin
 #print axioms CLI.LiveLayout.replacement_exact
 
--- Count and revision alone cannot distinguish the two proposals.
-private def a : String × Reissue.Snapshot := ("A",⟨5,.str "first"⟩)
-private def b : String × Reissue.Snapshot := ("B",⟨5,.str "second"⟩)
+-- The count alone cannot distinguish the two proposals.
+private def a : String × Lean.Json := ("A",.str "first")
+private def b : String × Lean.Json := ("B",.str "second")
 private def correct (raw : Lean.Json) :=
   match CLI.LiveLayout.replacement raw with
-  | .ok (2,[("A",⟨5,.str "first"⟩),("B",⟨5,.str "second"⟩)]) => true
+  | .ok [("A",.str "first"),("B",.str "second")] => true
   | _ => false
 
-#guard correct (CLI.LiveReview.replacementRows 2 [a,b])
-#guard !correct (CLI.LiveReview.replacementRows 2 [b,a])
-#guard !correct (CLI.LiveReview.replacementRows 2 [a])
-#guard !correct (CLI.LiveReview.replacementRows 2 [a,a])
-#guard !correct (CLI.LiveReview.replacementRows 2 [("A",b.2),("B",a.2)])
-#guard !correct (CLI.LiveReview.replacementRows 3 [a,b])
+#guard correct (CLI.LiveReview.replacementRows [a,b])
+#guard !correct (CLI.LiveReview.replacementRows [b,a])
+#guard !correct (CLI.LiveReview.replacementRows [a])
+#guard !correct (CLI.LiveReview.replacementRows [a,a])
+#guard !correct (CLI.LiveReview.replacementRows [("A",b.2),("B",a.2)])
 
 private def fields : Fields := [("used","Units"),("limit","Units")]
 private def budget : Program :=

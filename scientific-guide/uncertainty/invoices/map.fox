@@ -1,3 +1,3 @@
-migrate Agency.Engagement process Billing at 1 -> 2 {
+migrate Agency.Engagement process Billing convert {
   state Ready(quoted, net) -> Ready(quoted, unused = 10000 - net)
 }

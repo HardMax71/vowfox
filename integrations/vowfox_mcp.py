@@ -92,7 +92,7 @@ def prove(files: dict[str, str], entry: str) -> Object:
 @server.tool()
 def describe(files: dict[str, str], entry: str) -> Object:
     """Inspect the decision interface of a fully covered process, journal or linked flow.
-    Supply the entry and its sibling .fox files. Read wireFormat, events, states and outgoing requests
+    Supply the entry and its sibling .fox files. Read the optional policy version, events, states and outgoing requests
     before building a request for decide. Declarations alone do not establish which events
     can commit in a particular state. This source check does not certify a deployed plan.
     """
@@ -119,7 +119,7 @@ def diff(before: dict[str, str], after: dict[str, str], entry: str,
     Case closure compares all participants of one case before applying shared capacity.
     For journal decision agreement, report the progress event and authorities.
     For a journal_trace, try retryChecks immediately before the final post in probe.request.
-    Preserve the IDs, revisions and actors. Only commits enter history.
+    Preserve the IDs and actors. Only commits enter history.
     For symbolic guards, linked and journal decision agreement,
     cells counts the combinations checked after excluding impossible ones from booleanCells.
     When present, outputCells counts checked combinations with different expressions
@@ -153,7 +153,7 @@ def ask(candidates: list[dict[str, str]], entry: str, panel: list[Object] | None
 def review_migration(before: dict[str, str], after: dict[str, str], entry: str, snapshot: Object,
                      entitlements: str | None = None, layout: str | None = None,
                      source: Object | None = None) -> Object:
-    """Check a full roster and reviewed/current snapshots against a targetEdition.
+    """Check a full roster and compare the reviewed and current snapshots before migrating.
     For an independent check, supply source with roster, current and, for flows, populationId.
     Supply independently approved Fox migration contract text in entitlements
     to permit specific quantity changes. For ordinary renames or reversible conversions,

@@ -44,20 +44,20 @@ Vowfox v0.5.0 can apply the [job rename](../../../../examples/upgrade/map.fox) t
 .lake/build/bin/vowfox migrate --json --review - --map docs/examples/upgrade/map.fox \
   docs/examples/upgrade/before.fox docs/examples/upgrade/after.fox <<'JSON'
 {
-  "roster": ["A"], "targetEdition": 2,
-  "reviewed": {"edition": 1, "rows": [
-    {"caseId": "A", "revision": 4,
+  "roster": ["A"],
+  "reviewed": {"rows": [
+    {"caseId": "A",
      "saved": {"state": "Waiting", "fields": {"job": "J"}, "ageMs": 300000, "stack": []}}
   ]},
-  "current": {"edition": 1, "rows": [
-    {"caseId": "A", "revision": 4,
+  "current": {"rows": [
+    {"caseId": "A",
      "saved": {"state": "Waiting", "fields": {"job": "J"}, "ageMs": 300000, "stack": []}}
   ]}
 }
 JSON
 ```
 
-The proposed record is `Submitted` at revision 4 with the same job and age. One millisecond later the deadline expires. Resetting the age would incorrectly give the agent another five minutes. Every stored undo frame changes names under the same map. One stale revision, failed reload or unresolved comparison withholds the whole replacement.
+The proposed record is `Submitted` with the same job and age. One millisecond later the deadline expires. Resetting the age would incorrectly give the agent another five minutes. Every stored undo frame changes names under the same map. One stale snapshot, failed reload or unresolved comparison withholds the whole replacement.
 
 For a pure state rename the [structural check](../../../../../Fox/Migration/FrameMap.lean) works even with open keys. For a field rename the [symbolic comparison](../../../../../Fox/Migration/Transport.lean) rewrites the candidate's guards and outputs in terms of the old fields. The [deadline test](../../../../../runtime/tests/live_layout.py) renames `Waiting(attempt)` to `Submitted(number)`. The public input still carries `attempt`. Work, refusal codes, stage changes and timer readings must agree. Each [proposed record](../../../../../Fox/CLI/LiveLayout.lean) must decode under the new policy with the same keys and age.
 
@@ -70,7 +70,7 @@ The pricing map above now passes live review with `method: symbolic layout`. It 
 An initial filing and an appeal used to share a state. The saved round distinguishes them. This [conversion](../../../../../scientific-guide/uncertainty/permits/split.fox) makes that distinction explicit.
 
 ```fox
-migrate Council.Permits process Review at 1 -> 2 {
+migrate Council.Permits process Review convert {
   state Waiting(round) when round == 1 -> Initial
   state Waiting(round) when round == 2 -> Appeal
 }
@@ -92,13 +92,13 @@ Suppose a budget has used three units and its undo stack holds one and zero. The
 
 The [record check](../../../../../Fox/CLI/LiveFrames.lean) uses the declared fields, bounds and invariant of each state. Every record must have a unique result under the conversion rules. The same map must preserve future decisions and allow recovery of the original stack in order. The host still supplies the complete current roster and publishes all replacements together.
 
-For a mapped review, [Lean connects `eligible`](../../../../../Fox/CLI/LiveLayout/Proof.lean) to the replacement in the command's JSON object. The replacement names every supplied case exactly once, in the order of `current.rows`. Match by `caseId` if the roster lists them differently. A change to the second undo entry between `reviewed` and `current` blocks the whole proposal, even when the revision and visible state agree.
+For a mapped review, [Lean connects `eligible`](../../../../../Fox/CLI/LiveLayout/Proof.lean) to the replacement in the command's JSON object. The replacement names every supplied case exactly once, in the order of `current.rows`. Match by `caseId` if the roster lists them differently. A change to the second undo entry between `reviewed` and `current` blocks the whole proposal, even when the visible states agree.
 
 [Successive ordinary calls](../../../../../Fox/CLI/LiveLayout/Resume.lean) can start from each edition’s own returned `state`, `fields` and `stack`. Add the same elapsed time to the returned `ageMs` on each side. The proof assumes each saved record can be read back at its declared types and all work can be printed. It covers exact ages without explanations. The [permit test](../../../../../runtime/tests/resubmit.py) follows a wake, an expiry and a late refusal across both editions.
 
 For integer units the checker recognises `units <= available`, `available >= units` and `units < available + 1` as the same limit. Changing it to `units < available` loses the right to spend the last unit. With 6,249 already used, the [review](../../../../../runtime/tests/live_layout.py) tries a reservation of exactly 3,751. Its `witness` shows the old commit and the new `OverLimit` refusal. A search that finds no difference cannot approve a replacement.
 
-Use `at` with the reviewed and target editions for a conversion. Keep declarations, public messages, fixed fields, routing keys and undo capability unchanged. Use declared bounded `Int` state fields for these edition-specific conversions. Omitted states keep their records. Both source policies still need their own checks.
+Use `convert` after the process name for a state conversion. The [approved](../../../../../scientific-guide/uncertainty/permits/before.fox) and [candidate](../../../../../scientific-guide/uncertainty/permits/after.fox) modules carry their own optional `version` labels. The command arguments determine direction, so a reverse migration must pass the same checks. Keep declarations, public messages, fixed fields, routing keys and undo capability unchanged. Use declared bounded `Int` state fields for these conversions. Omitted states keep their records. Both source policies still need their own checks.
 
 * For a single unconditional template per state the [inverse check](../../../../../Fox/Migration/Representation.lean) tries field copies, offsets and reflections. Lean checks the composition on every source assignment, the bounds and invariant, and the step comparison. Route order must align. Repeated matches, changed undo flags and different request lists cannot silently pass. No record or public input enumeration is needed on success.
 * If the records round-trip but a rule changes, [check the live stages](../../../../../Fox/Migration/LiveStages.lean). A published budget may never return to Draft. Vowfox checks every current and undo record, then verifies that neither policy can escape the proposed stages. A successful review reports `method: symbolic live stages`. Adding a deadline that reopens Draft blocks this argument.
@@ -111,7 +111,7 @@ Use `at` with the reviewed and target editions for a conversion. Keep declaratio
 Start with the [instalment process](../../../../../scientific-guide/uncertainty/instalments/before.fox). A record says how many units remain and whether the office is handling an initial review or an appeal. In the [next edition](../../../../../scientific-guide/uncertainty/instalments/after.fox) the state name carries the review round. The [conversion](../../../../../scientific-guide/uncertainty/instalments/split.fox) keeps the balance.
 
 ```fox
-migrate Council.Instalments process Review at 1 -> 2 {
+migrate Council.Instalments process Review convert {
   state Waiting(round, left) when round == 1 -> Initial(left)
   state Waiting(round, left) when round == 2 -> Appeal(left)
 }
@@ -189,7 +189,7 @@ For `search.method` equal to `symbolic paths`, read the report as follows.
 | `clockUnknown` | Proposals for which the clock checker did not return a verdict. Both timing counts are omitted when zero. |
 | `replayDeclined` | Proposals that failed verification, including a different decoded input or an incomplete timed replay. Only `witness.steps` shows a confirmed difference. |
 
-A word can expand to 512 calls. A reversible run is capped at 64 repetitions because each reply includes the growing stack. Search considers at most 512 distinct saved roots and tries at most 512 concrete paths including direct samples. Equal snapshots can share search work. Every ID and revision must still pass roster review.
+A word can expand to 512 calls. A reversible run is capped at 64 repetitions because each reply includes the growing stack. Search considers at most 512 distinct saved roots and tries at most 512 concrete paths including direct samples. Equal snapshots can share search work. Every ID and saved value must still pass roster review.
 
 When many cases compete, the search divides questions among prefixes and gives priority to visible differences such as a changed refusal reason. A search can miss a branch, exhaust its budget or fail to obtain a model. `solverFailed` flags an unsuccessful solver exchange. An inconclusive review exits with code 3 and supplies no replacement. A reported witness blocks the whole proposal even if only one case differs.
 
@@ -224,17 +224,17 @@ The [Lean proof](../../../../../Fox/CLI/LiveTrace/Proof.lean) connects the reque
 Build the library with `lake build Fox`. Import `Fox.Migration.Declared` and `Fox.Migration.Population` for two separate arguments.
 
 * [RouteMap.agrees](../../../../../Fox/Migration/RouteMap.lean) gives sufficient conditions for preserving decisions under an injective change of state names. Compare ordered rules, domains, reversible flags, timers and undo. A literal one-way rename may collide with a name outside the old schema. Extend it to a permutation, prove agreement on declared tags, and use [Declared.continuation](../../../../../Fox/Migration/Declared.lean) for the actual rename. This theorem checks command sequences over decoded records, with the same errors, refusal reasons and ordered requests. It assumes closure and declared current and undo tags. Validate fields and invariants separately. A field rename or a change to rule line numbers may fall outside this structural check.
-* [Cohort.install](../../../../../Fox/Migration/Cohort.lean) accepts a finite roster, a reviewed population, a current population and a proposed edition. It retains the whole current value if the reviewed input has changed, identity or edition checks fail, any conversion is absent, or any individual or joint check fails or is unknown. [Population](../../../../../Fox/Migration/Population.lean) specializes the operation to saved cases and connects activated values with runtime simulations under their stated premises.
+* [Cohort.install](../../../../../Fox/Migration/Cohort.lean) accepts a finite roster, a reviewed population, a current population and a proposed policy. It retains the whole current value if the reviewed input has changed, the source or process identity differs, any conversion is absent, or any individual or joint check fails or is unknown. [Population](../../../../../Fox/Migration/Population.lean) specializes the operation to saved cases and connects activated values with runtime simulations under their stated premises.
 
-The application must supply the complete set of affected cases, bind the actual definitions to their editions, protect the snapshot and publish atomically. Preserve the clock, processed command IDs and outbox along with the business record. A matching state name alone cannot identify the correct runtime store. The CLI does not infer a simulation proof for arbitrary upgrades.
+The application must supply the complete set of affected cases, identify the exact approved definitions, protect the snapshot and publish atomically. Preserve the clock, processed command IDs and outbox along with the business record. A matching state name alone cannot identify the correct runtime store. The CLI does not infer a simulation proof for arbitrary upgrades.
 
 ## Validate a supplied list of cases
 
-In v0.4.0, import [Fox.Migration.Rows](../../../../../Fox/Migration/Rows.lean) when the host supplies named rows. Start with an independently established list of affected IDs. `Rows.roster` turns a duplicate-free list into a finite key type. Supply a reviewed batch, a current batch and one conversion proposal to `Rows.install`. Each batch carries its edition and a list of ID and record pairs.
+In v0.4.0, import [Fox.Migration.Rows](../../../../../Fox/Migration/Rows.lean) when the host supplies named rows. Start with an independently established list of affected IDs. `Rows.roster` turns a duplicate-free list into a finite key type. Supply a reviewed batch, a current batch and one conversion proposal to `Rows.install`. Each batch carries a reference to the source and a list of ID and record pairs.
 
-Order can change. IDs must match the roster exactly once and each reviewed value must still match its current value. An extra, duplicated, stale or absent row leaves the exact current batch unchanged. `Rows.installed_iff` connects that test to the version, conversion, local and joint obligations of `Cohort.Valid`. See the [executable examples](../../../../../tests/ProofTests/Extensions.lean). The general preservation relation is a Lean interface. The CLI works on supplied snapshots and leaves installation to the host.
+Order can change. IDs must match the roster exactly once and each reviewed value must still match its current value. An extra, duplicated, stale or absent row leaves the exact current batch unchanged. `Rows.installed_iff` connects that test to the source, conversion, local and joint obligations of `Cohort.Valid`. See the [executable examples](../../../../../tests/ProofTests/Extensions.lean). The general preservation relation is a Lean interface. The CLI works on supplied snapshots and leaves installation to the host.
 
-Building the roster from the same possibly incomplete export would hide any omission. The host supplies the independent roster, the full business record and trustworthy edition identities. The business owner specifies the joint conditions. A joint check that always passes cannot establish a capacity limit.
+Building the roster from the same possibly incomplete export would hide any omission. The host supplies the independent roster, the full business record and the exact source snapshots. A matching `version` label alone cannot establish that the sources agree. The business owner specifies the joint conditions. A joint check that always passes cannot establish a capacity limit.
 
 ## When the old record lost a fact
 

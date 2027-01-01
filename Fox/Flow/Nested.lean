@@ -48,7 +48,7 @@ def Unfolded.flat (u : Unfolded) : Node :=
   let inherited := u.uses.flatMap fun (_,_,ns) => ns
   let own := u.outer.parts.toList.filter (·.kind != "participant")
   let collect := fun kind => (inherited ++ own).filter (·.kind == kind)
-  .mk "flow" u.outer.line ⟨u.outer.parts.toList.take 3 ++
+  .mk "flow" u.outer.line ⟨u.outer.parts.toList.takeWhile (·.kind != "participant") ++
     ["participant","connection","constraint","inlet","assertion"].flatMap collect ++ [u.outer.parts.back!]⟩
 
 /-- The checks of an inner flow that stay behind when another flow uses it. -/

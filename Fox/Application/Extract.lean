@@ -347,7 +347,8 @@ def recover (text : String) : Except String String := do
   let metadata := (rest.takeWhile (·.startsWith "-- fox ")).map fun line => (line.drop 7).toString
   let some mod := metadata.head? | throw "missing Fox module"
   unless mod.startsWith "module " do throw "invalid Fox module"
-  let name := "App_" ++ (mod.drop 7).toString.replace "." "_"
+  let path := ((mod.drop 7).toString.splitOn " ").headD ""
+  let name := "App_" ++ path.replace "." "_"
   unless ns == "namespace " ++ name do throw "wrong application namespace"
   let pre := metadata.takeWhile (!·.startsWith "process ")
   let proc :: post := metadata.drop pre.length | throw "missing Fox process"

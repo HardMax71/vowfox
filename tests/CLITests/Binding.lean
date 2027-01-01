@@ -32,7 +32,7 @@ private def ordinary : IO Unit := IO.FS.withTempDir fun dir => do
   let bytes ← IO.FS.readFile plan
   let changed ← swap bytes "emit People.Assign" ""
   let desc ← one #["describe","--proof",cert.toString,plan.toString]
-  expect desc <| json% {status: "described", protocol: "ordinary", wireFormat: "vowfox.jsonl/1", sourceCertified: true,
+  expect desc <| json% {status: "described", protocol: "ordinary", sourceCertified: true,
     certified: false, states: {Waiting: {firstExpiryMs: 300001}}}
 
   -- A different Fox package inherited from a parent process must not
@@ -86,22 +86,22 @@ private def journal : IO Unit := IO.FS.withTempDir fun dir => do
   try
     require ((← child.stdout.getLine) == greeting) "missing verified journal greeting"
     let post := fun (prior row : Json) => do
-      let input := row.setObjVal! "scope" (json% {caseId: "job-A", edition: "1"})
+      let input := row.setObjVal! "scope" (json% {caseId: "job-A"})
       let input := if prior == Json.null then input.setObjVal! "history" (.arr #[])
         else input.setObjVal! "checkpoint" prior
       child.stdin.putStrLn input.compress
       child.stdin.flush
       parse (← child.stdout.getLine)
-    let opened ← post .null (json% {id: "open", revision: 0,
+    let opened ← post .null (json% {id: "open",
       event: {port: "Desk.Start", fields: {job: "A", total: 12}}})
-    let count := json% {id: "c", revision: 1,
+    let count := json% {id: "c",
       event: {port: "Press.Count", fields: {job: "A", left: 8}}}
     let counted ← post (← get opened "checkpoint") count
-    let corrected ← post (← get counted "checkpoint") (json% {id: "edit", revision: 2,
+    let corrected ← post (← get counted "checkpoint") (json% {id: "edit",
       event: {port: "correct", fields: {actor: "Press", receipt: "c", amount: 2}}})
     let saved ← get corrected "checkpoint"
     let duplicate ← post saved count
-    expect duplicate <| json% {reason: "Duplicate", revision: 3, fields: {left: 10}, requests: []}
+    expect duplicate <| json% {reason: "Duplicate", fields: {left: 10}, requests: []}
     same (← get duplicate "checkpoint") saved
   finally
     child.kill

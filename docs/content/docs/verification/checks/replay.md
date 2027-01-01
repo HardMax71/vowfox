@@ -212,7 +212,7 @@ An owner reserves 20 units, then another 5. A third reservation exceeds the budg
 A print shop starts a run of 12 copies. The press reports 8 left, then corrects the credit on receipt `a` from 4 copies to 2. That leaves 10 to print. The [event map](../../../../examples/replay/printing.json) reads the recorded outcome for each correction.
 
 ```json
-{"atMs":4,"name":"fix","id":"b","revision":2,"fields":{"actor":"Press","receipt":"a","amount":2},"outcome":"Printing","delivery":"d","requests":[]}
+{"atMs":4,"name":"fix","id":"b","fields":{"actor":"Press","receipt":"a","amount":2},"outcome":"Printing","delivery":"d","requests":[]}
 ```
 
 ```sh
@@ -221,7 +221,7 @@ A print shop starts a run of 12 copies. The press reports 8 left, then corrects 
 ./vowfox check --strict /tmp/jobs/Print_Orders.replay.fox
 ```
 
-Give every event in a [journal](../../language/receipts.md#correct-one-entry-in-a-journal) its command `id` and expected `revision`, including ordinary inputs. Start at revision zero. A successful post advances it by one. Use the same key syntax for IDs and receipt references as for other Fox keys.
+Give every event in a [journal](../../language/receipts.md#correct-one-entry-in-a-journal) its command `id`, including ordinary inputs. Use the same key syntax for IDs and receipt references as for other Fox keys.
 
 | Mapped port | Required fields | Effect |
 | --- | --- | --- |

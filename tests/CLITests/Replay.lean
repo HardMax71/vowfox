@@ -88,8 +88,8 @@ private def journalRepeatedId : IO Unit := IO.FS.withTempDir fun dir => do
   let exported ← IO.FS.readFile book
   contains exported "history Recorded1"
   contains exported
-    "\"b\" at 2 correct \"a\" by Press to 2 -> Printing(job = \"J\", total = 12, left = 10)"
-  contains exported "\"b\" at 2 correct \"a\" by Press to 2 -> reject Duplicate"
+    "\"b\" correct \"a\" by Press to 2 -> Printing(job = \"J\", total = 12, left = 10)"
+  contains exported "\"b\" correct \"a\" by Press to 2 -> reject Duplicate"
   discard <| vowfox #["check", "--strict", book]
   let again := dir / "again"
   discard <| vowfox (#["replay", "--strict", "--out", again.toString, book] ++ files)
@@ -117,7 +117,6 @@ def replay : List Case := [
   ("missing outcome exclusion", missingOutcomeExclusion),
   ("undo and publication", undoAndPublication),
   ("journal repeated id", journalRepeatedId),
-  ("missing journal revision", badJournal "\"revision\":0," "" "missing journal revision"),
   ("missing journal id", badJournal "\"id\":\"open\"," "" "missing journal id"),
   ("invalid journal id", badJournal "\"id\":\"open\"" "\"id\":\"bad id\"" "invalid key in id"),
   ("invalid receipt", badJournal
@@ -125,8 +124,8 @@ def replay : List Case := [
   ("unknown authority", badJournal
     "\"actor\":\"Press\"" "\"actor\":\"Other\"" "unknown authority Other"),
   ("reused delivery", badJournal
-    "\"atMs\":5,\"name\":\"fix\",\"id\":\"b\",\"revision\":2"
-    "\"atMs\":5,\"name\":\"fix\",\"id\":\"b\",\"revision\":4" "delivery ID reused"),
+    "\"atMs\":5,\"name\":\"fix\",\"id\":\"b\""
+    "\"atMs\":5,\"name\":\"fix\",\"id\":\"other\"" "delivery ID reused"),
   ("wrong duplicate outcome", badJournal "\"reject Duplicate\"" "\"Printing\""
     "expected Printing, observed reject Duplicate"),
   ("conflicting id", badJournal "\"name\":\"void\",\"id\":\"v\"" "\"name\":\"void\",\"id\":\"b\""

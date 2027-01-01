@@ -10,7 +10,7 @@ from review import population, review
 base = Path("scientific-guide/uncertainty/cold-chain")
 original = base / "flow.fox"
 inspection = (base / "inspection.fox").read_text()
-scope = dict(populationId="depot", edition="1")
+scope = dict(populationId="depot")
 register = "Gate.Dock.Register"
 note = "Gate.Dock.Note"
 
@@ -40,13 +40,12 @@ def read(n):
 def snapshot(plan, inputs):
     query = dict(inputs[-1], cases=2, history=inputs[:-1], scope=scope)
     reply, = run(plan, query)
-    roster = [dict(caseId=key, revision=sum(r["case"] == i for r in inputs))
-              for i, key in enumerate(("A", "B"), 1)]
+    roster = [dict(caseId=key) for key in ("A", "B")]
     return dict(population(roster, checkpoint=reply["checkpoint"]), populationId="depot")
 
 
 def resume(plan, batch, inputs):
-    owner = dict(scope, edition=str(batch["edition"]))
+    owner = scope
     replies = run(plan, *(dict(x, cases=2, checkpoint=batch["checkpoint"], scope=owner) for x in inputs))
     for reply in replies:
         reply.pop("checkpoint")

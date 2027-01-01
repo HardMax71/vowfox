@@ -10,6 +10,10 @@ structure Snapshot where
   source : String
   libraries : List String := []
 
+/-- An optional label on the source. It never selects a reader or orders migrations. -/
+def Node.policyVersion (doc : Node) : Option Nat :=
+  (doc.find? "versionLabel").bind fun n => numeral (n.word 1)
+
 def surfaceTrees (unit : Node) (libs : List Node) : Check (Node × Table String) := do
   ensure unit (unit.kind == "unit") "expected process module"
   let mut libraries := []

@@ -7,7 +7,7 @@ import tempfile
 from time import perf_counter_ns
 
 cli = ".lake/build/bin/vowfox"
-scope = dict(caseId="J", edition="1")
+scope = dict(caseId="J")
 
 
 def event(index, key=None):
@@ -15,7 +15,7 @@ def event(index, key=None):
         request = dict(port="Desk.Start", fields=dict(job="J", total=1000))
     else:
         request = dict(port="Press.Count", fields=dict(job="J", left=1000-index))
-    return dict(id=key or f"r{index}", revision=index, event=request)
+    return dict(id=key or f"r{index}", event=request)
 
 
 def wire(row):
@@ -47,12 +47,12 @@ def measure(worker, full, compact, row, kind):
         a, b = results
         assert a["decision"] == "commit"
         if kind == "journal":
-            assert a["revision"] == n+1 and a["fields"]["left"] == 1000-n
+            assert a["fields"]["left"] == 1000-n
         else:
             assert a["records"]["Plan"]["fields"]["used"] == 2
         size = sizes + [len(wire(a)), len(wire(b))]
         assert a.pop("history") == history + [row]
-        assert b.pop("checkpoint")["format"] == f"vowfox.{kind}/1"
+        assert b.pop("checkpoint")["data"]
         assert a == b
     if n >= 512:
         assert size[1] < size[0] and size[3] < size[2]
@@ -64,7 +64,6 @@ def journal(worker, n):
     history = [event(i) for i in range(n)]
     # One verified import through the previous turn. Exclude it from both timings.
     seed, _ = evaluate(worker, dict(scope=scope, history=history[:-1], **history[-1]))
-    assert seed["revision"] == n
     full = dict(history=history, **event(n))
     compact = dict(scope=scope, checkpoint=seed["checkpoint"], **event(n))
     measure(worker, full, compact, event(n), "journal")
@@ -72,7 +71,7 @@ def journal(worker, n):
 
 def linked(worker):
     # The same concrete population recurs after each reserve/undo pair.
-    owner = dict(populationId="P", edition="1")
+    owner = dict(populationId="P")
     start = dict(case=1, afterMs=0, event=dict(port="Plan.Owner.Open", fields=dict(limit=4)))
     reserve = dict(case=1, afterMs=0, event=dict(port="Plan.Owner.Reserve", fields=dict(units=2)))
     undo = dict(case=1, afterMs=0, event="Plan.undo")
@@ -95,11 +94,11 @@ def rights(worker):
         seed, _ = evaluate(worker, dict(scope=scope, history=[event(0)], **event(1, key)))
         change = dict(port="correct", fields=dict(actor="Press", receipt="first", amount=2))
         reply, _ = evaluate(worker, dict(scope=scope, checkpoint=seed["checkpoint"],
-                                         id="edit", revision=2, event=change))
+                                         id="edit", event=change))
         replies.append(reply)
     good, missing = replies
     assert good["decision"] == "commit" and missing["reason"] == "UnknownReceipt"
-    print("Equal counts, jobs and revisions, different receipt IDs:", good["decision"], missing["reason"])
+    print("Equal counts, and jobs, different receipt IDs:", good["decision"], missing["reason"])
 
 
 def run():

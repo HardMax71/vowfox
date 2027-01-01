@@ -155,22 +155,22 @@ private def help (mode : String) : String :=
   let lines := (usage.splitOn "\n").filter (·.startsWith ("./vowfox " ++ mode ++ " "))
   let synopsis := if lines.isEmpty then usage else String.intercalate "\n" lines
   let detail := match mode with
-    | "check" => "Directories include processes and flows recursively. Use --strict for complete coverage. Use --against to strictly check both editions and require unchanged obligations.\nExample: ./vowfox check --strict --json examples/dispatch"
+    | "check" => "Directories include processes and flows recursively. Use --strict for complete coverage. Use --against to strictly check both policies and require unchanged obligations.\nExample: ./vowfox check --strict --json examples/dispatch"
     | "replay" => "Use --history for complete calls with uncertain timing on an ordinary case or a batch of independent cases. Add --json for matching and contrary schedules.\nUse --strict to reject exclusions. --exact also requires a concrete outcome and requests on every event. --coverage lists untested branches per process or flow participant.\n--repro writes failing cases, mapping and source to a new directory. --redact replaces log identifiers only.\nExample: ./vowfox replay --exact examples/limit.fox examples/replay/limit.json examples/replay/limit.jsonl"
-    | "decide" => "Supply state, fields, event and ageMs for timed states. For bounded elapsed time use ageRangeMs with min and max. For journals and flows use history or checkpoint. Supply scope with edition and caseId (journal) or populationId (flow) to receive or resume a checkpoint. Use wake to poll a timer. --explain identifies rules for ordinary processes. --batch reads independent JSON lines and returns one result per line.\nExample: echo '{\"state\":\"Waiting\",\"ageMs\":300001,\"event\":\"AI.Answer\"}' | ./vowfox decide examples/handoff.fox --input -"
+    | "decide" => "Supply state, fields, event and ageMs for timed states. For bounded elapsed time use ageRangeMs with min and max. For journals and flows use history or checkpoint. Supply scope with caseId (journal) or populationId (flow) to receive or resume a checkpoint. Use wake to poll a timer. --explain identifies rules for ordinary processes. --batch reads independent JSON lines and returns one result per line.\nExample: echo '{\"state\":\"Waiting\",\"ageMs\":300001,\"event\":\"AI.Answer\"}' | ./vowfox decide examples/handoff.fox --input -"
     | "ask" => "Compare 2 to 8 checked policies on at most 128 independent JSON lines. Use --auto to generate questions. Supply request with optional observed (complete reply) or confirmed facts and provenance. Choose the next question to minimise the worst-case count on this panel. Exit 1 for conflicting evidence, 3 if remaining candidates cannot be distinguished."
     | "diff" => "Compare process decisions, contracts and deadlines, or search for a distinguishing execution of two checked flows. Exit 1 for a change, 3 if inconclusive. A bounded search never certifies equivalence. With --exact check typed executions from fresh by finite closure, symbolic guards with integer bounds, child substitution, case closure, linked or journal decision agreement or bound model equality. Requires full coverage. Review contracts and migrations separately."
     | "cases" => "Print test cases for a service you wrote yourself.\nExample: ./vowfox cases examples/refund.fox > refund.cases.json"
     | "pack" => "Bundle the source and dependencies after a strict check. Use --proof to recheck a source certificate and --against to compare a saved plan byte for byte.\nExample: ./vowfox pack examples/refund.fox > refund.turn"
-    | "describe" => "Show the wire format, typed public events, states, requests, wake times and scope. Use --source for a strict source check. This inventory does not say which calls can succeed now."
-    | "run" => "Load an approved bundle once. The vowfox.jsonl/1 protocol reads one UTF-8 JSON request per line on stdin and flushes one reply per line to stdout. Exit 1 at EOF if any row failed, 2 on startup failure. --proof rechecks the exact plan and its companion proofs with Lean before serving. --ready adds a startup acknowledgement."
+    | "describe" => "Show the optional policy version, typed public events, states, requests, wake times and scope. Use --source for a strict source check. This inventory does not say which calls can succeed now."
+    | "run" => "Load an approved bundle once. The JSON Lines protocol reads one UTF-8 JSON request per line on stdin and flushes one reply per line to stdout. Exit 1 at EOF if any row failed, 2 on startup failure. --proof rechecks the exact plan and its companion proofs with Lean before serving. --ready adds a startup acknowledgement."
     | "parse" => "Check syntax only. Use - for stdin."
     | "recertify" => "Rebuild a strict source certificate from saved solver evidence. Checks exact inputs and the new proof. Use verify to check the old certificate itself."
     | "verify" => "Have Lean recheck saved evidence without Z3."
     | "prove" => "Have Lean check all obligations. Use --out to keep the certificate."
     | "generate" => "Generate a Lean application and check its proof. Use pack and run for calls from other languages."
     | "extract" => "Recover rules from a generated Lean application. Add --against to compare with the current source. Use --original [--out DIR] APP.proof.lean for exact input files."
-    | "migrate" => "Check a rename or review the full live population for an edition change. With --against compare the entire export with an independent roster and current snapshot. With --review use --map to apply a checked rename or reversible conversion to every ordinary case. Optional callGapMs with min and max bounds the time between calls in a mapped witness. For exact reviews, --certificate includes both source bundles and the snapshot. Protect its contents. Recheck with --verify-review and independent inputs."
+    | "migrate" => "Check a rename or review the full live population for a policy change. With --against compare the entire export with an independent roster and current snapshot. With --review use --map to apply a checked rename or reversible conversion to every ordinary case. Optional callGapMs with min and max bounds the time between calls in a mapped witness. For exact reviews, --certificate includes both source bundles and the snapshot. Protect its contents. Recheck with --verify-review and independent inputs."
     | _ => ""
   synopsis ++ "\n" ++ detail ++ (if mode == "run" then "" else "\nAdd --json for structured results.")
 
@@ -488,7 +488,7 @@ private def execute (args : List String) (json : Bool) : IO UInt32 := do
       let decisions := if changes.any (·.kind == "schema") then "not_compared"
         else if changes.any (·.kind == "decision") then "different" else "same"
       let summary := if changes.any (·.kind == "journal_trace") && decisions == "same" then
-          ["The ordinary handlers agree. The journal protocol distinguishes these editions."]
+          ["The ordinary handlers agree. The journal protocol distinguishes these policies."]
         else if changed && decisions == "same" then
           ["The two handlers give the same answers on all shared typed routes."] else []
       let text := if changed then String.intercalate "\n" (changes.toList.map (·.text) ++ summary)
@@ -566,7 +566,7 @@ private def execute (args : List String) (json : Bool) : IO UInt32 := do
           code := 1
           status := "changed"
           details := details.setObjVal! "reason" (toJson reason)}
-      return {text := "Both editions passed strict checks. Protected obligations are unchanged.",details}
+      return {text := "Both policies passed strict checks. Protected obligations are unchanged.",details}
   if mode == "verify" then
     let [file,cert] := rest | return ← usageError
     if rest.any (·.startsWith "--") then return ← usageError

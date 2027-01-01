@@ -24,10 +24,10 @@ def Recovery.acceptsRoot {m n f rules} : Recovery m n f rules → Ordinary.State
 
 def runtime (p : DecisionPolicy) : DecisionPolicy := {p with machine := p.program.runtime}
 
-def reissue (b : DecisionPolicy) (f : Map) (target : Edition) (current : Rows.Batch (Row Stored))
+def reissue (b : DecisionPolicy) (f : Map) (current : Rows.Batch (Row Stored))
     (_ : Unit) : Check Json := do
   let issued ← Reissue.traverse (issue (runtime b) f) current.rows
-  return LiveReview.replacementRows target.number issued
+  return LiveReview.replacementRows issued
 
 -- The proof may cover every event or the full enumerated alphabet.
 -- A successful inspection cannot weaken this to an arbitrary subset.
@@ -41,12 +41,12 @@ def Inputs.allows {m} : Inputs m → Ordinary.Event → Prop
 
 -- A conversion cannot fall back to the weaker premises for a rename.
 -- Every alternative must use the same supplied rules and both batches.
-def Ready (a b : DecisionPolicy) (ids : List String) (target : Edition)
+def Ready (a b : DecisionPolicy) (ids : List String) (target : PolicyRef)
     (prior current : Rows.Batch (Row Stored)) (rules : Option Guarded.Rules) (o : Offer) : Prop :=
   ∃ (f : Map) (recovery : Recovery a.program b.program f rules) (inputs : Inputs a.program)
     (inspect : LiveReview.Inspect (fun s : Stored =>
       Safe a.program.runtime b.program.runtime f inputs.allows s.frame ∧ recovery.acceptsRoot s.frame)),
-    Verdict.Produced (LiveReview.gate ids target prior current inspect (reissue b f target current)) o
+    Verdict.Produced (LiveReview.gate ids target prior current inspect (reissue b f current)) o
 
 private def templates {m n rows} (rules : Option Guarded.Rules)
     (ok : Representation.exact m n rows) :
@@ -55,7 +55,7 @@ private def templates {m n rows} (rules : Option Guarded.Rules)
   | none => .symbolic (Coordinates.apply (Representation.backward m rows))
   | some rs => .conversion rs (.template rows ok)
 
-private def assess (a b : DecisionPolicy) (f : Map) (ids : List String) (target : Edition)
+private def assess (a b : DecisionPolicy) (f : Map) (ids : List String) (target : PolicyRef)
     (prior current : Rows.Batch (Row Stored)) {rules} (recovery : Recovery a.program b.program f rules)
     (inputs : Inputs a.program)
     (inspect : LiveReview.Inspect (fun s : Stored => Safe a.program.runtime b.program.runtime f inputs.allows s.frame)) :
@@ -67,7 +67,7 @@ private def assess (a b : DecisionPolicy) (f : Map) (ids : List String) (target 
     | .inr proof =>
       if ok : recovery.acceptsRoot row.root.frame then .inr ⟨proof.val,proof.property,ok⟩
       else .inl (LiveReview.held s!"Case {id} has an unverified current or undo conversion." true)
-  Verdict.trace (LiveReview.gate ids target prior current checked (reissue b f target current))
+  Verdict.trace (LiveReview.gate ids target prior current checked (reissue b f current))
     fun _ h => ⟨f,recovery,inputs,checked,h⟩
 
 private abbrev Gap := Option ClockWindow.Range
@@ -120,7 +120,7 @@ private def Recovery.summary {m n f rs} (recovery : Recovery m n f rs) (states :
       return [("method",toJson "layout closure"),("recovery",toJson "guarded"),
         ("clauses",toJson rules.length)]
 
-private def compareFrames (gap : Gap) (a b : DecisionPolicy) (f : Map) (ids : List String) (target : Edition)
+private def compareFrames (gap : Gap) (a b : DecisionPolicy) (f : Map) (ids : List String) (target : PolicyRef)
     (prior current : Rows.Batch (Row Stored)) {rules} (recovery : Recovery a.program b.program f rules)
     (front : Frontier a.program.runtime b.program.runtime f := .empty) :
     Check (Verdict (Ready a b ids target prior current rules)) := do
@@ -222,10 +222,10 @@ private def explainWide (gap : Gap) (a b : DecisionPolicy) (c : Preimage.Change)
   return LiveReview.held "Records round-trip but future agreement is unresolved." true
     (stats.setObjVal! "attempts" (toJson tried))
 
--- Enforce the roster, edition and freshness gate before any search.
+-- Enforce the roster, policy and freshness gate before any search.
 -- No outcome of the search supplies evidence for installation.
 private def investigate (gap : Gap) (a b : DecisionPolicy) (c : Preimage.Change) (ids : List String)
-    (target : Edition) (prior current : Rows.Batch (Row Stored)) : ExceptT String IO Stop := do
+    (target : PolicyRef) (prior current : Rows.Batch (Row Stored)) : ExceptT String IO Stop := do
   let stop : LiveReview.Inspect (fun _ : Stored => False) :=
     fun _ _ => .inl (LiveReview.held "No continuation proof." true)
   let result ← LiveReview.gate ids target prior current stop fun _ =>
@@ -234,7 +234,7 @@ private def investigate (gap : Gap) (a b : DecisionPolicy) (c : Preimage.Change)
   if !why.pending then return why
   liftM (explainWide gap a b c current)
 
-private def symbolic (gap : Gap) (left right : DecisionPolicy) (ids : List String) (target : Edition)
+private def symbolic (gap : Gap) (left right : DecisionPolicy) (ids : List String) (target : PolicyRef)
     (prior current : Rows.Batch (Row Stored)) (rows : Representation.Rows)
     (rules : Option Guarded.Rules) :
     Option (ExceptT String IO (Verdict (Ready left right ids target prior current rules))) := do
@@ -272,7 +272,7 @@ private def symbolic (gap : Gap) (left right : DecisionPolicy) (ids : List Strin
 -- through the declared forward map and preserve the clock reset test.
 private def branches (gap : Gap) (a b : DecisionPolicy) (rules : Guarded.Rules)
     (recovery : Guarded.check a.program b.program rules)
-    (ids : List String) (target : Edition) (prior current : Rows.Batch (Row Stored)) :
+    (ids : List String) (target : PolicyRef) (prior current : Rows.Batch (Row Stored)) :
     ExceptT String IO (Option (Verdict (Ready a b ids target prior current (some rules)))) := do
   let f := Guarded.forward rules
   let roots := current.rows.map fun r => Simulation.frame f r.2.root.frame
@@ -289,7 +289,7 @@ private def branches (gap : Gap) (a b : DecisionPolicy) (rules : Guarded.Rules)
     return some result
   return none
 
-private def convert (gap : Gap) (a b : DecisionPolicy) (ids : List String) (target : Edition)
+private def convert (gap : Gap) (a b : DecisionPolicy) (ids : List String) (target : PolicyRef)
     (prior current : Rows.Batch (Row Stored)) (rules : Guarded.Rules) :
     ExceptT String IO (Verdict (Ready a b ids target prior current (some rules))) := do
   if let some rows := Conversion.templates a.program rules then
@@ -331,7 +331,7 @@ private def convert (gap : Gap) (a b : DecisionPolicy) (ids : List String) (targ
   return ← compareFrames gap a b (Migration.Conversion.forward plan.rows) ids target prior current
     (.conversion rules (.finite plan.domain plan.rows plan.verified))
 
-private def renameLayout (gap : Gap) (a b : DecisionPolicy) (ids : List String) (target : Edition)
+private def renameLayout (gap : Gap) (a b : DecisionPolicy) (ids : List String) (target : PolicyRef)
     (prior current : Rows.Batch (Row Stored)) (mapping : Node) :
     ExceptT String IO (Verdict (Ready a b ids target prior current none)) := do
   let layout ← Migration.plan a.root mapping b.root
@@ -361,13 +361,13 @@ def Authorized (left right : Report) (raw : Json) (source : String) (o : Offer) 
     load (runtime x) (key left.snapshot) q.ids q.reviewed = .ok prior ∧
     load (runtime x) (key left.snapshot) q.ids q.current = .ok current ∧
     Bound x y mapping rules ∧ (runtime x).signature = (runtime y).signature ∧
-    Ready (runtime x) (runtime y) q.ids ⟨y.program.name,q.target,key right.snapshot⟩ prior current rules o
+    Ready (runtime x) (runtime y) q.ids ⟨y.program.name,key right.snapshot⟩ prior current rules o
 
 private def evaluate (left right : Report) (raw : Json) (source : String) :
     ExceptT String IO (Verdict (Authorized left right raw source)) := do
   let obj ← raw.getObj?
   let gap ← if obj.contains "callGapMs" then some <$> millisecondRange raw "callGapMs" else pure none
-  let names := ["roster","targetEdition","reviewed","current"]
+  let names := ["roster","reviewed","current"]
   LiveReview.required raw (if gap.isSome then "callGapMs" :: names else names)
   let ⟨q,req⟩ ← LiveReview.observed (LiveReview.request raw)
   let ⟨x,old⟩ ← LiveReview.observed (prepareDecision left)
@@ -379,7 +379,7 @@ private def evaluate (left right : Report) (raw : Json) (source : String) :
   let ⟨mapping,parsed⟩ ← LiveReview.observed (Parser.parse source)
   let ⟨prior,before⟩ ← LiveReview.observed (load a (key left.snapshot) q.ids q.reviewed)
   let ⟨current,now⟩ ← LiveReview.observed (load a (key left.snapshot) q.ids q.current)
-  let target : Edition := ⟨b.program.name,q.target,key right.snapshot⟩
+  let target : PolicyRef := ⟨b.program.name,key right.snapshot⟩
   let finish {rules} (bound : Bound x y mapping rules)
       (v : Verdict (Ready a b q.ids target prior current rules)) : Verdict (Authorized left right raw source) :=
     if same : a.signature = b.signature then
@@ -389,7 +389,7 @@ private def evaluate (left right : Report) (raw : Json) (source : String) :
     else
       {decision := .inl (LiveReview.held "The public input formats differ."), gap := gap.map rangeJson}
   if explicit : mapping.has "conversion" then
-    Conversion.compatible a b mapping prior.edition.number target.number
+    Conversion.compatible a b mapping
     if let .error why := Conversion.supported a b then
       return {decision := .inl (LiveReview.held why true), gap := gap.map rangeJson}
     let ⟨rules,bound⟩ ← LiveReview.observed (Conversion.parse a.program b.program mapping)

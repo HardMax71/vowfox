@@ -17,12 +17,12 @@ def check(directory):
     a, b = pack(old), pack(new)
     one, two = [snapshot(a, name, [start, count]) for name in ("A", "B")]
     raw = population([one, two])
-    raw["current"] = dict(edition=1, rows=[two, one])
+    raw["current"] = dict(rows=[two, one])
     req = directory / "snapshot.json"
     req.write_text(json.dumps(raw))
     result = json.loads(call("migrate", "--json", "--review", req, "--certificate", old, new))
     assert result["status"] == "eligible" and not result["installed"]
-    assert result["format"] == "vowfox.journal-review/1"
+    assert result["protocol"] == "journal"
     assert result["replacement"] == json.loads(call(
         "migrate", "--json", "--review", req, old, new))["replacement"]
 
@@ -36,7 +36,7 @@ def check(directory):
             assert checked["replacement"] == result["replacement"]
 
     verify(result, 0)
-    for key in ("before", "after", "snapshot", "replacement", "format", "status"):
+    for key in ("before", "after", "snapshot", "replacement", "protocol", "status"):
         verify(dict(result, **{key: None}))
     for key in ("certified", "installed", "contractsCompared"):
         verify(dict(result, **{key: True}))
@@ -48,9 +48,9 @@ def check(directory):
     verify(swapped)
     # Even altering the certificate and the supplied input together must
     # fail if the independently supplied roster or reviewed rows disagree.
-    for broken in ([two], [two, two], [two, dict(one, revision=3)],
+    for broken in ([two], [two, two],
                    [two, snapshot(a, "A", [start])]):
-        stale = dict(raw, current=dict(edition=1, rows=broken))
+        stale = dict(raw, current=dict(rows=broken))
         req.write_text(json.dumps(stale))
         verify(dict(result, snapshot=stale))
     req.write_text(json.dumps(raw))

@@ -8,7 +8,7 @@ import tempfile
 
 cli = sys.argv[1]
 printing = Path("docs/examples/printing.fox")
-scope = dict(caseId="job-A", edition="2026.1")
+scope = dict(caseId="job-A")
 
 
 def call(*args, rows=(), code=0):
@@ -24,16 +24,16 @@ def run(plan, *rows, code=0):
     return replies
 
 
-def post(uid, revision, port, **fields):
-    return dict(id=uid, revision=revision, event=dict(port=port, fields=fields))
+def post(uid, port, **fields):
+    return dict(id=uid, event=dict(port=port, fields=fields))
 
 
-start = post("open", 0, "Desk.Start", job="J", total=12)
-count = post("r", 1, "Press.Count", job="J", left=8)
-amend = post("a", 2, "amend", actor="Desk", amount=15)
-edit = post("fix", 3, "correct", actor="Press", receipt="r", amount=2)
-void = post("void", 5, "reverse", actor="Press", receipt="r")
-finish = post("done", 6, "Press.Complete", job="J", left=15)
+start = post("open", "Desk.Start", job="J", total=12)
+count = post("r", "Press.Count", job="J", left=8)
+amend = post("a", "amend", actor="Desk", amount=15)
+edit = post("fix", "correct", actor="Press", receipt="r", amount=2)
+void = post("void", "reverse", actor="Press", receipt="r")
+finish = post("done", "Press.Complete", job="J", left=15)
 
 
 def compare(plan, cases):
@@ -53,35 +53,32 @@ def compare(plan, cases):
         assert actual.get("reason", actual["decision"]) == expected, (actual, expected)
         if expected != "commit" and "checkpoint" in saved:
             assert cp == saved["checkpoint"]
-        assert actual["revision"] == len(history)
         saved = dict(checkpoint=cp)
     return requests, replies
 
 
 def sequence(plan):
     cases = [
-        (count, "StaleRevision"),
-        (dict(count, revision=0), "OutOfOrder"),
+        (count, "OutOfOrder"),
         (start, "commit"),
-        (post("r", 1, "Press.Count", job="other", left=8), "WrongJob"),
+        (post("r", "Press.Count", job="other", left=8), "WrongJob"),
         (count, "commit"),
-        (post("a", 2, "amend", actor="Press", amount=15), "Unauthorized"),
-        (post("a", 2, "amend", actor="Desk", amount=4), "InvalidBalance"),
+        (post("a", "amend", actor="Press", amount=15), "Unauthorized"),
+        (post("a", "amend", actor="Desk", amount=4), "InvalidBalance"),
         (amend, "commit"),
         (edit, "commit"),
-        (post("fix2", 4, "correct", actor="Press", receipt="r", amount=5), "commit"),
+        (post("fix2", "correct", actor="Press", receipt="r", amount=5), "commit"),
         (edit, "Duplicate"),
-        (post("fix", 3, "correct", actor="Desk", receipt="r", amount=2), "ConflictingId"),
+        (post("fix", "correct", actor="Desk", receipt="r", amount=2), "ConflictingId"),
         (void, "commit"),
         (count, "Duplicate"),
-        (dict(count, revision=6), "ConflictingId"),
-        (post("r", 1, "Press.Count", job="J", left=7), "ConflictingId"),
-        (post("fix3", 6, "correct", actor="Press", receipt="r", amount=4), "ReversedReceipt"),
-        (post("x", 6, "reverse", actor="Press", receipt="r"), "ReversedReceipt"),
-        (post("x", 6, "reverse", actor="Press", receipt="missing"), "UnknownReceipt"),
+        (post("r", "Press.Count", job="J", left=7), "ConflictingId"),
+        (post("fix3", "correct", actor="Press", receipt="r", amount=4), "ReversedReceipt"),
+        (post("x", "reverse", actor="Press", receipt="r"), "ReversedReceipt"),
+        (post("x", "reverse", actor="Press", receipt="missing"), "UnknownReceipt"),
         (finish, "commit"),
         (void, "Duplicate"),
-        (post("x", 7, "amend", actor="Desk", amount=14), "NotPending"),
+        (post("x", "amend", actor="Desk", amount=14), "NotPending"),
     ]
     requests, replies = compare(plan, cases)
     batch = call("decide", printing, "--batch", "--input", "-", rows=requests)
@@ -89,13 +86,13 @@ def sequence(plan):
         assert json.loads(line) == dict(reply, command="decide", diagnostics=[], exitCode=0,
                                         file=str(printing), inputLine=i, status="ok")
     print(f"{len(cases)} complete replies agree after restart, replay, import and checked source evaluation")
-    return replies[2]["checkpoint"]
+    return replies[1]["checkpoint"]
 
 
 def equal_balances(plan):
     # The lower bound construction in scientific-guide/uncertainty/assessment.md.
     def change(i, amount):
-        return post(f"a{i}", i, "amend", actor="Desk", amount=amount)
+        return post(f"a{i}", "amend", actor="Desk", amount=amount)
 
     histories = []
     for choices in product((15, 16), repeat=5):
@@ -106,7 +103,7 @@ def equal_balances(plan):
     replies = run(plan, *(dict(scope=scope, history=h[:-1], **h[-1]) for h in histories))
     tokens = [r.pop("checkpoint") for r in replies]
     assert all(r == replies[0] for r in replies)
-    assert replies[0]["revision"] == 11 and replies[0]["credits"] == []
+    assert replies[0]["credits"] == []
     probes = []
     for h, token in zip(histories, tokens, strict=True):
         for i in range(1, len(h), 2):
@@ -117,7 +114,7 @@ def equal_balances(plan):
     for (full, saved), a, b in zip(probes, replayed, resumed, strict=True):
         assert a.pop("history") == full["history"] and b.pop("checkpoint") == saved["checkpoint"]
         assert a == b
-        retry = full["history"][full["revision"]]["event"] == full["event"]
+        retry = any(row["id"] == full["id"] and row["event"] == full["event"] for row in full["history"])
         assert a["reason"] == ("Duplicate" if retry else "ConflictingId")
     print(f"{len(probes)} retries distinguish {len(histories)} histories with equal apparent balances")
 
@@ -127,14 +124,14 @@ def invalid(plan, cp, tmp):
     bad = [dict(checkpoint=cp, **count), dict(valid, history=[]), dict(scope=scope, **count),
            dict(valid, state="Printing"), dict(scope=scope, history=[start, start], **count),
            dict(scope=scope, history=[{}], **count), dict(valid, event="no.such.port")]
-    for s in [None, {}, dict(scope, caseId="other"), dict(scope, edition="2"),
-              dict(scope, caseId=" "), dict(scope, edition=""), dict(scope, extra=0)]:
+    for s in [None, {}, dict(scope, caseId="other"),
+              dict(scope, caseId=" "), dict(scope, extra=0)]:
         bad.append(dict(valid, scope=s))
-    for c in [None, {}, dict(cp, extra=0), dict(cp, format="later"), dict(cp, data=cp["data"]+" "),
-              dict(cp, check="0"), dict(cp, edition="2"), dict(cp, caseId="J"), dict(cp, source="0")]:
+    for c in [None, {}, dict(cp, extra=0), dict(cp, data=cp["data"]+" "),
+              dict(cp, check="0"), dict(cp, caseId="J"), dict(cp, source="0")]:
         bad.append(dict(valid, checkpoint=c))
     *errors, good = run(plan, *bad, valid, code=1)
-    assert all(set(r) == {"error"} for r in errors) and good["revision"] == 2, errors
+    assert all(set(r) == {"error"} for r in errors) and good["decision"] == "commit", errors
     # Neither a different source nor an edited dependency can inherit the token.
     alt = tmp / "other.fox"
     alt.write_text(printing.read_text()+"\n")
@@ -170,8 +167,8 @@ def with_work(tmp):
     (tmp / "print.fox").write_text(src)
     plan = tmp / "queue.turn"
     plan.write_text(call("pack", tmp / "print.fox"))
-    opening = post("open", 0, "Desk.Start", job="J", total=12, price="42.00", tier="Rush")
-    changed = post("open", 0, "Desk.Start", job="J", total=12, price="42.01", tier="Rush")
+    opening = post("open", "Desk.Start", job="J", total=12, price="42.00", tier="Rush")
+    changed = post("open", "Desk.Start", job="J", total=12, price="42.01", tier="Rush")
     requests, replies = compare(plan, [(opening, "commit"), (count, "commit"), (amend, "commit"),
                                         (opening, "Duplicate"), (changed, "ConflictingId")])
     assert [r["requests"] for r in replies] == [

@@ -159,37 +159,37 @@ structure Related (a b : DecisionPolicy) (f : Map) (s : Ordinary.State)
 -- Connect the two raw JSON rows to these calls. The source row comes
 -- from the current export and the target row from the printed replacement.
 def Resumes (a b : DecisionPolicy) (q : LiveReview.Request) (o : LiveReview.Offer) : Prop :=
-  ∃ (rows : Table Reissue.Snapshot) (f : Map),
-    replacement o.replacement = .ok (q.target,rows) ∧ (rows.map Prod.fst).Perm q.ids ∧
-    ∀ id ∈ q.ids, ∃ (inputs : List Json) (entry saved : Json) (item : Reissue.Snapshot) (s : Stored) (left right : FrameData),
+  ∃ (rows : Table Json) (f : Map),
+    replacement o.replacement = .ok rows ∧ (rows.map Prod.fst).Perm q.ids ∧
+    ∀ id ∈ q.ids, ∃ (inputs : List Json) (entry saved item : Json) (s : Stored) (left right : FrameData),
       readAs q.current "rows" = .ok (inputs : List Json) ∧ entry ∈ inputs ∧
-      readAs entry "caseId" = .ok id ∧ readAs entry "revision" = .ok item.revision ∧
-      entry.getObjVal? "saved" = .ok saved ∧ rows.lookup id = some (item : Reissue.Snapshot) ∧
-      read (runtime a) saved = .ok s ∧ read (runtime b) item.saved = .ok (move f s) ∧
-      frameData saved = .ok left ∧ frameData item.saved = .ok right ∧ Paired a b f s left right ∧
+      readAs entry "caseId" = .ok id ∧
+      entry.getObjVal? "saved" = .ok saved ∧ rows.lookup id = some item ∧
+      read (runtime a) saved = .ok s ∧ read (runtime b) item = .ok (move f s) ∧
+      frameData saved = .ok left ∧ frameData item = .ok right ∧ Paired a b f s left right ∧
       Related a b f s.frame left right s.keys s.keys
 
 theorem Released.resumes {a b : DecisionPolicy} {q prior current mapping rules o}
     (same : (runtime a).signature = (runtime b).signature)
     (h : Released (runtime a) (runtime b) q prior current mapping rules o) :
     Resumes a b q o := by
-  obtain ⟨_,_,_,_,_,_,_,_,rows,f,_,inputs,readBack,_,ids,each⟩ := h
+  obtain ⟨_,_,_,_,_,rows,f,_,inputs,readBack,_,ids,each⟩ := h
   refine ⟨rows,f,readBack,ids,?_⟩
   intro id mem
   obtain ⟨row,item,_,_,_,found,ok⟩ := each id mem
-  have both : Supplied (runtime a) q.current id row ∧ item.revision = row.revision ∧
-      read (runtime b) item.saved = .ok (move f row.root) ∧
+  have both : Supplied (runtime a) q.current id row ∧
+      read (runtime b) item = .ok (move f row.root) ∧
       Safe a.program.runtime b.program.runtime f inputs.allows row.root.frame := by
     cases rules with
     | none => exact ok
-    | some rs => exact ⟨ok.1.source,ok.1.revision,ok.1.target,ok.1.future⟩
-  obtain ⟨⟨xs,entry,saved,array,here,name,rev,source,_,old⟩,revision,new,safe⟩ := both
+    | some rs => exact ⟨ok.1.source,ok.1.target,ok.1.future⟩
+  obtain ⟨⟨xs,entry,saved,array,here,name,source,_,old⟩,new,safe⟩ := both
   have l := (read_valid old).1
   have r := (read_valid new).1
   unfold decodeFrame at l r
   obtain ⟨left,oldData,priorRead⟩ := Check.bind_ok l
   obtain ⟨right,newData,nextRead⟩ := Check.bind_ok r
-  exact ⟨xs,entry,saved,item,row.root,left,right,array,here,name,revision.symm ▸ rev,source,found,
+  exact ⟨xs,entry,saved,item,row.root,left,right,array,here,name,source,found,
     old,new,oldData,newData,paired (s := row.root) (inputs := inputs) same priorRead nextRead safe,
     ⟨same,priorRead,nextRead,inputs,safe⟩⟩
 

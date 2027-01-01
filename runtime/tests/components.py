@@ -34,7 +34,7 @@ def relay(tmp):
     before, after = plan(old), plan(new)
     notices = [event(f"N{i}.Store.Receive", parcel="X") for i in range(8)]
     saved, = run(before, dict(notices[7], history=notices[:3], cases=1, scope=scope))
-    rows = [dict(caseId="1", revision=4)]
+    rows = [dict(caseId="1")]
     raw = dict(population(rows, checkpoint=saved["checkpoint"]), populationId="orders")
     result = review(old, new, raw)
     assert result["checks"] == [check]

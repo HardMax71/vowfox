@@ -34,7 +34,6 @@ structure Entry where
   requests : Option (List Request) := none
   outcome : Option String := none
   id : Option String := none
-  revision : Option Nat := none
   deriving Inhabited
 
 structure Trace where
@@ -75,10 +74,10 @@ instance : FromJson Request where
 
 instance : FromJson Entry where
   fromJson? j := do
-    fieldsOnly j ["atMs","name","fields","delivery","requests","outcome","id","revision"]
+    fieldsOnly j ["atMs","name","fields","delivery","requests","outcome","id"]
     return ⟨← readAs j "atMs", ← readAs j "name", ← fallback j "fields" (Json.mkObj []),
       ← fallback j "delivery" none, ← observation j "requests", ← observation j "outcome",
-      ← observation j "id", ← observation j "revision"⟩
+      ← observation j "id"⟩
 
 instance : FromJson Trace where
   fromJson? j := do
@@ -89,7 +88,7 @@ def journaled (m : Program) := m.annotations.any (·.kind == "journal")
 private def adjustment (port : String) := ["amend","correct","reverse"].contains port
 
 private def journalRefusal (port value : String) :=
-  ["reject Duplicate","reject ConflictingId","reject StaleRevision"].contains value ||
+  ["reject Duplicate","reject ConflictingId"].contains value ||
   (adjustment port && (["reject Unauthorized","reject NotPending","reject InvalidBalance"].contains value ||
     (port != "reverse" && value == "reject Unchanged") ||
     (port != "amend" && ["reject UnknownReceipt","reject ReversedReceipt"].contains value)))
@@ -161,9 +160,8 @@ def command (types : Table Node) (m : Program) (keys : Keys) (port : String)
   if journaled m then
     let some id := row.id | throw "missing journal id"
     discard <| quotedKey "id" id
-    if row.revision.isNone then throw "missing journal revision"
-  else if row.id.isSome || row.revision.isSome then
-    throw "id and revision require a journal"
+  else if row.id.isSome then
+    throw "id requires a journal"
   if adjustment port then
     fieldsOnly row.fields (match port with
       | "amend" => ["actor","amount"]
@@ -202,7 +200,7 @@ private def compareTrace (journal : Option Journal.Spec) (m : Program) (cfg : Co
   let mut prev := none
   let mut fields := []
   let mut keys := []
-  let mut deliveries : Table (Journal.Command × Option String × Option Nat × String) := []
+  let mut deliveries : Table (Journal.Command × Option String × String) := []
   let mut retries := 0
   -- Validate the complete projection before attributing a process deviation.
   for row in trace.events do
@@ -236,8 +234,7 @@ private def compareTrace (journal : Option Journal.Spec) (m : Program) (cfg : Co
     let now := row.atMs
     let mut stage := if journal.isSome then book.state.tag else frame.current.tag
     let id := "\"" ++ row.id.getD "" ++ "\""
-    let rev := row.revision.getD 0
-    let position := if journal.isSome then s!"{id} at {rev}" else s!"at {now}ms"
+    let position := if journal.isSome then id else s!"at {now}ms"
     let prefixLine := s!"  {position} {describeCommand m keys cmd}"
     if let some field := cfg.caseField then
       if let .ordinary e := cmd then
@@ -246,7 +243,7 @@ private def compareTrace (journal : Option Journal.Spec) (m : Program) (cfg : Co
             return ⟨(prefixLine :: steps).reverse,
               some s!"{stage} / {port}, {field} disagrees with case key",retries,some (i+1),{},[]⟩
     if let some delivery := row.delivery then
-      let content := (cmd,row.id,row.revision,decision)
+      let content := (cmd,row.id,decision)
       if let some old := deliveries.lookup delivery then
         if old != content then
           return ⟨(prefixLine :: steps).reverse,
@@ -260,10 +257,10 @@ private def compareTrace (journal : Option Journal.Spec) (m : Program) (cfg : Co
       deliveries := (delivery,content) :: deliveries
     let mut answers : List Answer := []
     if let some j := journal then
-      let (d,next) ← Journal.submitChecked m j book id rev cmd
-      -- Journal.submit handles repeats, stale revisions and corrections
+      let (d,next) ← Journal.submitChecked m j book id cmd
+      -- Journal.submit handles repeats and corrections
       -- without entering a Fox handler.
-      if coverage && (book.accepted.lookup id).isNone && rev == book.accepted.length then
+      if coverage && (book.accepted.lookup id).isNone then
         if let .ordinary e := cmd then
           hits := hits.insert (← Branch.hit m book.state e d)
       book := next
