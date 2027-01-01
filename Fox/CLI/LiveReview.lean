@@ -1,3 +1,4 @@
+import Fox.Decision.Traversal
 import Fox.CLI.Entitlements
 import Fox.Migration.Entitlement.Potential
 import Fox.Migration.Reissue
@@ -18,6 +19,14 @@ def required (raw : Json) (keys : List String) : Check Unit := do
   for k in keys do
     unless (← raw.getObj?).contains k do throw s!"Missing {k}."
 
+private def readRow {S : Type} (decode : Json → Check (String × S)) (linked : Bool)
+    (row : Json) : Check (String × Row S) := do
+  fieldsOnly row (if linked then ["caseId","revision"] else ["caseId","revision","saved"])
+  let id : String ← readAs row "caseId"
+  let revision ← readAs row "revision"
+  let (wire,root) ← (decode row).mapError fun e => s!"Case {id}. {e}"
+  return (id,Row.mk revision wire root)
+
 -- The ordering of the rows is irrelevant for independent cases. In a linked
 -- checkpoint the external roster also binds each array position to its key.
 def batch {S : Type} (process source : String) (ids : List String) (raw : Json)
@@ -25,14 +34,40 @@ def batch {S : Type} (process source : String) (ids : List String) (raw : Json)
   fieldsOnly raw (if linked then ["edition","rows","checkpoint"] else ["edition","rows"])
   let number ← readAs raw "edition"
   let rows : List Json ← readAs raw "rows"
-  let pairs ← rows.mapM fun row => do
-    fieldsOnly row (if linked then ["caseId","revision"] else ["caseId","revision","saved"])
-    let id : String ← readAs row "caseId"
-    let revision ← readAs row "revision"
-    let (wire,root) ← (decode row).mapError fun e => s!"Case {id}. {e}"
-    return (id,Row.mk revision wire root)
+  let pairs ← rows.mapM (readRow decode linked)
   if linked && pairs.map Prod.fst != ids then throw "Linked rows must follow the roster exactly."
   return ⟨⟨process,number,source⟩,pairs⟩
+
+-- A row used by the roster gate came from the supplied array, with its
+-- own ID, revision and decoded value. The gate checks uniqueness separately.
+theorem batch_decoded {S : Type} {process source ids raw linked}
+    {decode : Json → Check (String × S)} {result id row}
+    (ok : batch process source ids raw decode linked = .ok result)
+    (found : result.rows.lookup id = some row) :
+    ∃ (inputs : List Json) (entry : Json), readAs raw "rows" = .ok inputs ∧ entry ∈ inputs ∧
+      readAs entry "caseId" = .ok id ∧ readAs entry "revision" = .ok row.revision ∧
+      decode entry = .ok (row.wire,row.root) := by
+  unfold batch at ok
+  obtain ⟨_,_,ok⟩ := Check.bind_ok ok
+  obtain ⟨_,_,ok⟩ := Check.bind_ok ok
+  obtain ⟨inputs,rawRows,ok⟩ := Check.bind_ok ok
+  obtain ⟨pairs,mapped,ok⟩ := Check.bind_ok ok
+  by_cases bad : (linked && pairs.map Prod.fst != ids) = true
+  · simp [bad,Bind.bind,Except.bind] at ok
+  simp only [bad,ite_false,Bool.false_eq_true] at ok
+  cases ok
+  obtain ⟨l,r,eq,_⟩ := List.lookup_eq_some_iff.mp found
+  have mem : (id,row) ∈ pairs := by change pairs = _ at eq; rw [eq]; simp
+  obtain ⟨entry,here,parsed⟩ := ((Check.traversed mapped).2 _).mp mem
+  unfold readRow at parsed
+  obtain ⟨_,_,parsed⟩ := Check.bind_ok parsed
+  obtain ⟨_,key,parsed⟩ := Check.bind_ok parsed
+  obtain ⟨_,revision,parsed⟩ := Check.bind_ok parsed
+  obtain ⟨⟨_,_⟩,decoded,parsed⟩ := Check.bind_ok parsed
+  cases parsed
+  refine ⟨inputs,entry,rawRows,here,key,revision,?_⟩
+  cases h : decode entry <;> simp [h,Except.mapError] at decoded
+  rw [decoded]
 
 -- Compare the original exported values before any decoding or conversion.
 -- Json.compress normalises object member order, retaining every array position.
