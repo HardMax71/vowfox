@@ -36,9 +36,8 @@ local macro "grammar_tables " ls:ident ts:ident rs:ident lits:ident index:ident 
     def $lits : List String := $(Lean.quote literals)
     private def $index : List (Nat × List String) := $(Lean.quote (groupLiterals literals)))
 
-set_option maxHeartbeats 8000000
-set_option maxRecDepth 32768
-
+-- Quoting the entire token list needs more recursion than ordinary proofs.
+set_option maxRecDepth 32768 in
 grammar_tables grammarLines grammarTokens rules literals literalIndex
 
 -- Both directions use the same checked token stream. The macro's

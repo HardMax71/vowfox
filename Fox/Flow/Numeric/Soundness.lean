@@ -264,7 +264,7 @@ theorem run_open {a : Attempt} {result : Result Slot Record}
     (simple : Zone.dense m = false)
     (turn : turnAt m a.sampled a.input = .ok result) :
     run m p a = finish m p a result := by
-  simp only [run,batch,port,simple,Bool.false_and,Bool.false_eq_true,if_false,deliverBatch,
+  simp only [run,batch,port,simple,Bool.false_and,Bool.false_eq_true,ite_false,deliverBatch,
     localBatch,turn,finish]
   rfl
 
@@ -277,7 +277,7 @@ theorem plain {r : Role} {s : Slot} {e : Record} {d : Answer}
     (step : decideStep r.program s.state e = .ok d) :
     s.turn r false e = .ok (slotResult s d) := by
   rw [Slot.turn]
-  simp only [normal,plain,Bool.false_eq_true,if_false,Bind.bind,Except.bind,step]
+  simp only [normal,plain,Bool.false_eq_true,ite_false,Bind.bind,Except.bind,step]
   cases d <;> rfl
 
 theorem selected {p : Program} {s e : Record} {r : Route} {b : Rule}
@@ -285,5 +285,5 @@ theorem selected {p : Program} {s e : Record} {r : Route} {b : Rule}
     (domain : r.domain.holds (s.assignment "state" ++ e.assignment "event") = true)
     (rule : r.rules.filter (·.enabled.holds (s.assignment "state" ++ e.assignment "event")) = [b]) :
     decideStep p s e = .ok (evaluateAnswer (s.assignment "state" ++ e.assignment "event") b.result) := by
-  simp only [decideStep,route,Bind.bind,Except.bind,Pure.pure,Except.pure,domain,rule,if_true]
+  simp only [decideStep,route,Bind.bind,Except.bind,Pure.pure,Except.pure,domain,rule,ite_true]
 end Fox.Flow.Numeric

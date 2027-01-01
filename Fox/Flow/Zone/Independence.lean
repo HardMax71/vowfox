@@ -129,9 +129,9 @@ theorem exclusive_of_steps
     rw [set_get _ hk]
     by_cases same : i = j
     · subst j
-      rw [if_neg (Ne.symm ne)]
+      rw [ite_eq_right (Ne.symm ne)]
       exact ready k hk ne
-    rw [if_neg same] at due
+    rw [ite_eq_right same] at due
     exact (due (ready j hj (Ne.symm same))).elim
 
 theorem exclusive (wide : dense m) (hp : Host.Reachable m n p) : Exclusive m p := by

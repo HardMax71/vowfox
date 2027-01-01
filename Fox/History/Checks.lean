@@ -231,7 +231,7 @@ theorem safety_ok {m pol ρ} {p : Path} (sound : ∀ a, p.condition.Holds a → 
     cases hf : forced m c p.state.tag with
     | true => rfl
     | false =>
-      simp only [silenceChecks,hp,hf,Bool.not_false,Bool.and_self,if_true] at b
+      simp only [silenceChecks,hp,hf,Bool.not_false,Bool.and_self,ite_true] at b
       exact (impossible_invalid _ (AllSatisfied.single.mp b)).elim
 
 end Fox.History

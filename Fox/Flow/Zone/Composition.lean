@@ -49,10 +49,10 @@ theorem prior_iff (sep : Local m) (h : valid m cs 1) (f : Factors m n p)
   have others (j : Fin n) (hne : i ≠ j) :
       s.Mem (prior s x i j) #[p[j.val]!] ↔ s.Mem (x j) #[p[j.val]!] ∧
         firstDue m p[j.val]! = none := by
-    rw [prior,column,if_neg hne,System.intersection_iff,available_iff h (f.each _ (lt j))]
+    rw [prior,column,ite_eq_right hne,System.intersection_iff,available_iff h (f.each _ (lt j))]
   have chosen : s.Mem (prior s x i i) #[p[i.val]!] ↔
       ∃ q, Host.Step m #[p[i.val]!] q ∧ s.Mem (x i) q := by
-    rw [prior,column,if_pos rfl]
+    rw [prior,column,ite_eq_left rfl]
     exact pred_exact h (f.each _ (lt i)) _
   rw [gate (lt i) f.exclusive]
   constructor
@@ -75,10 +75,10 @@ theorem prior_iff (sep : Local m) (h : valid m cs 1) (f : Factors m n p)
     rw [set_get _ (lt j)] at hx
     by_cases eq : i = j
     · subst j
-      rw [if_pos rfl] at hx
+      rw [ite_eq_left rfl] at hx
       exact chosen.mpr ⟨_,step,hx⟩
     have ne : i.val ≠ j.val := fun e => eq (Fin.ext e)
-    rw [if_neg ne] at hx
+    rw [ite_eq_right ne] at hx
     exact (others j eq).mpr ⟨hx,clear j.val (lt j) (Ne.symm ne)⟩
 
 theorem pre_iff (sep : Local m) (h : valid m cs 1) (hp : Host.Reachable m n p)
@@ -136,7 +136,7 @@ theorem stuck_iff (sep : Local m) (h : valid m cs 1) (hp : Host.Reachable m n p)
     rcases halt with all | ⟨k,owner⟩
     · exact (blocked j).mp (all j) ⟨_,localStep⟩
     specialize owner k
-    rw [if_pos rfl,System.diff_iff,available_iff h (f.each _ (lt k))] at owner
+    rw [ite_eq_left rfl,System.diff_iff,available_iff h (f.each _ (lt k))] at owner
     by_cases eq : k.val = i
     · rw [← eq] at localStep
       exact (blocked k).mp owner.1 ⟨_,localStep⟩

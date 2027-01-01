@@ -24,7 +24,7 @@ private theorem inverse (i j) (hit : slot xs i = some j) : original xs j = some 
   simp [slot] at hit
   obtain ⟨⟨lt,mem⟩,rfl⟩ := hit
   have found : xs.idxOf (i-1) ∈ xs.map xs.idxOf := List.mem_map_of_mem mem
-  simp only [original,Nat.add_sub_cancel,found,if_true,lookup mem,Nat.sub_add_cancel lt]
+  simp only [original,Nat.add_sub_cancel,found,ite_true,lookup mem,Nat.sub_add_cancel lt]
 
 private theorem slot_index (i j) (hit : slot xs i = some j) :
     i-1 ∈ xs ∧ xs.idxOf (i-1) = j-1 := by
@@ -244,7 +244,7 @@ def Safe (m : Model) (n : Nat) := ∀ p, Host.Reachable m n p → Host.Total m p
 theorem reduce_sound (m : Model) (n : Nat) (a : Assertion) :
     let (k,b) := reduce m (n,a)
     (Safe m k → Safe m n) ∧ (Host.Holds m a (initial m n) ↔ Host.Holds m b (initial m k)) := by
-  simp only [reduce,Id.run,pure,bind]
+  simp only [reduce,Id.run,pure]
   split
   · exact ⟨id,Iff.rfl⟩
   rename_i h

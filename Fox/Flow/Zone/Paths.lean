@@ -53,7 +53,7 @@ private theorem au_iff :
       Host.Holds m (.eventually true b) p ∧
         ¬Solver.Until m false (fun x => ¬Host.Holds m b x)
           (fun x => ¬Host.Holds m a x ∧ ¬Host.Holds m b x) p := by
-  simp only [Host.Holds,Host.Over,Bool.false_eq_true,if_false,if_true,Solver.Until]
+  simp only [Host.Holds,Host.Over,Bool.false_eq_true,ite_false,ite_true,Solver.Until]
   constructor
   · intro h
     refine ⟨fun w hw => ?_,?_⟩

@@ -142,7 +142,7 @@ theorem subtract_iff (k : Nat) (x y : Rect n) :
       exact h
     · intro hy
       specialize h i
-      rw [if_neg (by omega),if_pos rfl,System.diff_iff] at h
+      rw [ite_eq_right (by omega),ite_eq_left rfl,System.diff_iff] at h
       exact h.2 (hy i)
   · rintro ⟨hx,hy⟩
     obtain ⟨i,miss,prior⟩ := first hy

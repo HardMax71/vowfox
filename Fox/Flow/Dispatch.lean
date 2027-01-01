@@ -143,7 +143,7 @@ theorem represented {fixed live ds ys} :
   rw [mem_rows]
   constructor
   · intro h
-    exact ⟨ys,weaken h,if_pos h⟩
+    exact ⟨ys,weaken h,ite_eq_left h⟩
   · rintro ⟨xs,h,rfl⟩
     unfold canonical
     split

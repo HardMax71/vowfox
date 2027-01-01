@@ -73,7 +73,7 @@ theorem batch_eq (wide : dense m) (allow : Allowed m p[i]! d e) :
   split
   · rename_i h
     simp only [decision,same,h,↓reduceIte]
-  · rw [if_pos (by rw [wide, Bool.true_and]; exact permitted),set]
+  · rw [ite_eq_left (by rw [wide, Bool.true_and]; exact permitted),set]
     cases dec : decision m (flat p) i e with
     | error => rfl
     | ok r => cases r <;> rfl
@@ -342,7 +342,7 @@ theorem atom_at (h : valid m cs n plan) (hc : known cs (flat p))
   have lookup : (s.solver.atom a)[i]? =
       some (if !reads m p true a then [] else if a == .deadlock then s.stuck[i]?.getD [] else s.full[i]?.getD []) := by
     change ((Array.range cs.size).map _)[i]? = _
-    rw [Array.getElem?_map,Array.getElem?_range,if_pos lt]
+    rw [Array.getElem?_map,Array.getElem?_range,ite_eq_left lt]
     exact congrArg (fun b => some (if !b then [] else if a == .deadlock then s.stuck[i]?.getD [] else s.full[i]?.getD [])) read
   have dom := domain_at h hc
   change Member (s.stuck[i]?.getD []) (System.ages p) ↔ _ at st

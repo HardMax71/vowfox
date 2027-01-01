@@ -25,7 +25,7 @@ theorem extend (sel : Selection n k xs f) (room : xs.length < k) (hi : i < n) :
   obtain ⟨j,hj,out⟩ := spare (distinct sel.unique sel.inj) (by simpa using room)
   have ne (a) (ha : a ∈ xs) : f a ≠ j := fun eq => out (List.mem_map.mpr ⟨_,ha,eq⟩)
   let g := fun a => if a = i then j else f a
-  have same (a) (ha : a ∈ xs) : g a = f a := if_neg (by rintro rfl; contradiction)
+  have same (a) (ha : a ∈ xs) : g a = f a := ite_eq_right (by rintro rfl; contradiction)
   refine ⟨i :: xs,g,⟨List.nodup_cons.mpr ⟨mem,sel.unique⟩,?_,?_,?_⟩,List.mem_cons_self,
     (fun a ha => ⟨List.mem_cons_of_mem _ ha,same a ha⟩),by simp⟩
   · simpa using And.intro hi sel.src

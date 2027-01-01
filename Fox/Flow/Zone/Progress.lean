@@ -93,7 +93,7 @@ private theorem next_kept {w : Nat → Population} {d : Nat} (walk : Host.Walk m
     intro j hj out
     have lt : j < q.size := by simpa using hj
     have ne : f i ≠ j := by rintro rfl; exact out (List.mem_map_of_mem mem)
-    rw [set_get _ lt,if_neg ne,rest _ lt out]
+    rw [set_get _ lt,ite_eq_right ne,rest _ lt out]
   | succ l ih =>
     obtain ⟨z,rfl|h,rel⟩ := (framed (fun _ => fresh m)).advance track (walk.2 d)
     · apply ih rel

@@ -49,7 +49,7 @@ private theorem fields_iff (a b : Values) (ρ : Assignment) :
       rcases y with ⟨l,w⟩
       by_cases h : k = l
       · subst l
-        simp only [sameFields, if_true, beq_self_eq_true, conj_holds, ih]
+        simp only [sameFields, ite_true, beq_self_eq_true, conj_holds, ih]
         simp [Holds,val]
       · simp [sameFields,h]
 
@@ -128,7 +128,7 @@ private theorem safe_record_iff (m : Program) (schema : Schema) (r : Record) (ρ
   | some fs =>
     by_cases names : fs.map Prod.fst = r.fields.map Prod.fst
     · simp only [Program.safeRecord, Program.Fits, hs, names, Record.evaluate, beq_self_eq_true,
-        if_true, SchemaSet.bounds, every_holds, List.forall_mem_map, field_lookup, List.map_map, Function.comp_def]
+        ite_true, SchemaSet.bounds, every_holds, List.forall_mem_map, field_lookup, List.map_map, Function.comp_def]
       simp only [Option.some.injEq, exists_eq_left', names, eq_self, true_and]
       apply forall_congr'
       intro x

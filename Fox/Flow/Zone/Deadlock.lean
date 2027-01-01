@@ -52,11 +52,11 @@ theorem padded (free : idle m) (sel : Selection n k xs f) (hp : Host.Reachable m
     refine ⟨by rw [(invariant free hr).1]; simpa [initial] using sel,?_,?_⟩
     · intro j hj
       have lt : f j < r.size := by rw [(invariant free hr).1]; exact sel.dst _ hj
-      rw [state _ lt,if_pos (List.mem_map_of_mem hj),initial_get m (sel.src _ hj)]
+      rw [state _ lt,ite_eq_left (List.mem_map_of_mem hj),initial_get m (sel.src _ hj)]
     intro j hj out
-    rw [state _ hj,if_neg out]; exact ok
+    rw [state _ hj,ite_eq_right out]; exact ok
   have rest : Outside (xs.map f) (fun _ => t[0]!) r :=
-    fun j hj out => by rw [state _ hj,if_neg out]
+    fun j hj out => by rw [state _ hj,ite_eq_right out]
   have src : Eventually m (· = p) (initial m n) := until_iff.mpr ⟨_,hp,rfl⟩
   have dest : Eventually m
       (fun q => Related m n k xs f p q ∧ Outside (xs.map f) (fun _ => t[0]!) q) r :=

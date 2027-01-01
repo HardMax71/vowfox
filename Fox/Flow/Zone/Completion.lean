@@ -63,16 +63,16 @@ theorem replay_at (free : idle m) (hp : Host.Reachable m n p)
     have v : View m [0] (fun _ => i) x (p.set! i x[0]!) := by
       constructor
       · constructor <;> simp [size,hi]
-      · rintro j hj; obtain rfl := List.mem_singleton.mp hj; rw [set_get _ hi,if_pos rfl]
+      · rintro j hj; obtain rfl := List.mem_singleton.mp hj; rw [set_get _ hi,ite_eq_left rfl]
       · intro j hj out
         have h : j < p.size := by simpa using hj
         have ne : j ≠ i := by simpa using out
-        rw [set_get _ h,if_neg (Ne.symm ne)]
+        rw [set_get _ h,ite_eq_right (Ne.symm ne)]
         exact rest _ h ne
     have allowed' := (v.update List.mem_cons_self _).admissible good
     have run := ih.next (step_iff.mpr ⟨_,_,_,v.permit (one_due hx) (one_due ih) List.mem_cons_self ok,
       b,hb,safe,allowed',rfl⟩)
-    rw [set_get _ (show 0 < x.size by omega),if_pos rfl]
+    rw [set_get _ (show 0 < x.size by omega),ite_eq_left rfl]
     simpa [Array.set!_eq_setIfInBounds,Array.setIfInBounds_setIfInBounds] using run
 
 theorem repeat_case (free : idle m) (hq : Host.Reachable m 1 q) (ok : Neutral m q[0]!) (n : Nat) :
@@ -81,12 +81,12 @@ theorem repeat_case (free : idle m) (hq : Host.Reachable m 1 q) (ok : Neutral m 
       ∀ j < p.size, p[j]! = if j < k then q[0]! else fresh m := by
     induction k with
     | zero =>
-      exact ⟨_,.initial,fun j hj => by rw [initial_get m (by simpa [initial] using hj),if_neg (by omega)]⟩
+      exact ⟨_,.initial,fun j hj => by rw [initial_get m (by simpa [initial] using hj),ite_eq_right (by omega)]⟩
     | succ k ih =>
       obtain ⟨p,hp,state⟩ := ih (by omega)
       have size := (invariant free hp).1
       have bound : k < p.size := by omega
-      refine ⟨_,replay_at free hp bound (by rw [state k bound,if_neg (by omega)]) ?_ hq,?_⟩
+      refine ⟨_,replay_at free hp bound (by rw [state k bound,ite_eq_right (by omega)]) ?_ hq,?_⟩
       · intro j hj _
         rw [state j hj]
         split
@@ -98,7 +98,7 @@ theorem repeat_case (free : idle m) (hq : Host.Reachable m 1 q) (ok : Neutral m 
         split <;> split <;> first | rfl | (split <;> first | rfl | omega) | omega
   obtain ⟨p,hp,state⟩ := fill n (Nat.le_refl n)
   have size := (invariant free hp).1
-  exact ⟨p,hp,fun j hj => by rw [state j hj,if_pos (by omega)]⟩
+  exact ⟨p,hp,fun j hj => by rw [state j hj,ite_eq_left (by omega)]⟩
 
 def Complete (m : Model) (n : Nat) := Possible m n (fun p => p.all m.finished)
 

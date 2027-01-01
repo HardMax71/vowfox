@@ -287,14 +287,14 @@ theorem sample_le (wide : dense m) (c : Case) (d : Nat) :
   have mem := Clock.sampled (clockPlan m c) (deadlines m c) d
   rw [plan wide] at mem ⊢
   split at mem <;> rename_i cond
-  · rw [if_pos cond]
+  · rw [ite_eq_left cond]
     simp [Clock.offsets,Clock.cuts] at mem
     rcases mem with zero | mem
     · rw [zero]; omega
     by_cases h : 0 < Clock.representative (some []) (deadlines m c) d
     · exact (horizon_iff _ _ h).mpr ⟨_,mem,Nat.le_refl _⟩
     · omega
-  · rw [if_neg cond]
+  · rw [ite_eq_right cond]
     simp [Clock.representative]; omega
 
 -- When no ordinary action can commit and only one expiry remains,

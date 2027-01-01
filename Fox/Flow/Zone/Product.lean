@@ -53,7 +53,7 @@ theorem replace_iff (i : Nat) (z : Box) (v : Clocks) (u : Valuation) :
   intro p
   apply forall_congr'
   intro h
-  rw [replaceAt, if_neg (bne_iff_ne.mp (List.mem_filter.mp h).2)]
+  rw [replaceAt, ite_eq_right (bne_iff_ne.mp (List.mem_filter.mp h).2)]
 
 def attach (i : Nat) (z : Box) (r : Region) : World := r.map fun m => (i,m)::z
 

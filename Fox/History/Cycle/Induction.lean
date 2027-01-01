@@ -80,7 +80,7 @@ private theorem keys_ok {m edits c l}
   cases h : Cycle.attempt m c with
   | none => simp [h] at supported
   | some a =>
-    simp only [keyChecks,once,h,Bool.false_eq_true,if_false] at checks
+    simp only [keyChecks,once,h,Bool.false_eq_true,ite_false] at checks
     exact ⟨_,by simp [capacity,once,h],Cycle.Attempt.sound (Cycle.attempt_key h) checks reach⟩
 
 structure Induction (m : Program) (pol : Policy) : Prop where
@@ -109,7 +109,7 @@ theorem induction_ok {m pol} (check : inductivePolicy m pol)
     exact distinct
   · intro c hc
     have : pol.progress ≠ [] := List.ne_nil_of_mem hc
-    simp only [List.isEmpty_iff,this,if_false,AllSatisfied.append] at progress
+    simp only [List.isEmpty_iff,this,ite_false,AllSatisfied.append] at progress
     exact ⟨check.2 c hc,progress.1,flat_ok progress.2 hc⟩
 
 theorem certified_sound (m : Program) (pol : Policy) (t : Transcript)
@@ -177,7 +177,7 @@ theorem certified_edits (m : Program) (pol : Policy) (t : Transcript)
   split at h
   rotate_left
   ·
-    simp only [edits,ex,Bool.and_self,if_true,AllSatisfied.single] at h
+    simp only [edits,ex,Bool.and_self,ite_true,AllSatisfied.single] at h
     exact (impossible_invalid _ h).elim
   rename_i check
   dsimp only at h

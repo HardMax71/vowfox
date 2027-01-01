@@ -41,9 +41,9 @@ theorem replay (sep : Local m) (hp : Host.Reachable m n p)
     refine ⟨t,rfl,active.next ((steps sep).mpr ⟨i,by simpa using hi,?_,t,?_,?_⟩)⟩
     · apply (gate (by simpa using hi) (factors sep active).exclusive).mpr
       intro j hj ne
-      rw [set_get _ (show j < p.size by simpa using hj),if_neg (Ne.symm ne)]
+      rw [set_get _ (show j < p.size by simpa using hj),ite_eq_right (Ne.symm ne)]
       exact clear _ (by simpa using hj) ne
-    · rwa [set_get _ hi,if_pos rfl]
+    · rwa [set_get _ hi,ite_eq_left rfl]
     · apply Array.ext
       · simp
       intro j hj hk
@@ -116,7 +116,7 @@ theorem assemble (sep : Local m) (last : Fin n) (target : Fin n → Case)
         split
         · rename_i h; exact clear _ h.2
         exact fresh_ready _
-      have new : p[i.val]! = fresh m := by rw [state,if_neg (by grind)]
+      have new : p[i.val]! = fresh m := by rw [state,ite_eq_right (by grind)]
       obtain ⟨t,eq,step⟩ := replay sep hp hi new free (can i)
       have same : target i = t := by simpa using eq
       subst t
@@ -132,7 +132,7 @@ theorem assemble (sep : Local m) (last : Fin n) (target : Fin n → Case)
     intro j hj ne
     let k : Fin n := ⟨j,by rwa [← size]⟩
     have diff : k ≠ last := fun e => ne (congrArg Fin.val e)
-    rw [state k,if_pos diff]
+    rw [state k,ite_eq_left diff]
     exact clear _ diff
   have new : p[last.val]! = fresh m := by simp [state last]
   obtain ⟨t,eq,step⟩ := replay sep hp (by rw [size]; exact last.isLt) new free (can last)
