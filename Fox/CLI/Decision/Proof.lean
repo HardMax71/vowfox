@@ -49,12 +49,12 @@ theorem frame_keys {p data out} (ok : FrameData.decode data p = .ok out) :
   cases p
   unfold FrameData.decode at ok
   obtain ⟨⟨s,seen⟩,current,ok⟩ := Check.bind_ok ok
-  obtain ⟨acc,loop,ok⟩ := Check.bind_ok ok
+  obtain ⟨⟨_,_⟩,loop,ok⟩ := Check.bind_ok ok
   cases ok
   rw [← Array.forIn_toList] at loop
   apply preserve loop (fun pair => Codec.Faithful pair.1) (state_keys current (by simp [Codec.Faithful]))
   intro saved b t prior step
-  dsimp only at step
+  dsimp only [FrameData.restore] at step
   split at step
   · obtain ⟨_,_,step⟩ := Check.bind_ok step
     obtain ⟨_,_,step⟩ := Check.bind_ok step
@@ -179,5 +179,51 @@ theorem FrameData.resume {p : DecisionPolicy} {data : FrameData} {s keys}
     cases e
     simp [found,h,noRange,Bind.bind,Except.bind,Except.map,Except.mapError]
     split <;> simp [required,optional,exactTurn,Pure.pure,Except.pure]
+
+-- An event decoder carries earlier keys forward. Their presence, order
+-- and multiplicity cannot affect acceptance or the typed input.
+def DecodedEvent.withKeys (e : DecodedEvent) (keys : Keys) : DecodedEvent :=
+  {e with keys := e.keys ++ keys}
+
+private theorem read_append (c : Codec) (keys : Keys) (schema : Schema) (tag : String)
+    (raw : Json) (path : Option String) :
+    c.read keys schema tag raw path =
+      (c.read [] schema tag raw path).map (fun pair => (pair.1,pair.2 ++ keys)) := by
+  unfold Codec.read
+  split
+  · rename_i fs _
+    cases raw.getObj? with
+    | error => simp [Except.mapError,Bind.bind,Except.bind,Except.map]
+    | ok obj =>
+      simp only [Except.mapError,Bind.bind,Except.bind]
+      split
+      · cases fs.mapM (c.readField tag raw path) <;>
+          simp [Except.map,Pure.pure,Except.pure]
+      · split
+        · split <;> rfl
+        · rfl
+  · rfl
+
+theorem EventDecoder.append (d : EventDecoder) (keys : Keys) (event : Json) :
+    d.read keys event = (d.read [] event).map (·.withKeys keys) := by
+  unfold read
+  cases splitEvent event with
+  | error => rfl
+  | ok pair =>
+    obtain ⟨tag,fields⟩ := pair
+    simp only [Bind.bind,Except.bind]
+    split
+    · rw [read_append d.codec keys]
+      cases d.codec.read [] _ _ _ _ with
+      | error => rfl
+      | ok pair =>
+        obtain ⟨e,more⟩ := pair
+        simp only [Except.map]
+        split
+        · rfl
+        · split
+          · rfl
+          · split <;> rfl
+    · rfl
 
 end Fox.CLI
