@@ -33,7 +33,7 @@ For a reversible payment the suffix may pop earlier records. If it has at most $
 | Expansion replaces one slot with exactly the requested number of calls within the limit. | [`expanded_length`](../../Fox/Migration/Accelerate.lean). Invalid positions and implausibly large counts are rejected before replication. |
 | Two adjacent runs satisfy all guards in the chosen model, and expansion increases the length by the two counts less two slots. | [`intervals` and `expanded_length`](../../Fox/Migration/RunPair.lean). Neither proves completeness of the candidate search. |
 | A separating word refutes continuation safety for the supplied typed models under unrestricted inputs. | [`Distinguish.refutes`](../../Fox/Migration/Distinguish.lean). The executable also requires a public replay. The theorem does not prove a JSON parser or the search strategy correct. |
-| All reviewed IDs must pass before replacement. | [`LiveLayout.complete`](../../Fox/CLI/LiveLayout.lean) covers the typed installation proposal and successful reissue. The host supplies the independent roster, freshness, trusted elapsed times and atomic installation. |
+| All reviewed IDs must pass before replacement. | [`LiveLayout.converted`](../../Fox/CLI/LiveFrames.lean) connects the supplied rows, typed installation proposal and successful reissue for explicit conversions. The host supplies the independent roster, freshness, trusted elapsed times and atomic installation. |
 
 The choice of paths, scheduling of solver queries, derivation of the symbolic stack and reporting code are implementation choices. Their coverage is not proved. This distinction also applies to a solver answer of unsatisfiable. A proof of unsatisfiability for a single question leaves unasked questions open.
 
@@ -175,6 +175,20 @@ This result uses strict equality of typed records, including field order. An inj
 
 The proof concerns parsed request and reply objects for the specified programs and map. It makes no claim that arbitrary bytes survive transport, that a source file was faithfully parsed, that the supplied map expresses the intended conversion, or that a host installed or ran the named programs. The [public tests](../../runtime/tests/gaps.py) exercise packing and line transport separately.
 
+### Which rule produced the saved record?
+
+A budget has a limit of four. It has used three units and can undo twice, first to one unit used, then to zero. The [new representation](allocation/map.fox) stores the remaining allowance. A proposal must therefore store one now and three and four in that order on the stack. If two clauses both convert zero to four, both the new decoder and an inverse can succeed. Yet the last undo has two applicable clauses.
+
+The executable checks three different facts.
+
+1. [Reading a row](../../Fox/CLI/LiveFrames.lean) links its ID, revision and saved object to the decoded frame, key table and age. Rebuilding each record from the declared fields and its own assignment must reproduce the decoded record. This check also requires the state bounds and invariant. It concerns typed field order. The order of object members in JSON is immaterial.
+2. [`Decoded.Method.sound`](../../Fox/Migration/Decoded.lean) gives exactly one result per record and recovers the ordered frame. The finite proof needs membership in its verified table domain. A template needs agreement with the actual selection. Guarded and partition proofs use the decoded assignment to establish their domain premises. For a state with clauses, [`Converted.origin`](../../Fox/CLI/LiveFrames.lean) traces the sole enabled occurrence to a clause in the parsed map. The initial `fresh` state and states without clauses use identity.
+3. Given successful loading, roster installation in the model and complete reissue, `LiveLayout.converted` proves that every replacement reloads under the target policy at the same revision, age and keys. The function that maps the current record and the entire stack is also the one used in the proof of future agreement over the admitted inputs.
+
+The [tests](../../tests/ProofTests/Decoded.lean) distinguish equal outputs from unique selection, including an identity fallback on a finite table miss. The [executable checks](../../runtime/tests/live_layout.py) exercise two consecutive undos and refuse the whole batch for a gap or overlap at zero in either roster order. A larger control reverses the rows of 1,000 cases. It checks all 2,571 record positions against the expected values, including repeated histories with distinct IDs and revisions. A single invalid amount in the fourth undo entry of the last case blocks the batch.
+
+These results assume the parsed programs and the migration binder. They do not prove the byte parser, the complete CLI control flow, the origin or freshness of the roster, or the host's publication step. The [timed counterexample](#does-the-printed-history-match-the-checked-path) has a different purpose. A rejected proposal may have no valid conversion proof.
+
 ### Why these techniques
 
 [Under-approximating loops in C programs](https://www.kroening.com/papers/fmsd2015.pdf#page=6) combines closed forms with a universally quantified intermediate test. Certain monotone guards allow endpoint elimination. The blocked payment is a counterexample to doing that for every guard. [Frohn's modular calculus](https://arxiv.org/pdf/2001.01516) motivates classifying individual conjuncts. A next optimisation can prove which conjuncts are monotone and keep explicit checks for the rest. [Counterexample-guided refinement](https://cse.usf.edu/~haozheng/lib/verification/abstraction/cegar-smc.pdf) motivates learning from the concrete failure. Here each added constraint concerns two positions of one selected run. No global abstraction of the process is inferred.
@@ -313,7 +327,7 @@ The [reader study](reader-pilot.md) remains a protocol. No reader outcomes or ev
 
 ## Order of further work
 
-1. **Increase assurance at the boundary of each proof.** The [timed report proof](#does-the-printed-history-match-the-checked-path) starts from two programs and a map. Next, connect the decoded records to the hypotheses of [`Guarded.sound`](../../Fox/Migration/Guarded.lean) and [`Conversion.undo`](../../Fox/Migration/Conversion.lean). Check each undo frame as well as the current record. The selected guard must be unique. For shared resources, require an independence or admission theorem before decomposing the population. For snapshots and external work, document the evidence the host must supply. A proof about legal inputs cannot establish their provenance.
+1. **Increase assurance at the boundary of each proof.** The [record proof](#which-rule-produced-the-saved-record) starts at successful reads and assumes that the typed roster gate passed and reissue succeeded. Next, prove that a returned `eligible` report contains exactly those reissued rows, including their order, revisions and target edition. A missing last row and a swapped pair of same-revision cases should both refute a weaker check. For shared resources, require an independence or admission theorem before decomposing the population. For snapshots and external work, document the evidence the host must supply. A proof about legal inputs cannot establish their provenance.
 2. **Validate the human assumptions independently.** Use the [reader protocol](reader-pilot.md) and a frozen comparison problem. Do not rank language features by solver throughput alone. If readers miss the same condition despite correct machine results, change the expression of that condition and repeat the withheld exercise.
 
 ### Reproduce
@@ -326,6 +340,8 @@ v=.lake/build/bin/vowfox
 d=scientific-guide/uncertainty
 lake env .lake/build/bin/tests timing
 lake env .lake/build/bin/tests livetrace
+lake env .lake/build/bin/tests decoded
+python3 -B runtime/tests/live_layout.py "$v"
 lake env .lake/build/bin/tests acceleration
 lake env .lake/build/bin/tests preimages
 lake env .lake/build/bin/tests potential

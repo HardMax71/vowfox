@@ -86,6 +86,10 @@ A is still on time and B is one millisecond overdue. The proposal keeps both age
 
 The [allocation example](../../../../../scientific-guide/uncertainty/allocation/map.fox) converts `used` into `available = 4 - used` in the current record and every undo frame. When the allowance rises to 10,000 in **both** processes and the map, the same three record templates and nine routes still suffice. A reservation of one unit at 9,999 used passes under either representation. Publishing must tell planning that 9,999 units were used. Sending the one remaining unit is a behavioural change even though the data can still be recovered.
 
+Suppose a budget has used three units and its undo stack holds one and zero. The replacement must show one unit available now, three after the first undo and four after the second. A second clause that also maps zero to four makes the conversion ambiguous. Vowfox withholds the entire replacement even though the amounts agree.
+
+The [record check](../../../../../Fox/CLI/LiveFrames.lean) uses the declared fields, bounds and invariant of each state. Every record must have a unique result under the conversion rules. The same map must preserve future decisions and allow recovery of the original stack in order. The host still supplies the complete current roster and publishes all replacements together.
+
 For integer units the checker recognises `units <= available`, `available >= units` and `units < available + 1` as the same limit. Changing it to `units < available` loses the right to spend the last unit. With 6,249 already used, the [review](../../../../../runtime/tests/live_layout.py) tries a reservation of exactly 3,751. Its `witness` shows the old commit and the new `OverLimit` refusal. A search that finds no difference cannot approve a replacement.
 
 Use `at` with the reviewed and target editions for a conversion. Keep declarations, public messages, fixed fields, routing keys and undo capability unchanged. Use declared bounded `Int` state fields for these edition-specific conversions. Omitted states keep their records. Both source policies still need their own checks.
