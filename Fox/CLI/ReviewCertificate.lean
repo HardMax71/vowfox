@@ -31,19 +31,21 @@ private def input : LiveReview.Input → Protocol × Json
       Pack.encode r.snapshot.source r.snapshot.libraries)
   | .inr (s,files,_) => (.linked,Pack.encode s files)
 
-def issue (a b : LiveReview.Input) (snapshot : Json) (r : Result) (compared := false) : Check Result := do
-  if r.code != 0 then return r
+def issue (a b : LiveReview.Input) (snapshot : Json)
+    (v : LiveReview.Verdict (LiveReview.Submitted a b snapshot none)) (compared := false) : Check Result := do
+  let .inr offer := v.decision | return v.result compared
   let (k,l) := input a
   let (other,t) := input b
   unless k = other do throw "Incompatible review protocols."
-  return certificate k l t snapshot (← r.details.getObjVal? "replacement") compared
+  return certificate k l t snapshot offer.val.replacement compared
 
 private def snapshot (plan : Json) : Check Snapshot := do
   return ⟨← readAs plan "source",← readAs plan "dependencies"⟩
 
-private def replacement (r : Result) : Check Json := do
-  unless r.code == 0 && r.status == "eligible" do throw r.text
-  r.details.getObjVal? "replacement"
+private def replacement {P} (v : LiveReview.Verdict P) : Check Json :=
+  match v.decision with
+  | .inl stop => .error stop.result.text
+  | .inr offer => .ok offer.val.replacement
 
 -- Ordinary and linked checks recompute their own closure or structural
 -- proof. A failed search or a witness can never validate the proposal.
@@ -85,7 +87,7 @@ def verify (before after raw artefact : Json) (source : Option Json := none) : C
   let expected := certificate k before after raw rows source.isSome
   -- The original input filename is informational. Never open it.
   let label : String ← readAs artefact "file"
-  let report := (expected.json label).setObjVal! "command" (toJson "migrate")
+  let report := expected.command "migrate" label
   unless report.compress == artefact.compress do
     throw "Certificate differs from the approved plans, snapshot or checked replacement."
   return {text := "Verified complete replacement. No changes installed.", status := "verified"

@@ -176,7 +176,7 @@ private def help (mode : String) : String :=
 
 private def printResult (mode file : String) (json : Bool) (result : CLI.Result) : IO UInt32 := do
   if json then
-    IO.println (((result.json file).setObjVal! "command" (toJson mode)).compress)
+    IO.println (result.command mode file).compress
   else
     unless result.text.isEmpty do
       if mode == "extract" then IO.print result.text else IO.println result.text
@@ -329,7 +329,7 @@ private def badArgs (json : Bool) (mode := "") : IO UInt32 := do
   if json then
     let r : CLI.Result := {text := "",code := 2,status := "invalid",
                              errors := #[Json.mkObj [("code",toJson "usage"),("message",toJson msg)]]}
-    IO.println (((r.json "").setObjVal! "command" (toJson mode)).compress)
+    IO.println (r.command mode "").compress
   else IO.eprintln msg
   return 2
 
@@ -388,15 +388,19 @@ private def execute (args : List String) (json : Bool) : IO UInt32 := do
         let raw ← read path
         if let some file := source then
           if let .error why := LiveReview.checkSource (← read file) raw then
-            let stop := LiveReview.held why
+            let stop := (LiveReview.held why).result
             return {stop with details := stop.details.mergeObj (Json.mkObj
               [("sourceCompared",toJson false),("installed",toJson false)])}
         let a ← checked oldFile
         let b ← checked newFile
-        let r ← if let some file := mapping then LiveLayout.run a b raw (← inputText file)
-          else LiveReview.run a b raw (← rights.mapM inputText)
-        let r := {r with details := r.details.setObjVal! "sourceCompared" (toJson source.isSome)}
-        if cert then IO.ofExcept (ReviewCertificate.issue a b raw r source.isSome) else pure r
+        if let some file := mapping then
+          let layout ← LiveLayout.run a b raw (← inputText file)
+          return layout.result source.isSome
+        if cert then
+          let v ← LiveReview.run a b raw
+          return ← IO.ofExcept (ReviewCertificate.issue a b raw v source.isSome)
+        let v ← LiveReview.run a b raw (← rights.mapM inputText)
+        return v.result source.isSome
     let [oldFile,mapFile,newFile] := rest | return ← usageError
     return ← output mapFile json fun sink => do
       let text ← Migration.run oldFile mapFile newFile sink
