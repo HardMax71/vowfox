@@ -65,17 +65,36 @@ private def next (a b : Ordinary.Model) (f : Map) (u : Ordinary.State) (x : Nat 
   | some (o,t) =>
     if call b (Simulation.frame f u) x = some (project f (o,t)) then some t else none
 
-def graph (a b : Ordinary.Model) (f : Map) (es : List Ordinary.Event) : Graph Ordinary.State (Nat × Ordinary.Event) where
+-- A finite prefix may enter any of several independently proved
+-- regions. Each must preserve the same conversion for all later turns.
+structure Frontier (a b : Ordinary.Model) (f : Map) where
+  covers : Ordinary.State → Bool
+  sound : ∀ t, covers t → Safe a b f (fun _ => True) t
+
+def Frontier.empty : Frontier a b f := ⟨fun _ => false,by simp⟩
+
+def graph (a b : Ordinary.Model) (f : Map) (es : List Ordinary.Event)
+    (front : Frontier a b f := .empty) : Graph Ordinary.State (Nat × Ordinary.Event) where
   start := start
   valid u := decide (a.delay u.current = b.delay (f u.current))
-  moves u := (ages (a.delay u.current)).flatMap fun k => es.map (k,·)
+  moves u := if front.covers u then [] else
+    (ages (a.delay u.current)).flatMap fun k => es.map (k,·)
   next := next a b f
 
-theorem checked {es states} (ok : ((graph a b f es).rooted s).check states) :
+theorem checkedPrefix {es states} {front : Frontier a b f}
+    (ok : ((graph a b f es front).rooted s).check states) :
     Safe a b f (· ∈ es) s := by
-  refine ⟨(· ∈ states),(Graph.closed ok).1,?_⟩
+  refine ⟨fun t => t ∈ states ∨ Safe a b f (fun _ => True) t,Or.inl (Graph.closed ok).1,?_⟩
   intro u hu
-  obtain ⟨valid,closed⟩ := (Graph.closed ok).2 u hu
+  by_cases solved : Safe a b f (fun _ => True) u
+  · obtain ⟨R,here,step⟩ := solved
+    obtain ⟨timer,turn⟩ := step u here
+    refine ⟨timer,fun x _ => ⟨(turn x trivial).1,fun o t h => Or.inr ?_⟩⟩
+    exact ⟨R,(turn x trivial).2 o t h,step⟩
+  have uncovered : front.covers u = false :=
+    Bool.eq_false_iff.mpr fun h => solved (front.sound u h)
+  obtain ⟨valid,closed⟩ := (Graph.closed ok).2 u (hu.resolve_right solved)
+  simp only [Graph.rooted,graph,uncovered,Bool.false_eq_true,ite_false] at closed
   have timer : a.delay u.current = b.delay (f u.current) := of_decide_eq_true valid
   refine ⟨timer,?_⟩
   rintro ⟨n,e⟩ he
@@ -91,12 +110,15 @@ theorem checked {es states} (ok : ((graph a b f es).rooted s).check states) :
       cases step
       rcases h with rfl | ⟨pos,same⟩
       · rw [ha,hb]
-        exact ⟨rfl,fun _ _ h => by cases h; exact ht⟩
+        exact ⟨rfl,fun _ _ h => by cases h; exact Or.inl ht⟩
       · have hb' := transport (o := reply f o) (t := Simulation.frame f t) (s := Simulation.frame f u) (m := b) hb pos
           (n := n) (by unfold Timed.due; simp only [Simulation.frame,← timer]; exact same)
         rw [transport ha pos same,hb']
-        exact ⟨rfl,fun _ _ h => by cases h; exact ht⟩
+        exact ⟨rfl,fun _ _ h => by cases h; exact Or.inl ht⟩
     · contradiction
+
+theorem checked {es states} (ok : ((graph a b f es).rooted s).check states) :
+    Safe a b f (· ∈ es) s := checkedPrefix ok
 
 def restricted (m : Ordinary.Model) (allowed : Ordinary.Event → Prop) : Equivalence.Step Ordinary.State (Nat × {e // allowed e}) Reply :=
   fun u x => call m u (x.1,x.2.val)

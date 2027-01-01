@@ -46,6 +46,64 @@ Each example has a budget of 128 trials. When `oneMinimal` is true, removing any
 
 `--redact` replaces case keys, key fields, delivery IDs, journal IDs and receipt references in the exported log. Equal identifiers stay equal within a case. Replay checks the renamed example before writing it. Review the files before sharing them. Amounts, times, role names, source files, the event map and terminal output can still contain sensitive information.
 
+## Can overlapping calls explain these replies?
+
+In the [deadline process](../../../../examples/deadline.fox) the first answer is due at age 300,000 ms. The [recorded race](../../../../examples/replay/race.json) starts one millisecond earlier. Both the reply and a retry could have arrived at any tick from 0 to 2. Run this with a development build after v0.5.0.
+
+```sh
+./vowfox replay --history examples/deadline.fox examples/replay/race.json --json
+```
+
+The result is `ambiguous`. If the answer arrives at tick 0 and wins the tie, the ticket closes. If it arrives at tick 2, expiry has already cancelled the draft and assigned a person. The input itself is then refused. Inspect `matching` and `contrary` for the call order, actual times, requests, complete replies and names of the facts that failed. Each request can be sent separately to `run` with a bundle of the same process. Treat these traces as private case data.
+
+### Supply the clock evidence
+
+Use one JSON object. The initial record has `state`, `fields`, `stack` and `ageMs`. Set time zero at that snapshot. Include **every completed call** on that one ordinary case, including wakes and undos. Each entry in `calls` has a unique nonempty `id`, a typed `event` and the earliest and latest possible effect times `fromMs` and `toMs`. Both endpoints are included. Times are nonnegative integer milliseconds on the same timeline. The order of the array gives no precedence.
+
+Give each call one form of evidence.
+
+* `observed` is the entire ordinary reply without explanations. It constrains the age, wake, saved record, stack, individual answers and ordered requests. A single observed age can rule out earlier placements.
+* `confirmed` gives only known facts. Choose among `decision`, `state`, `reason` and either `requestPorts` (complete ordered list) or `hasRequest` (one occurrence). A match establishes only those facts. The decision alone can miss work caused by an expiry.
+
+By default, two calls at the same tick may happen in either order. If the first operation completed before the second began, preserve that evidence even when both were rounded to the same tick. For instance, add this property to the race object to require the reply to go first and the retry to follow exactly one millisecond later.
+
+```json
+{"links": [{"before": "reply", "after": "retry", "minMs": 1, "maxMs": 1}]}
+```
+
+The example then becomes `consistent`. A link without gap bounds fixes the order and permits a tie. Use exact differences if a common clock offset cancels. Otherwise the checker permits every choice inside the supplied windows that satisfies all links. Bounds on individual clocks alone can admit physically impossible schedules.
+
+### Interpret the result
+
+| Status | Exit | What the supplied history establishes |
+| --- | ---: | --- |
+| `consistent` | 0 | All admitted schedules reproduce the claims. |
+| `ambiguous` | 1 | At least one schedule matches and another disagrees. |
+| `inconsistent` | 1 | No schedule matches all claims. A contrary trace illustrates one failure. |
+| `invalid` | 2 | Correct the history, for example a missing call reference, cycle or impossible time bounds. |
+| `inconclusive` | 3 | No complete classification. Keep any replayed witness. |
+
+For a complete result `possible` says whether at least one schedule matches and `universal` says whether all do. A search can settle ambiguity as soon as both witnesses exist. It can cover long windows without testing each millisecond. The checker accepts up to 256 completed calls per case and visits at most 4,096 search regions per case. `regions` counts the branches visited. `reused` counts previously checked continuations. `stable` counts calls proved to preserve a common position throughout their windows. `simultaneous` counts calls at a single fixed tick when every possible next call has the same effect on the evidence, saved frame and age at each step. These checks can settle a case without branching. Even a short history with different effects can exhaust the budget.
+
+A completed [classification](../../../../../Fox/CLI/History.lean) describes the set of outcomes over the decoded rows. A matching outcome means every claim holds on one schedule. A contrary outcome means at least one claim fails on one schedule. Lean checks the relation to [elapsed replay](../../../../../Fox/Application/Elapsed.lean) and requires a [witness](../../../../../Fox/Application/Verdict.lean) for each reported outcome. Parsing JSON and establishing that the log records what actually happened remain outside this proof.
+
+### Compare independent cases
+
+For several independent records of the same process, wrap the histories in a `cases` array. Give each a distinct `caseId`. Each snapshot sets its own time zero. Call IDs and links are local to that case.
+
+```json
+{"cases": [
+  {"caseId":"T1", "initial":{"state":"fresh","fields":{},"stack":[],"ageMs":0},
+   "calls":[{"id":"a","fromMs":0,"toMs":1,"event":"Desk.Ask","confirmed":{"state":"Waiting"}}]},
+  {"caseId":"T2", "initial":{"state":"fresh","fields":{},"stack":[],"ageMs":0},
+   "calls":[{"id":"a","fromMs":0,"toMs":1,"event":"wake","confirmed":{"decision":"idle"}}]}
+]}
+```
+
+Read the witnesses under each entry in `cases`. A joint match needs a matching schedule for every record. A single contrary schedule can defeat universality. If any case is unresolved the batch withholds both flags. The batch limit is 1,024 calls in total. Keep a single record intact even if it exceeds the limit.
+
+Missing operations, an unfinished call that may have taken effect, a shared resource across cases or a clock outside its bounds can invalidate the interpretation. This mode checks the supplied evidence against the process. It cannot certify a deployment's locking, delivery or log completeness. Use mapped log replay for journals and linked flows. Never treat cases competing for one resource as independent.
+
 ## Which branches did the log exercise?
 
 Run the four [handoff cases](../../../../examples/replay/handoff.jsonl) with branch coverage.

@@ -14,6 +14,7 @@ import Fox.CLI.LiveReview
 import Fox.CLI.ReviewCertificate
 import Fox.CLI.LiveLayout
 import Fox.CLI.FlowReplay
+import Fox.CLI.History
 
 open Fox Fox.CLI
 open Lean (toJson Json)
@@ -30,6 +31,7 @@ private def usage := "./vowfox parse FILE.fox ...
 ./vowfox migrate --review SNAPSHOT.json|- [--against SOURCE.json] [--entitlements RIGHTS.fox | --map MAP.fox] BEFORE.fox AFTER.fox
 ./vowfox migrate --json --review SNAPSHOT.json|- [--against SOURCE.json] --certificate BEFORE.fox AFTER.fox
 ./vowfox migrate --verify-review SNAPSHOT.json [--against SOURCE.json] CERTIFICATE.json BEFORE.turn AFTER.turn
+./vowfox replay --history FILE.fox HISTORY.json|-
 ./vowfox replay [--strict | --exact] [--coverage] [--out DIR | --repro DIR [--redact]] FILE.fox MAP.json LOG.jsonl
 ./vowfox generate [--allow-partial | --strict] --out DIR FILE.fox
 ./vowfox extract [--against FILE.fox] FILE.lean
@@ -150,10 +152,11 @@ private def runFile (mode file source : String) (out : Option System.FilePath)
   return result summary
 
 private def help (mode : String) : String :=
-  let synopsis := ((usage.splitOn "\n").find? (·.startsWith ("./vowfox " ++ mode ++ " "))).getD usage
+  let lines := (usage.splitOn "\n").filter (·.startsWith ("./vowfox " ++ mode ++ " "))
+  let synopsis := if lines.isEmpty then usage else String.intercalate "\n" lines
   let detail := match mode with
     | "check" => "Directories include processes and flows recursively. Use --strict for complete coverage. Use --against to strictly check both editions and require unchanged obligations.\nExample: ./vowfox check --strict --json examples/dispatch"
-    | "replay" => "Use --strict to reject exclusions. --exact also requires a concrete outcome and requests on every event. --coverage lists untested branches per process or flow participant.\n--repro writes failing cases, mapping and source to a new directory. --redact replaces log identifiers only.\nExample: ./vowfox replay --exact examples/limit.fox examples/replay/limit.json examples/replay/limit.jsonl"
+    | "replay" => "Use --history for complete calls with uncertain timing on an ordinary case or a batch of independent cases. Add --json for matching and contrary schedules.\nUse --strict to reject exclusions. --exact also requires a concrete outcome and requests on every event. --coverage lists untested branches per process or flow participant.\n--repro writes failing cases, mapping and source to a new directory. --redact replaces log identifiers only.\nExample: ./vowfox replay --exact examples/limit.fox examples/replay/limit.json examples/replay/limit.jsonl"
     | "decide" => "Supply state, fields, event and ageMs for timed states. For bounded elapsed time use ageRangeMs with min and max. For journals and flows use history or checkpoint. Supply scope with edition and caseId (journal) or populationId (flow) to receive or resume a checkpoint. Use wake to poll a timer. --explain identifies rules for ordinary processes. --batch reads independent JSON lines and returns one result per line.\nExample: echo '{\"state\":\"Waiting\",\"ageMs\":300001,\"event\":\"AI.Answer\"}' | ./vowfox decide examples/handoff.fox --input -"
     | "ask" => "Compare 2 to 8 checked policies on at most 128 independent JSON lines. Use --auto to generate questions. Supply request with optional observed (complete reply) or confirmed facts and provenance. Choose the next question to minimise the worst-case count on this panel. Exit 1 for conflicting evidence, 3 if remaining candidates cannot be distinguished."
     | "diff" => "Compare process decisions, contracts and deadlines, or search for a distinguishing execution of two checked flows. Exit 1 for a change, 3 if inconclusive. A bounded search never certifies equivalence. With --exact check typed executions from fresh by finite closure, symbolic guards with integer bounds, child substitution, case closure, linked or journal decision agreement or bound model equality. Requires full coverage. Review contracts and migrations separately."
@@ -390,7 +393,7 @@ private def execute (args : List String) (json : Bool) : IO UInt32 := do
               [("sourceCompared",toJson false),("installed",toJson false)])}
         let a ← checked oldFile
         let b ← checked newFile
-        let r ← if let some file := mapping then pure (LiveLayout.run a b raw (← inputText file))
+        let r ← if let some file := mapping then LiveLayout.run a b raw (← inputText file)
           else LiveReview.run a b raw (← rights.mapM inputText)
         let r := {r with details := r.details.setObjVal! "sourceCompared" (toJson source.isSome)}
         if cert then IO.ofExcept (ReviewCertificate.issue a b raw r source.isSome) else pure r
@@ -422,6 +425,16 @@ private def execute (args : List String) (json : Bool) : IO UInt32 := do
     return ← output file json fun _ => do
       let text ← Application.extractFile (← readSource file) against
       return {text, details := Json.mkObj [("source",toJson text)]}
+  if mode == "replay" && rest.head? == some "--history" then
+    let [_,file,path] := rest | return ← usageError
+    if file.startsWith "--" || path.startsWith "--" || (file == "-" && path == "-") then
+      return ← usageError
+    return ← output path json fun sink => do
+      let .inl r ← comparisonInput file sink |
+        throw <| IO.userError "--history supports one ordinary process"
+      requireCoverage sink (processInfo r) file r.coverageIssues false
+      let p ← IO.ofExcept (prepareDecision r)
+      return CLI.History.run p (← inputText path)
   if mode == "ask" then
     let auto := rest.head? == some "--auto"
     let args := if auto then rest.drop 1 else rest

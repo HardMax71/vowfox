@@ -1,4 +1,5 @@
 import Fox.Migration.Review
+import Fox.Migration.Entitlement.Cycle
 import Fox.CLI.Diff
 import Fox.Check.Solver
 
@@ -151,15 +152,13 @@ private def comparisons (rules : Rules) (due : Pending) (l r : List Answer) : Ar
 
 -- Always use actual sums for counterexamples. A conservative surplus
 -- bound may withhold a proof but cannot create a replayable violation.
-def replay (a b : DecisionPolicy) (rules : Rules) (row : Review.Row Tracked)
-    (path : List (Nat × Ordinary.Event)) : Check Json := do
-  let saved ← Json.parse row.wire
-  let some inputs := Diff.Exact.ordinaryWord a path row.root.1 (← readAs saved "ageMs") |
-    throw "No live input"
+private def replayInputs (a b : DecisionPolicy) (rules : Rules) (saved : Json) (initial : Pending)
+    (inputs : List Diff.Execution.Input) (expected : Option Loss.Deficit := none) : Check Json := do
   let pair : Diff.Execution.Pair := ⟨.ordinary a,.ordinary b,0⟩
   let mut pos : Diff.Execution.Position := ({saved},{saved})
   let mut steps := #[]
-  let mut due := row.root.2
+  let mut due := initial
+  let mut credits := 0
   for x in inputs do
     let left := pos.1.request x
     let right := pos.2.request x
@@ -169,15 +168,46 @@ def replay (a b : DecisionPolicy) (rules : Rules) (row : Review.Row Tracked)
     let checks := comparisons rules due l.answers r.answers
     let step := (Diff.Execution.stepJson pair wire).setObjVal! "comparisons" (.arr checks)
     steps := steps.push step
-    let nextState := Entitlement.advance rules due (some (Ordinary.observe l)) (some (Ordinary.observe r)) false
+    let nextState := Entitlement.advance rules due (some (Ordinary.observe l)) (some (Ordinary.observe r)) .exact
     let some (_,rest) := nextState.filter (fun _ =>
         a.machine.delay l.frame.current == b.machine.delay r.frame.current) | do
-      let violation := (checks.find? (fun c => c.getObjValD "satisfied" == toJson false)).getD
+      let failed := fun (c : Json) => c.getObjValD "satisfied" == toJson false
+      let violation := (checks.find? failed).getD
         (Json.mkObj [("kind",toJson "protected observation")])
-      return Json.mkObj [("steps",.arr steps),("violation",violation)]
+      let witness := Json.mkObj [("steps",.arr steps),("violation",violation)]
+      let some d := expected | return witness
+      -- A single floor yields one comparison per credit. Require the
+      -- independent wire replay to reach the very same failing prefix.
+      let some i := checks.findIdx? failed | throw "No shortfall on wire replay."
+      unless steps.size == inputs.length && credits+i+1 == d.credit &&
+          violation.getObjValD "before" == toJson d.prior &&
+          violation.getObjValD "after" == toJson d.proposed do
+        throw "The timed runs and the wire replay disagree."
+      return witness.setObjVal! "creditNumber" (toJson d.credit)
+    credits := credits + checks.size
     let some advanced := Diff.Execution.advance pos wire | throw "Cannot advance replay."
     due := rest
     pos := advanced
   throw "No breach on replay."
+
+def replay (a b : DecisionPolicy) (rules : Rules) (row : Review.Row Tracked)
+    (path : List (Nat × Ordinary.Event)) : Check Json := do
+  let saved ← Json.parse row.wire
+  let some inputs := Diff.Exact.ordinaryWord a path row.root.1 (← readAs saved "ageMs") |
+    throw "No live input"
+  replayInputs a b rules saved row.root.2 inputs
+
+-- A failed search can never authorise a replacement. Preserve the earlier
+-- inconclusive result unless both typed execution and wire replay agree.
+def lateLoss (a b : DecisionPolicy) (rules : Rules) (es : List Ordinary.Event)
+    (row : Review.Row Ordinary.State) : Option Json := do
+  let saved ← (Json.parse row.wire).toOption
+  let age ← (readAs (α := Nat) saved "ageMs").toOption
+  let root := (row.root,age)
+  let path ← Cycle.propose rules a.machine b.machine es root
+  let hit ← Loss.verify rules a.machine b.machine root path
+  let inputs ← path.mapM fun (dt,e) => do
+    return Diff.Execution.Input.mk 0 dt (← Diff.Exact.ordinaryEvent a e.val)
+  (replayInputs a b rules saved [] inputs (some hit.val)).toOption
 
 end Fox.CLI.Entitlements

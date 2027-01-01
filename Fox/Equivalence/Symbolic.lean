@@ -1,4 +1,5 @@
 import Fox.Equivalence.Outputs
+import Fox.Equivalence.Aligned
 
 namespace Fox.Equivalence.Symbolic
 open Guards
@@ -28,7 +29,31 @@ structure Stats where
   cells : Nat
   outputCells : Nat
 
-def stats (a b : Arms) (domain : Expr := .yes) : Stats :=
+-- If a source comparison moved a term across an inequality, give the
+-- corresponding guard one shared atom before enumerating truth cells.
+def align : Arms → Arms → Arms
+  | (x,_)::xs,(y,r)::ys => (if Aligned.equal x y then x else y,r) :: align xs ys
+  | _,ys => ys
+
+theorem align_select (a b : Arms) (ρ : Assignment) :
+    select (align a b) (truth ρ) = select b (truth ρ) := by
+  induction a generalizing b with
+  | nil => rfl
+  | cons p xs ih =>
+    cases b with
+    | nil => rfl
+    | cons q ys =>
+      obtain ⟨x,o⟩ := p
+      obtain ⟨y,r⟩ := q
+      have h : (if Aligned.equal x y then x else y).holds ρ = y.holds ρ := by
+        split
+        · rename_i ok; rw [Expr.holds,Aligned.sound ok,Expr.holds]
+        · rfl
+      simp only [select,Guards.correct] at ih
+      simp only [align,select,List.filter_cons,Guards.correct,h]
+      split <;> first | exact ih ys | exact congrArg (r :: ·) (ih ys)
+
+private def rawStats (a b : Arms) (domain : Expr) : Stats :=
   if a = b then ⟨0,0,0⟩ else
   let ks := keys a b
   let gs := Arithmetic.groups ks (lower domain)
@@ -37,13 +62,9 @@ def stats (a b : Arms) (domain : Expr := .yes) : Stats :=
   let rows := retained ks (lower domain) gs
   ⟨2 ^ ks.length,rows.length,rows.countP fun v => decide (select a v ≠ select b v)⟩
 
-def counts (a b : Arms) (domain : Expr := .yes) : Nat × Nat :=
-  let s := stats a b domain
-  (s.booleanCells,s.cells)
-
 -- Representatives determine the enabled arms. The output comparison
 -- must hold for every assignment in the cell.
-def compareArms (a b : Arms) (domain : Expr := .yes) : Bool :=
+private def cells (a b : Arms) (domain : Expr) : Bool :=
   if a = b then true else
     let ks := keys a b
     ks.length ≤ atomLimit &&
@@ -53,6 +74,21 @@ def compareArms (a b : Arms) (domain : Expr := .yes) : Bool :=
         let rows := retained ks (lower domain) gs
         !rows.isEmpty && rows.all fun v =>
           (select a v).isEqv (select b v) (Outputs.answer (Relations.cell ks (lower domain) v))
+
+-- Keep the original cells when they already discharge the comparison.
+-- Rewriting one side can also erase a useful bound for an output.
+def compareArms (a b : Arms) (domain : Expr := .yes) : Bool :=
+  if a = b then true else cells a b domain ||
+    let c := align a b
+    decide (c ≠ b) && cells a c domain
+
+def stats (a b : Arms) (domain : Expr := .yes) :=
+  let c := align a b
+  rawStats a (if c = b || cells a b domain then b else c) domain
+
+def counts (a b : Arms) (domain : Expr := .yes) : Nat × Nat :=
+  let s := stats a b domain
+  (s.booleanCells,s.cells)
 
 theorem congruent (xs : Arms) {u v : Valuation}
     (same : ∀ a ∈ atoms xs, u a = v a) : select xs u = select xs v := by
@@ -66,11 +102,11 @@ theorem congruent (xs : Arms) {u v : Valuation}
     simp only [select,List.filter_cons,test]
     split <;> first | exact tail | exact congrArg (x.2 :: ·) tail
 
-theorem selected {a b : Arms} {domain : Expr} (ok : compareArms a b domain)
+private theorem selectedCells {a b : Arms} {domain : Expr} (ok : cells a b domain)
     (ρ : Assignment) (valid : domain.holds ρ) :
     (select a (truth ρ)).map (evaluateAnswer ρ) =
       (select b (truth ρ)).map (evaluateAnswer ρ) := by
-  unfold compareArms at ok
+  unfold cells at ok
   split at ok
   · subst b; rfl
   have dom : (lower domain).eval (truth ρ) := by rw [Guards.correct]; exact valid
@@ -82,6 +118,17 @@ theorem selected {a b : Arms} {domain : Expr} (ok : compareArms a b domain)
   rw [congruent a (fun x h => agree x (Or.inl h)),
       congruent b (fun x h => agree x (Or.inr h))] at both
   exact both
+
+theorem selected {a b : Arms} {domain : Expr} (ok : compareArms a b domain)
+    (ρ : Assignment) (valid : domain.holds ρ) :
+    (select a (truth ρ)).map (evaluateAnswer ρ) =
+      (select b (truth ρ)).map (evaluateAnswer ρ) := by
+  unfold compareArms at ok
+  split at ok
+  · subst b; rfl
+  rcases Bool.or_eq_true_iff.mp ok with raw | normalized
+  · exact selectedCells raw ρ valid
+  · simpa only [align_select] using selectedCells (Bool.and_eq_true_iff.mp normalized).2 ρ valid
 
 private theorem selected_rules (r : Route) (ρ : Assignment) :
     select (arms r) (truth ρ) =

@@ -48,6 +48,11 @@ private def witness (p : Execution.Pair) (xs : Option (List Execution.Input))
   | .ok change => return change
   | .error _ => stop "The typed check stopped without a distinguishing execution on the wire."
 
+def ordinaryEvent (d : DecisionPolicy) : Ordinary.Event → Option Json
+  | .wake => some (toJson "wake")
+  | .undo => some (toJson "undo")
+  | .event r => Execution.message d.program d.types "" r
+
 def ordinaryWord (d : DecisionPolicy) (path : List (Nat × Ordinary.Event))
     (root := Ordinary.start) (elapsed := 0) :
     Option (List Execution.Input) := do
@@ -56,10 +61,7 @@ def ordinaryWord (d : DecisionPolicy) (path : List (Nat × Ordinary.Event))
   let mut inputs := []
   for (age,x) in path do
     let age := max prior age
-    let e ← match x with
-      | .wake => some (toJson "wake")
-      | .undo => some (toJson "undo")
-      | .event r => Execution.message d.program d.types "" r
+    let e ← ordinaryEvent d x
     inputs := Execution.Input.mk 0 (age-prior) e :: inputs
     if let some ((_,entered),t) := Ordinary.call d.machine saved (age,x) then
       prior := age-entered

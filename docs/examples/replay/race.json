@@ -1,0 +1,19 @@
+{
+  "initial": {"state": "Waiting", "fields": {"attempt": 1}, "stack": [], "ageMs": 299999},
+  "calls": [
+    {
+      "id": "reply",
+      "fromMs": 0,
+      "toMs": 2,
+      "event": {"port": "Agent.Ready", "fields": {"attempt": 1}},
+      "confirmed": {"decision": "commit", "state": "Answered"}
+    },
+    {
+      "id": "retry",
+      "fromMs": 0,
+      "toMs": 2,
+      "event": "Desk.Retry",
+      "confirmed": {"decision": "reject", "reason": "Closed", "requestPorts": []}
+    }
+  ]
+}

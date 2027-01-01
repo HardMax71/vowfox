@@ -5,8 +5,8 @@ namespace Fox.CLI.Diff.Execution
 open Lean (toJson Json)
 open Portable
 
-private def maxSteps := 8
-private def maxNodes := 512
+def maxSteps := 8
+def maxNodes := 512
 private def maxAttempts := 4096
 
 private def bounds (alphabet : List Json) (tried visited : Nat) :=

@@ -1,5 +1,6 @@
 import Fox.CLI.Diff.Exact
 import Fox.Migration.Conversion
+import Fox.Migration.Guarded
 
 namespace Fox.CLI.Conversion
 open Fox.Migration.Conversion Fox.Equivalence
@@ -32,7 +33,7 @@ private def privateFields (p : DecisionPolicy) : Bool :=
 def supported (a b : DecisionPolicy) : Check Unit := do
   unless privateFields a && privateFields b do
     throw "Versioned conversions require bounded Int state fields."
-  Diff.Exact.checkAlphabet (a.program.states.map fun (_,fs) => Ordinary.schema a.program fs)
+
 
 private def bind (a b : Program) (clause : Node) : Check Migration.Conversion.Rule := do
   let pat := clause.one "pattern"
@@ -56,19 +57,71 @@ structure Plan where
   rows : Rows
   verified : exactOn rules domain rows
 
-def compile (a b : DecisionPolicy) (n : Node) : Check Plan := do
-  let rules ← (n.all "conversion").mapM (bind a.program b.program)
-  let domain := (records a.program).filter (fun r => (a.program.inv r.tag).holds (r.assignment "state"))
+def parse (a b : Program) (n : Node) :=
+  (n.all "conversion").mapM (bind a b)
+
+-- The direct path needs no reasoning about guards.
+def templates (a : Program) (rules : List Migration.Conversion.Rule) : Option (Table Record) :=
+  a.states.mapM fun (tag,fs) => do
+    let matchesTag := rules.filter (·.tag == tag)
+    if tag == "fresh" || matchesTag.isEmpty then return (tag,Migration.Coordinates.source tag fs)
+    let [r] := matchesTag | none
+    guard (r.condition = Expr.yes)
+    return (tag,r.target)
+
+-- Look for one expression per state that agrees with all the guards.
+-- The whole table is checked again after the tag correspondence is built.
+def common (m : Program) (rules : Migration.Guarded.Rules) : Option (Table Record) := do
+  let rows ← m.states.mapM fun (k,fs) => do
+    let s := Migration.Coordinates.source k fs
+    let xs := Migration.Guarded.choices rules s
+    let candidates := (xs.map Prod.snd).eraseDups
+    let some r := candidates.find? fun t =>
+      Migration.Guarded.proves xs id t (Migration.Guarded.domain m s) | none
+    return (k,r)
+  guard (Migration.Guarded.realizes m rules rows)
+  return rows
+
+private def convertRows (a b : DecisionPolicy) (rules : Migration.Guarded.Rules)
+    (domain : List Record) : Check Rows := do
+  let label := fun r : Record => (recordOf a.program a.types [] a.program.states "state" r).toOption.map
+    (·.compress) |>.getD r.tag
   let mut rows : Rows := []
   for r in domain do
-    let label := fun (_ : Unit) => (recordOf a.program a.types [] a.program.states "state" r).toOption.map
-      (·.compress) |>.getD r.tag
-    let [t] := select rules r | throw s!"Expected exactly one conversion for {label ()}."
-    if rows.any (fun (_,v) => Decidable.decide (t = v)) then throw s!"Conversion merges records at {label ()}."
-    let fields ← encodeFields b.program b.types b.program.states [] t
-    let (value,_) ← stateOf b.program b.types [] t.tag fields
-    unless value = t do throw s!"Converted record changes on reload at {label ()}."
+    let [t] := select rules r | throw s!"Expected exactly one conversion for {label r}."
+    if let some (s,_) := rows.find? (fun (_,v) => Decidable.decide (t = v)) then
+      throw s!"Conversion merges records at {label s} and {label r}."
+    let atRecord := fun msg => s!"Invalid target for {label r}. {msg}"
+    let fields ← (encodeFields b.program b.types b.program.states [] t).mapError atRecord
+    let (value,_) ← (stateOf b.program b.types [] t.tag fields).mapError atRecord
+    unless value = t do throw s!"Converted record changes on reload at {label r}."
     rows := (r,t) :: rows
+  return rows
+
+-- Only a refutation can escape this function. Bound the partial products
+-- before taking another field. The emitted rows use the real schema order.
+def refute (a b : DecisionPolicy) (rules : Migration.Guarded.Rules) : Option String := Id.run do
+  let mut rows := []
+  for (tag,fs) in a.program.states do
+    let cuts := ((rules.filter (·.tag == tag)).flatMap fun r =>
+      Diff.Execution.literals r.condition).eraseDups.take 16
+    let mut fields : List Values := [[]]
+    for (name,d) in Ordinary.schema a.program fs do
+      let vs := Diff.Execution.domainValues d cuts
+      fields := (fields.flatMap fun prior => vs.map fun v => (name,Expr.num v)::prior).take payloadLimit
+    for rev in fields do
+      let r : Record := ⟨tag,rev.reverse⟩
+      if (Fox.History.Cycle.validity a.program tag).holds (r.assignment "state") then
+        rows := r::rows
+      if rows.length ≥ payloadLimit then break
+    if rows.length ≥ payloadLimit then break
+  match convertRows a b rules rows.eraseDups with
+  | .error msg => return some msg
+  | .ok _ => return none
+
+def compile (a b : DecisionPolicy) (rules : List Migration.Conversion.Rule) : Check Plan := do
+  let domain := (records a.program).filter (fun r => (a.program.inv r.tag).holds (r.assignment "state"))
+  let rows ← convertRows a b rules domain
   if ok : exactOn rules domain rows then return ⟨rules,domain,rows,ok⟩
   throw "The conversion does not round-trip on the old domain."
 

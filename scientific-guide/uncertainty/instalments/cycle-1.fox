@@ -1,0 +1,48 @@
+module Council.Instalments
+key Permit
+type Round = Int[1..3]
+type Units = Int[0..10000]
+source Office = File(round: Round, amount: Units) | Accept | Pay | Settle
+sink Clerk = Escalate(round: Round)
+
+process Review by Permit {
+  state Waiting(round: Round, left: Units) | Done
+  start Office.File(round, amount) -> Waiting(round, left = amount)
+  in Waiting(round, left) {
+    on Office.Settle -> Waiting(round, left = 0)
+    on Office.Pay {
+      when left > 0 -> Waiting(round, left = left - 1)
+      else -> reject Paid
+    }
+    on Office.Accept -> Done
+    after 5min -> Done emit Clerk.Escalate(round)
+  }
+  in Done {
+    on Office.File(round, amount) -> Waiting(round, left = amount)
+  }
+  otherwise reject Closed
+}
+
+contracts complete otherwise reject Closed
+contract Register {
+  in fresh on Office.File must commit Waiting(round = event.round, left = event.amount) requests exactly []
+}
+contract AcceptFile {
+  in Waiting on Office.Accept must commit Done requests exactly []
+}
+contract EscalateFile {
+  in Waiting after 5min must commit Done requests exactly [Clerk.Escalate(round = state.round)]
+}
+contract PayWaiting {
+  in Waiting on Office.Pay when state.left > 0
+  must commit Waiting(round = state.round, left = state.left - 1) requests exactly []
+}
+contract PaidWaiting {
+  in Waiting on Office.Pay when state.left == 0 must reject Paid
+}
+contract SettleWaiting {
+  in Waiting on Office.Settle must commit Waiting(round = state.round, left = 0) requests exactly []
+}
+contract RepeatRegister {
+  in Done on Office.File must commit Waiting(round = event.round, left = event.amount) requests exactly []
+}

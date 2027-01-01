@@ -1,0 +1,53 @@
+module Agency.Engagement
+key Engagement
+type Units = Int[0..10000]
+source Firm = Quote(units: Units) | Discount(units: Units) | Invoice
+sink Accounts = Collect(units: Units)
+
+process Billing by Engagement {
+  state Cooling(quoted: Units) | Agreed(quoted: Units) | Ready(quoted: Units, unused: Units) | Sent
+  start Firm.Quote(units) -> Cooling(quoted = units)
+  in Cooling(quoted) {
+    after 5min -> Agreed(quoted)
+  }
+  in Agreed(quoted) {
+    on Firm.Discount(units) {
+      when units <= quoted -> Ready(quoted, unused = 10000 - (quoted - units))
+      else -> reject Excess
+    }
+  }
+  in Ready(quoted, unused) {
+    on Firm.Invoice {
+      when unused == 2223 and quoted - unused == 6777 -> Sent emit Accounts.Collect(units = quoted)
+      else -> Sent emit Accounts.Collect(units = 10000 - unused)
+    }
+  }
+  otherwise reject Closed
+}
+
+contracts complete otherwise reject Closed
+contract Quote {
+  in fresh on Firm.Quote must commit Cooling(quoted = event.units) requests exactly []
+}
+contract Release {
+  in Cooling after 5min must commit Agreed(quoted = state.quoted) requests exactly []
+}
+contract Discount {
+  in Agreed on Firm.Discount when event.units <= state.quoted
+  must commit Ready(quoted = state.quoted, unused = 10000 - (state.quoted - event.units)) requests exactly []
+}
+contract Excess {
+  in Agreed on Firm.Discount when event.units > state.quoted must reject Excess
+}
+contract Exception {
+  in Ready on Firm.Invoice when state.unused == 2223 and state.quoted - state.unused == 6777
+  must commit Sent requests exactly [Accounts.Collect(units = state.quoted)]
+}
+contract Invoice {
+  in Ready on Firm.Invoice when not (state.unused == 2223 and state.quoted - state.unused == 6777)
+  must commit Sent requests exactly [Accounts.Collect(units = 10000 - state.unused)]
+}
+
+undo {
+  reversible in Agreed on Firm.Discount
+}

@@ -149,7 +149,7 @@ def candidates (k : Axis) (tests : List Expr) :=
   if k.left = k.right then [0] else
     (points (tests.flatMap fun e => (describe e).test.cuts)).eraseDups
 
-private theorem covers_axis (k : Axis) (tests : List Expr) (ρ : Assignment) :
+theorem covers_axis (k : Axis) (tests : List Expr) (ρ : Assignment) :
     ∃ n ∈ candidates k tests, ∀ e ∈ tests, axis e = k →
       (describe e).test.eval n = truth ρ e := by
   have choose : ∃ n ∈ candidates k tests, ∀ e ∈ tests,

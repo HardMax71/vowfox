@@ -1,0 +1,40 @@
+{
+  "roster": [
+    "Berlin"
+  ],
+  "reviewed": {
+    "rows": [
+      {
+        "caseId": "Berlin",
+        "revision": 5,
+        "saved": {
+          "state": "Cooling",
+          "ageMs": 300000,
+          "fields": {
+            "quoted": 9000
+          },
+          "stack": []
+        }
+      }
+    ],
+    "edition": 1
+  },
+  "current": {
+    "rows": [
+      {
+        "caseId": "Berlin",
+        "revision": 5,
+        "saved": {
+          "state": "Cooling",
+          "ageMs": 300000,
+          "fields": {
+            "quoted": 9000
+          },
+          "stack": []
+        }
+      }
+    ],
+    "edition": 1
+  },
+  "targetEdition": 2
+}

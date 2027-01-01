@@ -1,0 +1,45 @@
+module Agency.Engagement
+key Engagement
+type Units = Int[0..10000]
+source Firm = Quote(units: Units) | Discount(units: Units) | Invoice
+sink Accounts = Collect(units: Units)
+
+process Billing by Engagement {
+  state Cooling(quoted: Units) | Agreed(quoted: Units) | Ready(quoted: Units, net: Units) | Sent
+  start Firm.Quote(units) -> Cooling(quoted = units)
+  in Cooling(quoted) {
+    after 5min -> Agreed(quoted)
+  }
+  in Agreed(quoted) {
+    on Firm.Discount(units) {
+      when units <= quoted -> Ready(quoted, net = quoted - units)
+      else -> reject Excess
+    }
+  }
+  in Ready(quoted, net) {
+    on Firm.Invoice -> Sent emit Accounts.Collect(units = net)
+  }
+  otherwise reject Closed
+}
+
+contracts complete otherwise reject Closed
+contract Quote {
+  in fresh on Firm.Quote must commit Cooling(quoted = event.units) requests exactly []
+}
+contract Release {
+  in Cooling after 5min must commit Agreed(quoted = state.quoted) requests exactly []
+}
+contract Discount {
+  in Agreed on Firm.Discount when event.units <= state.quoted
+  must commit Ready(quoted = state.quoted, net = state.quoted - event.units) requests exactly []
+}
+contract Excess {
+  in Agreed on Firm.Discount when event.units > state.quoted must reject Excess
+}
+contract Invoice {
+  in Ready on Firm.Invoice must commit Sent requests exactly [Accounts.Collect(units = state.net)]
+}
+
+undo {
+  reversible in Agreed on Firm.Discount
+}

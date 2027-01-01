@@ -35,7 +35,7 @@ private theorem cleared (p q : String) (due : Pending) :
       simp [List.lookup_cons,diff,ih]
     simp [List.lookup_cons,h,ih]
 
-private theorem stored (due : Pending) (p q : String) (s : Balance) :
+theorem stored (due : Pending) (p q : String) (s : Balance) :
     atPort (store due p s) q = if p = q then s else atPort due q := by
   unfold atPort store
   split <;> by_cases same : p = q
@@ -44,13 +44,16 @@ private theorem stored (due : Pending) (p q : String) (s : Balance) :
   · subst p; simp
   · simp [List.lookup_cons,show (q == p) = false by simp [Ne.symm same],cleared,same]
 
-theorem totals {summarize : Bool} {rules : Rules} {port : String} {c : Clause}
+-- A whole turn can contain several credits. Check all of them before
+-- changing the stored lower bound at the boundary between two turns.
+theorem totalsThen {summarize : Bool} {rules : Rules} {port : String} {c : Clause}
     (sel : rules.lookup port = some c) {items : Items} {due last : Pending} {actual : Balance}
     (ok : items.foldlM (collect summarize rules) due = some last)
-    (bound : Covers c (atPort due port) actual) :
-    Totals c actual (forPort port items) := by
+    (bound : Covers c (atPort due port) actual) {rest : List Amount}
+    (later : ∀ b, Covers c (atPort last port) b → Totals c b rest) :
+    Totals c actual (forPort port items ++ rest) := by
   induction items generalizing due actual with
-  | nil => simp [forPort,Totals]
+  | nil => cases ok; exact later _ bound
   | cons e items ih =>
     obtain ⟨p,z⟩ := e
     rw [List.foldlM_cons] at ok
@@ -70,6 +73,13 @@ theorem totals {summarize : Bool} {rules : Rules} {port : String} {c : Clause}
         exact ⟨head,ih tail (by rw [stored,ite_eq_left rfl]; exact next)⟩
       · simpa [forPort,same] using ih tail
           (actual := actual) (by rw [stored,ite_eq_right same]; exact bound)
+
+theorem totals {summarize : Bool} {rules : Rules} {port : String} {c : Clause}
+    (sel : rules.lookup port = some c) {items : Items} {due last : Pending} {actual : Balance}
+    (ok : items.foldlM (collect summarize rules) due = some last)
+    (bound : Covers c (atPort due port) actual) :
+    Totals c actual (forPort port items) := by
+  simpa only [List.append_nil] using totalsThen sel ok bound (rest := []) (fun _ _ => trivial)
 
 private def DistinctPorts (rules : Rules) (due : Pending) : Prop :=
   (due.map Prod.fst).Nodup ∧ due.map Prod.fst ⊆ rules.map Prod.fst

@@ -144,6 +144,35 @@ theorem forced_value {fs : Facts} {x y : Expr} {ρ : Assignment}
   · simp [Guards.truth,Expr.holds,Expr.val,ne]
   exact valid _ h
 
+-- A disequality can remove the last competing value on an integer
+-- interval. Difference bounds alone cannot express the missing point.
+def fixedByCuts (fs : Facts) (x y : Expr) :=
+  let q := Expr.op "==" x y
+  let k := axis q
+  let localFacts := fs.filter fun f => decide (axis f.1 = k)
+  localFacts.any (fun f => !f.2 && match (describe f.1).test with
+      | .equal _ => true
+      | _ => false) &&
+    (candidates k (q :: localFacts.map Prod.fst)).all fun n =>
+      (describe q).test.eval n ||
+        localFacts.any fun f => (describe f.1).test.eval n != f.2
+
+theorem fixed_value {fs : Facts} {x y : Expr} {ρ : Assignment}
+    (valid : Holds ρ fs) (ok : fixedByCuts fs x y) : x.val ρ = y.val ρ := by
+  let q := Expr.op "==" x y
+  let facts := fs.filter fun f => decide (axis f.1 = axis q)
+  obtain ⟨n,mem,same⟩ := covers_axis (axis q) (q :: facts.map Prod.fst) ρ
+  have yes : Guards.truth ρ q := by
+    rcases Bool.or_eq_true_iff.mp
+      (List.all_eq_true.mp (Bool.and_eq_true_iff.mp ok).2 n mem) with h | h
+    · exact (same q List.mem_cons_self rfl).symm.trans h
+    obtain ⟨f,hf,ne⟩ := List.any_eq_true.mp h
+    obtain ⟨prior,key⟩ := List.mem_filter.mp hf
+    have eq := same f.1 (List.mem_cons_of_mem _ (List.mem_map_of_mem hf))
+      (of_decide_eq_true key)
+    exact (bne_iff_ne.mp ne (eq.trans (valid _ prior))).elim
+  simpa [Guards.truth,q,Expr.holds,Expr.val] using yes
+
 def possible (keys : List Expr) (domain : Guards.Test) : Guards.Valuation → Bool :=
   let required := Arithmetic.facts domain
   let allTerms := terms (keys ++ required.map Prod.fst)

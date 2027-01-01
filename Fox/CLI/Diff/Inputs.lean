@@ -34,7 +34,7 @@ def compatible (a b : Linked.Policy) : Check Unit := do
   unless publicShape a == publicShape b do
     throw "Public inlets or field types differ. No input conversion was assumed."
 
-private def literals : Expr → List Int
+def literals : Expr → List Int
   | .num x => [x]
   | .op _ x y => literals x ++ literals y
   | .choose p x y => literals p ++ literals x ++ literals y
@@ -73,7 +73,7 @@ private def writes (m : Program) : Thresholds := Id.run do
           rows := recordCut rows (r.event,name) (n-k)
   return rows
 
-private def domainValues (d : Domain) (cuts : List Int) : List Int :=
+def domainValues (d : Domain) (cuts : List Int) : List Int :=
   let nearby := cuts.flatMap fun x => [x,x-1,x+1]
   match d with
   | .key => [keyValue "\"K1\"",keyValue "\"K2\""]

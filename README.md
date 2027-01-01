@@ -57,6 +57,10 @@ Use a [source build](docs/content/docs/verification/checks/index.md#build-from-s
 
 | Question | Check |
 | --- | --- |
+| Can overlapping calls explain both the reply and the retry? | [Replay the race](docs/content/docs/verification/checks/replay.md#can-overlapping-calls-explain-these-replies) with `replay --history`. |
+| Which earlier inputs make two editions collect different fees? | [Replay the quote, discount and invoice](scientific-guide/uncertainty/invoices/README.md) from the saved case. |
+| Can an edition replace a field with a stage name? | [Split a review round](docs/content/docs/verification/generated-code/migrate.md#split-a-state-by-a-stored-value) and check that appeals keep their deadlines. |
+| Will a new balance representation preserve future work and undo? | [Review the entire roster](docs/content/docs/verification/generated-code/migrate.md#change-the-representation-of-a-live-case) against a symbolic map. [Follow a fresh case](scientific-guide/uncertainty/instalments/README.md) into either of two new stages. |
 | Did the edit remove an alert and quietly change its contract? | [Protect the approved obligations](scientific-guide/uncertainty/settlement/) with `check --against`. |
 | Can a 10,000-value quote policy be checked from fresh? | [Compare fields that always agree](scientific-guide/uncertainty/quotes/) and [rounded totals](runtime/tests/arithmetic.py). |
 | Did the export lose the old spending limit twice? | [Compare a separate source](scientific-guide/uncertainty/quotes/#two-snapshots-can-lose-the-same-value) with `migrate --review … --against`. |

@@ -1,0 +1,69 @@
+{
+  "roster": [
+    "A",
+    "B"
+  ],
+  "reviewed": {
+    "rows": [
+      {
+        "caseId": "A",
+        "revision": 5,
+        "saved": {
+          "state": "Waiting",
+          "ageMs": 300000,
+          "fields": {
+            "round": 1,
+            "left": 3
+          },
+          "stack": []
+        }
+      },
+      {
+        "caseId": "B",
+        "revision": 5,
+        "saved": {
+          "state": "Waiting",
+          "ageMs": 300001,
+          "fields": {
+            "round": 2,
+            "left": 2
+          },
+          "stack": []
+        }
+      }
+    ],
+    "edition": 1
+  },
+  "current": {
+    "rows": [
+      {
+        "caseId": "A",
+        "revision": 5,
+        "saved": {
+          "state": "Waiting",
+          "ageMs": 300000,
+          "fields": {
+            "round": 1,
+            "left": 3
+          },
+          "stack": []
+        }
+      },
+      {
+        "caseId": "B",
+        "revision": 5,
+        "saved": {
+          "state": "Waiting",
+          "ageMs": 300001,
+          "fields": {
+            "round": 2,
+            "left": 2
+          },
+          "stack": []
+        }
+      }
+    ],
+    "edition": 1
+  },
+  "targetEdition": 2
+}

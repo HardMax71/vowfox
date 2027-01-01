@@ -31,12 +31,12 @@ abbrev Compatible (f : String → String) (m n : Program) :=
   n.routes.map project = (m.routes.map project).map (renameRow f) ∧
   n.timers = m.timers.map (renameTimer f) ∧ n.runtime.canUndo = m.runtime.canUndo
 
-private theorem eq_tag {f : String → String} (inj : Function.Injective f) (s t : String) :
+theorem eq_tag {f : String → String} (inj : Function.Injective f) (s t : String) :
     (f s == f t) = (s == t) := by
   rw [Bool.eq_iff_iff,beq_iff_eq,beq_iff_eq]
   exact ⟨fun h => inj h,congrArg f⟩
 
-private theorem find (m : Program) (s e : String) :
+theorem find (m : Program) (s e : String) :
     (m.routes.map project).find? (fun r => r.state == s && r.event == e) =
       (m.route s e).toOption.map project := by
   rw [List.find?_map]
@@ -102,7 +102,7 @@ theorem execute (p : Program) (s e : Record) :
       | cons _ rest => cases rest <;> rfl
     · rfl
 
-private theorem reverse_flag (p : Program) (s e : Record) :
+theorem reverse_flag (p : Program) (s e : Record) :
     p.runtime.reversible s e =
       (((p.route s.tag e.tag).toOption.map project).map Row.reversible).getD false := by
   change (((p.route s.tag e.tag).toOption.map Route.reversible).getD false) = _

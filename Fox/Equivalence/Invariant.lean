@@ -10,7 +10,9 @@ namespace Fox.Equivalence.Invariant
 open Fox.History.Cycle
 
 def limitRoute (I : String → Expr) (r : Route) : Route :=
-  {r with domain := Expr.conj (I r.state) r.domain}
+  -- A stage excluded by an inductive restriction has no selected arm.
+  -- Keep the flag used by reversible transitions and the lookup keys.
+  {r with domain := if I r.state = .no then .no else Expr.conj (I r.state) r.domain}
 
 def limit (I : String → Expr) (m : Program) : Program :=
   {m with routes := m.routes.map (limitRoute I)}
@@ -40,10 +42,16 @@ theorem decision_eq (I : String → Expr) (m : Program) (s e : Record)
     have st := route_state h
     have d : ∀ (x : Expr) (ρ : Assignment), x.holds ρ ↔ x.Holds ρ := by
       simp [Expr.holds,Expr.Holds]
+    have active : I r.state ≠ .no := by
+      rw [st]
+      intro impossible
+      rw [impossible] at ok
+      exact Expr.no_fails _ ok
     have same : ((limitRoute I r).domain.holds (s.assignment "state" ++ e.assignment "event")) =
         r.domain.holds (s.assignment "state" ++ e.assignment "event") := by
       apply Bool.eq_iff_iff.mpr
-      simp only [d,limitRoute,Expr.conj_holds,st,ok,true_and]
+      simp only [limitRoute,ite_eq_right active]
+      simp only [d,Expr.conj_holds,st,ok,true_and]
     simp only [Bind.bind, Except.bind, Except.map, same]
     rfl
 
@@ -71,6 +79,7 @@ theorem checkEq_sound {pre : Expr} {t : Record} {eq : Expr} {ρ : Assignment}
 
 def check (I : String → List Expr) (m : Program) : Bool :=
   (commitsOf m).all fun a =>
+    decide (Expr.every (I a.src) = .no) ||
     (I a.dst).all (checkEq (Expr.conj (Expr.every (I a.src)) a.guard) a.target)
 
 def guardI (I : String → List Expr) (m : Program) : Program := limit (Expr.every ∘ I) m
@@ -98,11 +107,18 @@ theorem check_sound {I m} (ok : check I m) {a : Effect} (ha : a ∈ commitsOf m)
   intro tail
   apply (Expr.every_holds ..).mpr
   intro e he
-  exact checkEq_sound (List.all_eq_true.mp (List.all_eq_true.mp ok _ ha) _ he)
+  rcases Bool.or_eq_true_iff.mp (List.all_eq_true.mp ok _ ha) with absent | proved
+  · rw [of_decide_eq_true absent] at pre
+    exact (Expr.no_fails ρ pre).elim
+  exact checkEq_sound (List.all_eq_true.mp proved _ he)
     ((Expr.conj_holds ..).mpr ⟨pre,en⟩) tail
 
-theorem stable {I m} (ok : check I m) {s e : Record} {d : Answer} (hs : Good I s)
-    (out : decideStep m s e = .ok d) : Good I (d.after s) := by
+-- Expose the selected source update to checks that must relate the
+-- previous stage to the committed one, including an expiry step.
+theorem committed {m : Program} {s e t ws} (out : decideStep m s e = .ok (.commit t ws)) :
+    ∃ a ∈ commitsOf m, a.src = s.tag ∧
+      a.guard.Holds (s.assignment "state" ++ e.assignment "event") ∧
+      a.target.evaluate (s.assignment "state" ++ e.assignment "event") = t := by
   cases h : m.route s.tag e.tag with
   | error msg => simp [decideStep,h,Bind.bind,Except.bind] at out
   | ok r =>
@@ -112,20 +128,25 @@ theorem stable {I m} (ok : check I m) {s e : Record} {d : Answer} (hs : Good I s
     · rename_i dom
       split at out
       · rename_i rule selected
-        cases out
         have picked := List.mem_filter.mp (selected ▸ List.mem_cons_self (a := rule) (l := []))
         cases c : rule.result with
-        | reject code => exact hs
+        | reject code => simp [c,evaluateAnswer] at out
         | commit t ws =>
+          simp only [c,evaluateAnswer,Except.ok.injEq,Result.commit.injEq] at out
           let a := Effect.mk r.state r.event t ws (Expr.conj r.domain rule.enabled) r.reversible
           have ha : a ∈ commitsOf m := List.mem_flatMap.mpr
             ⟨r,route_mem h,List.mem_filterMap.mpr ⟨rule,picked.1,by simp [c,a]⟩⟩
-          apply check_sound ok ha (ρ := s.assignment "state" ++ e.assignment "event")
-          · rw [show a.src = s.tag from st]
-            exact hs _
-          exact (Expr.conj_holds ..).mpr ⟨beq_iff_eq.mp dom,beq_iff_eq.mp picked.2⟩
+          exact ⟨a,ha,st,(Expr.conj_holds ..).mpr ⟨beq_iff_eq.mp dom,beq_iff_eq.mp picked.2⟩,out.1⟩
       · contradiction
     · contradiction
+
+theorem stable {I m} (ok : check I m) {s e : Record} {d : Answer} (hs : Good I s)
+    (out : decideStep m s e = .ok d) : Good I (d.after s) := by
+  cases d with
+  | reject => exact hs
+  | commit t ws =>
+    obtain ⟨a,ha,st,en,rfl⟩ := committed out
+    exact check_sound ok ha (by rw [st]; exact hs _) en
 
 open Fox.Runtime
 

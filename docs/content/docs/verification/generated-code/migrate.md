@@ -28,7 +28,9 @@ The [pricing map](../../../../examples/rates/upgrade.fox) renames `Priced(lane, 
 
 If both editions share a layout, use [`migrate --review`](../checks/commands.md#review-a-complete-live-population) with an independent roster, the reviewed snapshot and the latest snapshot. It compares future decisions from the supplied records. For linked cases it checks one complete population. The [review theorem](../../../../../Fox/Migration/Review.lean) connects each successful typed check to the roster. A rename map alone cannot supply this evidence.
 
-If the owner promised a change to an amount, supply the approved [migration contract](../checks/commands.md#check-a-promised-change) separately. An individual clause applies to each corresponding request, including requests issued during a timeout. A paired clause applies to disjoint pairs beginning at the migration cut. One missed obligation holds back the entire population.
+If the owner promised a change to an amount, supply the approved [migration contract](../checks/commands.md#check-a-promised-change) separately. An individual clause applies to each corresponding request, including requests issued during a timeout. A paired clause applies to disjoint pairs beginning at the migration cut. A [running floor](../checks/commands.md#a-running-floor-on-a-repeating-cycle) protects the cumulative amount after every credit. Each case begins with zero surplus at the cut. One missed obligation holds back the entire population.
+
+When review finds a late loss by repeating a cycle, `witness.creditNumber` counts matching credits from one. The failing credit can occur before the final answer in a call. Inspect `witness.violation` and the comparisons on the last step. The [worked example](../../../../../scientific-guide/uncertainty/boundaries.md#when-can-review-explain-a-late-loss) loses a point on expiry and regains it on the claim that follows.
 
 Plan one change for all affected cases. Include each current record and its undo stack. Preserve the entry time, attempt IDs, delivery IDs, pending work and journal receipts. Do not replay an opening request. Check that the input still represents the complete active set. Publish the entire converted set together or keep the entire previous set active.
 
@@ -57,9 +59,9 @@ JSON
 
 The proposed record is `Submitted` at revision 4 with the same job and age. One millisecond later the deadline expires. Resetting the age would incorrectly give the agent another five minutes. Every stored undo frame changes names under the same map. One stale revision, failed reload or unresolved comparison withholds the whole replacement.
 
-The [Lean comparison](../../../../../Fox/Migration/FrameMap.lean) checks a pure state rename structurally, including unbounded keys. It uses finite closure for a field rename, comparing the original turn after renaming its private records with the actual new turn. Work, refusal codes and timer readings must agree. Each [proposed record](../../../../../Fox/CLI/LiveLayout.lean) must decode under the new policy with the same keys and age.
+For a pure state rename the [structural check](../../../../../Fox/Migration/FrameMap.lean) works even with open keys. For a field rename the [symbolic comparison](../../../../../Fox/Migration/Transport.lean) rewrites the candidate's guards and outputs in terms of the old fields. The [deadline test](../../../../../runtime/tests/live_layout.py) renames `Waiting(attempt)` to `Submitted(number)`. The public input still carries `attempt`. Work, refusal codes, stage changes and timer readings must agree. Each [proposed record](../../../../../Fox/CLI/LiveLayout.lean) must decode under the new policy with the same keys and age.
 
-The [deadline test](../../../../../runtime/tests/live_layout.py) renames `Waiting(attempt)` to `Submitted(number)`. The field comparison needs an enumerable input alphabet and a finite closure within the [comparison limits](../checks/commands.md#check-agreement-from-fresh). The pricing map above passes the source check, but its full price range exceeds the live enumeration limit. The result is `inconclusive`. Combining a layout change with a different payment promise, modifying a public message or merging two states falls outside this check.
+The pricing map above now passes live review with `method: symbolic layout`. It checks two record templates and two routes, covering all 199,998 combinations of price and tier. A different payment promise, a changed public message or a merger of states falls outside a rename.
 
 ## Change the representation of a live case
 
@@ -82,9 +84,99 @@ d=scientific-guide/uncertainty/permits
 
 A is still on time and B is one millisecond overdue. The proposal keeps both ages. Swap the two targets and the data can still be recovered. The next wake would send the wrong escalation. The [live comparison](../../../../../Fox/CLI/LiveLayout.lean) replays the difference from a saved case and withholds the entire proposal.
 
-The [allocation example](../../../../../scientific-guide/uncertainty/allocation/map.fox) converts `used` into `available = 4 - used`. The same calculation applies to every undo frame. The [inverse check](../../../../../Fox/Migration/Conversion.lean) requires exactly one result per valid source record and rules out any two distinct records with the same image. Omitted states keep their records. The target must decode every converted value and accept it under its invariants. The future check starts at the supplied cases, so both source policies still need their own checks.
+The [allocation example](../../../../../scientific-guide/uncertainty/allocation/map.fox) converts `used` into `available = 4 - used` in the current record and every undo frame. When the allowance rises to 10,000 in **both** processes and the map, the same three record templates and nine routes still suffice. A reservation of one unit at 9,999 used passes under either representation. Publishing must tell planning that 9,999 units were used. Sending the one remaining unit is a behavioural change even though the data can still be recovered.
 
-Use `at` with the reviewed and target editions for a conversion. Keep declarations, public messages, fixed fields, routing keys and undo capability unchanged. The current implementation requires declared `Int` state fields and at most 512 source records before filtering by invariants, including `fresh`. The finite public input and closure limits also apply. A conversion cannot reconstruct facts absent from the source records.
+For integer units the checker recognises `units <= available`, `available >= units` and `units < available + 1` as the same limit. Changing it to `units < available` loses the right to spend the last unit. With 6,249 already used, the [review](../../../../../runtime/tests/live_layout.py) tries a reservation of exactly 3,751. Its `witness` shows the old commit and the new `OverLimit` refusal. A search that finds no difference cannot approve a replacement.
+
+Use `at` with the reviewed and target editions for a conversion. Keep declarations, public messages, fixed fields, routing keys and undo capability unchanged. Use declared bounded `Int` state fields for these edition-specific conversions. Omitted states keep their records. Both source policies still need their own checks.
+
+* For a single unconditional template per state the [inverse check](../../../../../Fox/Migration/Representation.lean) tries field copies, offsets and reflections. Lean checks the composition on every source assignment, the bounds and invariant, and the step comparison. Route order must align. Repeated matches, changed undo flags and different request lists cannot silently pass. No record or public input enumeration is needed on success.
+* If the records round-trip but a rule changes, [check the live stages](../../../../../Fox/Migration/LiveStages.lean). A published budget may never return to Draft. Vowfox checks every current and undo record, then verifies that neither policy can escape the proposed stages. A successful review reports `method: symbolic live stages`. Adding a deadline that reopens Draft blocks this argument.
+* When the public inputs can be enumerated, Vowfox can also check all continuations from a particular record. Look for `method: layout closure` and `recovery: symbolic`. With one fixed reservation size of 5,001, a draft with 4,999 left cannot make another reservation. One with 5,001 left loses that right if the limit becomes strict.
+* For a guarded change, [finite checking](../../../../../Fox/Migration/Conversion.lean) can enumerate up to 512 source records before filtering by invariants, including `fresh`. It checks every valid source record. If the private domain exceeds that limit, Vowfox tries the symbolic checks below. The [limits on enumerating public inputs and continuations](../checks/commands.md#check-agreement-from-fresh) apply separately.
+* Beyond the public input limit, the checker can still try to disprove agreement. It tries single calls and pending wakes, then [solves for inputs across several calls](#find-the-earlier-inputs-that-cause-a-difference). Only a difference replayed from the saved case counts as a witness. Matching samples never authorise migration. Exit 3 leaves the entire population in place.
+
+### Split a state by a stored value
+
+Start with the [instalment process](../../../../../scientific-guide/uncertainty/instalments/before.fox). A record says how many units remain and whether the office is handling an initial review or an appeal. In the [next edition](../../../../../scientific-guide/uncertainty/instalments/after.fox) the state name carries the review round. The [conversion](../../../../../scientific-guide/uncertainty/instalments/split.fox) keeps the balance.
+
+```fox
+migrate Council.Instalments process Review at 1 -> 2 {
+  state Waiting(round, left) when round == 1 -> Initial(left)
+  state Waiting(round, left) when round == 2 -> Appeal(left)
+}
+```
+
+Run the development build from the repository root with the [two-case roster](../../../../../scientific-guide/uncertainty/instalments/roster.json).
+
+```sh
+d=scientific-guide/uncertainty/instalments
+.lake/build/bin/vowfox migrate --review "$d/roster.json" --map "$d/split.fox" \
+  "$d/before.fox" "$d/after.fox" --json
+```
+
+The old process admits 20,004 records. [Guarded recovery](../../../../../Fox/Migration/Guarded.lean) checks that exactly one clause applies to each valid record, including ones missing from the roster. Every selected target must have the declared fields and satisfy its bounds and invariant. The inverse reads the round from the stage and recovers the original balance. Overlapping clauses fail even if they return the same record.
+
+Inspect `checks` before using a result.
+
+* With `symbolic partition`, [the proof](../../../../../Fox/Migration/Partition.lean) checks that each case stays in its selected branch whenever it revisits the stage. This includes saved undo frames. The proof covers all future inputs without listing each balance. Separate cases may use different branches. The replacement still covers the entire roster.
+* With `layout closure` and `recovery: guarded`, Vowfox proved recovery symbolically and checked public inputs on a finite set of frames. If `symbolicRoots` is present, it counts frames where a [continuation proof](../../../../../Fox/Migration/FrameMap.lean) covers the remaining turns. A fresh case can enter either review round. Six explicit transitions reach two such frames. This method needs an enumerable set of filing inputs.
+* With `symbolic branches`, [the checker](../../../../../Fox/Migration/Branches.lean) reads each new stage back into the old representation and compares the rules there. Every new commit must go to the exact stage and fields promised by the forward conversion. [Clock checks](../../../../../Fox/Migration/Adjacent.lean) cover each commit and every adjacent pair that undo could restore.
+* With `guardedTemplate: true`, the guards provably select the same expression on the valid input domain. The ordinary template checks then apply.
+
+Try the [roster with a fresh case](../../../../../scientific-guide/uncertainty/instalments/filing.json). The [old edition](../../../../../scientific-guide/uncertainty/instalments/filing-1.fox) stores the round. The [new edition](../../../../../scientific-guide/uncertainty/instalments/filing-2.fox) chooses a stage at filing.
+
+```sh
+d=scientific-guide/uncertainty/instalments
+.lake/build/bin/vowfox migrate --review "$d/filing.json" --map "$d/split.fox" \
+  "$d/filing-1.fox" "$d/filing-2.fox" --json
+```
+
+Both cases qualify together under `symbolic branches`. The 20,002 possible filings need no enumeration. Changing the appeal escalation to round one gives a [two-step witness](../../../../../runtime/tests/branching.py) from case B. File an appeal and wake after 300,001 ms. If the [candidate](../../../../../scientific-guide/uncertainty/instalments/manual.fox) refuses `Accept` only at a balance of 7,777, symbolic search finds the filing amount and the subsequent refusal.
+
+A change of round can also change the clock. In the [contest test](../../../../../runtime/tests/live_layout.py) both editions commit an appeal with three units left. At age 300,000 ms the first edition keeps the timer and wakes in 1 ms. The second enters a new stage and wakes in 300,001 ms. The witness stops the whole migration.
+
+If the proof fails, the checker can still show a missing or overlapping branch, a collision or an invalid target on a concrete source record. It tries up to 512 records around bounds and guard literals. A search that finds no counterexample leaves the review inconclusive. A conversion cannot reconstruct facts absent from the source records.
+
+### Find the earlier inputs that cause a difference
+
+A consultant quotes a fee. After a cooling period the firm may apply a discount and issue an invoice. The [old edition](../../../../../scientific-guide/uncertainty/invoices/before.fox) stores the net fee. The [candidate](../../../../../scientific-guide/uncertainty/invoices/candidate.fox) stores the unused portion of a 10,000-unit allowance. Each edition passes its own checks.
+
+```sh
+d=scientific-guide/uncertainty/invoices
+.lake/build/bin/vowfox migrate --review "$d/roster.json" --map "$d/map.fox" \
+  "$d/before.fox" "$d/candidate.fox" --json
+```
+
+The review exits with code 1. Find `rootCaseId: London` and read `witness.steps` in order.
+
+| Input | Observation |
+| --- | --- |
+| Quote 9,000 | The cooling period starts. |
+| Wake after 300,001 ms | Both editions allow a discount. |
+| Discount 1,223 | The old record stores 7,777 net. The new record stores 2,223 unused. |
+| Invoice | Both commit. They ask accounts to collect different amounts, 7,777 and 9,000. |
+
+The checker derives both earlier amounts from the later billing rule. Each step contains the requests and replies for both editions. [Replay tests](../../../../../runtime/tests/preimages.py) reconstruct the requests using the supplied snapshot, previous replies and elapsed times. With [one millisecond left](../../../../../scientific-guide/uncertainty/invoices/boundary.json), the first step is a wake after 1 ms. With a [reversible discount](../../../../../scientific-guide/uncertainty/invoices/undo.json), the trace begins with undo.
+
+### When the same call repeats
+
+Suppose filing 778 units records a balance of 7,780. Each payment removes one unit. Only the new policy refuses acceptance at 7,773. The reviewer can solve for seven payments in one search step. The [witness](../../../../../runtime/tests/acceleration.py) still contains nine separate calls, including the filing and acceptance.
+
+A counted run repeats one input at the same age. Both rules must keep their stages, and each field must change by a fixed integer amount, possibly zero. The checker tests both rules and the mapped results at **every** repetition. A refusal halfway through can invalidate a proposed count. The checker validates the expanded sequence on [both typed machines](../../../../../Fox/Migration/Distinguish.lean) and replays the concrete requests, including all undo frames. An expiry after a run takes its own step.
+
+For `search.method` equal to `symbolic paths`, read the report as follows.
+
+| Field | Meaning |
+| --- | --- |
+| `depthTried` | Deepest symbolic level reached, up to eight. One slot can stand for a counted run. |
+| `queries` | Total questions, up to 512. This includes `loopQueries` when the checker tries counts. |
+| `refinements` | Extra constraints tried after an intermediate decision failed. |
+| `repeatedSteps`, `expandedSteps` | Calls in the chosen run and total calls proposed for replay. Read `witness.steps` for the first observed difference. |
+
+A word can expand to 512 calls. A reversible run is capped at 64 repetitions because each reply includes the growing stack. Search considers at most 512 distinct saved roots and tries at most 512 concrete paths including direct samples. Equal snapshots can share search work. Every ID and revision must still pass roster review.
+
+A search can miss a branch, exhaust its budget or fail to obtain a model. `solverFailed` flags an unsuccessful solver exchange. An inconclusive review exits with code 3 and supplies no replacement. A reported witness blocks the whole proposal even if only one case differs.
 
 ## Check future decisions and the full release in Lean
 

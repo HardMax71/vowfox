@@ -1,0 +1,56 @@
+{
+  "roster": [
+    "Leeds"
+  ],
+  "reviewed": {
+    "rows": [
+      {
+        "caseId": "Leeds",
+        "revision": 5,
+        "saved": {
+          "state": "Ready",
+          "ageMs": 12,
+          "fields": {
+            "quoted": 9000,
+            "net": 5000
+          },
+          "stack": [
+            {
+              "state": "Agreed",
+              "fields": {
+                "quoted": 9000
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "edition": 1
+  },
+  "current": {
+    "rows": [
+      {
+        "caseId": "Leeds",
+        "revision": 5,
+        "saved": {
+          "state": "Ready",
+          "ageMs": 12,
+          "fields": {
+            "quoted": 9000,
+            "net": 5000
+          },
+          "stack": [
+            {
+              "state": "Agreed",
+              "fields": {
+                "quoted": 9000
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "edition": 1
+  },
+  "targetEdition": 2
+}

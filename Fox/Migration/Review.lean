@@ -74,7 +74,7 @@ theorem entitlements {r : Roster K} {name : K → String}
     {a b : Rows.Batch (Row Ordinary.State)} {old target : Edition}
     {rules : Entitlement.Rules} {m n : Ordinary.Model} {es : List Ordinary.Event}
     {checks : List (Evidence (fun s : Ordinary.State =>
-      ∃ summarize, Closed (Entitlement.graph rules m n es summarize) (s,[])))}
+      ∃ mode, Closed (Entitlement.graph rules m n es mode) (s,[])))}
     {out : Live K (Row Ordinary.State)}
     (h : Rows.install r name a b (proposal old target checks) = .installed out)
     (k : K) (xs : List (Nat × {e // e ∈ es})) :

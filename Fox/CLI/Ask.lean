@@ -21,18 +21,6 @@ private structure Row where
   origin : Option Json := none
   deriving Inhabited
 
--- Reject partial records and command envelopes before treating a mismatch
--- as contrary evidence. The wire evaluator remains the source of the schema.
-private def fullReply (sampleReply reply : Json) : Check Unit := do
-  let fields ← reply.getObj?
-  let kind : String ← readAs reply "decision"
-  let _ : Array Json ← readAs reply "requests"
-  let common := (← sampleReply.getObj?).toList.map Prod.fst |>.erase "reason"
-  let required := if kind == "reject" then "reason" :: common else common
-  fieldsOnly reply required
-  for k in required do
-    unless fields.contains k do throw s!"observed needs a complete raw reply, missing {k}"
-
 private def evaluate (candidates : Array Candidate) (line : Nat) (row : Json) : Check Row := do
   fieldsOnly row ["request","observed","confirmed","provenance"]
   let request ← row.getObjVal? "request"

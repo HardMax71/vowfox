@@ -1,0 +1,88 @@
+{
+  "replayed": 9,
+  "unresolvedControls": 9,
+  "differencesFromOracle": 0,
+  "results": [
+    {
+      "unused": 2017,
+      "difference": 6131,
+      "quote": 8148,
+      "discount": 165,
+      "before": 7983,
+      "after": 8148,
+      "fixedQuote": 8147
+    },
+    {
+      "unused": 2017,
+      "difference": 6777,
+      "quote": 8794,
+      "discount": 811,
+      "before": 7983,
+      "after": 8794,
+      "fixedQuote": 8793
+    },
+    {
+      "unused": 2017,
+      "difference": 7003,
+      "quote": 9020,
+      "discount": 1037,
+      "before": 7983,
+      "after": 9020,
+      "fixedQuote": 9019
+    },
+    {
+      "unused": 2223,
+      "difference": 6131,
+      "quote": 8354,
+      "discount": 577,
+      "before": 7777,
+      "after": 8354,
+      "fixedQuote": 8353
+    },
+    {
+      "unused": 2223,
+      "difference": 6777,
+      "quote": 9000,
+      "discount": 1223,
+      "before": 7777,
+      "after": 9000,
+      "fixedQuote": 8999
+    },
+    {
+      "unused": 2223,
+      "difference": 7003,
+      "quote": 9226,
+      "discount": 1449,
+      "before": 7777,
+      "after": 9226,
+      "fixedQuote": 9225
+    },
+    {
+      "unused": 2801,
+      "difference": 6131,
+      "quote": 8932,
+      "discount": 1733,
+      "before": 7199,
+      "after": 8932,
+      "fixedQuote": 8931
+    },
+    {
+      "unused": 2801,
+      "difference": 6777,
+      "quote": 9578,
+      "discount": 2379,
+      "before": 7199,
+      "after": 9578,
+      "fixedQuote": 9577
+    },
+    {
+      "unused": 2801,
+      "difference": 7003,
+      "quote": 9804,
+      "discount": 2605,
+      "before": 7199,
+      "after": 9804,
+      "fixedQuote": 9803
+    }
+  ]
+}

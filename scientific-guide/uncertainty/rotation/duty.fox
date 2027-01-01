@@ -1,0 +1,39 @@
+module Review.Duty
+key File
+type Roster = EastOnly | WestOnly | Either
+type Team = East | West
+source Panel = Open(eligible: Roster) | Rotate | Refer
+sink Desk = Send(toTeam: Team)
+
+process Routing by File {
+  state EastTurn | WestTurn
+  start Panel.Open(eligible) {
+    when eligible == WestOnly -> WestTurn
+    else -> EastTurn
+  }
+  in EastTurn {
+    on Panel.Rotate -> WestTurn
+    on Panel.Refer -> EastTurn emit Desk.Send(toTeam = East)
+  }
+  in WestTurn {
+    on Panel.Rotate -> EastTurn
+    on Panel.Refer -> WestTurn emit Desk.Send(toTeam = West)
+  }
+  otherwise reject Unavailable
+}
+
+contracts complete otherwise reject Unavailable
+contract BeginEast {
+  in fresh on Panel.Open when event.eligible != WestOnly must commit EastTurn requests exactly []
+}
+contract BeginWest {
+  in fresh on Panel.Open when event.eligible == WestOnly must commit WestTurn requests exactly []
+}
+contract NextWest { in EastTurn on Panel.Rotate must commit WestTurn requests exactly [] }
+contract NextEast { in WestTurn on Panel.Rotate must commit EastTurn requests exactly [] }
+contract SendEast {
+  in EastTurn on Panel.Refer must commit EastTurn requests exactly [Desk.Send(toTeam = East)]
+}
+contract SendWest {
+  in WestTurn on Panel.Refer must commit WestTurn requests exactly [Desk.Send(toTeam = West)]
+}
