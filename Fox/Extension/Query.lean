@@ -1,3 +1,4 @@
+import Fox.Decision.Normalize
 import Fox.Decision.Soundness
 
 /- Extension checks share one compiler for local obligations. Its semantics
@@ -67,7 +68,6 @@ theorem read_evaluated (r : Record) (ρ k) : read (r.evaluate ρ) k = (field r k
 
 theorem same_iff (keys a b ρ) :
     (same keys a b).Holds ρ ↔ EqualOn keys (fun k => (a k).val ρ) (fun k => (b k).val ρ) := by
-  simp only [same,every_holds,List.forall_mem_map,EqualOn]
-  simp [Holds,val]
+  simp only [same,every_holds,List.forall_mem_map,EqualOn,Proof.Normalize.holdsEq]
 
 end Fox.Extension

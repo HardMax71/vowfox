@@ -1,6 +1,17 @@
+import Fox.Certificate.Simplify
 import Fox.Equivalence.Symbolic
 
 open Fox Fox.Equivalence Fox.Equivalence.Symbolic
+
+-- Reduce the arithmetic around a symbolic operator without splitting on its name.
+example (ρ : Assignment) (k : String) (u v : Expr) (h : (Expr.op k u v).val ρ = 7) :
+    (Expr.op "+" (.op k u v) (.num 2)).val ρ = 9 := by
+  fox_normalize
+  guard_target =ₛ (Expr.op k u v).val ρ + 2 = 9
+  omega
+
+-- Only 1 is true. A negative odd amount distinguishes truncation from floor division.
+#guard (Expr.choose (.num 2) (.num 0) (.op "round_down" (.num (-3)) (.num 2))).val [] == -1
 
 private def x := Expr.var "event_amount"
 private def y := Expr.var "state_amount"

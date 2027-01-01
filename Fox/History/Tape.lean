@@ -28,9 +28,9 @@ theorem val_eq {x : Expr} {α β : Assignment}
     simp only [names,List.mem_eraseDups,List.mem_append] at h
     simp only [val,ip (fun k hk => h k (.inl (.inl hk))), ix (fun k hk => h k (.inl (.inr hk))),
       iy (fun k hk => h k (.inr hk))]
-  | op op a b ih il =>
+  | op sym a b ih il =>
     simp only [names,List.mem_eraseDups,List.mem_append] at h
-    simp only [val,ih (fun k hk => h k (.inl hk)),il (fun k hk => h k (.inr hk))]
+    exact op_val_congr sym (ih fun k hk => h k (.inl hk)) (il fun k hk => h k (.inr hk))
 
 def Agree (α β : Assignment) := ∀ k, userName k → α.lookup k = β.lookup k
 

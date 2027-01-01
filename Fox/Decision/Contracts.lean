@@ -1,3 +1,4 @@
+import Fox.Decision.Normalize
 import Fox.Decision.Obligations
 
 namespace Fox
@@ -27,7 +28,7 @@ theorem subst_preserves_semantics (e : Expr) (ρ : Assignment) (env : Values) :
   induction e with
   | var k => exact lookup_subst ρ env k
   | choose p x y ip ix iy => simp only [subst,val,ip,ix,iy]
-  | op op a b ih il => simp only [subst,val,ih,il]
+  | op k _ _ ih il => exact op_val_congr k ih il
   | _ => rfl
 
 theorem updated_fields (p : String) (r : Record) (e : Expr) (ρ : Assignment) :
@@ -35,9 +36,6 @@ theorem updated_fields (p : String) (r : Record) (e : Expr) (ρ : Assignment) :
       e.Holds ((r.evaluate ρ).assignment p ++ ρ) := by
   simp [Holds, replaceFields, subst_preserves_semantics, Record.assignment,
     Record.evaluate, List.map_map, Function.comp_def, val]
-
-@[simp] theorem truth_iff (b : Bool) (ρ) : (Expr.truth b).Holds ρ ↔ b = true := by
-  cases b <;> simp [Holds, val]
 
 private theorem fields_iff (a b : Values) (ρ : Assignment) :
     (sameFields a b).Holds ρ ↔
@@ -53,8 +51,7 @@ private theorem fields_iff (a b : Values) (ρ : Assignment) :
       rcases y with ⟨l,w⟩
       by_cases h : k = l
       · subst l
-        simp only [sameFields, ite_true, beq_self_eq_true, conj_holds, ih]
-        simp [Holds,val]
+        simp [sameFields, Proof.Normalize.holdsEq, ih]
       · simp [sameFields,h]
 
 theorem work_iff (a b : List Record) (ρ : Assignment) :

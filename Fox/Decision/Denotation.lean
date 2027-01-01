@@ -8,6 +8,13 @@ namespace Expr
 
 def Holds (x : Expr) (ρ : Assignment) : Prop := x.val ρ = 1
 
+-- Substitution and history proofs can compare operands before the operator is known.
+theorem op_val_congr {ρ σ : Assignment} (k : String) {x y u v : Expr}
+    (hx : val ρ x = val σ u) (hy : val ρ y = val σ v) :
+    val ρ (.op k x y) = val σ (.op k u v) := by
+  rw [val.eq_def, val.eq_def σ]
+  split <;> simp_all
+
 @[simp] theorem yes_holds (ρ) : yes.Holds ρ := by rfl
 @[simp] theorem no_fails (ρ) : ¬no.Holds ρ := by change ¬ (0 : Int) = 1; decide
 
@@ -47,6 +54,9 @@ def Holds (x : Expr) (ρ : Assignment) : Prop := x.val ρ = 1
   | cons x xs ih => change (conj x (every xs)).Holds ρ ↔ _; simp [ih]
 
 end Expr
+
+@[simp] theorem truth_iff (b : Bool) (ρ) : (Expr.truth b).Holds ρ ↔ b = true := by
+  simp [Expr.Holds, Expr.val]
 
 def Record.evaluate (r : Record) (env : Assignment) : Record :=
   {r with fields := r.fields.map fun (k,v) => (k,.num (v.val env))}
@@ -130,6 +140,10 @@ def Comparison.denote (x y : Int) : Comparison → Prop
 def Comparison.symbol : Comparison → String
   | .eq => "==" | .ne => "!=" | .lt => "<" | .le => "<=" | .gt => ">" | .ge => ">="
 
+theorem Comparison.correct (op : Comparison) (ρ : Assignment) (x y : Expr) :
+    (Expr.op op.symbol x y).Holds ρ ↔ op.denote (x.val ρ) (y.val ρ) := by
+  cases op <;> simp [symbol, denote, Expr.Holds, Expr.val]
+
 def Guard.denote (ρ : Assignment) : Guard → Prop
   | .truth b => b = true
   | .compare op a b => op.denote (a.denote ρ) (b.denote ρ)
@@ -147,10 +161,8 @@ def Guard.compile : Guard → Expr
 @[simp] theorem Guard.correct (g : Guard) (ρ : Assignment) :
     g.compile.Holds ρ ↔ g.denote ρ := by
   induction g with
-  | truth b => cases b <;> simp [compile, denote, Expr.Holds, Expr.val]
-  | compare op a b =>
-    cases op <;> simp [compile, denote, Comparison.symbol, Comparison.denote, Expr.Holds,
-      Expr.val, Term.correct] <;> omega
+  | truth b => exact truth_iff b ρ
+  | compare op a b => simp only [compile, denote, Comparison.correct, Term.correct]
   | _ => simp_all [compile, denote]
 
 structure Template where

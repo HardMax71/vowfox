@@ -46,7 +46,7 @@ theorem read_val {keep ρ tail} (h : Tail keep ρ tail) (t : Record) (e : Expr) 
     simp only [read,Expr.val,List.lookup_append,slots_lookup,h k]
     cases (slots t).lookup k <;> split <;> rfl
   | choose p a b hp ha hb => simp only [read,Expr.val,hp,ha,hb]
-  | op op a b ha hb => simp only [read,Expr.val,ha,hb]
+  | op k _ _ ha hb => exact Expr.op_val_congr k ha hb
   | _ => rfl
 
 theorem put_val {keep ρ tail} (h : Tail keep ρ tail) (t r : Record) :

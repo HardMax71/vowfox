@@ -405,7 +405,7 @@ theorem query_correct (m j s mode) :
     (query m j s mode).Valid ↔ ∀ ρ, Adjustment.Preserves m j s mode ρ := by
   cases mode <;>
     simp [query,Query.Valid,Adjustment.Preserves,holdsLe,holdsGt,holdsGe,holdsEq,holdsNe] <;>
-    simp [Holds,replaceFields,subst_preserves_semantics,add,sub,Proof.Normalize.var,Proof.Normalize.num] <;>
+    simp [Holds,replaceFields,subst_preserves_semantics,val] <;>
     constructor <;> intro h ρ <;> intros <;> apply h ρ <;>
       first | assumption | apply Int.ne_of_lt; assumption
 

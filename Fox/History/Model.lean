@@ -1,3 +1,4 @@
+import Fox.Decision.Normalize
 import Fox.Decision.Replay
 
 namespace Fox.History
@@ -18,9 +19,9 @@ theorem ground_val {x : Expr} (h : ground x) (ρ : Assignment) : x.val ρ = x.va
   | choose p x y a b c =>
     simp only [ground,Bool.and_eq_true] at h
     simp only [val,a h.1.1,b h.1.2,c h.2]
-  | op op x y a b =>
+  | op k x y a b =>
     simp only [ground,Bool.and_eq_true] at h
-    simp only [val,a h.1,b h.2]
+    exact op_val_congr k (a h.1) (b h.2)
 
 -- A repeated doubling of a symbolic amount needs one coefficient.
 -- Keeping both copies would double the size of every later guard.
@@ -33,8 +34,7 @@ private theorem twice_val (x : Expr) (ρ : Assignment) :
   unfold twice
   split
   · simp [val,Int.mul_add]
-  · rw [show ∀ a : Expr, (op "*" a (.num 2)).val ρ = a.val ρ * 2 from fun a => rfl]
-    omega
+  · simp only [val, Int.mul_comm _ 2, Int.two_mul]
 
 def compact (x : Expr) :=
   if ground x then num (x.val []) else
@@ -114,8 +114,7 @@ theorem changed_iff (s t : Record) (ρ : Assignment) :
       | nil => simp [differentFields]
       | cons y ys =>
         obtain ⟨l,y⟩ := y
-        have neq : (op "!=" x y).Holds ρ ↔ x.val ρ ≠ y.val ρ := by simp [Holds,val]
-        by_cases h : k = l <;> simp [differentFields,h,neq,ih] <;> grind
+        by_cases h : k = l <;> simp [differentFields,h,Proof.Normalize.holdsNe,ih] <;> grind
   · simp [changed,tags,Record.evaluate]
 
 structure Log where
@@ -165,7 +164,7 @@ theorem Path.share_sound {p : Path} {ρ : Assignment} (ok : p.share.condition.Ho
   split at h
   · rename_i eq
     simp [eq]
-  · simp [Holds,val] at h
+  · rw [Proof.Normalize.holdsEq] at h
     simp [h]
 
 def payload (m : Program) (event : String) (index : Nat) : Values :=

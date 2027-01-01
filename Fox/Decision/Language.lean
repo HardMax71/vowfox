@@ -57,18 +57,24 @@ def subst (env : Table Expr) : Expr → Expr
   | .choose p x y => .choose (subst env p) (subst env x) (subst env y)
   | .op o x y => .op o (subst env x) (subst env y)
   | x => x
+
+-- Matching arithmetic operators here lets Lean simplify a known operator
+-- without expanding the whole dispatch when the symbol is a variable.
 def val (env : Table Int) : Expr → Int
   | .var x => (env.lookup x).getD 0
   | .num x => x
   | .truth b => if b then 1 else 0
   | .choose p x y => if val env p == 1 then val env x else val env y
+  | .op "+" x y => val env x + val env y
+  | .op "-" x y => val env x - val env y
+  | .op "*" x y => val env x * val env y
+  | .op "round_down" x y => round_down (val env x) (val env y)
+  | .op "round_up" x y => round_up (val env x) (val env y)
+  | .op "round_half_up" x y => round_half_up (val env x) (val env y)
   | .op o x y =>
     let a := val env x
     let b := val env y
     match o with
-    | "+" => a+b | "-" => a-b | "*" => a*b
-    | "round_down" => round_down a b | "round_up" => round_up a b
-    | "round_half_up" => round_half_up a b
     | "==" => if a == b then 1 else 0
     | "!=" => if a != b then 1 else 0
     | "<" => if a < b then 1 else 0
@@ -79,6 +85,7 @@ def val (env : Table Int) : Expr → Int
     | "or" => if a == 1 || b == 1 then 1 else 0
     | "not" => if a == 1 then 0 else 1
     | _ => panic! "unknown operator"
+
 def holds (x : Expr) (env : Table Int) := x.val env == 1
 
 def smt : Expr → String

@@ -5,19 +5,10 @@ import Fox.Decision.Denotation
    Rounding towards zero is odd, including on negative refunds. -/
 namespace Fox.Equivalence.Fractions
 
-private theorem truncate (a : Int) {d : Int} (pos : 0 < d) :
-    round_down a d = a.tdiv d := by
-  by_cases h : a < 0
-  · have eq := (below_zero pos (show 0 < -a by omega)).1
-    have rd : round_down (-a) d = (-a) / d := by rw [round_down,ite_eq_right (by omega : ¬ -a < 0)]
-    rw [Int.neg_neg,rd,
-        ← Int.tdiv_eq_ediv_of_nonneg (by omega : 0 ≤ -a), Int.neg_tdiv,Int.neg_neg] at eq
-    exact eq
-  rw [round_down,ite_eq_right h,Int.tdiv_eq_ediv_of_nonneg (by omega)]
-
 theorem cancelDown (x : Int) {d g : Int} (dp : 0 < d) (gp : 0 < g) :
     round_down (x*g) (d*g) = round_down x d := by
-  rw [truncate _ (Int.mul_pos dp gp), truncate _ dp, Int.mul_tdiv_mul_of_pos_left _ _ gp]
+  rw [round_down_eq_tdiv _ (Int.mul_pos dp gp), round_down_eq_tdiv _ dp,
+      Int.mul_tdiv_mul_of_pos_left _ _ gp]
 
 theorem cancelUp (x : Int) {d g : Int} (dp : 0 < d) (gp : 0 < g) :
     round_up (x*g) (d*g) = round_up x d := by
@@ -46,7 +37,7 @@ theorem eval (ρ : Assignment) (x : Expr) (k : Int) {d : Int} (pos : 0 < d) :
   have pd : 0 < d/g :=
     Int.lt_of_mul_lt_mul_right (by rw [Int.zero_mul,gd]; exact pos) (by omega : 0 ≤ g)
   change round_down (x.val ρ * (k/g)) (d/g) = _
-  rw [truncate _ pd,truncate _ pos,← Int.mul_tdiv_mul_of_pos_left _ _ gp,
+  rw [round_down_eq_tdiv _ pd,round_down_eq_tdiv _ pos,← Int.mul_tdiv_mul_of_pos_left _ _ gp,
       Int.mul_assoc,Int.ediv_mul_cancel (show g ∣ k from Int.gcd_dvd_left k d),gd]
 
 -- The two numerators must have the same sign. Otherwise the two biases

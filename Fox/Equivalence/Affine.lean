@@ -96,8 +96,8 @@ private theorem quotient_correct (ts : List Expr) (ρ : Assignment) (op : String
     (mem : ∀ t ∈ (quotient op orig x k d a).atoms, t ∈ ts) :
     ((quotient op orig x k d a).build ts).denote (context ts ρ) = (Expr.op op orig (.num d)).val ρ := by
   have asProduct : (Expr.op op orig (.num d)).val ρ =
-      (Expr.op op (.op "*" x (.num k)) (.num d)).val ρ := by
-    simp only [Expr.val,value]
+      (Expr.op op (.op "*" x (.num k)) (.num d)).val ρ :=
+    Expr.op_val_congr op value rfl
   unfold quotient at mem ⊢
   split at mem <;> rename_i exactQ
   · rw [ite_eq_left exactQ,asProduct]
