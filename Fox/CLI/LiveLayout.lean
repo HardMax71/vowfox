@@ -360,7 +360,7 @@ def Authorized (left right : Report) (raw : Json) (source : String) (o : Offer) 
     Parser.parse source = .ok mapping ∧
     load (runtime x) (key left.snapshot) q.ids q.reviewed = .ok prior ∧
     load (runtime x) (key left.snapshot) q.ids q.current = .ok current ∧
-    Bound x y mapping rules ∧
+    Bound x y mapping rules ∧ (runtime x).signature = (runtime y).signature ∧
     Ready (runtime x) (runtime y) q.ids ⟨y.program.name,q.target,key right.snapshot⟩ prior current rules o
 
 private def evaluate (left right : Report) (raw : Json) (source : String) :
@@ -382,9 +382,12 @@ private def evaluate (left right : Report) (raw : Json) (source : String) :
   let target : Edition := ⟨b.program.name,q.target,key right.snapshot⟩
   let finish {rules} (bound : Bound x y mapping rules)
       (v : Verdict (Ready a b q.ids target prior current rules)) : Verdict (Authorized left right raw source) :=
-    let result := v.map (Q := Authorized left right raw source) fun _ ok =>
-      ⟨q,x,y,mapping,prior,current,rules,req,old,new,parsed,before,now,bound,ok⟩
-    {result with gap := gap.map rangeJson}
+    if same : a.signature = b.signature then
+      let result := v.map (Q := Authorized left right raw source) fun _ ok =>
+        ⟨q,x,y,mapping,prior,current,rules,req,old,new,parsed,before,now,bound,same,ok⟩
+      {result with gap := gap.map rangeJson}
+    else
+      {decision := .inl (LiveReview.held "The public input formats differ."), gap := gap.map rangeJson}
   if explicit : mapping.has "conversion" then
     Conversion.compatible a b mapping prior.edition.number target.number
     if let .error why := Conversion.supported a b then

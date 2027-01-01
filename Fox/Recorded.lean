@@ -1,4 +1,5 @@
 import Fox.Recorded.Repro
+import Fox.Recorded.Fields
 import Fox.Check
 import Fox.Check.Branch
 import Fox.Application.Generate
@@ -129,83 +130,6 @@ def validate (m : Program) (cfg : Config) : Check Unit := do
       throw s!"unknown mapped port {rule.port}"
     unless rule.expect == "commit" || rule.expect == "recorded" do
       checkOutcome m rule.port rule.expect
-
-abbrev Keys := List (Int × String)
-
--- Use the JSON library's exact mantissa and exponent. A value with the
--- wrong scale must never be silently interpreted as a count of minor units.
-private def decode (field : String) (dom : Node) (x : Json) : Check Int := do
-  if dom.has "|" then
-    let label ← x.getStr?
-    let some i := dom.names.idxOf? label | throw s!"unknown choice {label} for {field}"
-    return i
-  let some bound := Decimal.literal (dom.word 2) | throw "invalid decimal bound"
-  let n ← x.getNum?
-  unless n.exponent == bound.exponent do throw s!"wrong decimal scale for {field}"
-  return n.mantissa
-
-def quotedKey (field text : String) : Check String := do
-  unless !text.isEmpty && text.toList.all (fun c => c.isAlphanum || "_@.-".toList.contains c) do
-    throw s!"invalid key in {field}"
-  return "\"" ++ text ++ "\""
-
-/-- Render the wire type only when a request fails. Nominal names alone
-    don't tell a client whether to send a JSON string or number. -/
-def expectedField (types : Table Node) (m : Program) (ty : String) : String := Id.run do
-  if ty == Boolean.storage then return "Bool (true, false, 0 or 1)"
-  if let some dom := types.lookup ty then
-    if dom.has "|" then return ty ++ " (one of " ++ String.intercalate ", " dom.names ++ ")"
-    if let some n := Decimal.literal (dom.word 2) then
-      let range := if (dom.word 2).length + (dom.word 4).length ≤ 80 then
-        s!" from {dom.word 2} through {dom.word 4}" else ""
-      return s!"{ty} (decimal{range} with {n.exponent} fractional digits)"
-  match m.types.lookup ty with
-  | some .key => return s!"{ty} (nonempty key string using ASCII letters, digits or _@.-)"
-  | some .instant => return s!"{ty} (integer milliseconds from 0 to 9223372036854775807)"
-  | some (.number lo hi) => return s!"{ty} (integer {lo} through {hi})"
-  | none => return ty
-
-private def decodeField (types : Table Node) (m : Program) (seen : Keys) (port : String)
-    (raw : Json) (field ty : String) : Check (Int × Keys) := do
-  let x ← raw.getObjVal? field
-  let d := (m.types.lookup ty).get!
-  let mut keys := seen
-  let v ← if let some dom := types.lookup ty then decode field dom x else match d with
-    | .key => do
-      let quoted ← quotedKey s!"{port}.{field}" (← x.getStr?)
-      let id := keyValue quoted
-      keys := (id,quoted) :: keys
-      pure id
-    | .number 0 1 =>
-      if ty == Boolean.storage && x.getBool?.isOk then
-        pure (if ← x.getBool? then 1 else 0)
-      else Int.ofNat <$> x.getNat?
-    | _ => Int.ofNat <$> x.getNat?
-  unless (d.bounds (.num v)).holds [] do throw s!"out of domain {port}.{field}"
-  return (v,keys)
-
-def messageAt (types : Table Node) (m : Program) (keys : Keys) (schema : Schema)
-    (port : String) (raw : Json) (path : Option String) : Check (Record × Keys) := do
-  let some fields := schema.lookup port | throw s!"unknown port {port}"
-  let obj ← raw.getObj?.mapError fun err => match path with
-    | none => err
-    | some p => s!"{p} in {port} expects an object"
-  unless obj.size == fields.length do
-    if let some path := path then
-      if let some (name,ty) := fields.find? (fun (name,_) => !obj.contains name) then
-        throw s!"missing {path}.{name} for {port}, expected {expectedField types m ty}"
-      throw s!"unexpected field in {path} for {port}, expected [{String.intercalate ", " (fields.map Prod.fst)}]"
-    throw s!"wrong fields for {port}"
-  let mut args := []
-  let mut seen := keys
-  for (field,ty) in fields do
-    let (v,more) ← (decodeField types m seen port raw field ty).mapError fun err =>
-      match path with
-      | none => err
-      | some p => s!"{p}.{field} in {port} expects {expectedField types m ty}"
-    seen := more
-    args := args ++ [(field,Expr.num v)]
-  return (⟨port,args⟩,seen)
 
 def message (types : Table Node) (m : Program) (keys : Keys) (schema : Schema) (port : String) (raw : Json) :
     Check (Record × Keys) :=

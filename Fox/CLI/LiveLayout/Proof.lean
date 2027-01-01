@@ -117,12 +117,12 @@ theorem eligible {left right : Report} {raw source compared file}
       Parser.parse source = .ok mapping ∧
       load (runtime a) (key left.snapshot) q.ids q.reviewed = .ok prior ∧
       load (runtime a) (key left.snapshot) q.ids q.current = .ok current ∧
-      Bound a b mapping rules ∧
+      Bound a b mapping rules ∧ (runtime a).signature = (runtime b).signature ∧
       Ready (runtime a) (runtime b) q.ids ⟨b.program.name,q.target,key right.snapshot⟩ prior current rules o ∧
       Released (runtime a) (runtime b) q prior current mapping rules o := by
   obtain ⟨o,checked,sent⟩ := v.eligible visible
-  obtain ⟨q,a,b,mapping,prior,current,rules,req,old,new,parsed,before,now,bound,ready⟩ := checked
-  exact ⟨o,q,a,b,mapping,prior,current,rules,sent,req,old,new,parsed,before,now,bound,
+  obtain ⟨q,a,b,mapping,prior,current,rules,req,old,new,parsed,before,now,bound,same,ready⟩ := checked
+  exact ⟨o,q,a,b,mapping,prior,current,rules,sent,req,old,new,parsed,before,now,bound,same,
     ready,ready.released before now bound⟩
 
 end Fox.CLI.LiveLayout
