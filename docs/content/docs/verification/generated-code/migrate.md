@@ -61,6 +61,8 @@ The proposed record is `Submitted` at revision 4 with the same job and age. One 
 
 For a pure state rename the [structural check](../../../../../Fox/Migration/FrameMap.lean) works even with open keys. For a field rename the [symbolic comparison](../../../../../Fox/Migration/Transport.lean) rewrites the candidate's guards and outputs in terms of the old fields. The [deadline test](../../../../../runtime/tests/live_layout.py) renames `Waiting(attempt)` to `Submitted(number)`. The public input still carries `attempt`. Work, refusal codes, stage changes and timer readings must agree. Each [proposed record](../../../../../Fox/CLI/LiveLayout.lean) must decode under the new policy with the same keys and age.
 
+To [resume a migrated case](../../../../../Fox/CLI/LiveLayout/Public.lean), use its replacement `state`, `fields` and `stack`. Advance the saved age by the elapsed milliseconds and send the same public event. At that exact age both policies decode the event identically. The new policy takes the corresponding turn with the new private names. Each policy renders its own reply.
+
 The pricing map above now passes live review with `method: symbolic layout`. It checks two record templates and two routes, covering all 199,998 combinations of price and tier. A different payment promise, a changed public message or a merger of states falls outside a rename.
 
 ## Change the representation of a live case
@@ -85,6 +87,12 @@ d=scientific-guide/uncertainty/permits
 A is still on time and B is one millisecond overdue. The proposal keeps both ages. Swap the two targets and the data can still be recovered. The next wake would send the wrong escalation. The [live comparison](../../../../../Fox/CLI/LiveLayout.lean) replays the difference from a saved case and withholds the entire proposal.
 
 The [allocation example](../../../../../scientific-guide/uncertainty/allocation/map.fox) converts `used` into `available = 4 - used` in the current record and every undo frame. When the allowance rises to 10,000 in **both** processes and the map, the same three record templates and nine routes still suffice. A reservation of one unit at 9,999 used passes under either representation. Publishing must tell planning that 9,999 units were used. Sending the one remaining unit is a behavioural change even though the data can still be recovered.
+
+Suppose a budget has used three units and its undo stack holds one and zero. The replacement must show one unit available now, three after the first undo and four after the second. A second clause that also maps zero to four makes the conversion ambiguous. Vowfox withholds the entire replacement even though the amounts agree.
+
+The [record check](../../../../../Fox/CLI/LiveFrames.lean) uses the declared fields, bounds and invariant of each state. Every record must have a unique result under the conversion rules. The same map must preserve future decisions and allow recovery of the original stack in order. The host still supplies the complete current roster and publishes all replacements together.
+
+For a mapped review, [Lean connects `eligible`](../../../../../Fox/CLI/LiveLayout/Proof.lean) to the replacement in the command's JSON object. The replacement names every supplied case exactly once, in the order of `current.rows`. Match by `caseId` if the roster lists them differently. A change to the second undo entry between `reviewed` and `current` blocks the whole proposal, even when the revision and visible state agree.
 
 For integer units the checker recognises `units <= available`, `available >= units` and `units < available + 1` as the same limit. Changing it to `units < available` loses the right to spend the last unit. With 6,249 already used, the [review](../../../../../runtime/tests/live_layout.py) tries a reservation of exactly 3,751. Its `witness` shows the old commit and the new `OverLimit` refusal. A search that finds no difference cannot approve a replacement.
 
@@ -163,20 +171,51 @@ The checker derives both earlier amounts from the later billing rule. Each step 
 
 Suppose filing 778 units records a balance of 7,780. Each payment removes one unit. Only the new policy refuses acceptance at 7,773. The reviewer can solve for seven payments in one search step. The [witness](../../../../../runtime/tests/acceleration.py) still contains nine separate calls, including the filing and acceptance.
 
-A counted run repeats one input at the same age. Both rules must keep their stages, and each field must change by a fixed integer amount, possibly zero. The checker tests both rules and the mapped results at **every** repetition. A refusal halfway through can invalidate a proposed count. The checker validates the expanded sequence on [both typed machines](../../../../../Fox/Migration/Distinguish.lean) and replays the concrete requests, including all undo frames. An expiry after a run takes its own step.
+A counted run repeats one input before expiry. By default successive calls can arrive at the same age. Both rules must keep their stages, and each field must change by a fixed integer amount, possibly zero. The checker tests both rules and the mapped results at **every** repetition. A refusal halfway through can invalidate a proposed count. The checker validates the expanded sequence on [both typed machines](../../../../../Fox/Migration/Distinguish.lean) and replays the concrete requests, including all undo frames. An expiry after a run takes its own step.
+
+A change in the payment rate can require [two successive runs](../../../../../runtime/tests/scheduling.py). Start at 7,840. Pay two units at a time down to 7,800, then one at a time down to 7,773. The reviewer tries both counts together. Twenty payments followed by twenty-seven more and a refused acceptance give 48 concrete calls. This search covers two adjacent irreversible runs with different increments and a final observable difference. Each run has its own fixed input. The rate change keeps the stage clock running.
 
 For `search.method` equal to `symbolic paths`, read the report as follows.
 
 | Field | Meaning |
 | --- | --- |
-| `depthTried` | Deepest symbolic level reached, up to eight. One slot can stand for a counted run. |
-| `queries` | Total questions, up to 512. This includes `loopQueries` when the checker tries counts. |
+| `depthTried` | Deepest symbolic level reached, up to eight. Each counted run takes one slot. |
+| `queries` | Total questions, up to 512. Add `ordinaryQueries` and `loopQueries` (zero when absent). Up to 32 of the latter can be `pairQueries` for two runs. |
 | `refinements` | Extra constraints tried after an intermediate decision failed. |
-| `repeatedSteps`, `expandedSteps` | Calls in the chosen run and total calls proposed for replay. Read `witness.steps` for the first observed difference. |
+| `repeatedSteps` or `repeatedRuns` | Length of one run or the two lengths in order. `expandedSteps` gives the total calls proposed for replay. |
+| `noSchedule` | Proposals that cannot fit the specified gaps, expiry choices and required positive ages. Other histories may fit. |
+| `clockUnknown` | Proposals for which the clock checker did not return a verdict. Both timing counts are omitted when zero. |
+| `replayDeclined` | Proposals that failed verification, including a different decoded input or an incomplete timed replay. Only `witness.steps` shows a confirmed difference. |
 
 A word can expand to 512 calls. A reversible run is capped at 64 repetitions because each reply includes the growing stack. Search considers at most 512 distinct saved roots and tries at most 512 concrete paths including direct samples. Equal snapshots can share search work. Every ID and revision must still pass roster review.
 
-A search can miss a branch, exhaust its budget or fail to obtain a model. `solverFailed` flags an unsuccessful solver exchange. An inconclusive review exits with code 3 and supplies no replacement. A reported witness blocks the whole proposal even if only one case differs.
+When many cases compete, the search divides questions among prefixes and gives priority to visible differences such as a changed refusal reason. A search can miss a branch, exhaust its budget or fail to obtain a model. `solverFailed` flags an unsuccessful solver exchange. An inconclusive review exits with code 3 and supplies no replacement. A reported witness blocks the whole proposal even if only one case differs.
+
+### When calls take time
+
+Ten payments and an acceptance need **ten gaps**. If the first payment arrives now and each gap takes exactly 1 ms, the acceptance is possible with 10 ms left. With only 8 ms left, even the tenth payment is too late.
+
+For an ordinary `--map` review, add `"callGapMs": {"min": 1, "max": 1}` at the top level of the [review snapshot](../../../../../scientific-guide/uncertainty/instalments/call-gap.json). The same field works in the MCP `review_migration` snapshot with `layout`. The endpoints are inclusive nonnegative integer milliseconds. Use equal numbers for a fixed gap or, for example, `{"min": 1, "max": 3}` for a range.
+
+```sh
+d=scientific-guide/uncertainty/instalments
+.lake/build/bin/vowfox migrate --json --review "$d/call-gap.json" --map "$d/split.fox" \
+  "$d/filing-1.fox" "$d/manual.fox"
+```
+
+Case A starts at age 299,990 ms with 7,787 units. Ten payments leave 7,777. At age 300,000 ms the old edition accepts and the new one refuses with `Manual`. The command exits with code 1 and retains both cases. Add 1 ms to A’s age in **both** snapshots. The same example now returns `inconclusive` and no replacement.
+
+* The first `afterMs` is the wait from the cut. It can be zero or longer than the maximum gap. Every later `afterMs` must fit the supplied range, including undo and wake. Both editions receive the same delays.
+* A stage change can reset `ageMs`. It never removes the gap before the next call. The [clock checker](../../../../../Fox/Migration/Timing.lean) places all calls together, then replays them from the saved age. A payment at the deadline is timely. Expiry starts one millisecond later.
+* The range limits which **witnesses** the checker may report. Approval still requires the full preservation proof. A failed timing search cannot approve a migration. The host supplies the range and schedules deliveries. `--against` checks the roster and current snapshot, without attesting to the range.
+
+### What the witness establishes
+
+Two filings can both lead to a `Manual` refusal. One might be a first filing and the other an appeal. To tell which one triggered the refusal, read the first `beforeRequest` and `afterRequest`. Their saved states can have different names. Both policies must read the same event and age, and each must see its expected state, fields and undo stack.
+
+For a proposed path with `callGapMs`, Vowfox checks every delivery against the original timed sequence. A replay that stops early or changes a field cannot confirm that proposal. A separate difference at the starting deadline needs no calls and shows `beforeMs` and `afterMs`.
+
+The [Lean proof](../../../../../Fox/CLI/LiveTrace/Proof.lean) connects the request and reply objects in each step to the prepared decision function for the two programs. It assumes the programs used for review and deployment agree. The host still needs to establish which bundles were installed, whether the snapshot is current and whether the timing bounds hold.
 
 ## Check future decisions and the full release in Lean
 

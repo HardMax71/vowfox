@@ -1,4 +1,5 @@
 import Fox.CLI.Diff.Exact
+import Fox.Decision.Traversal
 import Fox.Migration.Conversion
 import Fox.Migration.Guarded
 
@@ -51,14 +52,38 @@ private def bind (a b : Program) (clause : Node) : Check Migration.Conversion.Ru
   let target ← construct b.toSchemaSet b.states env fixed (clause.one "record")
   return ⟨tag,condition,target⟩
 
-structure Plan where
-  rules : List Migration.Conversion.Rule
+structure Plan (rules : Migration.Guarded.Rules) where
   domain : List Record
   rows : Rows
   verified : exactOn rules domain rows
 
 def parse (a b : Program) (n : Node) :=
   (n.all "conversion").mapM (bind a b)
+
+-- Preserve occurrences. Two active clauses that yield the same target
+-- still give a list of length two.
+def Origin (a b : Program) (mapping : Node) (rules : Migration.Guarded.Rules)
+    (r t : Record) : Prop :=
+  let matching := rules.filter (·.tag == r.tag)
+  if r.tag == "fresh" || matching.isEmpty then r = t
+  else
+    let env := r.assignment "state"
+    ∃ rule, matching.filter (fun x => x.condition.holds env) = [rule] ∧
+      rule.target.evaluate env = t ∧
+      ∃ clause ∈ mapping.all "conversion", bind a b clause = .ok rule
+
+theorem origin {a b mapping rules r t} (parsed : parse a b mapping = .ok rules)
+    (one : select rules r = [t]) : Origin a b mapping rules r t := by
+  unfold select at one
+  unfold Origin
+  by_cases fresh : (r.tag == "fresh") = true
+  · simpa [fresh] using one
+  by_cases empty : (rules.filter (·.tag == r.tag)).isEmpty = true
+  · simpa [fresh,empty] using one
+  simp only [fresh,empty,Bool.false_or,Bool.false_eq_true,ite_false] at one ⊢
+  obtain ⟨rule,single,eq⟩ := List.map_eq_singleton_iff.mp one
+  have mem := List.mem_filter.mp (single.symm ▸ List.mem_cons_self (a := rule) (l := []))
+  exact ⟨rule,single,eq,((Check.traversed parsed).2 _).mp (List.mem_filter.mp mem.1).1⟩
 
 -- The direct path needs no reasoning about guards.
 def templates (a : Program) (rules : List Migration.Conversion.Rule) : Option (Table Record) :=
@@ -119,10 +144,10 @@ def refute (a b : DecisionPolicy) (rules : Migration.Guarded.Rules) : Option Str
   | .error msg => return some msg
   | .ok _ => return none
 
-def compile (a b : DecisionPolicy) (rules : List Migration.Conversion.Rule) : Check Plan := do
+def compile (a b : DecisionPolicy) (rules : List Migration.Conversion.Rule) : Check (Plan rules) := do
   let domain := (records a.program).filter (fun r => (a.program.inv r.tag).holds (r.assignment "state"))
   let rows ← convertRows a b rules domain
-  if ok : exactOn rules domain rows then return ⟨rules,domain,rows,ok⟩
+  if ok : exactOn rules domain rows then return ⟨domain,rows,ok⟩
   throw "The conversion does not round-trip on the old domain."
 
 end Fox.CLI.Conversion

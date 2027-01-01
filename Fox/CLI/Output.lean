@@ -16,6 +16,9 @@ def Result.json (r : Result) (file : String) : Json :=
   r.details.mergeObj (Json.mkObj [("file",toJson file),("status",toJson r.status),
     ("exitCode",toJson r.code.toNat),("diagnostics",.arr r.errors)])
 
+def Result.command (r : Result) (mode file : String) : Json :=
+  (r.json file).setObjVal! "command" (toJson mode)
+
 def attempt (file : String) (run : Diagnostic.Sink → IO α) : IO (Except Result α) := do
   let sink ← IO.mkRef #[]
   try return .ok (← run (some sink))

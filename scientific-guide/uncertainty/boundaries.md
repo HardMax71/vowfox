@@ -31,8 +31,9 @@ For a reversible payment the suffix may pop earlier records. If it has at most $
 | An accepted increment yields the stated next field value | [`shift_step`](../../Fox/Migration/Iteration.lean) uses `Affine.sound`. A value at one index is the premise. |
 | A full check covers every index. A refinement excludes the failed assignment and preserves every valid run of the selected pair. | [`checked_iff`, `cut_excludes`, `cut_valid`](../../Fox/Migration/Iteration.lean). Other choices of rule need separate searches. |
 | Expansion replaces one slot with exactly the requested number of calls within the limit. | [`expanded_length`](../../Fox/Migration/Accelerate.lean). Invalid positions and implausibly large counts are rejected before replication. |
+| Two adjacent runs satisfy all guards in the chosen model, and expansion increases the length by the two counts less two slots. | [`intervals` and `expanded_length`](../../Fox/Migration/RunPair.lean). Neither proves completeness of the candidate search. |
 | A separating word refutes continuation safety for the supplied typed models under unrestricted inputs. | [`Distinguish.refutes`](../../Fox/Migration/Distinguish.lean). The executable also requires a public replay. The theorem does not prove a JSON parser or the search strategy correct. |
-| All reviewed IDs must pass before replacement. | [`LiveLayout.complete`](../../Fox/CLI/LiveLayout.lean) covers the typed installation proposal and successful reissue. The host supplies the independent roster, freshness, trusted elapsed times and atomic installation. |
+| All reviewed IDs must pass before replacement. | [`LiveLayout.converted`](../../Fox/CLI/LiveFrames.lean) connects the supplied rows, typed installation proposal and successful reissue for explicit conversions. The host supplies the independent roster, freshness, trusted elapsed times and atomic installation. |
 
 The choice of paths, scheduling of solver queries, derivation of the symbolic stack and reporting code are implementation choices. Their coverage is not proved. This distinction also applies to a solver answer of unsatisfiable. A proof of unsatisfiability for a single question leaves unasked questions open.
 
@@ -59,12 +60,166 @@ For the blocked payment, the proposed balances before the first and last payment
 
 A full replay of the seven positive fixtures contained 921 calls and 1,842 packed replies. A separate input stream on the two packed policies established the 513-call counterexample. In the 351- and 512-call cases the count cost the same number of questions. Replay and report size still grow with the number of calls. Storing all intermediate stack snapshots can take quadratic space.
 
+### Which path gets a question?
+
+In the [comparison](../../runtime/tests/scheduling.py), a sensitive case can be the last of 128 distinct records. It can also sit behind 24 irrelevant ways to increase the balance. Declaration order used to decide whether the search ever asked about acceptance. Moving that port last hid a real loss even with a single saved case.
+
+[The scheduler](../../Fox/CLI/Counterexample.lean) shares 512 questions between ordinary paths and counted paths. It lets inexpensive ordinary levels run first. Once 256 ordinary questions have been asked, the next ready counted level can go first. If a repeat is available, the ordinary allowance is 384 questions, less whatever has already been spent on ordinary paths. The 128 reserved questions govern early interleaving. Counts can use remaining questions after ordinary work ends, and refinements draw from the shared total. A question already asked is always charged.
+
+Within a level each live prefix gets a share while slots remain. [Route order](../../Fox/Migration/Paths.lean) favours changed refusal reasons, work ports and reversibility flags. When a share is small, the search can inspect up to 16 alternatives for an immediate difference before filling it. None of these syntactic cues establishes a loss. A changed amount on the same work port can matter just as much. For 128 roots, one question each exhausts the entire initial reserve.
+
+The comparison used the executables at `407b831` and `5dfeef1` on the same inputs with the same limits. The driver constructs the complete input streams independently, including reversible stacks. It runs both packed editions even when the earlier search missed. The following counts are questions, including failed guesses. A dash means no witness within 512 questions.
+
+| Saved case or search pressure | Earlier | Revised | Concrete calls |
+| --- | ---: | ---: | ---: |
+| 7,785 at the deadline, one root | 361 | 361 | 13 |
+| Last of 8 distinct roots | 491 | 396 | 13 |
+| First or last of 20 | 512 | 449 | 13 |
+| Last of 64, acceptance declared first or last | — | 387 | 13 |
+| Last of 80 | — | 451 | 13 |
+| Last of 128 | — | 512 | 13 |
+| 24 extra ports, acceptance last, reversible | — | 501 | 13 |
+| 24 extra ports, acceptance last, irreversible | — | 506 | 351 |
+| Two payment rates, start at 7,840 | — | 83 | 48 |
+| Two payment rates, start at 8,768 | — | 83 | 512 |
+
+Of 31 reviews, 14 produced a witness on both builds and another 12 produced one on the revised build. Four of the gains concern roster size or order, six concern extra ports with acceptance last, and two require different payment rates. The five remaining reviews have distinct explanations.
+
+* In two reviews with 32 extra ports, the source checker could not establish reachability of the manual branch. Neither build reached migration search. Check `diagnostics` for `coverage`.
+* In one review payment is forbidden at 7,790. In another the saved age is already 300,001 ms. Neither supplies the proposed history. Both remain inconclusive.
+* Starting at 8,770, both packed policies confirm a genuine difference on call 513. Neither search can report it within the expansion limit.
+
+Two [injected failures](../../tests/ProofTests/Preimages.lean) exercise different boundaries. A missing or malformed solver reply sets `solverFailed` before any replay. A satisfiable assignment refused by the verifier increments `replayDeclined` while `solverFailed` remains false. Neither can yield a witness. In the separate [ordinary depth controls](../../runtime/tests/preimages.py), an early prototype interrupted ordinary work after 128 questions and used a count for the eight-call witness. The revised threshold keeps both the five- and eight-call examples ordinary. A ninth call still needs a count.
+
+### Two adjacent runs
+
+Let the balance be 7,840. A payment removes two units above 7,800 and one unit thereafter. Acceptance differs at 7,773. Solving only for the final balance permits many answers to $2k+h=67$. The two guards must also hold throughout their respective runs. They force $k=20$ and $h=27$. A refusal at 7,790 passes both endpoint tests but invalidates the second run at index ten.
+
+[The pair search](../../Fox/Migration/RunPair.lean) uses two adjacent slots for irreversible translations with distinct increments. Both keep the stage clock running. The original comparison allows consecutive calls at one age. The second begins in the mapped records after the first. Each slot fixes its own payload. The final step can expose a direct difference, such as a commitment against a refusal, or a conditional difference during expiry. Both counts, earlier inputs and the final payload share one assignment. `intervals` applies the single-run lemma twice. Expanding the later slot first preserves the indices of earlier payloads. `expanded_length` bounds the resulting word, including its ordinary prefix and final observation. A separate expiry control puts all 47 payments at 300,000 ms, then changes the work requested by the wake at 300,001 ms. The two packed editions issue different escalation rounds.
+
+At each eligible level the search considers up to eight first runs, eight continuations per run and 32 final trials per continuation. At most 32 of the 512 questions go to pairs. Pair proposals get one checked assignment each. The single-run shortening and refinement procedure does not apply to pairs. A missed model, separated runs, two reversible runs or a highly branching prefix can still defeat the search.
+
 ### Search limits and possible regressions
 
-* Both phases share 512 symbolic questions. Once a candidate run exists, ordinary exploration can spend up to three quarters before leaving room for counts. Previously spent questions are never refunded. The earlier attempts at eight levels could consume all 512 and miss even the reversible nine-call example. Reserving room can displace an ordinary candidate. This is a trade-off in diagnosis, never an approval rule.
-* The search uses eight slots, one counted run, up to 512 expanded calls and at most 64 repetitions inside a reversible run. Short ordinary prefixes and suffixes can contain the same port again. The separate budget for concrete attempts is 512, including direct samples. Conditions and saved field expressions use the 4,096-node history limit. No byte or wall-clock bound follows from these counts.
-* A rule can change halfway, alternate ports, use the previous payload, or require elapsed time between calls. A single fixed translation cannot express all such runs. A word requiring two distant repetitions can exceed eight slots even if each part has a simple closed form. A result need not be shortest.
-* One checked assignment does not exhaust the models of a candidate. If the typed or public replay declines the assignment the current driver can move on. Branch order, query order and resource limits can therefore change which witness is found. The search applies to wide live record conversions. The default differential search, linked flows, journals and source coverage have their own bounds.
+* The search uses eight slots, up to 512 expanded calls and at most 64 repetitions inside a reversible run. The separate budget for concrete attempts is 512, including direct samples. Conditions and saved field expressions use the 4,096-node history limit. No byte or wall-clock bound follows from these counts.
+* Giving one path a question can displace another. Neither the order nor a shortest explanation is guaranteed. Shared payloads within a run cannot describe arbitrary changes of input. The gap below is common to the case, so a separate rate for each port needs a different assumption.
+* These measurements concern wide live record conversions. The default differential search, linked flows, journals and source coverage have their own bounds. No failed search establishes agreement.
+
+### How much time can a run consume?
+
+An office has 10 ms left. It needs ten payments followed by acceptance. With a 1 ms gap, the payments can arrive at offsets 0 through 9 and acceptance at 10. A clerk with only 9 ms can finish the payments but cannot submit that timely acceptance. With 8 ms even the payments no longer fit. The distinction between calls and gaps matters when a counterexample is used to hold a release.
+
+The [review input](instalments/call-gap.json) puts `callGapMs` beside `roster`. Its two natural numbers `min` and `max` specify an inclusive interval $[\ell,u]$ for **every consecutive pair of public calls** in the proposed history of a case. Setting $\ell=u$ gives a fixed delay. The first call can wait any nonnegative time after the cut. Wakes and undo count as calls. An expiry and the following message within one turn share a single arrival. Nothing in this input forces the host to deliver a message.
+
+**An isolated run.** Suppose a stage has age $a$ and deadline $d$. For $k\ge1$ timely calls without a reset, the exact condition is
+
+$$
+a+(k-1)\ell\le d.
+$$
+
+Every admissible schedule has its last call at least this late. Delivering immediately and using each minimum gap attains the bound. [`Timing.limit_iff`](../../Fox/Migration/Timing.lean) proves both directions with the expansion cap included. A zero minimum leaves the call cap intact if the case is still timely. [Single runs](../../Fox/Migration/Accelerate.lean) use this bound while choosing counts. [Two adjacent runs](../../Fox/Migration/RunPair.lean) must also fit their combined count, since the change of rate does not reset the clock. A prefix, subsequent acceptance or expiry may impose additional constraints.
+
+**One schedule through the whole word.** Write $t_0=0$ at the cut and require $t_1\ge0$. For subsequent calls require $\ell\le t_i-t_{i-1}\le u$. If $j$ is the last reset, the age at call $i$ is $t_i-t_j$, with the saved age added only before the first reset. A timely call requires age at most $d$. A proposed expiry requires age at least $d+1$. The search also preserves positive ages used to distinguish clock resets. At age zero a reset and an unchanged clock can look identical. Where the deadline permits, a positive representative on the same side of expiry identifies the reset for the next constraint. If only age zero is possible, both origins give the same reading.
+
+The existing [placement solver](../../Fox/Application/Placement.lean) supplies a common assignment, a checked negative cycle, or no verdict. In a first experiment the integer constraints omitted $t_1\ge0$. With deadline 0 and saved age 1 they allowed a pre-cut delivery. The subsequent natural-time check refused to use it but could not classify the contradiction. The explicit constraint closes this gap.
+
+[`Timing.verify`](../../Fox/Migration/Timing.lean) reconstructs the clock from the exact delays and each actual reply. It checks the side of expiry at every step. `Evidence.complete` shows that pairing delays and events drops neither the last call nor any earlier input. `Evidence.sound` ties the actual gaps and saved-age execution to [`Distinguish.refutes`](../../Fox/Migration/Distinguish.lean). A [separate replay](../../Fox/CLI/LiveLayout.lean) rebuilds the public requests for both policies. The direct samples and finite layout comparisons also respect the supplied gaps. All reported witnesses must replay. The following results connect the clock constraints and the returned JSON objects to this typed check.
+
+**A reset can make the upper bound decisive.** Filing starts a fresh 10 ms deadline. Seven payments must precede an expired wake. With exactly 1 ms between deliveries the wake is only 8 ms after filing, regardless of how long the clerk waited before filing. Allowing 1 to 2 ms gives the observed gaps $1,1,1,1,1,2,2,2$. Payment seven arrives at 9 ms and the wake at 11 ms. Moving only the last call fails because it would need too large a gap. For a clock already running at the cut, the first wait can matter. At age 299,980 ms a wait of 11 ms followed by ten unit gaps puts the tenth payment at 300,000 ms and the wake at 300,001 ms.
+
+**Checks.** The [Lean grid](../../tests/ProofTests/Timing.lean) uses deadlines 0 through 5, all ten gap intervals with endpoints between 0 and 3, six payment lengths, two final observations and eight starts. Seven starts use saved ages 0 through 6. The eighth resets the clock by filing from an initial age of $10^{60}$. Direct enumeration of permitted gaps and the checked placement agree on all 5,760 cases, including 2,304 fixed-gap cases. There are 1,754 replayed differences and 4,006 inconsistent clock systems. The test rejects an unknown verdict, even when enumeration finds no schedule.
+
+The [public tests](../../runtime/tests/gaps.py) run both packed policies and reconstruct each request using the preceding reply. These are selected examples from the checks.
+
+| Initial condition | Gap in ms | Final observation |
+| --- | ---: | --- |
+| Ten payments, age 299,990 | 1 | Acceptance differs at 300,000 ms |
+| Ten payments, age 299,991 | 1 | Proposed acceptance is too late |
+| Ten payments, age 299,992 | 0 | All eleven calls fit at the same age |
+| Twenty double and 27 single payments, age 299,953 | 1 | Acceptance differs at 300,000 ms |
+| Same rates, age 299,954 | 1 | Timely acceptance fails to fit. In the changed escalation example the wake differs at 300,001 ms |
+| Undo restores a balance of 7,785 at age 299,987 | 1 | Undo keeps the stage age. Twelve payments and acceptance fit |
+| 511 payments, age 299,489 | 1 | Call 512 differs at 300,000 ms |
+
+Without `callGapMs`, the 12 comparison fixtures returned identical JSON values on the revised build and `a043f23`. Adding the gap preserved seven witnesses and ruled out four previously returned histories. One overdue case remained inconclusive. `noSchedule` counts proposed clock systems proved inconsistent. `clockUnknown` records failures to establish a clock verdict. `replayDeclined` counts failures of concrete verification. The counters concern attempted symbolic proposals, excluding counts pruned before replay. A missed history supplies no permission to replace any case. The gap does not enter the proof of preservation, the independent roster check or the snapshots issued to the host.
+
+### Does the printed history match the checked path?
+
+A permit office receives a filing for 7,777 units and then an acceptance request. Round one puts the new record in `Initial`, round two in `Appeal`. The old policy accepts both. The new one refuses both with `Manual`. Checking only the last answer would let an appeal stand in for the initial filing. The [test](../../tests/ProofTests/LiveTrace.lean) changes the first payload while keeping the two delays and the refusal fixed. Each history replays separately. Neither can stand in for the other.
+
+Even comparing **all replies** can miss a timing change. Start in `fresh` at age 17 ms and file after 3 ms. Repeat at saved age 18 ms. The two requests have ages 20 and 21 ms respectively. Filing starts a new stage in each run, so both replies carry age zero. An acceptance 1 ms later gives the same second reply in both runs. The checker accepts each history at its own root and declines a replay that starts the two editions at different ages.
+
+**Clock constraints.** Fix the old machine, the entire saved frame including undo, its age, and a word of events with representative ages. For each event, preserve the side of expiry and require a positive age if the representative is positive. Positivity distinguishes a clock reset from a same-stage commit. A zero representative permits both zero and positive readings on the same side of expiry.
+
+Write $t_i$ for nonnegative integer delivery times and $t_0$ for the cut. The [definition `Fits`](../../Fox/Migration/Timing/Constraints.lean) checks that the times are nondecreasing. After the first delivery it checks both gap bounds. Each call adds $t_i-t_{i-1}$ to the age returned by the preceding turn. This definition uses the actual machine, without the constraint builder's clock origins.
+
+For every matrix $Z$ successfully built for that word, `constraints_iff` proves
+
+$$
+t \models Z \quad\Longleftrightarrow\quad \mathrm{Fits}(t).
+$$
+
+The induction relates the previous age to $t_k-t_j$ plus the initial age carried by the current origin $j$. For one step `window_iff` reads the bounds. A positive probe on the chosen side of expiry determines the next frame and whether the clock resets. If the deadline is zero and the call timely, every permitted reading is zero. Then the next age is zero either way. This is the exceptional case in `probe_call`. With the new origin the induction applies to the remaining deliveries.
+
+The builder itself can fail. For example, an undo on a machine without undo has no turn to probe. Could the builder lose a real execution this way? `compile_iff` proves that every timeline satisfying `Fits` produces a matrix that accepts it. The key step is that an actual call and the probe reach the same successor frame. This also covers a reset whose returned age happens to be zero.
+
+It follows that `propose_sound` gives an actual timeline starting at zero. Conversely `noSchedule` excludes every timeline for this word and its required clock readings. The CLI counts failure to construct a turn under `replayDeclined`, separately from inconsistent inequalities. An unknown solver result or an unsuccessful second-policy replay settles no general timing question. This exclusion is narrower than failure of `Timing.verify`. A separately supplied replay can still distinguish the policies at age zero if their reasons differ. For a clock reset alone, zero hides the difference from a same-stage commit. The [timing test](../../tests/ProofTests/Timing.lean) checks both ages. No result asserts that the search considered all possible words.
+
+**Requests and replies.** [Replay](../../Fox/CLI/LiveTrace.lean) starts at the saved frame and its proposed image. Each request must decode to the expected frame, an exact age and a common event. For matching turns the next pair of requests is built from the two actual replies. The first different mapped turn or deadline ends this comparison. An initial deadline difference has zero calls.
+
+[`schedule_sound`](../../Fox/CLI/LiveTrace/Proof.lean) starts with a successful return from the function used for a timed proposal. Assume both machines are the reference runtimes of their programs. The theorem supplies a feasible timeline and an `Exact` witness. Reading the reported `beforeRequest` and `afterRequest` values back with their respective decoders recovers the **same complete list** of (gap, age, event) triples. The two `Reply` values of each row are those returned by the corresponding prepared decisions. A proof of `Fox.Correct` for a program additionally gives `Answers.conforms`, which connects each such decision to the source turn relation. The comparison refutes preservation at the supplied root.
+
+This result uses strict equality of typed records, including field order. An injected noncanonical record with the fields in reverse order still distinguishes the machines. Encoding it as an object and reading it back restores schema order. The checker declines that proposal. It also declines an extra wake after a genuine disagreement. The shorter prefix would refute preservation, but would leave one proposed delivery unaccounted for. Direct samples and paths without a supplied range share the checked replay. They have no claim about an externally supplied schedule.
+
+**Independent checks.** On 75,000 fixed placements, direct arithmetic and the emitted inequalities agreed. There were 879 feasible placements. The grid includes tied and backwards times, a zero deadline, a reset on filing and a same-stage payment. On 12 example populations with and without a gap, the 24 parsed reports agreed with `ef58c64`. Eighteen contained witnesses. Running the 766 requests in those witnesses through separately packed policies reproduced all 766 replies.
+
+The proof concerns parsed request and reply objects for the specified programs and map. It makes no claim that arbitrary bytes survive transport, that a source file was faithfully parsed, that the supplied map expresses the intended conversion, or that a host installed or ran the named programs. The [public tests](../../runtime/tests/gaps.py) exercise packing and line transport separately.
+
+### Which rule produced the saved record?
+
+A budget has a limit of four. It has used three units and can undo twice, first to one unit used, then to zero. The [new representation](allocation/map.fox) stores the remaining allowance. A proposal must therefore store one now and three and four in that order on the stack. If two clauses both convert zero to four, both the new decoder and an inverse can succeed. Yet the last undo has two applicable clauses.
+
+Four checks connect the supplied row to its replacement.
+
+1. [Reading a row](../../Fox/CLI/LiveFrames.lean) links its ID, revision and saved object to the decoded frame, key table and age. Rebuilding each record from the declared fields and its own assignment must reproduce the decoded record. This check also requires the state bounds and invariant. It concerns typed field order. The order of object members in JSON is immaterial.
+2. [`Decoded.Method.sound`](../../Fox/Migration/Decoded.lean) gives exactly one result per record and recovers the ordered frame. The finite proof needs membership in its verified table domain. A template needs agreement with the actual selection. Guarded and partition proofs use the decoded assignment to establish their domain premises. For a state with clauses, [`Converted.origin`](../../Fox/CLI/LiveFrames.lean) traces the sole enabled occurrence to a clause in the parsed map. The initial `fresh` state and states without clauses use identity.
+3. Given successful loading, roster installation in the model and complete reissue, `LiveLayout.converted` proves that every replacement reloads under the target policy at the same revision, age and keys. The function that maps the current record and the entire stack is also the one used in the proof of future agreement over the admitted inputs.
+4. [`replacement_exact`](../../Fox/CLI/LiveFrames/Proof.lean) reads the JSON object produced by `LiveReview.replacementRows`. It recovers the exact target edition and list of case IDs, revisions and saved objects, in order. `Reissue.traversed` gives the order of the current rows, which can differ from roster order.
+
+The [tests](../../tests/ProofTests/Decoded.lean) distinguish equal outputs from unique selection, including an identity fallback on a finite table miss. The [executable checks](../../runtime/tests/live_layout.py) exercise two consecutive undos and refuse the whole batch for a gap or overlap at zero in either roster order. A larger control reverses the rows of 1,000 cases. It checks all 2,571 record positions against the expected values, including repeated histories with distinct IDs and revisions. A single invalid amount in the fourth undo entry of the last case blocks the batch.
+
+These results assume the parsed programs and the migration binder. They do not prove the byte parser, the complete CLI control flow, the origin or freshness of the roster, or the host's publication step. The [timed counterexample](#does-the-printed-history-match-the-checked-path) has a different purpose. A rejected proposal may have no valid conversion proof.
+
+### What does an eligible review establish?
+
+Case B is inspected first. Case A fails on its second undo. Suppose the inspector for A includes `"status": "eligible"` and a replacement in its diagnostic object. Has the caller received a proposal? [The gate](../../Fox/CLI/LiveReview/Gate.lean) accepts only a stop or evidence about the root it asked the inspector to examine. [`Verdict.stopped`](../../Fox/CLI/LiveReview/Proof.lean) proves that a stop cannot print that status and cannot supply a replacement. This holds even with entitlement, timing and guarded conversion details present.
+
+Read `status` from the command's JSON object before serialisation. For an eligible review, `Verdict.eligible` recovers the offer whose roster, checks, expected edition and replacement appear in that object. The exit code is zero and `installed` is false. For ordinary, linked and journal reviews without a map, `LiveReview.eligible` also recovers the request and a successful run of the review on those inputs. `Passed.roster` gives the common records of the two exports, evidence for each root, a later edition and the exact result of the replacement function. If a certificate is requested, `certificate_eligible` identifies its snapshot and replacement separately. These statements concern the checking path. Each protocol has its own theorem about the evidence the inspector supplies.
+
+For a map, [`LiveLayout.eligible`](../../Fox/CLI/LiveLayout/Proof.lean) starts at the same status field. It derives the successful reads, roster check and reissue required [above](#which-rule-produced-the-saved-record). Both exports supply the same row for each ID. The replacement covers precisely those IDs in current export order. Each saved object reloads under the target policy at the original revision, with the mapped frame, age and keys. An explicit conversion also has a unique selection and an inverse on every current and undo record. For a rename, the theorem gives the mapped frame and future agreement. It does not derive a clause of the conversion language for a rename.
+
+The future agreement cannot be restricted to a convenient sample. [`alphabet_covers`](../../Fox/CLI/Diff/Exact.lean) connects a successful enumeration to [`Ordinary.covered`](../../Fox/Equivalence/Alphabet.lean) for every valid payload on an external port. `Inputs.wake` and `Inputs.undo` cover wakes and enabled undos. When enumeration fails, an approval must cover all events. [`FrameMap.continuation`](../../Fox/Migration/FrameMap.lean) extends the agreement to arbitrary finite sequences of admitted calls. The diagnostic `callGapMs` cannot weaken this claim.
+
+The [tests](../../tests/ProofTests/Approval.lean) inject the false approval above and a failed final save. The [command test](../../runtime/tests/live_layout.py) changes just the second undo entry, preserving the visible record and revision. Review with and without the independent source withholds the proposal. Lean checks the command object of a typed review. File selection, I/O, byte serialisation, the truth of the export and atomic publication remain outside this result. A JSON object received from elsewhere carries no such guarantee on its own.
+
+### Can the caller send the same event after migration?
+
+The [pricing example](../../docs/examples/rates/before.fox) stores `Regular` as zero and `Express` as one. Reversing the declaration keeps the integer bounds but makes the same label decode to a different integer. Moving the declaration down two lines changes neither label. The [executable comparison](../../Fox/CLI/Decision.lean) retains the compiled domains, choice labels in order, decimal bounds with their spelling, event schemas and undo capability. It ignores source line numbers. Equality is a sufficient condition for two decoders to agree. Comparing whole domain tables can reject differences in unused declarations too.
+
+**Reading a public message.** [`Codec.read_iff`](../../Fox/Recorded/Fields/Proof.lean) characterises success for a parsed fields object. Its size must equal the number of declarations. Each declared name must occur, its scalar must decode under the declared type and the resulting integer must satisfy its bounds. The typed record follows declaration order. `Codec.reordered` transfers a successful read to an object with the same size and member lookups, regardless of how its tree was built. These are statements about parsed objects. They do not decide how a JSON parser handles duplicate names in the input text.
+
+In the [signing process](../../tests/cases/signing.fox) only a second person can mark a request as large. At a total of 150, changing the final `A` in the signer’s key to `a` can change the outcome. `Codec.key_identity` proves that two accepted strings have the same encoded value exactly when the strings are equal. `Codec.read_key` follows a named key through the typed record and the lookup used to recover its spelling. [`Decoded.faithful`](../../Fox/CLI/Decision/Proof.lean) includes keys introduced by the current record, the undo stack and the new event. Repeated occurrences agree.
+
+**The next call.** Take an eligible ordinary review with a map. For each supplied ID, [`eligible_calls`](../../Fox/CLI/LiveLayout/Public.lean) finds the existing row in `current` and the corresponding row in the printed replacement. Form two requests from their respective states, fields and stacks. Give both the same exact age and any JSON event. The theorem covers both outcomes.
+
+* If the event fails to decode, both prepared policies return the same error.
+* Otherwise the decoders produce the same event and key table. If the old machine produces a turn, the new machine maps its committed states, final frame and undo stack while preserving the ordered work, refusal reasons and entry time. If there is no turn, neither side has one. A disabled undo is such a case. The runtime checks that permission after validating the clock.
+
+The conclusion identifies each result of `Portable.Policy.decide` with its own call to the renderer, including when explanations are requested. It does not show that rendering always succeeds or that every rendered reply can be decoded as the following request. This is a one-call result for the issued rows. The [continuation result](#what-does-an-eligible-review-establish) concerns arbitrarily many typed calls. For a single correct program, `packed_conforms` also recovers the allowed source turn and the existing interval guarantee from a successful decision. The paired theorem uses an exact age. Neither result verifies which bundle a host loaded or how it measured the age.
+
+The [tests](../../runtime/tests/decoder.py) vary field order, scale, choice labels and key spelling. They resume a signed case with undo and both permit rounds immediately before, at and after expiry. A request for disabled undo with an interval spanning the deadline must still report the ambiguous interval. Checking undo permission during field decoding would lose that diagnostic.
+
+A comparison with `00e025a` covered 1,321 calls through five packed policies. All 884 successful replies and 435 error replies matched. The remaining two requests had multiple defects. Both editions rejected them, but the new reader reported the missing choice before the malformed decimal and the malformed stack before the unknown state. The proof does not prescribe which error an earlier version of the decoder would have reported.
 
 ### Why these techniques
 
@@ -135,7 +290,9 @@ After 598 claims the member is two points ahead. The next expiry brings the tota
 
 [The clock tests](../../tests/ProofTests/Loss.lean) vary four entry deadlines, seven starting ages, four periods and three initial gains. All 336 combinations agree with the arithmetic of the example, including period zero and ages of $10^{30}$ ms. In the live cases the planned waits are one millisecond beyond the period. Shortening each such wait by one millisecond prevents expiry on the first attempt and removes the loss from that history. A refused attempt can still leave elapsed time on the clock.
 
-[The difference solver](../../Fox/Application/Placement.lean) can return a checked negative cycle. The search joins a path from the saved case to that cycle and repeats it until a turn dips below zero. For parallel moves with the same endpoints, the least net gain leaves the smallest surplus for the rest of the path. Switching between such moves keeps the same subsequent delays feasible. Every intermediate credit is checked again.
+At a fixed call depth, compare arrivals at the same timed vertex. For a turn with net gain $D$ and least prefix gain $m$, test $s+m<0$ before propagating $s+D$. Even a profitable self-loop can lose on its first credit. A smaller surplus reached within the same number of calls leaves every losing continuation available. The [Lean proof](../../Fox/Migration/Entitlement/Potential.lean) composes batches with `changes_append` and proves this implication for a common suffix in `lower_surplus`. Reusing the same suffix requires equal records, stack and elapsed age. The arithmetic alone cannot supply such a schedule.
+
+The algorithm reads a frozen layer and stores improvements for the next one. This keeps a cheap, longer route from suppressing an earlier arrival before its successors have been examined. After 262,144 edge visits, the fallback tries a single negative cycle from [the difference solver](../../Fox/Application/Placement.lean). It uses the least net gain among parallel edges on that route. Both methods have the same expansion and replay limits. `witness.pathSearch` records the visit count and the fallback flag.
 
 **Checking the answer.** [`Loss.sound`](../../Fox/Migration/Entitlement/Loss.lean) concerns a particular sequence of delays and admitted events. Both runs must exist from the supplied case. The checker reads the two ordered streams independently. It establishes equal lengths, the two cumulative amounts at the reported position, strict loss there and the absence of an earlier loss. [`Honours.floor`](../../Fox/Migration/Entitlement.lean) then rules out compliance. The proof uses no premise about how a cycle was found. [The command](../../Fox/CLI/Entitlements.lean) also rebuilds both requests at every step. It requires the replay to fail in the final turn at that same credit and with those same totals. Only this extra search reports `witness.creditNumber`, counting from one. The ordinary witness fields keep their meanings.
 
@@ -148,11 +305,15 @@ After 598 claims the member is two points ahead. The next expiry brings the tota
 | 999,950 | 1 | 999,952 | Inconclusive |
 | 5,000 | 1 or 3 | 1,668 using the larger cost | Retained in both declaration orders |
 
-Originally the last experiment missed the loss with the one-point debit listed first. Both events leave the same timed record. Choosing the three-point debit on that hop recovers the shorter explanation. Distinct routes to the cycle and separate cycles can still compete. The search tries one cycle and one route, so the first failure on the returned history need not be the shortest possible witness. A long report includes every complete turn. The call budget alone gives no byte limit. An unresolved search returns no witness or replacement.
+Originally the last experiment missed the loss with the one-point debit listed first. Both events leave the same timed record. Choosing the three-point debit on that hop recovers the shorter explanation. A long report includes every complete turn. The call budget alone gives no byte limit. An unresolved search returns no witness or replacement.
+
+**Competing routes.** [The route experiment](entitlements/routes.py) gives a member 5,000 extra points for going directly to the claims desk. A referral, followed by enrolment, gives just 600. Every claim costs one point. The direct path would take 5,002 calls to lose. The referral takes 603, with the first deficit at credit 602 because referral itself is silent. Both packed policies reproduce totals of 30,100 and 30,099.
+
+The desk can be shared or separate. In both declaration orders the single-cycle method at `407b831` missed both versions. Comparing routes recovered all four. With one desk the search made 605 edge visits and each complete JSON reply occupied 703,744 bytes in this run. With two desks the figures were 1,206 visits and 714,575 bytes. These measurements concern this fixture. Even an earliest failure on the returned history need not be a globally shortest explanation.
 
 ### How often does a small bound discard a proof?
 
-The [two-vertex sweep](entitlements/surplus.py) assigns each of four possible directed edges either no edge or one of −40, −20, 0, 20 and 40. Trying both roots gives 2,592 rooted graphs. Two independent procedures enumerate candidate lower bounds and check actual walks. They agree on all graphs. Of 768 safe graphs, 32 have a walk of at most four credits on which a clamp of 32 reports an apparent deficit. The [Lean test](../../tests/ProofTests/Potential.lean) builds two executable models for each graph and compares the proposed and checked table with direct enumeration of walks. It accepts exactly the same 768 graphs. An independent check for a self-loop at either reachable vertex or a negative round trip identifies 1,664 graphs with a reachable negative cycle. The cycle finder agrees on every graph and every returned history refutes the floor. The remaining 160 unsafe graphs have no such cycle. Ordinary search remains necessary. These are counts of abstract graphs, never an estimate of the proportion of customers affected.
+The [two-vertex sweep](entitlements/surplus.py) assigns each of four possible directed edges either no edge or one of −40, −20, 0, 20 and 40. Trying both roots gives 2,592 rooted graphs. Two independent procedures enumerate candidate lower bounds and check actual walks. They agree on all graphs. Of 768 safe graphs, 32 have a walk of at most four credits on which a clamp of 32 reports an apparent deficit. The [Lean test](../../tests/ProofTests/Potential.lean) builds two executable models for each graph and compares the proposed and checked table with direct enumeration of walks. It accepts exactly the same 768 graphs. An independent check for a self-loop at either reachable vertex or a negative round trip identifies 1,664 graphs with a reachable negative cycle. Forcing a zero visit budget exercises the cycle fallback and finds exactly those 1,664. The layered search finds all 1,824 losses, including 160 without a reachable negative cycle. Every reported history replays and its length matches direct enumeration on this grid. These are counts of abstract graphs, never an estimate of the proportion of customers affected.
 
 | First loss | First credit | Second | Third | Fourth | None |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -173,7 +334,7 @@ A more permissive relation would pair multiple new records with an old one. That
 | Question | Existing evidence | Boundary and next discriminating experiment |
 | --- | --- | --- |
 | Who owns the timer? | [Clock windows](../../Fox/Application/ClockWindow.lean) and [overdue comparisons](../../Fox/Equivalence/Overdue.lean) | The caller supplies ages or intervals. Vowfox computes the decision and next wake. A sleeping host can miss the whole interval. Test a host trace with a restarted timer and a delayed retry against the saved stage age. |
-| Can repeated actions consume time? | Counted calls preserve one age. [Scheduling](../../Fox/Application/Schedules.lean) and [placement](../../Fox/Application/Placement.lean) reason about elapsed times in observed histories. | Try ten payments requiring at least 1 ms separation with 8 ms left. A zero-delay summary would invent a trace. Add delay constraints only with a proof covering resets and the last on-time instant. |
+| Can repeated actions consume time? | [One interval between calls](#how-much-time-can-a-run-consume) covers fixed gaps, a later wake and resets. | A common gap cannot describe a payment rail limited to one submission per second and an immediate in-process acceptance. A port-specific model would have to retain the last matching arrival across intervening calls. |
 | Can the reviewer infer the actual order? | [Joint schedules](observations.md) distinguish impossible, possible and necessary outcomes under the supplied observations. | Missing correlations between clocks can change the answer. Preserve shared offsets, explicit ties and predecessor evidence. Collect an independent order or report ambiguity. |
 | Do local checks compose? | [Case admission](admission.md) uses exact changes in each case's contribution to a capacity. [Components](../../Fox/Equivalence/Components.lean) compare independent parts. | A common queue, credit pool, key or deadline can couple two otherwise separate children. Compare local proofs against a joint finite model with a tie and a second wake. |
 | Is the child guaranteed to finish? | [Pending wakes](../../Fox/Equivalence/Pending.lean) and [timed follow-ups](followup/) compare future responses on covered behaviours. | A proof about finite continuations cannot force the next input. Require an explicit fairness or deadline premise and try a trace with a perpetually enabled child whose wake is never delivered. |
@@ -198,11 +359,8 @@ The [reader study](reader-pilot.md) remains a protocol. No reader outcomes or ev
 
 ## Order of further work
 
-1. **Measure and improve path scheduling.** Preserve separate measurements for a genuine missed case, a redirection to source coverage, a solver failure and a concrete replay failure. Compare the current reservation with interleaved ordinary and counted paths on identical question budgets. Include several distinct roots, many irrelevant loops, a long ordinary witness and two independent runs. Admit a second count only if it preserves shared payloads, intermediate guard checks, actual delay and the expansion cap.
-2. **Compare competing loss explanations.** Measure how often an affordable cycle is hidden by a more expensive route to a different vertex. Test a breadth-first prefix against one that minimises the accumulated surplus. Require concrete replay and account for the full size of a stored witness. The same timed vertex permits comparing parallel debits today.
-3. **Support time-consuming loops with an explicit scope.** Start with a fixed delay per repetition, one deadline and no reset. Cross-check all starts and counts on a small discrete horizon. Widen to bounded intervals only when every returned witness has a concrete joint schedule. Add fairness only for a separately stated liveness property.
-4. **Increase assurance at the boundary of each proof.** Check construction of the proposed machine and wire encoding separately from path search. For shared resources, require an independence or admission theorem before decomposing the population. For snapshots and external work, document the evidence the host must supply. A proof about legal inputs cannot establish their provenance.
-5. **Validate the human assumptions independently.** Use the [reader protocol](reader-pilot.md) and a frozen comparison problem. Do not rank language features by solver throughput alone. If readers miss the same condition despite correct machine results, change the expression of that condition and repeat the withheld exercise.
+1. **Increase assurance at the boundary of each proof.** [The next call](#can-the-caller-send-the-same-event-after-migration) now follows from an eligible mapped review. Next, establish when rendering succeeds and when reusing the printed state, fields, stack and time recovers the next typed frame. A refusal after expiry must preserve the preceding work and its clock update. For shared resources, require an independence or admission theorem before decomposing the population. For snapshots and external work, document the evidence the host must supply. A proof about legal inputs cannot establish their provenance.
+2. **Validate the human assumptions independently.** Use the [reader protocol](reader-pilot.md) and a frozen comparison problem. Do not rank language features by solver throughput alone. If readers miss the same condition despite correct machine results, change the expression of that condition and repeat the withheld exercise.
 
 ### Reproduce
 
@@ -212,18 +370,30 @@ Use the repository's pinned Lean toolchain and Z3. The controls generate tempora
 lake build vowfox tests
 v=.lake/build/bin/vowfox
 d=scientific-guide/uncertainty
+lake env .lake/build/bin/tests timing
+lake env .lake/build/bin/tests livetrace
+lake env .lake/build/bin/tests decoded
+lake env .lake/build/bin/tests approval
+lake env .lake/build/bin/tests decoder
+python3 -B runtime/tests/decoder.py "$v"
+python3 -B runtime/tests/live_layout.py "$v"
 lake env .lake/build/bin/tests acceleration
 lake env .lake/build/bin/tests preimages
 lake env .lake/build/bin/tests potential
 lake env .lake/build/bin/tests loss
+python3 -B runtime/tests/gaps.py "$v"
 python3 -B runtime/tests/acceleration.py "$v"
 python3 -B runtime/tests/preimages.py "$v"
+python3 -B runtime/tests/scheduling.py "$v" --full
+python3 -B "$d/entitlements/routes.py" "$v"
 lake env lean -DwarningAsError=true "$d/Potential.lean"
 python3 -B "$d/entitlements/cycles.py" "$v"
 python3 -B "$d/entitlements/debits.py" "$v"
 python3 -B "$d/entitlements/late.py" "$v"
 python3 -B "$d/entitlements/surplus.py"
 ```
+
+For the scheduling comparison, run the current `scheduling.py` and `routes.py` with the executable at `407b831` and append `--baseline` to both commands. Keep `--full` for the 31 reviews.
 
 To check the earlier results, pass the executable built at `b93d126` to `cycles.py` with `--baseline`. Use `29f1d92` with `--baseline` for `debits.py` and `late.py`. These baselines differ because the first change established safety and the second found late counterexamples.
 

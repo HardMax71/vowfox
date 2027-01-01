@@ -54,13 +54,16 @@ private def discover (rules : Rules) (port : String) (a b : Ordinary.Model)
         let input := (wait,event)
         let some (t,net,low) := successor rules port a b s input | continue
         let j := (vertices.findIdx? (fun w => decide (w.saved = t))).getD vertices.size
-        if i == j && net ≥ 0 then continue
+        if i == j && low == 0 then continue
         let edge : Edge es := ⟨⟨j,i,net⟩,input,low⟩
         if j == vertices.size then
           guard (j < stateLimit)
           vertices := vertices.push ⟨t,edge.bound :: v.back⟩
         outgoing := outgoing.push edge
-    edges := edges.push outgoing.toList
+    -- At equal depth prefer a complete repeat to its expiry alone.
+    -- Both can expose the same loss inside the last turn.
+    let (repeatable,other) := outgoing.toList.partition (·.bound.i == i)
+    edges := edges.push (repeatable ++ other)
   return (vertices,edges)
 
 -- Stop on the first *turn* containing a loss. Its first failing credit
@@ -77,10 +80,8 @@ private def expand (entry loop : List (Edge es)) : Option (List (Loss.Input es))
     todo := rest
   none
 
-def propose (rules : Rules) (a b : Ordinary.Model) (es : List Event) (root : Overdue.Saved) :
+private def repeatCycle (vertices : Array Vertex) (edges : Array (List (Edge es))) :
     Option (List (Loss.Input es)) := do
-  let p ← floorPort rules
-  let (vertices,edges) ← discover rules p a b es root
   -- Placement takes the highest index, including coordinate zero.
   let z := edges.toList.flatMap fun out => out.map Edge.bound
   let cycle ← Placement.negativeCycle? (vertices.size-1) z
@@ -93,5 +94,60 @@ def propose (rules : Rules) (a b : Ordinary.Model) (es : List Event) (root : Ove
     let out ← edges[k.j]?
     (out.filter (·.bound.i == k.i)).minOn? (·.bound.k)
   expand (← start.back.reverse.mapM choose) (← cycle.mapM choose)
+
+-- At each call depth, a smaller surplus at the same timed vertex
+-- exposes every later loss reachable from a larger one. Only the next
+-- layer is replaced. A cheaper *longer* route cannot cancel an earlier
+-- one before it gets its turn. All paths are stored in reverse.
+private structure Arrival (es : List Event) where
+  surplus : Int
+  path : List (Loss.Input es)
+
+structure Plan (es : List Event) where
+  word : List (Loss.Input es)
+  visits : Nat
+  fallback : Bool
+
+-- Bound repeated scans independently of graph construction. Dense
+-- frontiers can still use the single negative cycle search on exhaustion.
+def visitLimit := 8 * edgeLimit
+
+private def schedule (vertices : Array Vertex) (edges : Array (List (Edge es)))
+    (budget : Nat) : Option (Plan es) := do
+  let mut best : Array (Option Int) := (Array.replicate vertices.size none).setIfInBounds 0 (some 0)
+  let mut frontier : Array (Option (Arrival es)) :=
+    (Array.replicate vertices.size none).setIfInBounds 0 (some ⟨0,[]⟩)
+  let mut visits := 0
+  for _ in [:callLimit] do
+    let mut pending : Array (Option (Arrival es)) := Array.replicate vertices.size none
+    let mut changed := false
+    for here in frontier, out in edges do
+      let some a := here | continue
+      for e in out do
+        if visits ≥ budget then
+          let path ← repeatCycle vertices edges
+          return ⟨path,visits,true⟩
+        visits := visits+1
+        if a.surplus + e.low < 0 then return ⟨(e.input :: a.path).reverse,visits,false⟩
+        let j := e.bound.i
+        let net := a.surplus + e.bound.k
+        let prior ← best[j]?
+        if prior.any (· ≤ net) then continue
+        best := best.setIfInBounds j (some net)
+        pending := pending.setIfInBounds j (some ⟨net,e.input :: a.path⟩)
+        changed := true
+    if !changed then break
+    frontier := pending
+  none
+
+def plan (rules : Rules) (a b : Ordinary.Model) (es : List Event) (root : Overdue.Saved)
+    (budget := visitLimit) : Option (Plan es) := do
+  let p ← floorPort rules
+  let (vertices,edges) ← discover rules p a b es root
+  schedule vertices edges (min budget visitLimit)
+
+def propose (rules : Rules) (a b : Ordinary.Model) (es : List Event) (root : Overdue.Saved) :
+    Option (List (Loss.Input es)) :=
+  (plan rules a b es root).map Plan.word
 
 end Fox.Migration.Entitlement.Cycle

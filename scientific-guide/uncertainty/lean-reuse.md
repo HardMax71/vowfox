@@ -106,10 +106,59 @@ For [live review](../../Fox/Migration/Entitlement/Potential.lean) we could reuse
 
 The [tests](../../tests/ProofTests/Acceleration.lean) and `Potential.lean` print the axiom dependencies. On Lean 4.37.1 the new theorems use at most `propext`, `Classical.choice` and `Quot.sound`. The two negative credit examples use no axioms. Recheck with the commands in [the study](boundaries.md#reproduce).
 
+## Two adjacent runs
+
+For two [counted translations](../../Fox/Migration/RunPair.lean), expand the later slot first. `Option.bind_eq_some_iff` recovers the intermediate word. Lean's `exact?` finds `Accelerate.expanded_length` for each successful expansion. Apply it twice, using the existence of the later slot to justify subtraction. The two guards use `Iteration.checked_iff` on the same assignment with independent bounds. [Tests](../../tests/ProofTests/Acceleration.lean) give three ports the same argument name and distinct values. Excluding a single interior value breaks a candidate that still satisfies both endpoints. These lemmas establish lengths and interval checks. `Distinguish.refutes` and concrete replay still decide whether the policies differ.
+
+## Elapsed gaps in a proposed history
+
+The [timing argument](../../Fox/Migration/Timing.lean) reuses the ordinary [clock range](../../Fox/Application/ClockWindow.lean), [clock origins](../../Fox/Application/Schedules.lean) and [placement solver](../../Fox/Application/Placement.lean). `Origin.le_iff` and `Bound.flip` give the two sides of the deadline, including the first expired millisecond. `Nat.le_div_iff_mul_le` and `Nat.mul_le_mul_right` convert the count bound to the last on-time arrival. The zero minimum case needs no division.
+
+`Follows` tracks actual frame and clock updates on a proposed word. Its shape proof lets `List.map_fst_zip` and `List.map_snd_zip` recover both projections of the exact deliveries sent for encoding. `Distinguish.refutes` supplies the refutation. This leaves no need for a second clock solver. The [small grid](../../tests/ProofTests/Timing.lean) compares schedules to direct enumeration, including one case in which omitting the lower bound on the first arrival would leave the solver undecided.
+
+The [clock compiler](../../Fox/Migration/Timing/Constraints.lean) uses `Flow.Zone.sat_append` for conjunction and `Ordinary.transport` to transfer a successful positive probe to a different age on the same side of expiry. `Placement.Origin.elapsed` works from the actual turn, whereas the builder updates the origin using the probe. `probe_call` proves the exact post-age needed to bridge the two, including the zero-only case. For the converse, `ClockWindow.turn_retime` also preserves an undefined turn. Its projection to the successor frame gives the induction step in `build_exists`. A separate [75,000-placement check](../../tests/ProofTests/Timing.lean) evaluates the emitted inequalities directly.
+
+## From mapped turns to public requests
+
+[`Diff.Execution.replay_sound`](../../Fox/CLI/Diff/Execution.lean) already tracks both wires, but its final comparison uses unequal replies. A state rename makes that test insufficient. [`LiveTrace`](../../Fox/CLI/LiveTrace.lean) reuses the same `Frame.request` and `advance`. It retains the frame map in the comparison, and uses `Distinguish.refutes` after recovering both typed calls. The gap, age, payload and order of each decoded delivery must agree with the timing evidence.
+
+The [report proof](../../Fox/CLI/LiveTrace/Proof.lean) uses `List.toList_toArray` for the steps and definitional reduction for the fixed JSON keys. It requires no general equality principle for JSON objects. [`Portable.ordinary_eq`](../../Fox/Portable/Call.lean) identifies the prepared decision with its reference runtime. [`OrdinaryProof.decide_iff`](../../Fox/Portable/OrdinaryProof.lean) adds the source interpretation only under a correctness hypothesis. The [two-round example](../../tests/ProofTests/LiveTrace.lean) audits the dependencies of both results. No new library or solver is needed.
+
 ## Counterexamples from a saved age
 
-The [cycle search](../../Fox/Migration/Entitlement/Cycle.lean) uses the negative predecessor chain from [`Placement`](../../Fox/Application/Placement.lean). `negativeCycle?` stops the chain on its first return and checks `negative`, the same test used by `negative_empty`. Its conclusion about inequalities alone gives no execution from a saved case. Every edge therefore records an admitted event and an elapsed delay. On parallel edges to the same timed successor, `List.minOn?` selects the smallest net change.
+For the [surplus calculation](../../Fox/Migration/Entitlement/Potential.lean), summarise a list by its net change and least prefix including zero. `List.foldlRecOn` shows that the least prefix never exceeds the net. `List.foldl_append` and `List.foldl_hom` then transport the second batch to the first batch’s ending balance. The resulting `changes_append` proves `lower_surplus` for an arbitrary common suffix. This avoids an additional recursion over payment histories.
+
+The [timed search](../../Fox/Migration/Entitlement/Cycle.lean) keeps the lowest surplus reached at a timed vertex in the available calls. On reaching the edge visit limit, its fallback uses the negative predecessor chain from [`Placement`](../../Fox/Application/Placement.lean). `negativeCycle?` stops the chain on its first return and checks `negative`, the same test used by `negative_empty`. Its conclusion about inequalities alone gives no execution from a saved case. Every edge therefore records an admitted event and an elapsed delay. On parallel edges to the same timed successor, `List.minOn?` selects the smallest net change.
 
 [`Overdue.step`](../../Fox/Equivalence/Overdue.lean) already runs a decision from a real saved age and advances its clock. [`Equivalence.run`](../../Fox/Equivalence/Closure.lean) supplies the two independent traces for [`Loss.check`](../../Fox/Migration/Entitlement/Loss.lean). The running-floor definition needs the arithmetic at every prefix. `List.take_succ_cons` and `List.sum_cons` handle a single step in the induction for `Loss.earliest`. `Honours.floor` contradicts the strict loss at the chosen index. The resulting `Loss.sound` theorem is independent of the cycle algorithm. Its conclusion concerns the typed decisions and the supplied event alphabet. Serialisation still needs the separate [wire replay](../../Fox/CLI/Entitlements.lean).
 
 [The tests](../../tests/ProofTests/Loss.lean) check 7,381 stream pairs, including signed amounts, and a reversible debit that requires the right undo inputs. Both axiom reports contain only `propext`, `Classical.choice` and `Quot.sound`. See the [two-vertex sweep](../../tests/ProofTests/Potential.lean) for an independent cycle test.
+
+## From the supplied roster to the conversion clauses
+
+The observation is the decoded target record at each position in a saved frame. Inverting that record alone misses a duplicate guard with the same target. Checking the current record alone misses a bad choice at the last undo.
+
+* [`Check.traversed`](../../Fox/Decision/Traversal.lean) was already used to enumerate flow successors. Sharing this lemma lets [`LiveReview.batch_decoded`](../../Fox/CLI/LiveReview.lean) recover the input entry and [`Conversion.origin`](../../Fox/CLI/Conversion.lean) recover a source clause. Lean's `List.lookup_eq_some_iff` supplies membership of the row and declaration. `List.map_eq_singleton_iff` preserves multiplicity when projecting targets.
+* [`Decoded.represented`](../../Fox/Migration/Decoded.lean) instantiates `Guarded.Admitted` with the concrete state assignment. `Partition.image_eq` then identifies the partition image with `Guarded.forward`. Both can apply `Guarded.sound` without a second guard search. `Representation.roundTrip` needs only `Representation.exact`. This also covers a locally verified template whose routes differ outside the live region.
+* The finite case reuses `Conversion.unique` and `Conversion.undo`. [`Conversion.restore`](../../Fox/Migration/Conversion.lean) shares the stack argument with the other methods via `List.map_congr_left`. [`LiveLayout.converted`](../../Fox/CLI/LiveFrames.lean) combines the resulting frame equality with `Review.approved` and `Reissue.traversed`. The [test suite](../../tests/ProofTests/Decoded.lean) audits its axioms.
+* [`replacement_exact`](../../Fox/CLI/LiveFrames/Proof.lean) reads each emitted JSON entry by field name. `Array.map_id`, `List.toList_toArray`, `List.mapM_map` and `List.mapM_pure` lift this calculation to the entire ordered array. The decoder appears only in the proof and its tests.
+
+See the [scope and counterexamples](boundaries.md#which-rule-produced-the-saved-record).
+
+## From the command status to the checked replacement
+
+* The [output proof](../../Fox/CLI/LiveReview/Proof.lean) uses the pinned standard library's `Std.TreeMap.Raw.getElem?_insert` and `getElem?_ofList_of_contains_eq_false`. They let us follow individual JSON fields through the command header and rule out a replacement in filtered diagnostics without reasoning about tree balancing.
+* [`Ready.released`](../../Fox/CLI/LiveLayout/Proof.lean) applies `Review.approved` to the gate's successful installation in the model. `Check.bind_ok` recovers the traversal from the actual replacement computation. The existing `complete` and `converted` theorems then apply to the same records, and `replacement_exact` recovers the output order.
+* [`alphabet_covers`](../../Fox/CLI/Diff/Exact.lean) uses `List.forIn_cons` and `Check.bind_ok` for two loops with a running payload count. A successful iteration must yield the next count and cannot finish the loop early. This suffices to apply `Ordinary.covered` and its existing tuple enumeration proof. The [approval suite](../../tests/ProofTests/Approval.lean) audits the axioms.
+
+See the [limits of eligibility](boundaries.md#what-does-an-eligible-review-establish).
+
+## From a JSON event to the next decision
+
+The observations are the typed input, the keys available to the renderer and the turn taken at a common age. An equality check on integer bounds alone would accept a swapped pair of labels. A comparison of syntax nodes including their line numbers would reject adding a blank line.
+
+* [The field proof](../../Fox/Recorded/Fields/Proof.lean) uses `bounds_iff`, `List.mapM_cons` and `Check.bind_ok`. `Check.traversed` gives membership but loses the association between positions. A short induction relates each declaration to its own JSON lookup. `List.lookup_eq_findSome?`, `List.map_findSome?` and `List.findSome?_map` justify comparing the literal tables without source positions.
+* [`Portable.Linked.keyName_quoted`](../../Fox/Portable/FlowCheckpoint.lean) already inverts the encoding for accepted names. Applying that inverse to both sides of an equality gives `Codec.key_identity`. `List.lookup_isSome_iff` and `List.lookup_eq_some_iff` then connect membership to the first occurrence in the key table. [`frame_keys`](../../Fox/CLI/Decision/Proof.lean) uses `Array.forIn_toList` and `List.forIn_cons` to preserve that property through the stack.
+* [`Inputs.decoded`](../../Fox/CLI/LiveLayout/Public.lean) applies `finite_of_checkAlphabet` and `alphabet_covers` to the typed values in declaration order. `Option.map_inj_right` recovers the turn from `Ordinary.observe`. `Portable.ordinary_eq` supplies the prepared machine used by the executable. For a correct source program, `OrdinaryProof.decide_iff` supplies the separate source and interval result.
+
+See [the exact scope](boundaries.md#can-the-caller-send-the-same-event-after-migration) and [the axiom audit](../../tests/ProofTests/Decoder.lean).

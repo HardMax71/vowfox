@@ -170,13 +170,13 @@ private def help (mode : String) : String :=
     | "prove" => "Have Lean check all obligations. Use --out to keep the certificate."
     | "generate" => "Generate a Lean application and check its proof. Use pack and run for calls from other languages."
     | "extract" => "Recover rules from a generated Lean application. Add --against to compare with the current source. Use --original [--out DIR] APP.proof.lean for exact input files."
-    | "migrate" => "Check a rename or review the full live population for an edition change. With --against compare the entire export with an independent roster and current snapshot. With --review use --map to apply a checked rename or reversible conversion to every ordinary case. For exact reviews, --certificate includes both source bundles and the snapshot. Protect its contents. Recheck with --verify-review and independent inputs."
+    | "migrate" => "Check a rename or review the full live population for an edition change. With --against compare the entire export with an independent roster and current snapshot. With --review use --map to apply a checked rename or reversible conversion to every ordinary case. Optional callGapMs with min and max bounds the time between calls in a mapped witness. For exact reviews, --certificate includes both source bundles and the snapshot. Protect its contents. Recheck with --verify-review and independent inputs."
     | _ => ""
   synopsis ++ "\n" ++ detail ++ (if mode == "run" then "" else "\nAdd --json for structured results.")
 
 private def printResult (mode file : String) (json : Bool) (result : CLI.Result) : IO UInt32 := do
   if json then
-    IO.println (((result.json file).setObjVal! "command" (toJson mode)).compress)
+    IO.println (result.command mode file).compress
   else
     unless result.text.isEmpty do
       if mode == "extract" then IO.print result.text else IO.println result.text
@@ -329,7 +329,7 @@ private def badArgs (json : Bool) (mode := "") : IO UInt32 := do
   if json then
     let r : CLI.Result := {text := "",code := 2,status := "invalid",
                              errors := #[Json.mkObj [("code",toJson "usage"),("message",toJson msg)]]}
-    IO.println (((r.json "").setObjVal! "command" (toJson mode)).compress)
+    IO.println (r.command mode "").compress
   else IO.eprintln msg
   return 2
 
@@ -388,15 +388,19 @@ private def execute (args : List String) (json : Bool) : IO UInt32 := do
         let raw ← read path
         if let some file := source then
           if let .error why := LiveReview.checkSource (← read file) raw then
-            let stop := LiveReview.held why
+            let stop := (LiveReview.held why).result
             return {stop with details := stop.details.mergeObj (Json.mkObj
               [("sourceCompared",toJson false),("installed",toJson false)])}
         let a ← checked oldFile
         let b ← checked newFile
-        let r ← if let some file := mapping then LiveLayout.run a b raw (← inputText file)
-          else LiveReview.run a b raw (← rights.mapM inputText)
-        let r := {r with details := r.details.setObjVal! "sourceCompared" (toJson source.isSome)}
-        if cert then IO.ofExcept (ReviewCertificate.issue a b raw r source.isSome) else pure r
+        if let some file := mapping then
+          let layout ← LiveLayout.run a b raw (← inputText file)
+          return layout.result source.isSome
+        if cert then
+          let v ← LiveReview.run a b raw
+          return ← IO.ofExcept (ReviewCertificate.issue a b raw v source.isSome)
+        let v ← LiveReview.run a b raw (← rights.mapM inputText)
+        return v.result source.isSome
     let [oldFile,mapFile,newFile] := rest | return ← usageError
     return ← output mapFile json fun sink => do
       let text ← Migration.run oldFile mapFile newFile sink

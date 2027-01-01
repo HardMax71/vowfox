@@ -49,13 +49,18 @@ theorem noCollapse (ok : exactOn rules domain rows) {r s} (hr : r ∈ domain) (h
     (same : forward rows r = forward rows s) : r = s :=
   (unique ok hr).2.symm.trans ((congrArg (inverse rows) same).trans (unique ok hs).2)
 
+theorem restore {f g : Record → Record} {u : Ordinary.State}
+    (each : ∀ r ∈ u.current :: u.stack, g (f r) = r) :
+    Simulation.frame g (Simulation.frame f u) = u := by
+  have stack : (u.stack.map f).map g = u.stack := by
+    rw [List.map_map]
+    exact (List.map_congr_left (g := id)
+      (fun r h => each r (List.mem_cons_of_mem _ h))).trans (List.map_id _)
+  simp [Simulation.frame,stack,each _ List.mem_cons_self]
+
 theorem undo (ok : exactOn rules domain rows) (u : Ordinary.State)
     (mem : ∀ r ∈ u.current :: u.stack, r ∈ domain) :
     Simulation.frame (inverse rows) (Simulation.frame (forward rows) u) = u := by
-  have stack : (u.stack.map (forward rows)).map (inverse rows) = u.stack := by
-    rw [List.map_map]
-    exact (List.map_congr_left (g := id)
-      (fun r h => (unique ok (mem _ (List.mem_cons_of_mem _ h))).2)).trans (List.map_id _)
-  simp [Simulation.frame,stack,(unique ok (mem _ (List.mem_cons_self ..))).2]
+  exact restore fun _ h => (unique ok (mem _ h)).2
 
 end Fox.Migration.Conversion

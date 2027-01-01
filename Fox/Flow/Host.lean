@@ -1,3 +1,4 @@
+import Fox.Decision.Traversal
 import Fox.Flow.Batch
 import Fox.Flow.Dispatch
 import Fox.Flow.Graph
@@ -257,7 +258,7 @@ private theorem elapsed_advance (m : Model) (c : Case) (d : Nat) :
     cases h : period m x with
     | some timer =>
       left
-      simp only [advance,List.map_cons,elapsed,h,Option.isSome_some,if_true]
+      simp only [advance,List.map_cons,elapsed,h,Option.isSome_some,ite_true]
       unfold period at h
       simp [tick,h]
     | none =>
@@ -321,14 +322,14 @@ theorem selected_iff {m pop a} :
       unfold lock at h
       exact (Array.findIdx?_eq_some_iff_getElem.mp h).choose
     rw [Array.getElem?_eq_getElem hi,Option.getD_some,← getElem!_pos pop i hi]
-    simp only [availableAt,candidates,hi,if_true,h,elapsed_same,due]
+    simp only [availableAt,candidates,hi,ite_true,h,elapsed_same,due]
     simp [forced]
   | none =>
     rw [h] at ok
     obtain ⟨hi,d,rfl,event⟩ := ok
     rw [firstDue_delay] at event
     rw [Array.getElem?_eq_getElem hi,Option.getD_some,← getElem!_pos pop i hi]
-    simp only [availableAt,candidates,hi,if_true,h,resample]
+    simp only [availableAt,candidates,hi,ite_true,h,resample]
     split at event <;> simp [event,forced,inputs_iff]
 
 -- Dispatch checks one candidate without enumerating its domain. Rebuild
@@ -399,7 +400,7 @@ theorem permits_iff {m pop a} : permits m pop (lock m pop) a ↔ Permitted m pop
   unfold permits selected availableAt candidates
   dsimp only
   by_cases hi : i < pop.size
-  · rw [Array.getElem?_eq_getElem hi,Option.getD_some,← getElem!_pos pop i hi,if_pos hi,if_pos hi]
+  · rw [Array.getElem?_eq_getElem hi,Option.getD_some,← getElem!_pos pop i hi,ite_eq_left hi,ite_eq_left hi]
     cases lock m pop with
     | some j => simp [forced]
     | none =>
@@ -416,8 +417,8 @@ theorem dispatch_eq (m : Model) (pop : Population) (a : Attempt) :
       else .error "Input not permitted in this population" := by
   unfold dispatch available
   split
-  · rename_i h; rw [if_pos (attempts_iff.mpr (permits_iff.mp h))]
-  · rename_i h; rw [if_neg (mt (permits_iff.mpr ∘ attempts_iff.mp) h)]
+  · rename_i h; rw [ite_eq_left (attempts_iff.mpr (permits_iff.mp h))]
+  · rename_i h; rw [ite_eq_right (mt (permits_iff.mpr ∘ attempts_iff.mp) h)]
 
 theorem dispatch_iff {m pop a b} :
     dispatch m pop a = .ok (some b) ↔
@@ -596,22 +597,6 @@ private theorem closed_refuses {m pop a} (done : closed m pop) (ha : Permitted m
 def successors (m : Model) (pop : Population) : Check (List Population) :=
   if closed m pop then .ok [] else do return (← outgoing m pop).2.map Prod.fst
 
-private theorem traversed {α β} {f : α → Check β} {xs : List α} {ys : List β} (ok : xs.mapM f = .ok ys) :
-    (∀ x ∈ xs, ∃ y, f x = .ok y) ∧ (∀ y, y ∈ ys ↔ ∃ x ∈ xs, f x = .ok y) := by
-  induction xs generalizing ys with
-  | nil =>
-    change Except.ok [] = _ at ok
-    cases ok
-    simp
-  | cons a xs ih =>
-    rw [List.mapM_cons] at ok
-    cases ha : f a <;> cases ht : xs.mapM f <;>
-      simp [ha,ht,Bind.bind,Except.bind,Pure.pure,Except.pure] at ok
-    subst ys
-    obtain ⟨total,exactly⟩ := ih ht
-    simp only [List.mem_cons,exactly]
-    grind
-
 def Host.Total (m : Model) (pop : Population) :=
   ∀ a, Permitted m pop a → ∃ r, batch m pop a.index a.sampled a.input = .ok r
 
@@ -633,7 +618,7 @@ theorem successors_spec {m pop ys} (ok : successors m pop = .ok ys) :
   cases done : (attempts (windows m pop true)).mapM (runAttempt m pop) <;>
     simp [large,done] at ok
   subst ys
-  obtain ⟨total,mem⟩ := traversed done
+  obtain ⟨total,mem⟩ := Check.traversed done
   constructor
   · intro a ha
     by_cases h : closedPort m a.sampled (a.input.1,a.input.2.tag)

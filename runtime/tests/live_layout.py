@@ -1,4 +1,5 @@
 """State and field renames at an actual live cut, including undo and expiry."""
+from itertools import combinations
 import json
 from pathlib import Path
 import tempfile
@@ -139,11 +140,64 @@ def conversion(folder):
     bundle.write_text(call("pack", new))
     undone, = run(bundle, dict(frame, event="undo"))
     assert undone["fields"] == {"available": 3}
+    again, = run(bundle, dict(state=undone["state"], fields=undone["fields"],
+                              stack=undone["stack"], event="undo", ageMs=0))
+    assert again["fields"] == {"available": 4} and again["stack"] == []
+
+    # Only the last undo entry has used=0. Even a second clause producing
+    # the identical target must keep both cases in the current edition.
+    other = case("B", "Draft", used=2)
+    clause = "state Draft(used) -> Draft(available = 4 - used)"
+    zero = clause.replace(" ->", " when used == 0 ->")
+    positive = clause.replace(" ->", " when used > 0 ->")
+    for clauses in (positive, clause + "\n  " + zero):
+        edited.write_text(mapping.read_text().replace(clause, clauses))
+        for order in ([other, prior], [prior, other]):
+            reason = mapped(old, edited, new, population(order), 1)["reason"]
+            assert "exactly one" in reason and '"used":0' in reason, reason
+
+    for value in (5, "0"):
+        last = dict(state="Draft", fields=dict(used=value))
+        broken = dict(prior, saved=dict(prior["saved"], stack=[prior["saved"]["stack"][0], last]))
+        reason = mapped(old, mapping, new, population([other, broken]), 1)["reason"]
+        assert "Case A" in reason and "stack[1].fields.used" in reason, reason
+
     edited.write_text(mapping.read_text().replace("4 - used", "used"))
     assert mapped(old, edited, new, batch, 1)["witness"]["steps"]
     edited.write_text(mapping.read_text().replace("4 - used", "5 - used"))
     mapped(old, edited, new, batch, 1)
     print("Converting used to available preserves the entire undo stack and all future work.")
+
+
+def shared_histories():
+    # A proof can be shared across identical roots. Reissue still owes
+    # each case its own revision and the full stack in the supplied order.
+    folder = Path("scientific-guide/uncertainty/allocation")
+    paths = [folder / f"{n}.fox" for n in ("before", "map", "after")]
+    histories = [seq[::-1] for n in range(1, 6) for seq in combinations(range(5), n)]
+
+    def record(i, field, value):
+        current, *undo = histories[i % len(histories)]
+        entry = case(f"P{i:04}", "Draft", i % 3, **{field: value(current)})
+        entry["revision"] = i % 11
+        entry["saved"]["stack"] = [dict(state="Draft", fields={field: value(k)}) for k in undo]
+        return entry
+
+    ids = range(1000)
+    rows = [record(i, "used", lambda k: k) for i in ids]
+    batch = population(rows)
+    batch["current"] = dict(edition=1, rows=rows[::-1])
+    out = mapped(*paths, batch)
+    expected = [record(i, "available", lambda k: 4 - k) for i in reversed(ids)]
+    assert out["replacement"] == dict(edition=2, rows=expected)
+    assert len(out["checks"]) == 3 * len(histories)
+
+    # Break the final row in both snapshots to rule out a stale review.
+    saved = record(len(histories) - 1, "used", lambda k: k)["saved"]
+    saved["stack"][-1]["fields"]["used"] = 5
+    rows[0]["saved"] = saved
+    reason = mapped(*paths, batch, 1)["reason"]
+    assert "Case P0000" in reason and "stack[3].fields.used" in reason, reason
 
 
 def guarded(folder):
@@ -266,6 +320,20 @@ def wide(folder):
     mapping.write_text(split)
     common = mapped(old, mapping, new, batch)
     assert common["guardedTemplate"] and common["replacement"] == out["replacement"]
+    # Timing, an independent source and a guarded proof share one proposal.
+    reference = folder / "independent.json"
+    reference.write_text(json.dumps({key: batch[key] for key in ("roster", "current")}))
+    timed = dict(batch, callGapMs=dict(min=1, max=3))
+    args = ("migrate", "--json", "--review", "-", "--against", reference, "--map",
+            mapping, old, new)
+    approved = json.loads(call(*args, rows=[timed]))
+    assert approved == dict(common, sourceCompared=True, callGapMs=timed["callGapMs"])
+    # The current row still looks identical until the second undo.
+    altered = json.loads(json.dumps(timed))
+    altered["current"]["rows"][0]["saved"]["stack"][1]["fields"]["used"] = 1
+    rejected = json.loads(call(*args, rows=[altered], code=1))
+    assert rejected["status"] == "retained" and "replacement" not in rejected
+    assert "stale" in mapped(old, mapping, new, altered, 1)["reason"]
     mapping.write_text(split.replace("used > 0", "used >= 0"))
     assert "exactly one" in mapped(old, mapping, new, batch, 1)["reason"]
     mapping.write_text(rule)
@@ -346,6 +414,7 @@ def wide(folder):
 
 if __name__ == "__main__":
     jobs()
+    shared_histories()
     with tempfile.TemporaryDirectory() as d:
         field(Path(d))
         undo(Path(d))

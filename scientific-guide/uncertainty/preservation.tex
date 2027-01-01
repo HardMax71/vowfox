@@ -127,7 +127,7 @@ is refused. One millisecond later the previous round escalates first and
 the next filing succeeds. Both editions agree in all eighteen trials.
 
 \newpage
-\section{Which earlier inputs distinguish two editions?}
+\section{Which earlier inputs distinguish two editions?}\label{sec:replay}
 
 An invoice may depend on the amount quoted several decisions
 earlier. Testing the invoice on an arbitrary record can suggest a
@@ -174,10 +174,15 @@ discrepancy gives a contradiction.
 \end{proof}
 
 The Lean proof \code{Distinguish.refutes} is independent of the search.
-In nine variants of the invoice rule, direct enumeration gave the same
-quote and discount as symbolic search. Starting with each quote already
-fixed one unit lower, the search found no discrepancy. This negative
-result alone cannot establish preservation.
+In nine variants direct enumeration confirmed the proposed quote and
+discount. Lowering each saved quote by one gave no discrepancy, which
+alone cannot establish preservation.
+
+Two different filings may lead to the same refusal. To identify which
+filing was tested, decode the requests on both sides. For a timed
+proposal, \code{LiveTrace.schedule\_sound} recovers the entire sequence
+of gaps, ages and events and identifies each reply with the decision
+of the corresponding prepared program.
 
 A bound can hide a genuine difference. Suppose an integer filing $x$
 stores $10x$ and each payment subtracts one unit. If acceptance changes
@@ -190,8 +195,8 @@ eight-call search misses this refusal.
 \section{How many times must a call repeat?}
 
 Consider two deterministic rules that keep their stages and have the
-same deadline and undo behaviour. Supply the same input at the same
-age on every repetition, before either deadline has passed.
+same deadline and undo behaviour. Repeat the same input before expiry.
+Assume that age affects the rules only through expiry.
 Write $x$ for the two records together and suppose the updates translate
 their fields by a fixed vector $v$. Let $B(i)$ say that, on $x+iv$, both
 selected rules apply and their results agree under the proposed map,
@@ -229,22 +234,28 @@ For any proposed run ending at $7{,}773$, the fourth payment from the end
 must start at $7{,}777$ and the third at $7{,}776$. The same obstruction
 therefore recurs at a different index as the filing increases.
 
-The universal test is familiar from
-\href{https://www.kroening.com/papers/fmsd2015.pdf}{loop acceleration}.
-In this application the test includes agreement of the mapped outcomes.
-A failed proposal can exclude many counts. Failure to find a proposal
-proves nothing about the remaining histories.
+For two successive translations, apply the
+\href{https://www.kroening.com/papers/fmsd2015.pdf}{acceleration}
+test to the second starting at $x+kv$, under the same assignment.
+Suppose payment removes two units above $7{,}800$ and one thereafter.
+From $7{,}840$ to $7{,}773$ the equation $2k+h=67$ admits many solutions.
+The guards force $k=20$ and $h=27$. A refusal at $7{,}790$ would still
+pass the endpoint tests for both runs.
 
 \subsection*{Returning to the actual case}
-A reversible step pushes its previous record. For a suffix with at most
-$h$ calls and $k\ge h$, the proposed stack need only expose the top $h$
-records to model those pops. A reported difference still requires the
-complete stack and the original age. The checker expands every call and
-replays the word. In one test twelve payments at the deadline agreed.
-One millisecond later, the two expiry requests named different rounds. Another
-test distinguished the policies on call $512$. Supplying a further
-example by hand showed a difference on call $513$, beyond the search
-limit. Neither bound enters the refutation proof.
+At age $a$ with deadline $d$, can $k$ calls fit if consecutive gaps lie
+in $[\ell,u]$? For an isolated run without a reset the exact condition
+is $a+(k-1)\ell\le d$. Indeed, all $k-1$ gaps take at least $\ell$,
+and equality in this lower bound is attainable by starting now.
+A following acceptance needs another gap. A wake that must expire
+requires age strictly greater than $d$. Both editions must admit the
+same schedule through the first difference.
+
+A reversible step saves its previous record. For at most $h$ subsequent
+pops and $k\ge h$, the top $h$ frames suffice for the proposal.
+Replay uses the full stack and actual age. One test distinguished the
+policies on call $512$. A further example supplied by hand required
+call $513$, beyond the search limit.
 
 \newpage
 \section{How much credit must a case retain?}
@@ -300,16 +311,16 @@ including zero. A turn from $s$ to $t$ requires $p(s)+m\ge0$ and
 $p(s)+D\ge p(t)$. The first inequality protects intermediate credits.
 The second carries the guarantee across turns, including silent ones.
 
-For a single floor the Lean checker starts at zero and checks each
-credit before retaining the successor bound. It runs both policies
-on all admitted inputs at representative ages. Equal deadlines give
-the extension to every age. Induction on continuations then yields
-the prefix inequality for each case.
+The checker tests every credit on all admitted inputs at representative
+ages. Equal deadlines extend the check to all ages. Induction on
+continuations yields the prefix inequality for each case.
 
-A refutation must replay the same delays and events from the saved
-age. If the first credit gains $1{,}000$ units and each later one loses
-one, the first deficit occurs at credit $1{,}002$. Expiry can bar the
-first payment, invalidating the witness.
+To find a loss, compare paths to the same record, stack and age.
+Suppose the shorter path has surplus $s\le t$ and a suffix defeats
+the other path. Its least partial sum $m$ satisfies $s+m\le t+m<0$.
+The same timed suffix therefore suffices. Replay checks every credit
+from the actual saved age. A gain of $1{,}000$ followed by unit losses
+first fails at credit $1{,}002$, provided expiry permits the calls.
 
 \newpage
 \section{A history must fit a single timeline}
@@ -480,9 +491,14 @@ for two incompatible answers. For $0,\ldots,n$ with $n\ge1$ the minimum
 online is $n+1$ codes, though two suffice today.
 
 \subsection*{What the proofs establish}
-The criteria concern typed decisions. Finite tables still require encodable
-states, guards and replies. The notes \code{observations.md} and \code{boundaries.md} in
-\code{scientific-guide/uncertainty} give the Lean results, sources and
-reproduction commands. The proofs do not cover the entire command-line
-search, parsing, the authority of an input or the installation transaction.
+For a fixed migration path, keep each call on its chosen side of
+expiry and preserve any required positive age. Under these assumptions
+\code{Timing.constraints\_iff} identifies the solutions of the generated
+inequalities with the schedules obtained by advancing the clock from
+each reply. The result on requests in Section~\ref{sec:replay} starts with parsed
+objects and assumes the two reference runtimes. Neither result proves
+coverage of the search, correctness of parsing, authenticity of the
+inputs or atomic installation. See \code{observations.md} and
+\code{boundaries.md} in \code{scientific-guide/uncertainty} for the
+proofs, sources and reproduction commands.
 \end{document}

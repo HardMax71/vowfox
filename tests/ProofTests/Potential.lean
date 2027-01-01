@@ -5,6 +5,8 @@ open Fox Fox.Migration Fox.Migration.Entitlement Fox.Equivalence.Ordinary
 
 #print axioms account_totals
 #print axioms Potential.sound
+#print axioms Potential.changes_append
+#print axioms Potential.lower_surplus
 #print axioms Honours.floor
 #print axioms Review.entitlements
 
@@ -52,6 +54,11 @@ private def batch (xs : List Int) : Model :=
 #guard Potential.check rules (batch [50,50]) (batch [92,10]) inputs pending [(pending,0)]
 #guard !Potential.check rules (batch [50,50]) (batch [10,92]) inputs pending [(pending,0)]
 #guard !Potential.check rules (batch [50,50]) (batch [100]) inputs pending [(pending,0)]
+
+-- Positive net change can conceal a loss in the first request.
+#guard (Cycle.plan rules (batch [50,50]) (batch [10,92]) inputs (pending,0)).any
+  (fun plan => plan.word.length == 1 && !plan.fallback)
+#guard (Cycle.plan rules (batch [50,50]) (batch [92,10]) inputs (pending,0)).isNone
 
 -- Even a successful ordinary proposal must cover an input that restores
 -- another stage from the saved undo stack. The first claim then loses 40.
@@ -118,7 +125,21 @@ def main : IO Unit := do
       if yes then good := good+1
       let a := machine g true
       let b := machine g false
-      let word := Cycle.propose rules a b inputs (s,0)
+      let best := Cycle.plan rules a b inputs (s,0)
+      unless best.isSome == !yes do
+        throw (IO.userError s!"Missed loss or false alarm on {g} from {s.current.tag}")
+      if let some picked := best then
+        let some hit := Loss.verify rules a b (s,0) picked.word
+          | throw (IO.userError s!"Failed to verify {g} from {s.current.tag}")
+        if picked.fallback || picked.visits > Cycle.visitLimit ||
+            hit.val.credit != picked.word.length ||
+            !safe g (indexOf s.current) 0 (picked.word.length - 1) then
+          throw (IO.userError s!"Wrong earliest loss on {g} from {s.current.tag}")
+      -- With no edge visits, force the previous negative-cycle method.
+      let fallback := Cycle.plan rules a b inputs (s,0) 0
+      let word := fallback.map Cycle.Plan.word
+      unless fallback.all (fun plan => plan.fallback && plan.visits == 0) do
+        throw (IO.userError "Cycle did not respect its zero visit budget")
       unless word.isSome == negativeCycle g (indexOf s.current) do
         throw (IO.userError s!"Wrong cycle result on {g} from {s.current.tag}")
       if let some xs := word then
@@ -129,4 +150,4 @@ def main : IO Unit := do
         cycles := cycles+1
   unless cycles == 1664 do throw (IO.userError s!"Expected 1664 negative cycles, found {cycles}")
   unless good == 768 do throw (IO.userError s!"Expected 768 safe graphs, found {good}")
-  IO.println "2,592 rooted graphs agree with direct enumeration. 768 pass closure. 1,664 have a reachable negative cycle."
+  IO.println "2,592 rooted graphs agree with direct enumeration. 768 pass closure. 1,824 shortest losses replay. 1,664 have a reachable negative cycle."

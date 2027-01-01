@@ -83,6 +83,58 @@ def alphabet (p : Program) : Check (List Ordinary.Event) := do
   checkAlphabet ds
   return Ordinary.events p
 
+-- Both enumeration loops fail on an unsupported field. A successful
+-- traversal must visit every schema and every field without an early exit.
+private theorem visited {α β} {xs : List α} {f : α → β → Check (ForInStep β)}
+    {start finish : β} (run : forIn xs start f = .ok finish) (P : α → Prop)
+    (step : ∀ a b v, f a b = .ok v → P a ∧ ∃ c, v = .yield c) :
+    ∀ x ∈ xs, P x := by
+  induction xs generalizing start with
+  | nil => simp
+  | cons a xs ih =>
+    rw [List.forIn_cons] at run
+    obtain ⟨v,h,rest⟩ := Check.bind_ok run
+    obtain ⟨first,next,rfl⟩ := step _ _ _ h
+    exact List.forall_mem_cons.mpr ⟨first,ih (start := next) rest⟩
+
+private theorem counted {ds n} (ok : count ds = .ok n) : finite ds := by
+  unfold count at ok
+  obtain ⟨_,ran,_⟩ := Check.bind_ok ok
+  apply List.all_eq_true.mpr
+  apply visited ran
+  rintro ⟨name,d⟩ b v h
+  cases d <;> simp only at h
+  all_goals try contradiction
+  split at h
+  · split at h
+    · contradiction
+    · cases h; exact ⟨rfl,_,rfl⟩
+  · contradiction
+
+theorem finite_of_checkAlphabet {schemas} (ok : checkAlphabet schemas = .ok ()) :
+    ∀ ds ∈ schemas, finite ds := by
+  unfold checkAlphabet at ok
+  obtain ⟨_,ran,_⟩ := Check.bind_ok ok
+  apply visited ran
+  intro ds b v h
+  obtain ⟨_,checked,h⟩ := Check.bind_ok h
+  refine ⟨counted checked,?_⟩
+  dsimp only at h
+  split at h
+  · contradiction
+  · cases h; exact ⟨_,rfl⟩
+
+theorem alphabet_covers {m events name fs xs} (ok : alphabet m = .ok events)
+    (port : (name,fs) ∈ m.events) (external : name ≠ "after")
+    (valid : Flow.Payload.valid (fun _ => true) (Ordinary.schema m fs) xs) :
+    Ordinary.message name fs xs ∈ events := by
+  unfold alphabet at ok
+  obtain ⟨⟨⟩,checked,ok⟩ := Check.bind_ok ok
+  cases ok
+  apply Ordinary.covered port external _ valid
+  apply finite_of_checkAlphabet checked
+  exact List.mem_filterMap.mpr ⟨_,port,by simp [external]⟩
+
 def processEvents (a b : DecisionPolicy) : Check (List Ordinary.Event) := do
   unless a.program.toSchemaSet = b.program.toSchemaSet && a.machine.canUndo == b.machine.canUndo do
     throw "Process schemas or undo interfaces differ."

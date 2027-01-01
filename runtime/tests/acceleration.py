@@ -102,6 +102,15 @@ def verify_both(a, b, row, steps):
     replay(pack(b), moved, steps, "after")
 
 
+def changed_expiry():
+    wake = (folder / "filing-2.fox").read_text()
+    wake = wake.replace("emit Clerk.Escalate(round = 1)",
+                        "emit Clerk.Escalate(round = (if left == 7773 then 2 else 1))")
+    wake = wake.replace("[Clerk.Escalate(round = 1)]",
+                        "[Clerk.Escalate(round = (if state.left == 7773 then 2 else 1))]")
+    return wake
+
+
 def histories(tmp):
     def reversible(src, *states):
         rules = "".join(f"  reversible in {tag} on Office.Pay\n" for tag in states)
@@ -118,11 +127,7 @@ def histories(tmp):
 
     # All twelve ordinary calls are legal at the last on-time instant.
     # Only the following expiry issues different work.
-    wake = (folder / "filing-2.fox").read_text()
-    wake = wake.replace("emit Clerk.Escalate(round = 1)",
-                        "emit Clerk.Escalate(round = (if left == 7773 then 2 else 1))")
-    wake = wake.replace("[Clerk.Escalate(round = 1)]",
-                        "[Clerk.Escalate(round = (if state.left == 7773 then 2 else 1))]")
+    wake = changed_expiry()
     a, b = write(tmp, before, wake)
     row = saved(12)
     steps = witness(a, b, population([row]), 12)

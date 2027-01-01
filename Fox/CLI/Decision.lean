@@ -20,19 +20,9 @@ def checkedProcess (path : String) (sink : Diagnostic.Sink) : IO Report := do
     let snapshot ← loadSnapshot ((System.FilePath.mk path).parent.getD ".") src
     analyzeSnapshot snapshot path (sink := sink)
 
--- Keep decimal trailing zeroes through JSON clients that parse numbers
--- as floats. The log reader retains its existing numeric-only format.
 def decodeFields (m : Program) (types : Table Node) (schema : Schema)
-    (tag : String) (obj : Json) (keys : Keys) (path : String) : Check (Record × Keys) := do
-  let mut raw := obj
-  for (field,ty) in (schema.lookup tag).getD [] do
-    if let some dom := types.lookup ty then
-      if dom.has "decimal" then
-        if let .str text := raw.getObjValD field then
-          let some price := Decimal.literal text
-            | throw s!"{path}.{field} in {tag} expects {expectedField types m ty}"
-          raw := raw.setObjVal! field (.num price)
-  messageAt types m keys schema tag raw (some path)
+    (tag : String) (obj : Json) (keys : Keys) (path : String) : Check (Record × Keys) :=
+  messageAt types m keys schema tag obj (some path)
 
 def encodeFieldsBy (m : Program) (types : Table Node) (schema : Schema) (key : Int → Option String)
     (r : Record) : Check Json := do
@@ -78,10 +68,20 @@ def prepareDecision (r : Report) : Check DecisionPolicy := do
   let root ← r.snapshot.surface
   return ⟨m,root,Scalar.literalTypes root,m.runtime⟩
 
-private def rangeJson (r : ClockWindow.Range) :=
+def rangeJson (r : ClockWindow.Range) :=
   Json.mkObj [("min",toJson r.low),("max",toJson r.high)]
 
-private def window (raw : Json) (m : Runtime.Machine Record Record Record)
+def millisecondRange (raw : Json) (key : String) : Check ClockWindow.Range := do
+  let value ← raw.getObjVal? key
+  fieldsOnly value ["min","max"]
+  let low : Nat ← (readAs value "min").mapError fun _ =>
+    s!"$.{key}.min expects nonnegative integer milliseconds"
+  let high : Nat ← (readAs value "max").mapError fun _ =>
+    s!"$.{key}.max expects nonnegative integer milliseconds"
+  if h : low ≤ high then return ⟨low,high,h⟩
+  else throw s!"$.{key}.min exceeds $.{key}.max"
+
+def window (raw : Json) (m : Runtime.Machine Record Record Record)
     (s : Record) : Check (Option {r : ClockWindow.Range //
       ∃ d, m.delay s = some d ∧ r.crosses d = false}) := do
   let obj ← raw.getObj?
@@ -90,16 +90,10 @@ private def window (raw : Json) (m : Runtime.Machine Record Record Record)
   match timer : m.delay s with
   | none => throw "$.ageRangeMs requires a timed state"
   | some d =>
-    let value ← raw.getObjVal? "ageRangeMs"
-    fieldsOnly value ["min","max"]
-    let low : Nat ← (readAs value "min").mapError fun _ => "$.ageRangeMs.min expects nonnegative integer milliseconds"
-    let high : Nat ← (readAs value "max").mapError fun _ => "$.ageRangeMs.max expects nonnegative integer milliseconds"
-    if h : low ≤ high then
-      let r : ClockWindow.Range := ⟨low,high,h⟩
-      if crossing : r.crosses d then
-        throw s!"inconclusive: $.ageRangeMs covers both {d} ms (on time) and {d+1} ms (expired). Supply a tighter clock reading."
-      else return some ⟨r,d,timer,Bool.eq_false_iff.mpr crossing⟩
-    else throw "$.ageRangeMs.min exceeds $.ageRangeMs.max"
+    let r ← millisecondRange raw "ageRangeMs"
+    if crossing : r.crosses d then
+      throw s!"inconclusive: $.ageRangeMs covers both {d} ms (on time) and {d+1} ms (expired). Supply a tighter clock reading."
+    else return some ⟨r,d,timer,Bool.eq_false_iff.mpr crossing⟩
 
 private def explainTurn (policy : DecisionPolicy) (s e : Record) (age : Nat)
     (answers : List Answer) (bounds : Option ClockWindow.Range) : Check Json := do
@@ -142,8 +136,7 @@ def replyJson (policy : DecisionPolicy) (keys : Keys) (answers : List Answer)
     ("stack",toJson (← frame.stack.mapM stored)),("answers",toJson rows),
     ("requests",toJson (← (answers.flatMap Result.work).mapM request))]))
 
-def eventFields (raw : Json) : Check (String × Json) := do
-  let event ← (raw.getObjVal? "event").mapError fun _ => "missing $.event"
+def splitEvent (event : Json) : Check (String × Json) :=
   match event with
     | .str name => pure (name,Json.mkObj [])
     | _ => do
@@ -151,13 +144,24 @@ def eventFields (raw : Json) : Check (String × Json) := do
       let port ← (readAs event "port").mapError fun _ => "$.event.port expects a port name"
       pure (port,← fallback event "fields" (Json.mkObj []))
 
-def decodeFrame (policy : DecisionPolicy) (raw : Json) : Check (Frame Record × Keys) := do
-  let ⟨m,_,types,machine⟩ := policy
+def eventFields (raw : Json) : Check (String × Json) := do
+  splitEvent (← (raw.getObjVal? "event").mapError fun _ => "missing $.event")
+
+structure FrameData where
+  state : String
+  fields : Json
+  stack : Array Json
+
+def frameData (raw : Json) : Check FrameData := do
   let state ← (readAs raw "state").mapError fun _ => "$.state expects a state name"
-  let (s,seen) ← stateOf m types [] state (← fallback raw "fields" (Json.mkObj []))
+  return ⟨state,← fallback raw "fields" (Json.mkObj []),← fallback raw "stack" #[]⟩
+
+def FrameData.decode (data : FrameData) (policy : DecisionPolicy) : Check (Frame Record × Keys) := do
+  let ⟨m,_,types,machine⟩ := policy
+  let (s,seen) ← stateOf m types [] data.state data.fields
   let mut keys := seen
   let mut stack := #[]
-  for saved in (← fallback raw "stack" (#[] : Array Json)) do
+  for saved in data.stack do
     unless machine.canUndo do throw "unexpected undo stack at $.stack"
     let path := s!"$.stack[{stack.size}]"
     (fieldsOnly saved ["state","fields"]).mapError (fun e => s!"{path} {e}")
@@ -166,6 +170,47 @@ def decodeFrame (policy : DecisionPolicy) (raw : Json) : Check (Frame Record × 
     keys := more
     stack := stack.push previous
   return (⟨s,stack.toList⟩,keys)
+
+def decodeFrame (policy : DecisionPolicy) (raw : Json) : Check (Frame Record × Keys) := do
+  (← frameData raw).decode policy
+
+structure EventDecoder where
+  codec : Codec
+  ports : Schema
+
+def DecisionPolicy.decoder (p : DecisionPolicy) : EventDecoder :=
+  ⟨codec p.types p.program,p.program.events⟩
+
+-- Compare the data on which decoding depends once per review. A new
+-- source line number leaves a label, a bound and a field order unchanged.
+-- Retain declaration order as required by Migration.plan (source tokens)
+-- and Conversion.compatible (declarations and public port tables).
+structure InputSignature where
+  domains : Table Domain
+  literals : Table Literal
+  ports : Schema
+  undo : Bool
+  deriving DecidableEq
+
+def DecisionPolicy.signature (p : DecisionPolicy) : InputSignature :=
+  ⟨p.program.types,p.types.map (fun (name,n) => (name,literal n)),p.program.events,p.machine.canUndo⟩
+
+structure DecodedEvent where
+  event : Record
+  keys : Keys
+  input : Runtime.Input Record
+
+def EventDecoder.read (d : EventDecoder) (keys : Keys) (event : Json) : Check DecodedEvent := do
+  let (tag,fields) ← splitEvent event
+  let ports := ("wake",[]) :: ("undo",[]) :: d.ports
+  unless (ports.lookup tag).isSome do throw s!"$.event names an unknown port {tag}"
+  let (e,allKeys) ← d.codec.read keys ports tag fields (some "$.event.fields")
+  if tag = "wake" then return ⟨e,allKeys,.wake⟩
+  -- The runtime checks undo capability after clock validation. Rejecting
+  -- it here would hide an inconclusive age interval at the deadline.
+  if tag = "undo" then return ⟨e,allKeys,.undo⟩
+  if tag = "after" then throw "invalid decision input"
+  return ⟨e,allKeys,.event e⟩
 
 -- An interval carries the proof needed to apply ClockWindow.uniform.
 -- These facts are erased at runtime.
@@ -185,14 +230,8 @@ def decodeTurn (policy : DecisionPolicy) (raw : Json) : Check (DecodedTurn polic
   let (frame,keys) ← decodeFrame policy raw
   let s := frame.current
   let state := s.tag
-  let (tag,fields) ← eventFields raw
-  let ports := ("wake",[]) :: ("undo",[]) :: m.events
-  unless (ports.lookup tag).isSome do throw s!"$.event names an unknown port {tag}"
-  let (e,allKeys) ← decodeFields m policy.types ports tag fields keys "$.event.fields"
-  let input := match tag with
-    | "wake" => Runtime.Input.wake
-    | "undo" => Runtime.Input.undo
-    | _ => Runtime.Input.event e
+  let event ← (raw.getObjVal? "event").mapError fun _ => "missing $.event"
+  let ⟨e,allKeys,input⟩ ← policy.decoder.read keys event
   if let some r ← window raw policy.machine s then
     return ⟨frame,allKeys,e,input,r.val.high,some r.val,by
       intro _ eq
