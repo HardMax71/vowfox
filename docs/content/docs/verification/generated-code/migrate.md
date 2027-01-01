@@ -90,6 +90,8 @@ Suppose a budget has used three units and its undo stack holds one and zero. The
 
 The [record check](../../../../../Fox/CLI/LiveFrames.lean) uses the declared fields, bounds and invariant of each state. Every record must have a unique result under the conversion rules. The same map must preserve future decisions and allow recovery of the original stack in order. The host still supplies the complete current roster and publishes all replacements together.
 
+For a mapped review, [Lean connects `eligible`](../../../../../Fox/CLI/LiveLayout/Proof.lean) to the replacement in the command's JSON object. The replacement names every supplied case exactly once, in the order of `current.rows`. Match by `caseId` if the roster lists them differently. A change to the second undo entry between `reviewed` and `current` blocks the whole proposal, even when the revision and visible state agree.
+
 For integer units the checker recognises `units <= available`, `available >= units` and `units < available + 1` as the same limit. Changing it to `units < available` loses the right to spend the last unit. With 6,249 already used, the [review](../../../../../runtime/tests/live_layout.py) tries a reservation of exactly 3,751. Its `witness` shows the old commit and the new `OverLimit` refusal. A search that finds no difference cannot approve a replacement.
 
 Use `at` with the reviewed and target editions for a conversion. Keep declarations, public messages, fixed fields, routing keys and undo capability unchanged. Use declared bounded `Int` state fields for these edition-specific conversions. Omitted states keep their records. Both source policies still need their own checks.

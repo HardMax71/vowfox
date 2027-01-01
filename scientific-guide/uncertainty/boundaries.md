@@ -190,6 +190,18 @@ The [tests](../../tests/ProofTests/Decoded.lean) distinguish equal outputs from 
 
 These results assume the parsed programs and the migration binder. They do not prove the byte parser, the complete CLI control flow, the origin or freshness of the roster, or the host's publication step. The [timed counterexample](#does-the-printed-history-match-the-checked-path) has a different purpose. A rejected proposal may have no valid conversion proof.
 
+### What does an eligible review establish?
+
+Case B is inspected first. Case A fails on its second undo. Suppose the inspector for A includes `"status": "eligible"` and a replacement in its diagnostic object. Has the caller received a proposal? [The gate](../../Fox/CLI/LiveReview/Gate.lean) accepts only a stop or evidence about the root it asked the inspector to examine. [`Verdict.stopped`](../../Fox/CLI/LiveReview/Proof.lean) proves that a stop cannot print that status and cannot supply a replacement. This holds even with entitlement, timing and guarded conversion details present.
+
+Read `status` from the command's JSON object before serialisation. For an eligible review, `Verdict.eligible` recovers the offer whose roster, checks, expected edition and replacement appear in that object. The exit code is zero and `installed` is false. For ordinary, linked and journal reviews without a map, `LiveReview.eligible` also recovers the request and a successful run of the review on those inputs. `Passed.roster` gives the common records of the two exports, evidence for each root, a later edition and the exact result of the replacement function. If a certificate is requested, `certificate_eligible` identifies its snapshot and replacement separately. These statements concern the checking path. Each protocol has its own theorem about the evidence the inspector supplies.
+
+For a map, [`LiveLayout.eligible`](../../Fox/CLI/LiveLayout/Proof.lean) starts at the same status field. It derives the successful reads, roster check and reissue required [above](#which-rule-produced-the-saved-record). Both exports supply the same row for each ID. The replacement covers precisely those IDs in current export order. Each saved object reloads under the target policy at the original revision, with the mapped frame, age and keys. An explicit conversion also has a unique selection and an inverse on every current and undo record. For a rename, the theorem gives the mapped frame and future agreement. It does not derive a clause of the conversion language for a rename.
+
+The future agreement cannot be restricted to a convenient sample. [`alphabet_covers`](../../Fox/CLI/Diff/Exact.lean) connects a successful enumeration to [`Ordinary.covered`](../../Fox/Equivalence/Alphabet.lean) for every valid payload on an external port. `Inputs.wake` and `Inputs.undo` cover wakes and enabled undos. When enumeration fails, an approval must cover all events. [`FrameMap.continuation`](../../Fox/Migration/FrameMap.lean) extends the agreement to arbitrary finite sequences of admitted calls. The diagnostic `callGapMs` cannot weaken this claim.
+
+The [tests](../../tests/ProofTests/Approval.lean) inject the false approval above and a failed final save. The [command test](../../runtime/tests/live_layout.py) changes just the second undo entry, preserving the visible record and revision. Review with and without the independent source withholds the proposal. Lean checks the command object of a typed review. File selection, I/O, byte serialisation, the truth of the export and atomic publication remain outside this result. A JSON object received from elsewhere carries no such guarantee on its own.
+
 ### Why these techniques
 
 [Under-approximating loops in C programs](https://www.kroening.com/papers/fmsd2015.pdf#page=6) combines closed forms with a universally quantified intermediate test. Certain monotone guards allow endpoint elimination. The blocked payment is a counterexample to doing that for every guard. [Frohn's modular calculus](https://arxiv.org/pdf/2001.01516) motivates classifying individual conjuncts. A next optimisation can prove which conjuncts are monotone and keep explicit checks for the rest. [Counterexample-guided refinement](https://cse.usf.edu/~haozheng/lib/verification/abstraction/cegar-smc.pdf) motivates learning from the concrete failure. Here each added constraint concerns two positions of one selected run. No global abstraction of the process is inferred.
@@ -328,7 +340,7 @@ The [reader study](reader-pilot.md) remains a protocol. No reader outcomes or ev
 
 ## Order of further work
 
-1. **Increase assurance at the boundary of each proof.** The [record proof](#which-rule-produced-the-saved-record) starts at successful reads and assumes that the typed roster gate passed and reissue succeeded. Next, derive these premises from the outer `eligible` result. In particular, `LiveReview.gate` can return a stop result supplied by an inspector. A proof must establish that no such stop can claim eligibility and that the successful branch actually embeds the checked replacement. For shared resources, require an independence or admission theorem before decomposing the population. For snapshots and external work, document the evidence the host must supply. A proof about legal inputs cannot establish their provenance.
+1. **Increase assurance at the boundary of each proof.** [Eligibility](#what-does-an-eligible-review-establish) now implies a successful review. Next, connect typed future calls to the public decision format. In particular, show which caller payloads the decoder admits and whether its choice of keys and field order commutes with the conversion. For shared resources, require an independence or admission theorem before decomposing the population. For snapshots and external work, document the evidence the host must supply. A proof about legal inputs cannot establish their provenance.
 2. **Validate the human assumptions independently.** Use the [reader protocol](reader-pilot.md) and a frozen comparison problem. Do not rank language features by solver throughput alone. If readers miss the same condition despite correct machine results, change the expression of that condition and repeat the withheld exercise.
 
 ### Reproduce
@@ -342,6 +354,7 @@ d=scientific-guide/uncertainty
 lake env .lake/build/bin/tests timing
 lake env .lake/build/bin/tests livetrace
 lake env .lake/build/bin/tests decoded
+lake env .lake/build/bin/tests approval
 python3 -B runtime/tests/live_layout.py "$v"
 lake env .lake/build/bin/tests acceleration
 lake env .lake/build/bin/tests preimages

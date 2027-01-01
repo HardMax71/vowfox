@@ -144,3 +144,11 @@ The observation is the decoded target record at each position in a saved frame. 
 * [`replacement_exact`](../../Fox/CLI/LiveFrames/Proof.lean) reads each emitted JSON entry by field name. `Array.map_id`, `List.toList_toArray`, `List.mapM_map` and `List.mapM_pure` lift this calculation to the entire ordered array. The decoder appears only in the proof and its tests.
 
 See the [scope and counterexamples](boundaries.md#which-rule-produced-the-saved-record).
+
+## From the command status to the checked replacement
+
+* The [output proof](../../Fox/CLI/LiveReview/Proof.lean) uses the pinned standard library's `Std.TreeMap.Raw.getElem?_insert` and `getElem?_ofList_of_contains_eq_false`. They let us follow individual JSON fields through the command header and rule out a replacement in filtered diagnostics without reasoning about tree balancing.
+* [`Ready.released`](../../Fox/CLI/LiveLayout/Proof.lean) applies `Review.approved` to the gate's successful installation in the model. `Check.bind_ok` recovers the traversal from the actual replacement computation. The existing `complete` and `converted` theorems then apply to the same records, and `replacement_exact` recovers the output order.
+* [`alphabet_covers`](../../Fox/CLI/Diff/Exact.lean) uses `List.forIn_cons` and `Check.bind_ok` for two loops with a running payload count. A successful iteration must yield the next count and cannot finish the loop early. This suffices to apply `Ordinary.covered` and its existing tuple enumeration proof. The [approval suite](../../tests/ProofTests/Approval.lean) audits the axioms.
+
+See the [limits of eligibility](boundaries.md#what-does-an-eligible-review-establish).
