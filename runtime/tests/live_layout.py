@@ -320,6 +320,20 @@ def wide(folder):
     mapping.write_text(split)
     common = mapped(old, mapping, new, batch)
     assert common["guardedTemplate"] and common["replacement"] == out["replacement"]
+    # Timing, an independent source and a guarded proof share one proposal.
+    reference = folder / "independent.json"
+    reference.write_text(json.dumps({key: batch[key] for key in ("roster", "current")}))
+    timed = dict(batch, callGapMs=dict(min=1, max=3))
+    args = ("migrate", "--json", "--review", "-", "--against", reference, "--map",
+            mapping, old, new)
+    approved = json.loads(call(*args, rows=[timed]))
+    assert approved == dict(common, sourceCompared=True, callGapMs=timed["callGapMs"])
+    # The current row still looks identical until the second undo.
+    altered = json.loads(json.dumps(timed))
+    altered["current"]["rows"][0]["saved"]["stack"][1]["fields"]["used"] = 1
+    rejected = json.loads(call(*args, rows=[altered], code=1))
+    assert rejected["status"] == "retained" and "replacement" not in rejected
+    assert "stale" in mapped(old, mapping, new, altered, 1)["reason"]
     mapping.write_text(split.replace("used > 0", "used >= 0"))
     assert "exactly one" in mapped(old, mapping, new, batch, 1)["reason"]
     mapping.write_text(rule)
