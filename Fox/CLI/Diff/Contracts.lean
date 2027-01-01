@@ -50,7 +50,7 @@ private def extent (m : Program) (r : Route) (guard : Expr) : Option Extent := d
         | [] => spans := [(a,b-1)]
     if spans.isEmpty then failure
     let union := someOf (spans.map fun (a,b) =>
-      conj (.op "<=" (.num a) (.var v)) (.op "<=" (.var v) (.num b)))
+      conj (.op (.cmp .le) (.num a) (.var v)) (.op (.cmp .le) (.var v) (.num b)))
     let mismatch := disj (conj guard (not' union)) (conj union (not' guard))
     return ⟨name,spans.reverse,VC.exclude r "validate scope intervals" mismatch⟩
 

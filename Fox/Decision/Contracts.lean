@@ -42,7 +42,7 @@ private theorem fields_iff (a b : Values) (ρ : Assignment) :
       a.map (fun (k,v) => (k,Expr.num (v.val ρ))) =
       b.map (fun (k,v) => (k,Expr.num (v.val ρ))) := by
   induction a generalizing b <;> cases b <;> simp [sameFields]
-  split <;> simp_all [Proof.Normalize.holdsEq]
+  split <;> simp_all
 
 theorem work_iff (a b : List Record) (ρ : Assignment) :
     (sameWork a b).Holds ρ ↔ a.map (·.evaluate ρ) = b.map (·.evaluate ρ) := by

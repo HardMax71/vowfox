@@ -11,23 +11,22 @@ def Holds (x : Expr) (ρ : Assignment) : Prop := x.val ρ = 1
 theorem holds_iff (x : Expr) (ρ : Assignment) : x.holds ρ ↔ x.Holds ρ := beq_iff_eq
 
 -- Substitution and history proofs can compare operands before the operator is known.
-theorem op_val_congr {ρ σ : Assignment} (k : String) {x y u v : Expr}
+theorem op_val_congr {ρ σ : Assignment} (k : Operator) {x y u v : Expr}
     (hx : val ρ x = val σ u) (hy : val ρ y = val σ v) :
     val ρ (.op k x y) = val σ (.op k u v) := by
-  rw [val.eq_def, val.eq_def σ]
-  split <;> simp_all
+  cases k <;> simp only [val, hx, hy]
 
 @[simp] theorem yes_holds (ρ) : yes.Holds ρ := by rfl
 @[simp] theorem no_fails (ρ) : ¬no.Holds ρ := by simp [no, Holds, val]
 
 @[simp] theorem and_holds (x y : Expr) (ρ) :
-    (op "and" x y).Holds ρ ↔ x.Holds ρ ∧ y.Holds ρ := by
+    (op .both x y).Holds ρ ↔ x.Holds ρ ∧ y.Holds ρ := by
   simp [Holds, val]
 @[simp] theorem or_holds (x y : Expr) (ρ) :
-    (op "or" x y).Holds ρ ↔ x.Holds ρ ∨ y.Holds ρ := by
+    (op .either x y).Holds ρ ↔ x.Holds ρ ∨ y.Holds ρ := by
   simp [Holds, val, -not_or]
 @[simp] theorem neg_holds (x y : Expr) (ρ) :
-    (op "not" x y).Holds ρ ↔ ¬x.Holds ρ := by
+    (op .neg x y).Holds ρ ↔ ¬x.Holds ρ := by
   simp [Holds, val]
 @[simp] theorem not_holds (x : Expr) (ρ) : x.not'.Holds ρ ↔ ¬x.Holds ρ := neg_holds ..
 
@@ -79,16 +78,6 @@ def Rule.denote (ρ : Assignment) (r : Rule) : Arm Answer :=
 namespace Core
 /- The input to normalization has resolved field names and checked nominal
    types. Quantities, guards and actions inhabit separate syntactic sorts. -/
-inductive Rounding where
-  | down | up | halfUp
-  deriving Inhabited, Repr, DecidableEq
-
-def Rounding.denote (x d : Int) : Rounding → Int
-  | .down => round_down x d | .up => round_up x d | .halfUp => round_half_up x d
-
-def Rounding.symbol : Rounding → String
-  | .down => "round_down" | .up => "round_up" | .halfUp => "round_half_up"
-
 inductive Term where
   | literal (i : Int)
   | field (name : String)
@@ -97,10 +86,6 @@ inductive Term where
   | select (test : Expr) (x y : Term)
   | scale (a : Term) (factor : Nat)
   | round (mode : Rounding) (a : Term) (divisor : Nat)
-  deriving Inhabited, Repr, DecidableEq
-
-inductive Comparison where
-  | eq | ne | lt | le | gt | ge
   deriving Inhabited, Repr, DecidableEq
 
 inductive Guard where
@@ -123,28 +108,19 @@ def Term.denote (ρ : Assignment) : Term → Int
 def Term.compile : Term → Expr
   | .literal i => .num i
   | .field name => .var name
-  | .add a b => .op "+" a.compile b.compile
-  | .sub a b => .op "-" a.compile b.compile
+  | .add a b => .op .add a.compile b.compile
+  | .sub a b => .op .sub a.compile b.compile
   | .select p x y => .choose p x.compile y.compile
-  | .scale a n => .op "*" a.compile (.num n)
-  | .round mode a d => .op mode.symbol a.compile (.num d)
+  | .scale a n => .op .mul a.compile (.num n)
+  | .round mode a d => .op (.round mode) a.compile (.num d)
 
 theorem Term.correct (t : Term) (ρ : Assignment) :
     t.compile.val ρ = t.denote ρ := by
-  induction t with
-  | round mode => cases mode <;> simp_all [compile, Expr.val, denote, Rounding.symbol, Rounding.denote]
-  | _ => simp_all [compile, Expr.val, denote]
+  induction t <;> simp_all [compile, Expr.val, denote]
 
-def Comparison.denote (x y : Int) : Comparison → Prop
-  | .eq => x = y | .ne => x ≠ y | .lt => x < y
-  | .le => x ≤ y | .gt => x > y | .ge => x ≥ y
-
-def Comparison.symbol : Comparison → String
-  | .eq => "==" | .ne => "!=" | .lt => "<" | .le => "<=" | .gt => ">" | .ge => ">="
-
-theorem Comparison.correct (op : Comparison) (ρ : Assignment) (x y : Expr) :
-    (Expr.op op.symbol x y).Holds ρ ↔ op.denote (x.val ρ) (y.val ρ) := by
-  cases op <;> simp [symbol, denote, Expr.Holds, Expr.val]
+@[simp] theorem Comparison.correct (op : Comparison) (ρ : Assignment) (x y : Expr) :
+    (Expr.op (.cmp op) x y).Holds ρ ↔ op.denote (x.val ρ) (y.val ρ) := by
+  simp [Expr.Holds, Expr.val, -Comparison.denote]
 
 def Guard.denote (ρ : Assignment) : Guard → Prop
   | .truth b => b = true
@@ -155,9 +131,9 @@ def Guard.denote (ρ : Assignment) : Guard → Prop
 
 def Guard.compile : Guard → Expr
   | .truth b => .truth b
-  | .compare op a b => .op op.symbol a.compile b.compile
-  | .both a b => .op "and" a.compile b.compile
-  | .either a b => .op "or" a.compile b.compile
+  | .compare op a b => .op (.cmp op) a.compile b.compile
+  | .both a b => .op .both a.compile b.compile
+  | .either a b => .op .either a.compile b.compile
   | .neg a => a.compile.not'
 
 @[simp] theorem Guard.correct (g : Guard) (ρ : Assignment) :
@@ -250,26 +226,18 @@ def Term.read : Expr → Check Term
   | .num i => return .literal i
   | .var k => return .field k
   | .choose p x y => return .select p (← read x) (← read y)
-  | .op "+" x y => return .add (← read x) (← read y)
-  | .op "-" x y => return .sub (← read x) (← read y)
-  | .op "*" x (.num (.ofNat n)) => return .scale (← read x) n
-  | .op "round_down" x (.num (.ofNat (n+1))) => return .round .down (← read x) (n+1)
-  | .op "round_up" x (.num (.ofNat (n+1))) => return .round .up (← read x) (n+1)
-  | .op "round_half_up" x (.num (.ofNat (n+1))) => return .round .halfUp (← read x) (n+1)
+  | .op .add x y => return .add (← read x) (← read y)
+  | .op .sub x y => return .sub (← read x) (← read y)
+  | .op .mul x (.num (.ofNat n)) => return .scale (← read x) n
+  | .op (.round mode) x (.num (.ofNat (n+1))) => return .round mode (← read x) (n+1)
   | _ => throw "expected a linear expression"
 
 def Guard.read : Expr → Check Guard
   | .truth b => return .truth b
-  | .op "not" x _ => return .neg (← read x)
-  | .op "and" x y => return .both (← read x) (← read y)
-  | .op "or" x y => return .either (← read x) (← read y)
-  | .op op x y => do
-    let cmp ← match op with
-      | "==" => pure Comparison.eq | "!=" => pure .ne
-      | "<" => pure .lt | "<=" => pure .le
-      | ">" => pure .gt | ">=" => pure .ge
-      | _ => throw s!"expected a comparison, found {op}"
-    return .compare cmp (← Term.read x) (← Term.read y)
+  | .op .neg x _ => return .neg (← read x)
+  | .op .both x y => return .both (← read x) (← read y)
+  | .op .either x y => return .either (← read x) (← read y)
+  | .op (.cmp cmp) x y => return .compare cmp (← Term.read x) (← Term.read y)
   | _ => throw "expected a guard"
 
 def Template.read (r : Record) : Check Template := do

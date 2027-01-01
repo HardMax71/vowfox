@@ -41,13 +41,8 @@ private def flowHistoryTests : IO Unit := IO.FS.withTempDir fun dir => do
   expect ((reverse.population[0]!.lookup "Run").get!.credits == [1] &&
     amended.graphs.head!.nodes.any (·.all amended.model.finished)) "receipt reversal or amendment"
   let timers ← check (← read "parallel")
-  for v in [budget,orders,timers] do
-    let file := dir / (v.name ++ ".lean")
-    IO.FS.writeFile file v.certificate
-    kernelCheck file
+  for v in [budget,orders,timers] do checkFlow dir v
   IO.println "Independent timers, private undo and journal edits OK"
-
--- Compare both directions of the edge relation for each concrete price.
 
 private def flowTests : IO Unit := do
   let review ← read "review/flow"
@@ -69,8 +64,10 @@ private def flowTests : IO Unit := do
   }"
   expect (two.graphs.map (·.nodes.size) == [11,85]) "wrong capacity across inner flows"
   IO.FS.withTempDir fun dir => do
-    r.write dir true
-    d.write dir true
+    -- The example suites certify the individual participants. Keep the
+    -- nested publication here to exercise writing a complete bundle.
+    checkFlow dir r
+    checkFlow dir d
     nested.write dir true
     let path := dir / "Dispatch-Flow.lean"
     let file ← IO.FS.readFile path

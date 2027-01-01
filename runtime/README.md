@@ -192,3 +192,5 @@ lake env .lake/build/bin/cli-tests binding
 ```
 
 Add `--list` to the Python command to inspect its suites. See [test discovery](../tests/README.md) for the file conventions. For comparison against a previous release, pass that CLI as the second argument to `runtime/tests/compare.py`.
+
+The comparison keeps every case step in order, including repeated requests. It skips a generated variation only when the same plan has already received that exact JSON input. The stream and journal suites exercise deliberate retries separately.

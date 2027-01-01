@@ -17,6 +17,13 @@ def fails (message : String) (trial : IO Unit) : IO Unit := do
 
 def read (s : String) := IO.FS.readFile ("docs/examples/" ++ s ++ ".fox")
 
+-- Check the composition itself. Use Verification.write for publication
+-- tests and for participants that have no independent proof suite.
+def checkFlow (dir : System.FilePath) (v : Flow.Verification) : IO Unit := do
+  let path := dir / (v.name ++ "-Flow.lean")
+  IO.FS.writeFile path v.certificate
+  kernelCheck path
+
 def mutate (src old newPart message : String) : IO Unit := do
   let head :: tail := src.splitOn old | throw <| IO.userError "empty input"
   expect (!tail.isEmpty) s!"stale test for {old}"

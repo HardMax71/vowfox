@@ -92,7 +92,7 @@ private def definitions (m : Program) (externalTypes : Bool) : String := Id.run 
 -- without a conditional update. Let grind share those branches too.
 private def conditional (includeOr : Bool) : Expr → Bool
   | .choose .. => true
-  | .op o x y => (includeOr && o == "or") || roundings.contains o ||
+  | .op o x y => (includeOr && o == .either) || (o matches .round _) ||
       conditional includeOr x || conditional includeOr y
   | _ => false
 

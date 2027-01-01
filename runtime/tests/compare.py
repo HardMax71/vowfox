@@ -67,7 +67,15 @@ def compare(cli, file, path, reference=None):
         return 1,0,0,0,0
     cases = json.loads(subprocess.check_output([cli,'cases',file],timeout=120))['cases']
     steps = [s for c in cases for s in c['steps']]
-    inputs = [p for s in steps for p in vary(s)]
+    # Keep every authored expectation in order. Mutations of two steps
+    # can erase the only differing field. Send that exact wire input once.
+    inputs, seen = [], set()
+    for step in steps:
+        for q, expected in vary(step):
+            wire = json.dumps(q, ensure_ascii=False)
+            if expected is not None or wire not in seen:
+                inputs.append((q,expected))
+                seen.add(wire)
     inputs += [({'state':'fresh','event':e},None) for e in ('wake','undo','after')]
     raw = b''.join(json.dumps(q,ensure_ascii=False).encode()+b'\n' for q,_ in inputs)
     opts = ['decide',file,'--batch','--input','-']

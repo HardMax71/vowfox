@@ -41,9 +41,9 @@ private theorem TestAt.stable {x y : Int} (t : TestAt)
 -- is used to establish a relation between two different expressions.
 def shift : Expr → Expr × Int
   | .num c => (.num 0,c)
-  | .op "+" x (.num c) => let (t,n) := shift x; (t,n+c)
-  | .op "+" (.num c) x => let (t,n) := shift x; (t,n+c)
-  | .op "-" x (.num c) => let (t,n) := shift x; (t,n-c)
+  | .op .add x (.num c) => let (t,n) := shift x; (t,n+c)
+  | .op .add (.num c) x => let (t,n) := shift x; (t,n+c)
+  | .op .sub x (.num c) => let (t,n) := shift x; (t,n-c)
   | x => (x,0)
 
 private theorem shifted (ρ : Assignment) (e : Expr) :
@@ -85,15 +85,16 @@ private theorem compare_value (ρ : Assignment) (eq : Bool) (x y : Expr) :
 -- Lowering already eliminated the other order relations. Any opaque
 -- predicate is true exactly when the evaluator returns one.
 def describe : Expr → Predicate
-  | .op "<" x y => compare false x y
-  | .op "==" x y => compare true x y
+  | .op (.cmp .lt) x y => compare false x y
+  | .op (.cmp .eq) x y => compare true x y
   | e => compare true e (.num 1)
 
 theorem correct (ρ : Assignment) (e : Expr) :
     (describe e).value ρ = truth ρ e := by
   apply Bool.eq_iff_iff.mpr
   unfold describe
-  split <;> simp [compare_value,truth,Expr.holds,Expr.val] <;> exact decide_eq_true_iff
+  split <;> simp [compare_value,truth,Expr.holds_iff]
+  simp [Expr.Holds, Expr.val]
 
 
 -- Add the last integer before a boundary and the first one after it.

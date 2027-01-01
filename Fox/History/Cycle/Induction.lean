@@ -92,12 +92,14 @@ structure Induction (m : Program) (pol : Policy) : Prop where
 theorem induction_ok {m pol} (check : inductivePolicy m pol)
     (ok : AllSatisfied (inductiveQueries m pol)) : Induction m pol := by
   simp only [inductivePolicy,Bool.and_eq_true,List.all_eq_true] at check
+  obtain ⟨⟨⟨_,limits⟩,capacities⟩,responses⟩ := check
   obtain ⟨keys,progress⟩ := AllSatisfied.append.mp ok
+  rw [attemptQueries,Extension.all_flatMap] at keys
   have issued := fun {l} (seen : Cycle.Seen m pol.edits l) (c) (hc : c ∈ pol.unique) =>
-    keys_ok (check.1.2 c hc) (flat_ok keys hc) seen
+    keys_ok (capacities c hc) (keys c hc) seen
   constructor
   · intro l seen limit hl
-    have h := check.1.1.2 _ hl
+    have h := limits _ hl
     simp only [supported,Bool.or_eq_true,List.any_eq_true,Bool.and_eq_true,beq_iff_eq] at h
     rcases h with static | ⟨c,hc,port,le⟩
     · exact Cycle.bound_ok static seen
@@ -109,8 +111,9 @@ theorem induction_ok {m pol} (check : inductivePolicy m pol)
     exact distinct
   · intro c hc
     have : pol.progress ≠ [] := List.ne_nil_of_mem hc
-    simp only [List.isEmpty_iff,this,ite_false,AllSatisfied.append] at progress
-    exact ⟨check.2 c hc,progress.1,flat_ok progress.2 hc⟩
+    simp only [List.isEmpty_iff,this,ite_false,AllSatisfied.append,Extension.all_flatMap] at progress
+    obtain ⟨preserved,queries⟩ := progress
+    exact .ofChecks (responses c hc) preserved (queries c hc)
 
 theorem certified_sound (m : Program) (pol : Policy) (t : Transcript)
     (h : AllSatisfied (certifiedQueries m pol t)) : Correct m pol := by
@@ -138,7 +141,7 @@ theorem certified_sound (m : Program) (pol : Policy) (t : Transcript)
     · exact fun c hc _ => Cycle.enabled (ok.progress c hc) (Cycle.ordinary ..) reach
     · intro c hc pend
       obtain ⟨g,hg,mem⟩ := Cycle.pending_member (ok.progress c hc) reach pend
-      exact (Cycle.local_ok (ok.progress c hc) hg).forced _ mem
+      exact ((ok.progress c hc).region hg).forced _ mem
   · exact fun c hc _ => Cycle.continuation (ok.progress c hc) (Cycle.ordinary ..)
   · exact fun c hc _ => Cycle.eventually (ok.progress c hc) (Cycle.ordinary ..)
 

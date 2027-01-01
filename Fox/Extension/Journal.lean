@@ -350,19 +350,19 @@ def query (m : Program) (j : Spec) (s : String) (mode : Adjustment) : Query :=
   let old := var "receipt"
   let rest := var "otherCredits"
   let qty := var "quantity"
-  let positive := fun v => op ">" v (.num 0)
-  let room := fun v => conj (positive v) (op "<=" v (.num j.high))
+  let positive := fun v => op (.cmp .gt) v (.num 0)
+  let room := fun v => conj (positive v) (op (.cmp .le) v (.num j.high))
   let change := mode != .amend
   let newCredit := if mode == .reverse then num 0 else qty
   let newTotal := if change then total else qty
-  let next := op "+" left (if change then op "-" old newCredit else op "-" qty total)
-  let base := every [m.bounds fields (variables "state" fields),m.inv s, op ">=" rest (.num 0),
-    op "==" (op "+" left (if change then op "+" rest old else rest)) total,
+  let next := op .add left (if change then op .sub old newCredit else op .sub qty total)
+  let base := every [m.bounds fields (variables "state" fields),m.inv s, op (.cmp .ge) rest (.num 0),
+    op (.cmp .eq) (op .add left (if change then op .add rest old else rest)) total,
     if change then positive old else yes, if mode == .reverse then yes else room qty,
-    op "!=" newCredit (if change then old else total), room next, op "<=" next newTotal]
+    op (.cmp .ne) newCredit (if change then old else total), room next, op (.cmp .le) next newTotal]
   let inv := replaceFields "state" [(j.qty.total,newTotal),(j.qty.left,next)] (m.inv s)
-  let sum := if change then op "+" rest newCredit else rest
-  let good := conj inv (op "==" (op "+" next sum) newTotal)
+  let sum := if change then op .add rest newCredit else rest
+  let good := conj inv (op (.cmp .eq) (op .add next sum) newTotal)
   ⟨s!"journal {j.duty.name} {s} {mode.name}",conj base (not' good),false⟩
 
 def obligations (m : Program) (j : Spec) : Array Query :=
@@ -400,11 +400,10 @@ def Safe (m : Program) (j : Spec) :=
 
 -- After normalisation the premises differ only in order. A reversal
 -- also tests receipt ≠ 0, which follows from the positive receipt.
-open Proof.Normalize in
 theorem query_correct (m j s mode) :
     (query m j s mode).Valid ↔ ∀ ρ, Adjustment.Preserves m j s mode ρ := by
   cases mode <;>
-    simp [query,Query.Valid,Adjustment.Preserves,holdsLe,holdsGt,holdsGe,holdsEq,holdsNe] <;>
+    simp [query,Query.Valid,Adjustment.Preserves] <;>
     simp [Holds,replaceFields,subst_preserves_semantics,val] <;>
     constructor <;> intro h ρ <;> intros <;> apply h ρ <;>
       first | assumption | apply Int.ne_of_lt; assumption

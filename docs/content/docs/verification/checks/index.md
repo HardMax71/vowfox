@@ -69,7 +69,9 @@ Vowfox v0.4.0 requires `vowfox.turn/3`. Version 2 could omit parenthesised child
 
 In v0.5.0, applications integrate through [JSON Lines](commands.md#run-a-checked-process). If you used the v0.4.0 native library, start `vowfox run --ready PLAN.turn` instead and exchange the same request and reply objects over standard streams. Try the paired transcripts under `protocol/` in the archive. Keep the proof distribution and Lean for `--proof` startup.
 
-Keep the [original verifier](https://github.com/HardMax71/vowfox/releases) for historical artefacts. `verify` still checks matching v0.3.0 proofs. To bring compatible older source evidence forward, use `recertify` in a new directory. If inputs or proof obligations changed, use `prove` and review the new result.
+Keep the [original verifier](https://github.com/HardMax71/vowfox/releases) for historical artefacts. Generated Lean proofs can embed the compiler's expression constructors. When upgrading from string operators to typed operators, recover any missing source with the old verifier first. Regenerate the application and its proof together from the approved `.fox` source. The operator change requires no edits to that source.
+
+To bring compatible older source evidence forward, use `recertify` in a new directory. If inputs or proof obligations changed, use `prove` and review the new result.
 
 If you use the MCP server, point your client at `vowfox_mcp.py` and rename `VOW_BIN` to `VOWFOX_BIN`.
 

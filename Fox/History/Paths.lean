@@ -20,9 +20,9 @@ private def goals (m : Program) (n : Node) : Check (List Goal) := do
       if r.event != "after" then continue
       ensure q (m.timers.lookup s == some (duration (q.one "duration"))) "cover timer mismatch"
     else if r.event == "after" || (q.has "port" && (q.one "port").text != r.event) then continue
-    let env := withTags (m.env s r.event) s r.event
-    let test ← if q.has "expr" then predicate m.toSchemaSet env (q.one "expr") else pure yes
-    let outcome ← if n.has "outcome" then some <$> claim m n s env else pure none
+    let env := m.env s r.event
+    let test ← if q.has "expr" then predicate m.toSchemaSet env (q.one "expr") (routeTags s r.event) else pure yes
+    let outcome ← if n.has "outcome" then some <$> claim m n s r.event env else pure none
     out := out.push (Goal.mk (n.word 1) s r.event test outcome)
   return out.toList
 

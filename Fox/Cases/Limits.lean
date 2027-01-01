@@ -9,8 +9,8 @@ namespace Fox.Cases.Limits
 private def comparisons (x : Expr) : List Expr :=
   match x with
   | .choose p a b => comparisons p ++ comparisons a ++ comparisons b
-  | .op o a b =>
-    if ["==","!=","<","<=",">",">="].contains o then [x] else comparisons a ++ comparisons b
+  | .op (.cmp _) _ _ => [x]
+  | .op _ a b => comparisons a ++ comparisons b
   | _ => []
 
 private def swap (atom new x : Expr) : Expr :=
@@ -48,7 +48,7 @@ private def period (name : String) (env : Assignment) : Expr → Int
     values.lcm (period name env p)
   | .op o a b =>
     let inner : Int := (period name env a).lcm (period name env b)
-    if roundings.contains o then
+    if o matches .round _ then
       let slope := a.val ((name,inner) :: env) - a.val ((name,0) :: env)
       inner * (b.val env / slope.gcd (b.val env))
     else inner
@@ -85,8 +85,8 @@ private def around (atom : Expr) (env : Assignment) : List Assignment :=
       exact ++ near.map fun x => (name,x) :: env
 
 /-- How far from zero a rounding moves from 0 to 1. -/
-private def tip (mode : String) (d : Int) : Int :=
-  match mode with | "round_down" => d | "round_up" => 1 | _ => (d+1)/2
+private def tip (mode : Operator) (d : Int) : Int :=
+  match mode with | (.round .down) => d | (.round .up) => 1 | _ => (d+1)/2
 
 private structure Side where
   negative : Bool
@@ -136,7 +136,7 @@ private def aroundRounding (atom : Expr) (env : Assignment) : List Assignment :=
           let steps := [first,first+period,near-period,near,near+period,near+2*period]
           -- Half to even differs from round_half_up after an even step, from round_down after an odd one.
           let (even,odd) := steps.partition (· % 2 == 0)
-          (if mode == "round_down" then odd ++ even else even ++ odd).map fun k =>
+          (if mode == (.round .down) then odd ++ even else even ++ odd).map fun k =>
             (name,base + step * (sign * (k*d - offset*common) / slope)) :: env
 
 /-- The first input for each side that decides the answer. -/

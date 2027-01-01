@@ -22,16 +22,6 @@ theorem route_eq (I : String → Expr) (m : Program) (s e : String) :
   simp only [Program.route, limit, List.find?_map, Function.comp_def,limitRoute]
   cases m.routes.find? (fun r => r.state == s && r.event == e) <;> rfl
 
-private theorem route_state {m : Program} {s e : String} {r : Route}
-    (h : m.route s e = .ok r) : r.state = s := by
-  unfold Program.route at h
-  split at h
-  · rename_i _ hr
-    cases h
-    have found := List.find?_some hr
-    exact beq_iff_eq.mp (Bool.and_eq_true_iff.mp found).1
-  · contradiction
-
 theorem decision_eq (I : String → Expr) (m : Program) (s e : Record)
     (ok : (I s.tag).Holds (s.assignment "state" ++ e.assignment "event")) :
     decideStep (limit I m) s e = decideStep m s e := by
@@ -39,7 +29,7 @@ theorem decision_eq (I : String → Expr) (m : Program) (s e : Record)
   cases h : m.route s.tag e.tag with
   | error msg => rfl
   | ok r =>
-    have st := route_state h
+    have st := (route_labels h).1
     have active : I r.state ≠ .no := by
       rw [st]
       intro impossible
@@ -56,7 +46,7 @@ theorem decision_eq (I : String → Expr) (m : Program) (s e : Record)
 -- A missing field must never borrow a value from the old assignment.
 def checkEq (pre : Expr) (t : Record) (eq : Expr) : Bool :=
   closed t eq && match replaceFields "state" t.fields eq with
-    | .op "==" a b => Outputs.value (Arithmetic.facts (Guards.lower pre)) a b
+    | .op (.cmp .eq) a b => Outputs.value (Arithmetic.facts (Guards.lower pre)) a b
     | _ => false
 
 theorem checkEq_sound {pre : Expr} {t : Record} {eq : Expr} {ρ : Assignment}
@@ -120,7 +110,7 @@ theorem committed {m : Program} {s e t ws} (out : decideStep m s e = .ok (.commi
   cases h : m.route s.tag e.tag with
   | error msg => simp [decideStep,h,Bind.bind,Except.bind] at out
   | ok r =>
-    have st := route_state h
+    have st := (route_labels h).1
     simp only [decideStep,h,Bind.bind,Except.bind,Pure.pure,Except.pure] at out
     split at out
     · rename_i dom
@@ -261,7 +251,7 @@ structure Pair where
   right : String
 
 def Pair.test (p : Pair) : Expr :=
-  .op "==" (.var ("state_" ++ p.left)) (.var ("state_" ++ p.right))
+  .op (.cmp .eq) (.var ("state_" ++ p.left)) (.var ("state_" ++ p.right))
 
 def claims (ps : List Pair) (tag : String) : List Expr :=
   ps.filterMap fun p => if p.tag == tag then some p.test else none

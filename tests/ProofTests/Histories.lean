@@ -31,8 +31,16 @@ private def historyTests : IO Unit := do
   -- A valid continuation has to choose an in-range payload, even when
   -- the tape has no value (and would otherwise default to zero).
   IO.FS.withTempDir fun dir => r.write dir true
-  discard <| analyze (src.replace "-> Done emit Out.Paid(n)"
-    "{ when n > 3 -> Done emit Out.Paid(n) else -> reject Small }")
+  let finite := src.replace "-> Done emit Out.Paid(n)"
+    "{ when n > 3 -> Done emit Out.Paid(n) else -> reject Small }"
+  let confirmed ← analyze finite
+  expect (confirmed.paths == 3) "conditional payload did not enable the bounded path"
+  fails "no certified continuation" (discard <| analyze (finite.replace "Begin |" "Begin(limit: Amount) |"
+    |>.replace "state Waiting |" "state Waiting(limit: Amount) |"
+    |>.replace "S.Begin -> Waiting" "S.Begin(limit) -> Waiting(limit)"
+    |>.replace "in Waiting {" "in Waiting(limit) {"
+    |>.replace "n > 3" "n > limit"))
+
   let loop := "module Cycle key K source S = Begin | Tick
     process P by K { state Running
       start S.Begin -> Running

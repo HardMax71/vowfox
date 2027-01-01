@@ -24,7 +24,7 @@ theorem cancelUp (x : Int) {d g : Int} (dp : 0 < d) (gp : 0 < g) :
 
 def atom (x : Expr) (k d : Int) : Expr :=
   let g : Int := Int.gcd k d
-  .op "round_down" (.op "*" x (.num (k/g))) (.num (d/g))
+  .op (.round .down) (.op .mul x (.num (k/g))) (.num (d/g))
 
 theorem eval (ρ : Assignment) (x : Expr) (k : Int) {d : Int} (pos : 0 < d) :
     (atom x k d).val ρ = round_down (x.val ρ * k) d := by

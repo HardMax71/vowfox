@@ -1,4 +1,10 @@
 import Fox.Migration.Review
+import Fox.Migration.Population
+
+-- The public type of Reissue.complete mentions this name through Rows.install.
+-- Reuse the saved-book comparison without registering another global instance.
+local instance Fox.Equivalence.Bound.instDecidableEqBook : DecidableEq Fox.Journal.Book :=
+  Fox.Migration.Population.instDecidableEqBook
 
 /- The roster gate checks saved books. The caller receives checkpoints.
    Tie the entire ordered replacement to the records approved by that gate. -/

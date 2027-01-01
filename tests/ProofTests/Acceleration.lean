@@ -9,13 +9,12 @@ open Fox Fox.Migration Fox.Equivalence Fox.Migration.Iteration
 #print axioms Accelerate.expanded_length
 #print axioms RunPair.expanded_length
 #print axioms RunPair.intervals
-#print axioms Distinguish.refutes
 
 private def x := Expr.var "state_x"
-#guard shift "x" (.op "-" x (.num 3)) == some (-3)
-#guard shift "x" (.op "+" (.num 6) x) == some 6
-#guard shift "x" (.op "*" x (.num 2)) == none
-#guard shift "x" (.op "+" x (.var "event_units")) == none
+#guard shift "x" (.op .sub x (.num 3)) == some (-3)
+#guard shift "x" (.op .add (.num 6) x) == some 6
+#guard shift "x" (.op .mul x (.num 2)) == none
+#guard shift "x" (.op .add x (.var "event_units")) == none
 #guard shift "x" (.num 0) == none
 
 private def pairWord : Distinguish.Word := [(5,.wake),(5,.undo),(5,.wake)]
@@ -24,7 +23,7 @@ private def pairWord : Distinguish.Word := [(5,.wake),(5,.undo),(5,.wake)]
 #guard (RunPair.expandBoth pairWord 2 3 4).isNone
 #guard (RunPair.expandBoth pairWord 0 2 (10^80)).isNone
 
-private def stop := Expr.op "!=" index (.num 5)
+private def stop := Expr.op (.cmp .ne) index (.num 5)
 private def size (n : Int) : Assignment := [("loop_count",n)]
 #guard valid stop (size 9) 0 && valid stop (size 9) 8
 #guard firstBad stop (size 9) 9 == some 5
@@ -41,10 +40,10 @@ private def size (n : Int) : Assignment := [("loop_count",n)]
 private def policy (why : String) : Program :=
   let event := Expr.var "event_units"
   let next : Core.Template := ⟨"S",[("x",.add (.field "state_x") (.literal 1))]⟩
-  let finish := Expr.conj (.op "==" x (.num 20)) (.op "==" event (.num 93))
+  let finish := Expr.conj (.op (.cmp .eq) x (.num 20)) (.op (.cmp .eq) event (.num 93))
   { name := "count"
     events := [("Tick",[("units","U")]),("Claim",[("units","U")])]
-    routes := [⟨"S","Tick",.op "==" event (.num 2),.direct 1 (.commit next []),true,false,[]⟩,
+    routes := [⟨"S","Tick",.op (.cmp .eq) event (.num 2),.direct 1 (.commit next []),true,false,[]⟩,
                ⟨"S","Claim",finish,.direct 2 (.reject why),true,false,[]⟩] }
 
 private def correct (name : String) (n : Int) : Nat × Ordinary.Event → Bool
@@ -78,12 +77,12 @@ private def stackChecks (root : Paths.Node) (c : Preimage.Change) : IO Unit := d
 -- of the first and must also hold strictly between its endpoints.
 private def paired (why : String) (gap : Int) : Program :=
   let event := Expr.var "event_units"
-  let units n := Expr.op "==" event (.num n)
+  let units n := Expr.op (.cmp .eq) event (.num n)
   let add n : Core.Template := ⟨"S",[("x",.add (.field "state_x") (.literal n))]⟩
-  let first := Expr.conj (units 2) (.op "<" x (.num 20))
+  let first := Expr.conj (units 2) (.op (.cmp .lt) x (.num 20))
   let second := Expr.conj (units 7)
-    (Expr.conj (.op ">=" x (.num 20)) (.op "!=" x (.num gap)))
-  let finish := Expr.conj (units 93) (.op "==" x (.num 60))
+    (Expr.conj (.op (.cmp .ge) x (.num 20)) (.op (.cmp .ne) x (.num gap)))
+  let finish := Expr.conj (units 93) (.op (.cmp .eq) x (.num 60))
   { name := "pair"
     events := ["Tick","Next","Claim"].map fun name => (name,[("units","U")])
     routes := [⟨"S","Tick",first,.direct 1 (.commit (add 1) []),true,false,[]⟩,

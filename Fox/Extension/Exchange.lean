@@ -82,7 +82,7 @@ private theorem work_iff (b keys target ws ρ) :
   cases b <;> cases ws with
   | nil => simp [requireWork,Work]
   | cons w tail =>
-    cases tail <;> simp [requireWork,Work,same_iff,EqualOn,read_evaluated]
+    cases tail <;> simp [requireWork,Work,same_iff,EqualOn,Extension.read,read_evaluated]
 
 private theorem accepted (b c : Bool) (x : Exchange) (ρ) :
     (if b && c then same x.keys prev event else no).Holds ρ ↔

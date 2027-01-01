@@ -90,7 +90,7 @@ private def counted (m : Program) (verify : Verify) (ask : Ask) (span : Accelera
       formula := Expr.conj formula (Iteration.cut span.body j (k-1-j))
       next := formula
     else
-      next := Expr.conj formula (.op "<=" Iteration.count (.num mid))
+      next := Expr.conj formula (.op (.cmp .le) Iteration.count (.num mid))
     if (bad.isNone && k ≤ low) || (← get).queries ≥ maxNodes ||
         History.nodes next > History.expressionLimit then
       if bad.isNone then
@@ -124,7 +124,7 @@ private def level (m n : Program) (c : Preimage.Change) (ps : Array (Marked Path
       let mut formula := t.formula
       if span.isSome then
         let cap := Accelerate.maxCalls + 1 - t.events.length
-        formula := Expr.conj formula (.op "<=" Iteration.count (.num cap))
+        formula := Expr.conj formula (.op (.cmp .le) Iteration.count (.num cap))
         if History.nodes formula > History.expressionLimit then continue
       out := out.push (span,{t with formula})
   return out

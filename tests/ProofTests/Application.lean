@@ -1,3 +1,4 @@
+import TestSupport.Proof
 import Fox.Application
 import Fox.Application.Original
 import Fox.Cases.Scenarios
@@ -8,17 +9,16 @@ import Fox.ExtensionProof
 
 open Fox
 
-private def requireTest (b : Bool) (why : String) : IO Unit := do
-  unless b do throw <| IO.userError why
+open TestSupport (expect)
 
 private def rejects (msg : String) (x : Check α) : IO Unit := do
   let .error s := x | throw <| IO.userError s!"expected rejection containing {msg}"
-  requireTest (s.contains msg) s!"expected {msg}, got {s}"
+  expect (s.contains msg) s!"expected {msg}, got {s}"
 
 private def negativeProof (path : System.FilePath) (msg : String) : IO Unit := do
   try kernelCheck path
   catch e =>
-    requireTest (e.toString.contains msg) s!"unexpected proof error {e}"
+    expect (e.toString.contains msg) s!"unexpected proof error {e}"
     return
   throw <| IO.userError "invalid proof accepted"
 
@@ -39,17 +39,13 @@ example Small { Desk.Put(n = 0) -> A emit Log.Sent(n = 0) emit Log.Ack emit Log.
 "
 
 private def caseAndArchiveTests : IO Unit := do
-  for source in [tinySource, ← readSource "docs/examples/refund.fox", ← readSource "docs/examples/budget.fox",
-      ← readSource "docs/examples/replay/fulfillment.fox", ← readSource "docs/examples/membership.fox",
-      ← readSource "tests/cases/names.fox", ← readSource "tests/cases/collisions.fox",
-      ← readSource "tests/cases/rounding.fox"] do
-    let input : Snapshot := ⟨source,[]⟩
-    let m ← IO.ofExcept input.compile
-    discard <| IO.ofExcept (Application.normalize source)
-    if m.name == "Project.Allocation" then
-      rejects "missing test witness" (Cases.scenarios m #[])
-      let bad := Record.mk "Draft" [("limit",.num 10),("used",.num 11)]
-      rejects "violates an invariant" (Cases.scenario m "invalid draft" bad [(0,.wake)])
+  -- The application suites already normalise the public examples.
+  for name in ["names","collisions","rounding"] do
+    discard <| IO.ofExcept (Application.normalize (← readSource s!"tests/cases/{name}.fox"))
+  let m ← IO.ofExcept (Snapshot.compile ⟨← readSource "docs/examples/budget.fox",[]⟩)
+  rejects "missing test witness" (Cases.scenarios m #[])
+  let bad := Record.mk "Draft" [("limit",.num 10),("used",.num 11)]
+  rejects "violates an invariant" (Cases.scenario m "invalid draft" bad [(0,.wake)])
   IO.FS.withTempDir fun dir => do
     let src := dir / "Demo.fox"
     let lib := dir / "App_Demo.lean"
@@ -62,14 +58,14 @@ private def caseAndArchiveTests : IO Unit := do
         IO.FS.writeFile (tmp / "App_Demo.rs") "partial"
       pure false
     catch e => pure (e.toString.contains "refusing to overwrite")
-    requireTest (changed && (← readSource file) == "frozen" &&
+    expect (changed && (← readSource file) == "frozen" &&
       !(← (dir / "App_Demo.rs").pathExists)) "overwrote a frozen core"
 
     let blocked ← try
       Artifacts.update dir src true fun tmp => IO.FS.writeFile (tmp / "App_Demo.lean") "second"
       pure false
     catch err => pure (err.toString.contains "frozen application")
-    requireTest (blocked && (← readSource lib) == "first") "replaced a frozen companion"
+    expect (blocked && (← readSource lib) == "first") "replaced a frozen companion"
 
 private def profileTests : IO Unit := do
   let check := fun s => (Parser.parse s).bind compile
@@ -86,8 +82,6 @@ private def profileTests : IO Unit := do
   rejects "inconsistent type" (check shared)
   rejects "inconsistent bindings" (check (shared.replace "in A | B" "in A(n) | B(n)" |>.replace "state.n" "n"))
   discard <| IO.ofExcept (check (shared.replace "B(n: Y)" "B(n: X)"))
-  for name in ["budget","printing"] do
-    discard <| IO.ofExcept (Application.emit (← readSource s!"docs/examples/{name}.fox"))
 
 private def snapshotTests : IO Unit := IO.FS.withTempDir fun dir => do
   let input := ["// Проверка 🦊\r\n\n", "x\r", ""]
@@ -96,7 +90,7 @@ private def snapshotTests : IO Unit := IO.FS.withTempDir fun dir => do
     "import Fox.Certificate.Embedding\ndef inputLines : List (List String) := " ++
     reprStr (input.map (·.splitOn "\n")) ++ "\n" ++ Embedding.witness strings
   let original ← IO.ofExcept (Original.readOriginal (test input))
-  requireTest (original.source :: original.libraries == input) "lost source bytes"
+  expect (original.source :: original.libraries == input) "lost source bytes"
   rejects "invalid byte" (Original.readOriginal ("\n" ++ (Embedding.witness ["a"]).replace "[97]" "[256]"))
   IO.FS.writeFile path (test input)
   kernelCheck path
@@ -105,20 +99,22 @@ private def snapshotTests : IO Unit := IO.FS.withTempDir fun dir => do
   IO.FS.writeBinFile (dir / "bad.fox") ⟨#[0xFF]⟩
   let bad ← try discard <| readSource (dir / "bad.fox"); pure false
             catch _ => pure true
-  requireTest bad "accepted invalid UTF-8"
+  expect bad "accepted invalid UTF-8"
 
 private def recoverTests : IO Unit := do
-  for name in ["credit","delivery","heartbeat","polling","manufacturing","refund","support","retry","intervention","fees"] do
+  let recover := fun name => do
     let s ← readSource s!"docs/examples/{name}.fox"
     let (_,app) ← IO.ofExcept (Application.emit s)
     let recovered ← IO.ofExcept (Extract.recover app)
     let norm ← IO.ofExcept (Application.normalize s)
-    requireTest (recovered == norm && (← IO.ofExcept (Application.normalize norm)) == norm) name
-  let s ← readSource "docs/examples/refund.fox"
-  let (_,app) ← IO.ofExcept (Application.emit s)
+    expect (recovered == norm && (← IO.ofExcept (Application.normalize norm)) == norm) name
+    pure (s,app)
+  for name in ["credit","delivery","heartbeat","polling","manufacturing","support","retry","intervention","fees"] do
+    discard <| recover name
+  let (s,app) ← recover "refund"
   let changed := app.replace "state_amount < state_limit" "state_amount ≤ state_limit"
   let newText ← IO.ofExcept (Application.extract changed)
-  requireTest (newText.contains "when (state.amount <= state.limit)") "reader ignored executable changes"
+  expect (newText.contains "when (state.amount <= state.limit)") "reader ignored executable changes"
   rejects "differ" (Application.extract changed (some s))
   rejects "differ" (Application.extract (app.replace "SaveTerms" "NewName") (some s))
   let malformed := app.replace "(50000 : Int)" "(50001 : Int)"
@@ -132,7 +128,7 @@ private def recoverTests : IO Unit := do
     rejects "differ" (Application.extract (tiny.replace ordered change) (some tinySource))
   let alias := tinySource.replace "value" "alias"
   discard <| IO.ofExcept (Application.extract tiny (some alias))
-  requireTest (!tiny.contains "when value" && !tiny.contains "-- fox start") "duplicated executable handlers"
+  expect (!tiny.contains "when value" && !tiny.contains "-- fox start") "duplicated executable handlers"
   let s2 := "module Time key K instant At source Desk = Put(t: At)
     process P by K { state A(t: At) start Desk.Put(t) {
       require not (t < 2ms) else -> reject Early
@@ -255,7 +251,7 @@ example : (postJournal {} \"open\" 0 (.ordinary ⟨\"Desk.Start\",[(\"job\",.num
   let snap ← loadSnapshot "docs/examples/dispatch" src
   let (_,app) ← IO.ofExcept (Application.emitSnapshot snap)
   let recovered ← IO.ofExcept (Application.extractSnapshot app (some snap))
-  requireTest (recovered.contains "key Parcel" && !recovered.contains "import ") "missing imported type"
+  expect (recovered.contains "key Parcel" && !recovered.contains "import ") "missing imported type"
   rejects "inconsistent" (Application.extract (app.replace "Runtime.post machine" "Runtime.post evil"))
 
 private def replayTests : IO Unit := IO.FS.withTempDir fun dir => do
@@ -264,7 +260,7 @@ private def replayTests : IO Unit := IO.FS.withTempDir fun dir => do
   let entry : String × Nat × Journal.Command :=
     ("open",0,.ordinary ⟨"Desk.Start",[("job",.num 7),("total",.num 12)]⟩)
   let (book,_) ← IO.ofExcept (Audit.replayJournal m j [entry])
-  requireTest (book.accepted == [entry] && book.state.tag == "Printing") "journal replay"
+  expect (book.accepted == [entry] && book.state.tag == "Printing") "journal replay"
   rejects "invalid journal entry" (Audit.replayJournal m j [entry,entry])
 
   IO.FS.writeFile (dir / "job.fox") "module Test.Flow key Job type Amount = Int[1..316]
@@ -272,14 +268,14 @@ private def replayTests : IO Unit := IO.FS.withTempDir fun dir => do
     process Work by Job { state Done(n: Amount) start Desk.Finish(n) -> Done(n) otherwise reject Closed }"
   let v ← Flow.analyze dir "flow Workers { use Test.Flow as Worker finish Done
     accept Worker.Desk.Finish check always(possible(finished)) }"
-  requireTest (v.graphs.head!.nodes.size == 317) "lost payloads in terminal-state reduction"
+  expect (v.graphs.head!.nodes.size == 317) "lost payloads in terminal-state reduction"
   let pop := Flow.initial v.model 1
   let input :: _ := Flow.Host.available v.model pop | throw <| IO.userError "no dispatch"
   let some batch ← IO.ofExcept (Flow.Host.dispatch v.model pop input)
     | throw <| IO.userError "dispatch refused"
   let first := ("done",0,input)
   let (last,work) ← IO.ofExcept (Audit.replayFlow v.model pop [first])
-  requireTest (last.population == batch.population && work == [batch.work]) "flow replay"
+  expect (last.population == batch.population && work == [batch.work]) "flow replay"
   rejects "repeated ID" (Audit.replayFlow v.model pop [first,("done",1,input)])
 
 private def deliveryTests : IO Unit := do
@@ -288,14 +284,14 @@ private def deliveryTests : IO Unit := do
   let first ← IO.ofExcept (Delivery.accept ⟨0,fun _ => none⟩ id "draft" apply)
   let other ← IO.ofExcept (Delivery.accept first {id with position := 1} "draft" apply)
   let retry ← IO.ofExcept (Delivery.accept other id "draft" apply)
-  requireTest (retry.state == 2) "retry applied twice or identical requests merged"
+  expect (retry.state == 2) "retry applied twice or identical requests merged"
   rejects "ConflictingDelivery" (Delivery.accept retry id "review" apply)
   let work := Delivery.requests (fun x => x) [["draft","draft"]]
-  requireTest (Delivery.requests (fun x => x) [["a"],[],["b","c"]] ==
+  expect (Delivery.requests (fun x => x) [["a"],[],["b","c"]] ==
     [(1,0,"a"),(3,0,"b"),(3,1,"c")]) "lost empty turn or changed request positions"
   let receipts := [(1,1,0,"draft","1"),(2,1,1,"draft","2")]
   let check := Delivery.reconcile toString (fun n _ => apply n) 0 work
-  requireTest ((← IO.ofExcept (check 1 receipts)) == 2) "lost acknowledgement"
+  expect ((← IO.ofExcept (check 1 receipts)) == 2) "lost acknowledgement"
   rejects "receipt count" (check 0 receipts)
   rejects "receipt mismatch" (check 1 [(1,1,1,"draft","1")])
   rejects "receipt mismatch" (check 1 [(1,1,0,"different","1")])
@@ -303,11 +299,11 @@ private def deliveryTests : IO Unit := do
   let recover := Delivery.resume "Support" "case" (fun x => x) toString (fun n _ => apply n)
     0 [["draft","draft"],[],["next"]]
   let restored ← IO.ofExcept (recover 0 3 receipts)
-  requireTest (restored.acknowledged == 2 && restored.pending == [(3,0,"next")] &&
+  expect (restored.acknowledged == 2 && restored.pending == [(3,0,"next")] &&
     restored.inbox.state == 2) "lost outstanding work after two missing acknowledgements"
   let again ← IO.ofExcept (Delivery.accept restored.inbox id "draft" apply)
   let sent ← IO.ofExcept (Delivery.accept again {id with revision := 3} "next" apply)
-  requireTest (again.state == 2 && sent.state == 3) "retry applied twice after restart"
+  expect (again.state == 2 && sent.state == 3) "retry applied twice after restart"
   rejects "ConflictingDelivery" (Delivery.accept restored.inbox id "changed" apply)
   rejects "receipt count" (recover 0 1 receipts)
   rejects "receipt count" (recover 3 3 receipts)

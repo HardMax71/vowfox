@@ -48,7 +48,7 @@ theorem checks_iff {m label post P}
 def field (r : Record) (k : String) := (r.fields.lookup k).getD (.num 0)
 
 def same (keys : List String) (a b : String → Expr) :=
-  every (keys.map fun f => op "==" (a f) (b f))
+  every (keys.map fun f => op (.cmp .eq) (a f) (b f))
 
 def EqualOn (keys : List String) (a b : String → Int) :=
   ∀ f ∈ keys, a f = b f
@@ -57,12 +57,12 @@ def read (r : Record) (k : String) := (field r k).val []
 def prev (k : String) := var ("state_" ++ k)
 def event (k : String) := var ("event_" ++ k)
 
-theorem read_evaluated (r : Record) (ρ k) : read (r.evaluate ρ) k = (field r k).val ρ := by
-  simp only [read,field,Record.evaluate,field_lookup]
+theorem read_evaluated (r : Record) (ρ k) : (field (r.evaluate ρ) k).val [] = (field r k).val ρ := by
+  simp only [field,Record.evaluate,field_lookup]
   cases r.fields.lookup k <;> rfl
 
 theorem same_iff (keys a b ρ) :
     (same keys a b).Holds ρ ↔ EqualOn keys (fun k => (a k).val ρ) (fun k => (b k).val ρ) := by
-  simp only [same,every_holds,List.forall_mem_map,EqualOn,Proof.Normalize.holdsEq]
+  simp only [same,every_holds,List.forall_mem_map,EqualOn,Core.Comparison.correct, Core.Comparison.denote]
 
 end Fox.Extension

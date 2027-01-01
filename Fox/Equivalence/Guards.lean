@@ -3,7 +3,6 @@ import Fox.Application.Prepared
 /- Separate Boolean structure from integer predicates. Each leaf in
    the lowered test keeps the truth value of the original expression. -/
 namespace Fox.Equivalence.Guards
-open Proof.Normalize
 
 inductive Test where
   | atom (e : Expr)
@@ -39,20 +38,18 @@ theorem Test.agree {u v : Valuation} (x : Test) (same : ∀ a ∈ x.atoms, u a =
 
 def cut (x y : Expr) : Test :=
   match y with
-  | .num c => .atom (.op "<" x (.num (c+1)))
-  | _ => .neg (.atom (.op "<" y x))
+  | .num c => .atom (.op (.cmp .lt) x (.num (c+1)))
+  | _ => .neg (.atom (.op (.cmp .lt) y x))
 
 def lower : Expr → Test
   | .truth b => .const b
-  | .op op x y =>
-    if op = "and" then .both (lower x) (lower y)
-    else if op = "or" then .either (lower x) (lower y)
-    else if op = "not" then .neg (lower x)
-    else if op = "<=" then cut x y
-    else if op = ">" then .neg (cut x y)
-    else if op = ">=" then .neg (.atom (.op "<" x y))
-    else if op = "!=" then .neg (.atom (.op "==" x y))
-    else .atom (.op op x y)
+  | .op .both x y => .both (lower x) (lower y)
+  | .op .either x y => .either (lower x) (lower y)
+  | .op .neg x _ => .neg (lower x)
+  | .op (.cmp .le) x y => cut x y
+  | .op (.cmp .gt) x y => .neg (cut x y)
+  | .op (.cmp .ge) x y => .neg (.atom (.op (.cmp .lt) x y))
+  | .op (.cmp .ne) x y => .neg (.atom (.op (.cmp .eq) x y))
   | e => .atom e
 
 def truth (ρ : Assignment) : Valuation := fun e => e.holds ρ
@@ -60,20 +57,12 @@ def truth (ρ : Assignment) : Valuation := fun e => e.holds ρ
 theorem cut_eval (ρ : Assignment) (x y : Expr) :
     (cut x y).eval (truth ρ) = decide (x.val ρ ≤ y.val ρ) := by
   apply Bool.eq_iff_iff.mpr
-  cases y <;> simp [cut, Test.eval, truth, ← Bool.not_eq_true, Expr.holds_iff, holdsLt]
+  cases y <;> simp [cut, Test.eval, truth, ← Bool.not_eq_true, Expr.holds_iff]
   simp [Expr.val, Int.lt_add_one_iff]
 
 theorem correct (ρ : Assignment) (e : Expr) :
     (lower e).eval (truth ρ) = e.holds ρ := by
-  induction e with
-  | truth b => apply Bool.eq_iff_iff.mpr; simp [lower, Test.eval, Expr.holds_iff]
-  | op op x y hx hy =>
-    rw [lower]
-    repeat' split
-    all_goals first | rfl | subst op
-    all_goals simp only [Test.eval,hx,hy,cut_eval]
-    all_goals apply Bool.eq_iff_iff.mpr <;>
-      simp [truth, ← Bool.not_eq_true, Expr.holds_iff, holdsLt, holdsLe, holdsGt, holdsGe, holdsNe, holdsEq]
-  | _ => rfl
+  fun_induction lower e <;> first | rfl | simp only [Test.eval, *, cut_eval]
+  all_goals apply Bool.eq_iff_iff.mpr <;> simp [truth, ← Bool.not_eq_true, Expr.holds_iff]
 
 end Fox.Equivalence.Guards

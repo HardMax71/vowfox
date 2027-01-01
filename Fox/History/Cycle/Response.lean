@@ -30,8 +30,7 @@ theorem enabled {m edits c step P l e} (ok : Proof m edits c)
     (sem : Supports m edits step P) (reach : P l)
     (d : driver m c l.state.tag = some e) : EnabledFor step l e := by
   have seen := sem.seen _ reach
-  have check := flat_ok (AllSatisfied.append.mp ok.dynamic).1 (known seen)
-  simp only [checkDriver,d,Option.toList_some,List.map_cons,List.map_nil,AllSatisfied.single] at check
+  have check := ok.drivers (known seen) d
   exact sem.enable _ _ reach ok.clean (ok.frame seen).valid check
 
 theorem continuation {m edits c step P l} (ok : Proof m edits c)
@@ -46,11 +45,11 @@ private theorem leaves {m edits c x g step P} (ok : Proof m edits c) (hg : g ∈
     (fair : FairFor step m c x) (i : Nat)
     (inside : ∀ k ≥ i, (x k).state.tag ∈ g.states)
     (avoid : ∀ k ≥ i, ¬Took x k (fired g.via)) : False := by
-  have assumed := (local_ok ok hg).assumed
-  have drive := (local_ok ok hg).drive
+  have region := ok.region hg
+  have drive := region.drive
   by_cases timer : g.via = "timers"
   · simp only [drives,timer,ite_true,Bool.and_eq_true,beq_iff_eq,List.all_eq_true] at drive
-    obtain ⟨k,hk,h⟩ := fair.timers (timer ▸ assumed) i
+    obtain ⟨k,hk,h⟩ := fair.timers (timer ▸ region.assumed) i
     rcases h with off | changed | took
     · have armed := drive.2 _ (inside k hk)
       cases eq : m.timers.lookup (x k).state.tag <;> simp [eq] at armed off
@@ -61,9 +60,8 @@ private theorem leaves {m edits c x g step P} (ok : Proof m edits c) (hg : g ∈
       simp [hs] at a b
       exact changed (b.trans a.symm)
     · exact avoid k hk (by simpa [fired,timer] using took)
-  · obtain ⟨k,hk,h⟩ := fair.events _ assumed timer i
-    have checks := flat_ok (AllSatisfied.append.mp ok.dynamic).2 hg
-    have cert := AllSatisfied.map.mp (AllSatisfied.append.mp checks).1 _ (inside k hk)
+  · obtain ⟨k,hk,h⟩ := fair.events _ region.assumed timer i
+    have cert := region.ready _ (inside k hk)
     have enabled := sem.enable _ _ (reach k) ok.clean (ok.frame (sem.seen _ (reach k))).valid cert
     rw [fired,ite_eq_right (by simpa using timer)] at enabled
     exact h.elim (fun off => off enabled)
@@ -77,7 +75,7 @@ private theorem stays {m edits c x g step P} (ok : Proof m edits c) (hg : g ∈ 
     (less : (x (k+1)).state.tag ∈ g.states → g.ranked → measure m (x (k+1)) < measure m (x k) → False) :
     (x (k+1)).state.tag ∈ g.states ∧ ¬Took x k (fired g.via) ∧
       (g.ranked → measure m (x (k+1)) = measure m (x k)) := by
-  have region := local_ok ok hg
+  have region := ok.region hg
   rcases run.2 k with same | move
   · refine ⟨by rwa [same],?_,fun _ => by rw [same]⟩
     intro took
@@ -117,7 +115,7 @@ theorem eventually {m edits c step P x} (ok : Proof m edits c) (sem : Supports m
       · rwa [eq]
       · exact sem.next _ _ ih change
   have miss (k) (hk : k ≥ n) : (x k).state.tag ∉ c.targets := fun mem => never ⟨k,hk,mem⟩
-  obtain ⟨g,hg,mem⟩ := start ok src (miss n (Nat.le_refl _))
+  obtain ⟨g,hg,mem⟩ := ok.start src (miss n (Nat.le_refl _))
   suffices ∀ r, ∀ g ∈ regions m c, g.rank = r → ∀ i ≥ n, (x i).state.tag ∈ g.states → False from
     this g.rank g hg rfl n (Nat.le_refl _) mem
   intro r

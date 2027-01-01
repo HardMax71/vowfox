@@ -1,5 +1,5 @@
 import Fox.CLI.Diff.Inputs
-import Fox.Equivalence.Bound
+import Fox.Migration.Population
 
 namespace Fox.CLI.Diff.Receipts
 open Lean (toJson Json)

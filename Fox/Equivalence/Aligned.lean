@@ -16,24 +16,25 @@ private def Test.eval (n : Int) : Test → Int
   | .nonzero => if n ≠ 0 then 1 else 0
 
 private def normal : Expr → Option (Test × Expr)
-  | .op "<=" x y => some (.nonpositive,.op "-" x y)
-  | .op ">=" x y => some (.nonpositive,.op "-" y x)
-  | .op "<" x y => some (.nonpositive,.op "+" (.op "-" x y) (.num 1))
-  | .op ">" x y => some (.nonpositive,.op "+" (.op "-" y x) (.num 1))
-  | .op "==" x y => some (.zero,.op "-" x y)
-  | .op "!=" x y => some (.nonzero,.op "-" x y)
+  | .op (.cmp .le) x y => some (.nonpositive,.op .sub x y)
+  | .op (.cmp .ge) x y => some (.nonpositive,.op .sub y x)
+  | .op (.cmp .lt) x y => some (.nonpositive,.op .add (.op .sub x y) (.num 1))
+  | .op (.cmp .gt) x y => some (.nonpositive,.op .add (.op .sub y x) (.num 1))
+  | .op (.cmp .eq) x y => some (.zero,.op .sub x y)
+  | .op (.cmp .ne) x y => some (.nonzero,.op .sub x y)
   | _ => none
 
 private theorem normal_val {e t x} (ok : normal e = some (t,x)) (ρ : Assignment) :
     e.val ρ = t.eval (x.val ρ) := by
   unfold normal at ok
-  split at ok <;> cases ok <;> simp [Expr.val,Test.eval] <;> split <;> split <;> omega
+  split at ok <;> cases ok <;> simp only [Expr.val,Test.eval,Core.Comparison.denote] <;>
+    apply ite_cond_congr <;> apply propext <;> omega
 
 private def atom (p q : Expr) : Bool :=
   match normal p,normal q with
   | some (a,x),some (b,y) =>
     decide (a = b) && (Affine.equal x y ||
-      (decide (a ≠ .nonpositive) && Affine.equal x (.op "-" (.num 0) y)))
+      (decide (a ≠ .nonpositive) && Affine.equal x (.op .sub (.num 0) y)))
   | _,_ => false
 
 private theorem atom_sound {p q : Expr} (ok : atom p q) (ρ : Assignment) :
@@ -56,10 +57,10 @@ def equal (p q : Expr) : Bool :=
   if p = q then true else
   match p,q with
   | .op a x y, .op b u v =>
-    if a = "and" ∧ b = "and" then
+    if a = .both ∧ b = .both then
       (equal x u && equal y v) || (atom x v && atom y u)
-    else if a = "or" ∧ b = "or" then equal x u && equal y v
-    else if a = "not" ∧ b = "not" then equal x u
+    else if a = .either ∧ b = .either then equal x u && equal y v
+    else if a = .neg ∧ b = .neg then equal x u
     else atom p q
   | _,_ => false
 

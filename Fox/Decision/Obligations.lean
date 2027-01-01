@@ -12,7 +12,7 @@ structure Query where
 def sameFields : Values → Values → Expr
   | [], [] => yes
   | (f,x) :: xs, (g,y) :: ys =>
-    if f == g then conj (.op "==" x y) (sameFields xs ys) else no
+    if f == g then conj (.op (.cmp .eq) x y) (sameFields xs ys) else no
   | _, _ => no
 
 def sameWork : List Record → List Record → Expr

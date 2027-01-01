@@ -8,25 +8,25 @@ open Fox Fox.Migration Fox.Equivalence
 private def limit := Expr.num 10000
 private def used := Expr.var "state_used"
 private def units := Expr.var "event_units"
-private def remaining := Expr.op "-" limit used
+private def remaining := Expr.op .sub limit used
 -- A true equality can move a term across an output expression.
 -- The very same atom on the other side of a branch cannot.
-private def unusedBudget := Expr.op "==" used (.num 0)
+private def unusedBudget := Expr.op (.cmp .eq) used (.num 0)
 #guard Outputs.value [(unusedBudget,true)] remaining limit
 #guard !Outputs.value [(unusedBudget,false)] remaining limit
-private def room := Expr.op "<=" (.op "+" used units) limit
-private def fits := Expr.op "<=" units remaining
+private def room := Expr.op (.cmp .le) (.op .add used units) limit
+private def fits := Expr.op (.cmp .le) units remaining
 
 #guard Aligned.equal room fits
-#guard Aligned.equal room (.op ">=" remaining units)
-#guard Aligned.equal room (.op "<" units (.op "+" remaining (.num 1)))
-#guard Aligned.equal (.op ">" units (.num (-1))) (.op "<=" (.num 0) units)
-#guard Aligned.equal (.op "==" used units) (.op "==" units used)
-#guard Aligned.equal (.op "!=" used units) (.op "!=" units used)
-#guard !Aligned.equal (.op "==" used units) (.op "!=" units used)
-#guard !Aligned.equal room (.op "<" units remaining)
-#guard !Aligned.equal room (.op "<=" remaining units)
-#guard !Aligned.equal room (.op "<=" units (.op "-" (.num 10001) used))
+#guard Aligned.equal room (.op (.cmp .ge) remaining units)
+#guard Aligned.equal room (.op (.cmp .lt) units (.op .add remaining (.num 1)))
+#guard Aligned.equal (.op (.cmp .gt) units (.num (-1))) (.op (.cmp .le) (.num 0) units)
+#guard Aligned.equal (.op (.cmp .eq) used units) (.op (.cmp .eq) units used)
+#guard Aligned.equal (.op (.cmp .ne) used units) (.op (.cmp .ne) units used)
+#guard !Aligned.equal (.op (.cmp .eq) used units) (.op (.cmp .ne) units used)
+#guard !Aligned.equal room (.op (.cmp .lt) units remaining)
+#guard !Aligned.equal room (.op (.cmp .le) remaining units)
+#guard !Aligned.equal room (.op (.cmp .le) units (.op .sub (.num 10001) used))
 #guard Symbolic.compareArms [(room,.reject "same")] [(fits,.reject "same")]
 #guard !Symbolic.compareArms [(room,.reject "same")] [(fits,.reject "different")]
 #guard !Symbolic.compareArms [(room,.reject "same")] [(fits,.reject "same"),(fits,.reject "same")]
@@ -34,7 +34,7 @@ private def fits := Expr.op "<=" units remaining
 private def budget : Record := ⟨"Draft",[("used",used)]⟩
 private def proposal : Coordinates.Templates := fun _ => ⟨"Draft",[("available",remaining)]⟩
 private def inverse (n : Int) : Coordinates.Templates :=
-  fun _ => ⟨"Draft",[("used",.op "-" (.num n) (.var "state_available"))]⟩
+  fun _ => ⟨"Draft",[("used",.op .sub (.num n) (.var "state_available"))]⟩
 
 #guard Coordinates.reversible proposal (inverse 10000) budget
 #guard !Coordinates.reversible proposal (inverse 9999) budget

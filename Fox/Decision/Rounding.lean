@@ -5,7 +5,24 @@ def round_down (x d : Int) : Int := (if x < 0 then x + (d - 1) else x) / d
 def round_up (x d : Int) : Int := (if x < 0 then x else x + (d - 1)) / d
 def round_half_up (x d : Int) : Int := (if x < 0 then x + (d - 1) / 2 else x + d / 2) / d
 
-def roundings := ["round_down", "round_up", "round_half_up"]
+namespace Core
+
+inductive Rounding where
+  | down | up | halfUp
+  deriving Inhabited, Repr, DecidableEq, Hashable, Ord
+
+-- Generated range proofs simplify the selected mode before using omega.
+@[simp] def Rounding.denote (x d : Int) : Rounding → Int
+  | .down => round_down x d | .up => round_up x d | .halfUp => round_half_up x d
+
+def Rounding.symbol : Rounding → String
+  | .down => "round_down" | .up => "round_up" | .halfUp => "round_half_up"
+
+def Rounding.all : List Rounding := [.down, .up, .halfUp]
+
+end Core
+
+def roundings := Core.Rounding.all.map Core.Rounding.symbol
 
 -- At divisor two the only nonzero remainder is a tie, on either side of zero.
 theorem halves (x : Int) :

@@ -14,6 +14,10 @@ def main : IO Unit := do
   let prior ← IO.ofExcept (policy.decide opening)
   let wire ← IO.ofExcept (prior.getObjVal? "checkpoint")
   let root ← IO.ofExcept (load p j ⟨"A","1",old⟩ wire)
+  -- Same visible state, different replay or adjustment history.
+  let book := root.1
+  unless book ≠ {book with accepted := []} ∧ book ≠ {book with credits := [("extra",1)]} do
+    throw <| IO.userError "book equality discarded accepted commands or credits"
   let row : Row SavedBook := ⟨1,wire.compress,root⟩
   let current : Rows.Batch (Row SavedBook) :=
     ⟨⟨p.program.name,1,old⟩,[("A",row)]⟩

@@ -240,7 +240,7 @@ private def contractHelp (c : Claim) (b : Rule) (env : Assignment) : List String
       if target.tag == c.target then
         return [s!"help: this branch needs to emit `{request.tag}`"]
   if let .op op a b := b.enabled then
-    if ["<=",">="].contains op && a.val env == b.val env then
+    if (op matches .cmp .le | .cmp .ge) && a.val env == b.val env then
       return [s!"help: check which branch should handle equality. `{op}` includes it."]
   return []
 
@@ -266,7 +266,7 @@ private def extensionHelp (p : Plan) (r : Route) (b : Rule) (kind name : String)
   if kind == "commitment" then
     let some d := p.duties.find? (·.name == name) | return []
     if let .clock t := d.phase r.state r.event then
-      let op := if t.inclusive then ">" else ">="
+      let op := t.lateComparison.symbol
       return [s!"help: the case becomes overdue when `event.{t.now} {op} state.{t.due}`"]
   if kind == "exchange" then
     let some x := p.exchanges.find? (·.name == name) | return []

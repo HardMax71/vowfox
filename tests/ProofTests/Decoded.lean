@@ -29,7 +29,7 @@ private def fields : Fields := [("used","Units"),("limit","Units")]
 private def budget : Program :=
   { name := "Budget", types := [("Units",.number 0 4)]
     states := [("fresh",[]),("Draft",fields)]
-    invs := [("Draft",[("Cap",.op "<=" (.var "state_used") (.var "state_limit"))])] }
+    invs := [("Draft",[("Cap",.op (.cmp .le) (.var "state_used") (.var "state_limit"))])] }
 
 private def draft (n : Int) (limit := 4) : Record :=
   ⟨"Draft",[("used",.num n),("limit",.num limit)]⟩
@@ -48,8 +48,8 @@ private def valid (r : Record) := Decoded.accepts budget (history r)
 #guard !valid ⟨"Draft",[("used",.var "absent"),("limit",.num 4)]⟩
 
 private def copy := Coordinates.source "Draft" fields
-private def zero : Expr := .op "==" (.var "state_used") (.num 0)
-private def positive : Expr := .op ">" (.var "state_used") (.num 0)
+private def zero : Expr := .op (.cmp .eq) (.var "state_used") (.num 0)
+private def positive : Expr := .op (.cmp .gt) (.var "state_used") (.num 0)
 private def rule (g : Expr) (out := copy) : Conversion.Rule := ⟨"Draft",g,out⟩
 private def rows : Representation.Rows := [("fresh",⟨"fresh",[]⟩),("Draft",copy)]
 

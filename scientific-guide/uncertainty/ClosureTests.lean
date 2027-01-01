@@ -39,20 +39,20 @@ private def exhausted (g : Graph Nat Unit) :=
 #check Linked.moves_iff
 open Fox.Equivalence.Symbolic
 private def v := Fox.Expr.var "amount"
-private def below : Fox.Expr := .op "<" v (.num 5000)
-private def through : Fox.Expr := .op "<=" v (.num 4999)
+private def below : Fox.Expr := .op (.cmp .lt) v (.num 5000)
+private def through : Fox.Expr := .op (.cmp .le) v (.num 4999)
 private def redirect (guard : Fox.Expr) : Arms :=
   [(guard,.reject "Small"),(guard.not',.reject "Large")]
 
 #guard compareArms (redirect below) (redirect through)
-#guard !compareArms (redirect below) (redirect (.op "<=" v (.num 5000)))
+#guard !compareArms (redirect below) (redirect (.op (.cmp .le) v (.num 5000)))
 #guard !compareArms (redirect below) (redirect below ++ redirect below)
 #guard !compareArms (redirect below) [(below,.reject "Large"),(below.not',.reject "Small")]
-#guard compareArms [(.op "and" below through,.reject "Small")] [(below,.reject "Small")]
+#guard compareArms [(.op .both below through,.reject "Small")] [(below,.reject "Small")]
 
 -- Changing only a source line should not consume the truth-table budget.
 private def wide : Arms := (List.range (atomLimit+1)).map fun i =>
-  (.op "<" v (.num (Int.ofNat i)),.reject "Wide")
+  (.op (.cmp .lt) v (.num (Int.ofNat i)),.reject "Wide")
 #guard compareArms wide wide
 #guard !compareArms wide wide.reverse
 
@@ -65,7 +65,7 @@ private def wide : Arms := (List.range (atomLimit+1)).map fun i =>
 section
 open Fox.Migration.Entitlement
 private def bonus : Rules :=
-  [("Credit",{name := "Bonus", field := "points", test := .op ">" (.var "newValue") (.var "oldValue")})]
+  [("Credit",{name := "Bonus", field := "points", test := .op (.cmp .gt) (.var "newValue") (.var "oldValue")})]
 private def credit (n : Int) : Fox.Record :=
   ⟨"Credit",[("points",.num n),("tier",.num 2)]⟩
 private def issue (n : Int) : Fox.Answer := .commit ⟨"Done",[]⟩ [credit n]

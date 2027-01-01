@@ -8,7 +8,7 @@ open Relations (Facts Holds)
 -- current branch may still force the two values to agree.
 def value (fs : Facts) (x y : Expr) : Bool :=
   decide (x = y) || Affine.equal x y || Relations.forcesEqual fs x y ||
-    (fs.any fun f => f.2 && Aligned.equal f.1 (.op "==" x y)) ||
+    (fs.any fun f => f.2 && Aligned.equal f.1 (.op (.cmp .eq) x y)) ||
     Relations.fixedByCuts fs x y
 
 theorem value_sound {fs : Facts} {ρ : Assignment} (valid : Holds ρ fs)

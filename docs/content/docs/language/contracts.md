@@ -28,7 +28,9 @@ contract ReserveExactly within valid {
 
 An `invariant` states what must remain true of saved records. The compiler checks that each state can satisfy its invariants and that decisions from valid records preserve them. An ordinary contract also covers old records that fit the types but break today's invariant. Use `within valid` to limit the premise to valid records.
 
-Use `in fresh` for an opening, `in A | B` for a group of saved states, or `in any` to include both saved and fresh cases. `on any` covers ordinary inputs. Name a timeout separately with `in WaitingForAI after 5min`. A field used in a premise must exist with the same type on every selected variant.
+Use `in fresh` for an opening, `in A | B` for a group of saved states, or `in any` to include both saved and fresh cases. `on any` covers ordinary inputs. Name a timeout separately with `in WaitingForAI after 5min`.
+
+Every selected variant must supply the same type for each `state` or `event` field you read in the premise or outcome. This includes arguments passed to a [policy](values.md). With `in any`, the fresh case rules out reads of saved fields. With `on any`, only source messages determine the available event fields. A timeout has no event fields. To use a field specific to one input, name that input in the selector.
 
 ## How much of the decision is specified?
 

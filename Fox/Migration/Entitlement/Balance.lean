@@ -82,8 +82,8 @@ theorem prefixes {c : Clause} (running : c.window = .running)
 -- On a running floor or ceiling, only the surplus matters. Keeping a
 -- lower bound allows positive cycles to close. A failed abstract step
 -- must be replayed with the exact totals before it can count as a loss.
-def floorTest := Expr.op ">=" (.var "newValue") (.var "oldValue")
-def ceilingTest := Expr.op "<=" (.var "newValue") (.var "oldValue")
+def floorTest := Expr.op (.cmp .ge) (.var "newValue") (.var "oldValue")
+def ceilingTest := Expr.op (.cmp .le) (.var "newValue") (.var "oldValue")
 def surplusLimit : Int := 32
 
 def compress (c : Clause) (s : Balance) : Balance :=

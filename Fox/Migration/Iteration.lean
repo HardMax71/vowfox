@@ -27,12 +27,12 @@ theorem instance_iff {g x ρ} {i : Nat} (h : x.val ρ = (i : Int)) :
   simp [instanceAt,Holds,subst_preserves_semantics,h,valid,holds]
 
 private def requireAt (g : Expr) (offset : Nat) (i : Expr) :=
-  disj (op "<=" count (num offset)) (instanceAt g i)
+  disj (op (.cmp .le) count (num offset)) (instanceAt g i)
 
 -- If the failure was at j and the run had n steps, then d = n-1-j.
 -- A shorter run need not visit either position.
 def cut (g : Expr) (j d : Nat) :=
-  conj (requireAt g j (.num j)) (requireAt g d (op "-" count (num (d+1))))
+  conj (requireAt g j (.num j)) (requireAt g d (op .sub count (num (d+1))))
 
 private theorem required (g ρ offset i) :
     (requireAt g offset i).Holds ρ ↔
@@ -67,7 +67,7 @@ theorem cut_excludes {g ρ n j} (size : count.val ρ = (n : Nat))
 -- Check the update of each field against a translation on all inputs.
 def shift (key : String) (term : Expr) : Option Int :=
   let d := term.val []
-  if Affine.equal term (op "+" (var ("state_" ++ key)) (num d)) then some d else none
+  if Affine.equal term (op .add (var ("state_" ++ key)) (num d)) then some d else none
 
 theorem shift_step {key x d} (h : shift key x = some d) (ρ : Assignment)
     (start i : Int) (atIndex : (var ("state_" ++ key)).val ρ = start + i*d) :

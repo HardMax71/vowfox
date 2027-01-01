@@ -7,6 +7,11 @@ def Program.route (m : Program) (s e : String) : Check Route := do
     | throw s!"no route {s} / {e}"
   return r
 
+theorem Program.route_toOption (m : Program) (s e : String) :
+    (m.route s e).toOption = m.routes.find? (fun r => r.state == s && r.event == e) := by
+  unfold route
+  cases m.routes.find? (fun r => r.state == s && r.event == e) <;> rfl
+
 def decideStep (m : Program) (s e : Record) : Check Answer := do
   let r ← m.route s.tag e.tag
   let vals := s.assignment "state" ++ e.assignment "event"
@@ -40,12 +45,15 @@ private theorem enabled_singleton (ρ : Assignment) (bs : List Rule) (a : Answer
 
 theorem route_mem {m : Program} {s e r} (h : m.route s e = .ok r) :
     r ∈ m.routes := by
-  unfold Program.route at h
-  split at h
-  · rename_i x eq
-    cases h
-    exact List.mem_of_find?_eq_some eq
-  · cases h
+  have found := m.route_toOption s e
+  rw [h] at found
+  exact List.mem_of_find?_eq_some found.symm
+
+theorem route_labels {m : Program} {s e r} (h : m.route s e = .ok r) :
+    r.state = s ∧ r.event = e := by
+  have found := m.route_toOption s e
+  rw [h] at found
+  simpa using List.find?_some (a := r) found.symm
 
 theorem decideStep_correct (m : Program) (ok : Correct m) (s e : Record) (a : Answer) :
     decideStep m s e = .ok a ↔ m.Answers s e a := by

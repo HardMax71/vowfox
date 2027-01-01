@@ -17,6 +17,9 @@ structure Deadline where
   late : String
   deriving Inhabited, Repr, DecidableEq
 
+def Deadline.lateComparison (d : Deadline) : Core.Comparison :=
+  if d.inclusive then .gt else .ge
+
 structure Balance where
   progress : String
   left : String
@@ -178,16 +181,16 @@ private def decision (m : SchemaSet) (d : Duty) (s : String) (p : Phase) (a : An
       (same d.terms (issueBinding m d) value)
   | .reject => .truth refused
   | .progress b =>
-    let valid := conj (same d.keep prev event) (.op "<" (event b.left) (prev b.left))
+    let valid := conj (same d.keep prev event) (.op (.cmp .lt) (event b.left) (prev b.left))
     must valid (every [go s,same (d.terms.erase b.left) prev value,
-      .op "==" (value b.left) (event b.left)])
+      .op (.cmp .eq) (value b.left) (event b.left)])
   | .clock u =>
-    must (.op (if u.inclusive then ">" else ">=") (event u.now) (prev u.due))
+    must (.op (.cmp u.lateComparison) (event u.now) (prev u.due))
       (conj (go u.overdue) retained)
   | .dated u =>
-    let timely := Expr.op (if u.inclusive then "<=" else "<") (event u.occurred) (prev u.due)
+    let timely := Expr.op (.cmp (if u.inclusive then .le else .lt)) (event u.occurred) (prev u.due)
     let classify := disj (conj timely (go u.timely)) (conj (not' timely) (go u.late))
-    must (same d.echo prev event) (every [retained,classify,.op "==" (event u.occurred) (value u.occurred)])
+    must (same d.echo prev event) (every [retained,classify,.op (.cmp .eq) (event u.occurred) (value u.occurred)])
   | .finish tag => must (same d.echo prev event) (conj (go tag) retained)
   | .closed extra => if refused then yes else every [go s,retained,same extra prev value]
   | .pending =>
@@ -240,18 +243,6 @@ def Required (m : SchemaSet) (d : Duty) (s : String) (p : Phase)
     | .reject _ => True
     | .commit t _ => t.tag ∉ d.pending ∧ t.tag ∉ d.closings
 
-open Proof.Normalize (holdsEq holdsLt holdsLe holdsGt holdsGe)
-
-private theorem clock_iff (b : Bool) (x y : Expr) (ρ) :
-    (op (if b then ">" else ">=") x y).Holds ρ ↔
-      (if b then x.val ρ > y.val ρ else x.val ρ ≥ y.val ρ) := by
-  cases b <;> simp [holdsGt,holdsGe]
-
-private theorem time_iff (b : Bool) (x y : Expr) (ρ) :
-    (op (if b then "<=" else "<") x y).Holds ρ ↔
-      (if b then x.val ρ ≤ y.val ρ else x.val ρ < y.val ρ) := by
-  cases b <;> simp [holdsLe,holdsLt]
-
 private theorem tag_evaluated (t : Record) (ρ) : (t.evaluate ρ).tag = t.tag := rfl
 private theorem fields_evaluated (t : Record) (ρ) :
     read (t.evaluate ρ) = fun k => (field t k).val ρ := funext (read_evaluated t ρ)
@@ -263,7 +254,8 @@ private theorem decision_iff (m d s p a ρ) :
     (decision m d s p a).Holds ρ ↔ Required m d s p ρ (evaluateAnswer ρ a) := by
   cases p <;> cases a <;>
     simp [decision,Required,evaluateAnswer,same_iff,tag_evaluated,fields_evaluated,
-      holdsEq,holdsLt,clock_iff,time_iff,and_assoc] <;> cases d.deadline <;> simp [marker_iff]
+      Deadline.lateComparison,-Core.Comparison.denote,and_assoc] <;>
+    first | (split <;> simp) | (cases d.deadline <;> simp [marker_iff])
 
 -- Undo cannot issue, make partial progress, mark a deadline or close a duty.
 inductive Status where

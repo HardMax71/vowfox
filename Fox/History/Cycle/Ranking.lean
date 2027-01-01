@@ -27,8 +27,6 @@ def drives (m : Program) (ss : List String) (e : String) : Bool :=
   -- An overdue timer may interrupt ordinary event availability.
   else ss.all fun s => (m.timers.lookup s).isNone && candidate m s e
 
-def fired (e : String) := if e == "timers" then "after" else e
-
 def internal (ss : List String) (a : Effect) :=
   ss.contains a.src && ss.contains a.dst
 
@@ -66,9 +64,9 @@ def response (m : Program) (edits : Bool) (c : Response) :=
 def decrease (m : Program) (g : Region) (a : Effect) :=
   let before := counter m a.src
   let after := replaceFields "state" a.target.fields (counter m a.dst)
-  let cmp := if a.event == fired g.via then "<" else "<="
+  let cmp : Operator := if a.event == fired g.via then .cmp .lt else .cmp .le
   certify ("cannot prove decreasing counter for " ++ a.src ++ " / " ++ a.event)
-    (invariant m a) (conj (.op "<=" (.num 0) after) (.op cmp after before))
+    (invariant m a) (conj (.op (.cmp .le) (.num 0) after) (.op cmp after before))
 
 def viaChecks (m : Program) (g : Region) :=
   g.states.map (fun s => availability m s (fired g.via)) ++
@@ -80,26 +78,8 @@ def checkDriver (m : Program) (c : Response) (s : String) :=
 def checks (m : Program) (c : Response) :=
   (tags m).flatMap (checkDriver m c) ++ (regions m c).flatMap (viaChecks m)
 
-structure Proof (m : Program) (edits : Bool) (c : Response) : Prop where
-  static : response m edits c
-  preserved : AllSatisfied ((commitsOf m).map (preserve m))
-  dynamic : AllSatisfied (checks m c)
-
-theorem Proof.clean {m edits c} (ok : Proof m edits c) : cleanProgram m :=
-  (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp ok.static).1).1).1
-
-theorem Proof.frame {m edits c l} (ok : Proof m edits c) (h : Seen m edits l) :
-    Framed m l.state :=
-  framed (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp
-    ok.static).1).1).2 ok.preserved h
-
 def Member (m : Program) (c : Response) (s : String) :=
   ∃ g ∈ regions m c, s ∈ g.states
-
-theorem start {m edits c s} (ok : Proof m edits c) (src : s ∈ c.sources)
-    (miss : s ∉ c.targets) : Member m c s := by
-  have hs := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp ok.static).1).2
-  simpa [Member,covered,miss] using List.all_eq_true.mp hs s src
 
 structure RegionOK (m : Program) (edits : Bool) (c : Response) (g : Region) : Prop where
   assumed : g.via ∈ c.assumptions
@@ -110,18 +90,47 @@ structure RegionOK (m : Program) (edits : Bool) (c : Response) (g : Region) : Pr
   outgoing : ∀ a ∈ effects m, a.src ∈ g.states → a.dst ∉ c.targets →
     (a.dst ∈ g.states ∧ (g.ranked ∨ a.event ≠ fired g.via)) ∨
     ∃ h ∈ regions m c, a.dst ∈ h.states ∧ h.rank < g.rank
+  ready : ∀ s ∈ g.states, (availability m s (fired g.via)).Valid
+  descent : g.ranked → ∀ a ∈ commitsOf m, internal g.states a → (decrease m g a).Valid
 
-theorem local_ok {m edits c g} (ok : Proof m edits c) (hg : g ∈ regions m c) :
-    RegionOK m edits c g := by
-  have h := List.all_eq_true.mp (Bool.and_eq_true_iff.mp ok.static).2 g hg
-  simp only [localCheck,Bool.and_eq_true,List.contains_iff_mem,List.all_eq_true] at h
-  refine ⟨h.1.1.1.1.1,h.1.1.1.1.2,h.1.1.1.2,bne_iff_ne.mp h.1.1.2,?_,?_⟩
+structure Proof (m : Program) (edits : Bool) (c : Response) : Prop where
+  clean : cleanProgram m
+  frame : ∀ {l}, Seen m edits l → Framed m l.state
+  start : ∀ {s}, s ∈ c.sources → s ∉ c.targets → Member m c s
+  drivers : ∀ {s e}, s ∈ tags m → driver m c s = some e → (availability m s e).Valid
+  region : ∀ {g}, g ∈ regions m c → RegionOK m edits c g
+
+private theorem region_ok {m edits c g}
+    (shape : localCheck m edits c (regions m c) g)
+    (queries : AllSatisfied (viaChecks m g)) : RegionOK m edits c g := by
+  simp only [localCheck,Bool.and_eq_true,List.contains_iff_mem,List.all_eq_true] at shape
+  obtain ⟨⟨⟨⟨⟨assumed,drive⟩,forced⟩,named⟩,rank⟩,edges⟩ := shape
+  obtain ⟨ready,descent⟩ := AllSatisfied.append.mp queries
+  refine ⟨assumed,drive,forced,bne_iff_ne.mp named,?_,?_,AllSatisfied.map.mp ready,?_⟩
   · intro ranked
-    have := h.1.2
-    simp [ranked] at this
-    simp [this.1]
+    simp [ranked] at rank
+    simp [rank.1]
   · intro a ha src miss
-    simpa [src,miss] using h.2 a ha
+    simpa [src,miss] using edges a ha
+  · intro ranked a ha inside
+    simp only [ranked,ite_true,AllSatisfied.map] at descent
+    exact descent a (List.mem_filter.mpr ⟨ha,inside⟩)
+
+-- Decode the checker layout here. Progress arguments use the named facts
+-- for a specific driver or region, independent of query ordering.
+theorem Proof.ofChecks {m edits c} (shape : response m edits c)
+    (preserved : AllSatisfied ((commitsOf m).map (preserve m)))
+    (queries : AllSatisfied (checks m c)) : Proof m edits c := by
+  simp only [response,Bool.and_eq_true,List.all_eq_true] at shape
+  obtain ⟨⟨⟨clean,init⟩,sources⟩,regional⟩ := shape
+  simp only [checks,AllSatisfied.append,Extension.all_flatMap] at queries
+  obtain ⟨drivers,via⟩ := queries
+  refine ⟨clean,fun seen => framed init preserved seen,?_,?_,
+    fun {g} hg => region_ok (regional g hg) (via g hg)⟩
+  · intro s src miss
+    simpa [Member,covered,miss] using sources s src
+  · intro s e hs d
+    simpa [checkDriver,d,AllSatisfied.single] using drivers s hs
 
 theorem pending_member {m edits c l} (ok : Proof m edits c) (reach : Reach m l)
     (pend : pending c (l.state.tag :: l.tags)) : Member m c l.state.tag := by
@@ -129,17 +138,17 @@ theorem pending_member {m edits c l} (ok : Proof m edits c) (reach : Reach m l)
   induction h with
   | fresh =>
     simp [pending] at pend
-    exact start ok pend.2 pend.1
+    exact ok.start pend.2 pend.1
   | @next l t prev step ih =>
     obtain ⟨a,⟨ha,src,dst,_,eq,_⟩,_⟩ := moves step
     rw [pending,eq] at pend
     simp only [Bool.and_eq_true,Bool.not_eq_true',Bool.or_eq_true] at pend
     have miss : t.state.tag ∉ c.targets := by simpa using pend.1
     rcases pend.2 with now | earlier
-    · exact start ok (by simpa using now) miss
+    · exact ok.start (by simpa using now) miss
     obtain ⟨g,hg,mem⟩ := ih earlier
     rw [← dst]
-    rcases (local_ok ok hg).outgoing a ha (by rwa [src]) (by rwa [dst]) with stay | ⟨h,hh,mem,_⟩
+    rcases (ok.region hg).outgoing a ha (by rwa [src]) (by rwa [dst]) with stay | ⟨h,hh,mem,_⟩
     · exact ⟨g,hg,stay.1⟩
     · exact ⟨h,hh,mem⟩
 
@@ -147,12 +156,9 @@ theorem decreases {m edits c g l t a} (ok : Proof m edits c) (hg : g ∈ regions
     (ranked : g.ranked) (left : Seen m edits l) (right : Seen m edits t)
     (inside : internal g.states a) (mv : Moves m l t a) (step : Applied m l t a) :
     measure m t ≤ measure m l ∧ (a.event = fired g.via → measure m t < measure m l) := by
-  have dynamic := flat_ok (AllSatisfied.append.mp ok.dynamic).2 hg
-  have checked := (AllSatisfied.append.mp dynamic).2
-  simp only [ranked,ite_true,AllSatisfied.map] at checked
   obtain ⟨ha,tail,guard,eq,_⟩ := step
   let env := l.state.assignment "state" ++ tail
-  have h := checked a (List.mem_filter.mpr ⟨ha,inside⟩)
+  have h := (ok.region hg).descent ranked a ha inside
   have cond : (invariant m a).Holds env :=
     (conj_holds ..).mpr ⟨by rw [mv.2.1]; exact (ok.frame left).valid tail,guard⟩
   have test := (conj_holds ..).mp (certify_ok h cond)
@@ -163,7 +169,7 @@ theorem decreases {m edits c g l t a} (ok : Proof m edits c) (hg : g ∈ regions
     rw [← (ok.frame right).rank env,eq]
     simp [replaceFields,subst_preserves_semantics,Record.assignment,Record.evaluate,
       Function.comp_def,val,Effect.dst,env]
-  change ((Expr.op "<=" (.num 0) _).Holds env) ∧ _ at test
+  change ((Expr.op (.cmp .le) (.num 0) _).Holds env) ∧ _ at test
   unfold measure
   by_cases same : a.event = fired g.via
   · simp [same,Holds,val,pre,post] at test

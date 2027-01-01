@@ -87,9 +87,9 @@ private theorem lawful_result {n d xs} (ok : xs.all (lawful n d))
 -- stored in a field. Inverting every branch checks this guess even when
 -- several source tags or several guards produce the same destination.
 private def constant (key : String) : Expr → Option Expr
-  | .op "==" (.var x) (.num k) | .op "==" (.num k) (.var x) =>
+  | .op (.cmp .eq) (.var x) (.num k) | .op (.cmp .eq) (.num k) (.var x) =>
     if x == key then some (.num k) else none
-  | .op "and" x y => constant key x <|> constant key y
+  | .op .both x y => constant key x <|> constant key y
   | _ => none
 
 def inverse (m : Program) (rules : Rules) : Templates :=

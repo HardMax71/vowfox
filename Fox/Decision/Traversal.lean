@@ -2,6 +2,9 @@ import Fox.Decision.Language
 
 namespace Fox.Check
 
+theorem ensured {n : Node} {ok : Bool} {msg : String} {u} (h : ensure n ok msg = .ok u) : ok := by
+  cases ok <;> simp [ensure] at *
+
 theorem bind_ok {α β} {x : Check α} {f : α → Check β} {y}
     (ok : (x >>= f) = .ok y) : ∃ t, x = .ok t ∧ f t = .ok y := by
   cases x with

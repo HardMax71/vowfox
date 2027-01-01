@@ -55,7 +55,7 @@ def jobs (m n : Program) (c : Preimage.Change) (first : Span) (p : Paths.Node)
       -- Both translations keep the same clock, including the gap at
       -- the rate change. The first limit bounds the combined count.
       let cap := min first.limit (maxCalls+2-t.events.length)
-      let formula := conj t.formula (op "<=" (op "+" count second) (num cap))
+      let formula := conj t.formula (op (.cmp .le) (op .add count second) (num cap))
       if nodes formula > expressionLimit then continue
       out := out.push ⟨first,b,{t with formula}⟩
       if out.size ≥ limit then return out

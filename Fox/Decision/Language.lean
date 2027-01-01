@@ -26,21 +26,62 @@ inductive Domain where
   | instant
   deriving BEq, Inhabited, Repr, DecidableEq
 
+namespace Core
+
+inductive Comparison where
+  | eq | ne | lt | le | gt | ge
+  deriving Inhabited, Repr, DecidableEq, Hashable, Ord
+
+@[simp] def Comparison.denote (x y : Int) : Comparison → Prop
+  | .eq => x = y | .ne => x ≠ y | .lt => x < y
+  | .le => x ≤ y | .gt => x > y | .ge => x ≥ y
+
+def Comparison.symbol : Comparison → String
+  | .eq => "==" | .ne => "!=" | .lt => "<" | .le => "<=" | .gt => ">" | .ge => ">="
+
+def Comparison.requiresOrder : Comparison → Bool
+  | .eq | .ne => false
+  | _ => true
+
+def Comparison.read (s : String) : Check Comparison := do
+  let ops : List Comparison := [.eq, .ne, .lt, .le, .gt, .ge]
+  let some op := ops.find? (·.symbol == s) | throw s!"expected a comparison, found {s}"
+  return op
+
+-- Execute the same proposition used in Guard.denote.
+instance (a b op) : Decidable (Comparison.denote a b op) := by
+  cases op <;> unfold Comparison.denote <;> infer_instance
+
+end Core
+
+-- Source spellings are confined to reading and rendering.
+inductive Operator where
+  | add | sub | mul | round (mode : Core.Rounding)
+  | cmp (rel : Core.Comparison) | both | either | neg
+  deriving Inhabited, DecidableEq, Hashable, Repr, Ord
+
+def Operator.rounds : List Operator := Core.Rounding.all.map Operator.round
+
+instance : ToString Operator where
+  toString
+    | .add => "+" | .sub => "-" | .mul => "*" | .round m => m.symbol
+    | .cmp c => c.symbol | .both => "and" | .either => "or" | .neg => "not"
+
 -- Boolean terms occur only as predicates. The evaluator represents their truth by 1.
 inductive Expr where
   | num (i : Int)
   | var (name : String)
   | truth (b : Bool)
   | choose (test left right : Expr)
-  | op (symbol : String) (a b : Expr)
+  | op (operator : Operator) (a b : Expr)
   deriving Inhabited, BEq, DecidableEq, Repr, Hashable
 
 namespace Expr
 def yes := truth true
 def no := truth false
-def not' (x : Expr) := op "not" x yes
-def conj (x y : Expr) := if x = yes then y else if y = yes then x else op "and" x y
-def disj (x y : Expr) := if x = no then y else if y = no then x else op "or" x y
+def not' (x : Expr) := op .neg x yes
+def conj (x y : Expr) := if x = yes then y else if y = yes then x else op .both x y
+def disj (x y : Expr) := if x = no then y else if y = no then x else op .either x y
 def every (xs : List Expr) := xs.foldr conj yes
 def someOf (xs : List Expr) := xs.foldr disj no
 def names : Expr → List String
@@ -50,7 +91,7 @@ def names : Expr → List String
   | _ => []
 def rounded : Expr → List Expr
   | .choose p x y => p.rounded ++ x.rounded ++ y.rounded
-  | .op o x y => (if roundings.contains o then [.op o x y] else []) ++ x.rounded ++ y.rounded
+  | .op o x y => (if o matches .round _ then [.op o x y] else []) ++ x.rounded ++ y.rounded
   | _ => []
 def subst (env : Table Expr) : Expr → Expr
   | .var x => (env.lookup x).getD (.var x)
@@ -58,33 +99,21 @@ def subst (env : Table Expr) : Expr → Expr
   | .op o x y => .op o (subst env x) (subst env y)
   | x => x
 
--- Matching arithmetic operators here lets Lean simplify a known operator
--- without expanding the whole dispatch when the symbol is a variable.
+-- Match the operator here so simplifying a symbolic expression can stop
+-- at the first unknown operator.
 def val (env : Table Int) : Expr → Int
   | .var x => (env.lookup x).getD 0
   | .num x => x
   | .truth b => if b then 1 else 0
   | .choose p x y => if val env p == 1 then val env x else val env y
-  | .op "+" x y => val env x + val env y
-  | .op "-" x y => val env x - val env y
-  | .op "*" x y => val env x * val env y
-  | .op "round_down" x y => round_down (val env x) (val env y)
-  | .op "round_up" x y => round_up (val env x) (val env y)
-  | .op "round_half_up" x y => round_half_up (val env x) (val env y)
-  | .op o x y =>
-    let a := val env x
-    let b := val env y
-    match o with
-    | "==" => if a == b then 1 else 0
-    | "!=" => if a != b then 1 else 0
-    | "<" => if a < b then 1 else 0
-    | "<=" => if a ≤ b then 1 else 0
-    | ">" => if a > b then 1 else 0
-    | ">=" => if a ≥ b then 1 else 0
-    | "and" => if a == 1 && b == 1 then 1 else 0
-    | "or" => if a == 1 || b == 1 then 1 else 0
-    | "not" => if a == 1 then 0 else 1
-    | _ => panic! "unknown operator"
+  | .op .add x y => val env x + val env y
+  | .op .sub x y => val env x - val env y
+  | .op .mul x y => val env x * val env y
+  | .op (.round m) x y => m.denote (val env x) (val env y)
+  | .op (.cmp c) x y => if c.denote (val env x) (val env y) then 1 else 0
+  | .op .both x y => if val env x == 1 && val env y == 1 then 1 else 0
+  | .op .either x y => if val env x == 1 || val env y == 1 then 1 else 0
+  | .op .neg x _ => if val env x == 1 then 0 else 1
 
 def holds (x : Expr) (env : Table Int) := x.val env == 1
 
@@ -93,21 +122,21 @@ def smt : Expr → String
   | .num i => if i < 0 then s!"(- {i.natAbs})" else toString i
   | .truth b => toString b
   | .choose p x y => s!"(ite {p.smt} {x.smt} {y.smt})"
-  | .op "not" x _ => s!"(not {x.smt})"
+  | .op .neg x _ => s!"(not {x.smt})"
   | .op o x y =>
-    let op := if o == "==" then "=" else if o == "!=" then "distinct" else o
+    let op := match o with | .cmp .eq => "=" | .cmp .ne => "distinct" | _ => toString o
     s!"({op} {x.smt} {y.smt})"
 def lean : Expr → String
   | .var x => x
   | .num i => s!"({i} : Int)"
   | .truth b => if b then "True" else "False"
   | .choose p x y => s!"(if {p.lean} then {x.lean} else {y.lean})"
-  | .op "not" x _ => s!"(¬ {x.lean})"
+  | .op .neg x _ => s!"(¬ {x.lean})"
   | .op o x y =>
     let op := match o with
-      | "==" => "=" | "!=" => "≠" | "<=" => "≤" | ">=" => "≥"
-      | "and" => "∧" | "or" => "∨" | other => other
-    if roundings.contains o then s!"({o} {x.lean} {y.lean})" else s!"({x.lean} {op} {y.lean})"
+      | .cmp .eq => "=" | .cmp .ne => "≠" | .cmp .le => "≤" | .cmp .ge => "≥"
+      | .both => "∧" | .either => "∨" | other => toString other
+    if o matches .round _ then s!"({o} {x.lean} {y.lean})" else s!"({x.lean} {op} {y.lean})"
 end Expr
 
 open Expr
@@ -143,7 +172,7 @@ def replaceFields (p : String) (vs : Values) (x : Expr) :=
   x.subst (vs.map fun (f, v) => (p ++ "_" ++ f, v))
 
 def Domain.bounds (t : Domain) (x : Expr) : Expr :=
-  let interval := fun (l h : Nat) => conj (.op "<=" (.num l) x) (.op "<=" x (.num h))
+  let interval := fun (l h : Nat) => conj (.op (.cmp .le) (.num l) x) (.op (.cmp .le) x (.num h))
   match t with
   | .key => yes
   | .number l h => interval l h
@@ -212,11 +241,8 @@ def schemas (unit : Node) : Check SchemaSet := do
     m := {m with states := ← insert v m.states (v.word 0) (m.fixed ++ fs)}
   return m
 
-private def numeric (m : SchemaSet) (t : String) :=
-  t == "" || match m.types.lookup t with | some (.number ..) => true | _ => false
-
 def compatible (m : SchemaSet) (actual expected : String) :=
-  actual == expected || (actual == "" && numeric m expected) ||
+  actual == expected || (actual == "" && (m.types.lookup expected matches some (.number ..))) ||
     (actual == "ms" && m.types.lookup expected == some .instant)
 
 private def unwrap : Nat → Node → Node
@@ -238,90 +264,110 @@ def division (n : Node) : Check (Node × Nat) := do
   ensure n (d > 0) "division by zero"
   return (.mk x.kind x.line (x.parts.extract 0 (size-2)), d)
 
-private def expressionAt : Nat → SchemaSet → Env → Node → Check (Expr × String)
-  | 0, _, _, _ => throw "invalid expression tree"
-  | fuel+1, m, env, n => do
-  let expression := expressionAt fuel
-  if n.kind == "atom" then
-    let s := n.text
-    if n.word 0 == "(" && n.parts.size == 3 then return ← expression m env (n.arg 1)
-    if roundings.contains (n.word 0) then
-      let (numerator,d) ← division n
-      let (x,t) ← expression m env numerator
-      ensure n (numeric m t) "expected numeric expression"
-      return (.op (n.word 0) x (.num d),t)
-    if n.word 0 == "(" && n.parts.size == 8 && n.word 1 == "if" then
-      let (p,pt) ← expression m env (n.arg 2)
-      let (x,a) ← expression m env (n.arg 4)
-      let (y,b) ← expression m env (n.arg 6)
-      ensure n (pt == "Bool" && a != "Bool" && (compatible m a b || compatible m b a))
-        "conditional needs a predicate and two values of the same type"
-      return (.choose p x y, if a == "" || a == "ms" then b else a)
-    if let some i := numeral s then return (.num i, "")
-    if s.endsWith "ms" then
-      if let some i := numeral (String.ofList (s.toList.dropLast.dropLast)) then return (.num i, "ms")
-    if s == "true" || s == "false" then return (.truth (s == "true"), "Bool")
-    ensure n (n.parts.size == 1 || (n.parts.size == 3 && n.word 1 == "."))
-      "expression outside local profile"
-    return ← lookup n env s
-  if n.word 0 == "not" then
-    let (a,t) ← expression m env (n.arg 1)
-    ensure n (t == "Bool") "not requires Bool"
-    return (not' a,t)
-  if n.parts.size == 3 && n.word 1 == "is" then
-    let side := n.word 0
-    let name := (n.arg 2).text
-    discard <| lookup n (if side == "event" then m.events else m.states) name
-    let (_,actual) ← lookup n env ("@" ++ side)
-    return (.truth (name == actual), "Bool")
-  let (a,t) ← expression m env (n.arg 0)
-  let mut x := a
-  let mut ty := t
-  for i in [1:n.parts.size:2] do
-    let op := n.word i
-    ensure n (op != "/") divisionRule
-    if op == "*" then
-      ensure n (numeric m ty) "expected numeric expression"
-      x := .op "*" x (.num (numeral (n.word (i+1))).get!)
-      continue
-    let (y,u) ← expression m env (n.arg (i+1))
-    if ["and","or","implies"].contains op then
-      ensure n (ty == "Bool" && u == "Bool") "expected Boolean operands"
-      x := if op == "implies" then disj (not' x) y else .op op x y
-    else
-      ensure n (compatible m ty u || compatible m u ty) s!"type mismatch {ty} and {u}"
-      if ty == "" || ty == "ms" then ty := u
-      ensure n (ty != "Bool") "Boolean equality outside local profile"
-      if op == "+" || op == "-" then
-        ensure n (numeric m ty) "expected numeric operands"
-      else
-        ensure n (ty != "ms") "ambiguous literal types"
-        ensure n (m.types.lookup ty != some .key || ["==","!="].contains op) "ordered key"
-        ty := "Bool"
-      x := .op op x y
-  return (x, ty)
+namespace Expression
 
-def expression (m : SchemaSet) (env : Env) (n : Node) :=
-  expressionAt n.depth m env n
+-- Only a literal can acquire the name of the other operand.
+def commonType (m : SchemaSet) (n : Node) (a b message : String) : Check String := do
+  if compatible m a b then return b
+  if compatible m b a then return a
+  throw s!"line {n.line}: {message}"
 
-def predicate (m : SchemaSet) (env : Env) (n : Node) : Check Expr := do
-  let (x,t) ← expression m env n
+def atom (m : SchemaSet) (env : Env) (read : Node → Check (Expr × String))
+    (n : Node) : Check (Expr × String) := do
+  let s := n.text
+  if n.word 0 == "(" && n.parts.size == 3 then return ← read (n.arg 1)
+  if let some mode := Core.Rounding.all.find? (·.symbol == n.word 0) then
+    let (numerator,d) ← division n
+    let (x,t) ← read numerator
+    ensure n (compatible m "" t) "expected numeric expression"
+    return (.op (.round mode) x (.num d),t)
+  if n.word 0 == "(" && n.parts.size == 8 && n.word 1 == "if" then
+    let (p,pt) ← read (n.arg 2)
+    let (x,a) ← read (n.arg 4)
+    let (y,b) ← read (n.arg 6)
+    let message := "conditional needs a predicate and two values of the same type"
+    ensure n (pt == "Bool" && a != "Bool") message
+    return (.choose p x y,← commonType m n a b message)
+  if let some i := numeral s then return (.num i, "")
+  if s.endsWith "ms" then
+    if let some i := numeral (String.ofList (s.toList.dropLast.dropLast)) then return (.num i, "ms")
+  if s == "true" || s == "false" then return (.truth (s == "true"), "Bool")
+  ensure n (n.parts.size == 1 || (n.parts.size == 3 && n.word 1 == "."))
+    "expression outside local profile"
+  return ← lookup n env s
+
+def step (m : SchemaSet) (read : Node → Check (Expr × String)) (n : Node)
+    (i : Nat) (left : Expr × String) : Check (Expr × String) := do
+  let (x,a) := left
+  let op := n.word i
+  ensure n (op != "/") divisionRule
+  if op == "*" then
+    ensure n (compatible m "" a) "expected numeric expression"
+    let some k := numeral (n.word (i+1)) | throw s!"line {n.line}: expected a natural factor"
+    return (.op .mul x (.num k),a)
+  let (y,b) ← read (n.arg (i+1))
+  if ["and","or","implies"].contains op then
+    ensure n (a == "Bool" && b == "Bool") "expected Boolean operands"
+    let test := if op == "implies" then disj (not' x) y
+      else .op (if op == "and" then .both else .either) x y
+    return (test,"Bool")
+  let t ← commonType m n a b s!"type mismatch {a} and {b}"
+  ensure n (t != "Bool") "Boolean equality outside local profile"
+  if op == "+" || op == "-" then
+    ensure n (compatible m "" t) "expected numeric operands"
+    return (.op (if op == "+" then .add else .sub) x y,t)
+  ensure n (t != "ms") "ambiguous literal types"
+  let rel ← Core.Comparison.read op
+  ensure n (m.types.lookup t != some .key || !rel.requiresOrder) "ordered key"
+  return (.op (.cmp rel) x y,"Bool")
+
+def read : Nat → SchemaSet → Env → Table String → Node → Check (Expr × String)
+  | 0, _, _, _, _ => throw "invalid expression tree"
+  | fuel+1, m, env, tags, n => do
+    let child := read fuel m env tags
+    if n.kind == "atom" then return ← atom m env child n
+    if n.word 0 == "not" then
+      let (a,t) ← child (n.arg 1)
+      ensure n (t == "Bool") "not requires Bool"
+      return (not' a,t)
+    if n.parts.size == 3 && n.word 1 == "is" then
+      let side := n.word 0
+      let name := (n.arg 2).text
+      discard <| lookup n (if side == "event" then m.events else m.states) name
+      let actual ← lookup n tags side
+      return (.truth (name == actual), "Bool")
+    let mut result ← child (n.arg 0)
+    for i in [1:n.parts.size:2] do result ← step m child n i result
+    return result
+
+end Expression
+
+def expression (m : SchemaSet) (env : Env) (n : Node) (tags : Table String := []) :=
+  Expression.read n.depth m env tags n
+
+def predicate (m : SchemaSet) (env : Env) (n : Node) (tags : Table String := []) : Check Expr := do
+  let (x,t) ← expression m env n tags
   ensure n (t == "Bool") "expected predicate"
   return x
 
-def construct (m : SchemaSet) (schema : Schema) (env : Env) (fixed : Env) (n : Node) :
-    Check Record := do
+-- Project into schema order only after checking the name attached to each
+-- expression. In particular a named constant is not a fresh numeric literal.
+def Fields.bind (fs : Fields) (m : SchemaSet) (n : Node) (tag : String) (args : Env) :
+    Check Values :=
+  fs.mapM fun (f,t) => do
+    let (x,ty) ← lookup n args f
+    ensure n (ty != "Bool" && compatible m ty t) s!"wrong type for {tag}.{f}, expected {t}, found {ty}"
+    return (f,x)
+
+def construct (m : SchemaSet) (schema : Schema) (env : Env) (fixed : Env) (n : Node)
+    (tags : Table String := []) : Check Record := do
   let tag := (n.arg 0).text
   let fs ← lookup n schema tag
   let mut args := fixed
   for a in (n.one "arguments").all "argument" do
-    let v ← if a.parts.size == 1 then lookup a env (a.word 0) else expression m env (a.arg 2)
+    let v ← if a.parts.size == 1 then lookup a env (a.word 0) else expression m env (a.arg 2) tags
     args ← insert a args (a.word 0) v
   ensure n (args.length == fs.length) s!"wrong fields for {tag}"
-  let values ← fs.mapM fun (f,t) => do
-    let (x,ty) ← lookup n args f
-    ensure n (compatible m ty t) s!"wrong type for {tag}.{f}, expected {t}, found {ty}"
-    return (f,x)
-  return ⟨tag,values⟩
+  return ⟨tag,← Fields.bind fs m n tag args⟩
 
 end Fox

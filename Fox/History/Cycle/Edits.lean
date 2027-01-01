@@ -62,7 +62,7 @@ theorem moves {m ρ l t} (step : Step m ρ l t) : ∃ a, Moves m l t a ∧ Appli
 def counter (m : Program) (s : String) : Expr :=
   (schema m s).foldr (fun (k,ty) x =>
     match m.types.lookup ty with
-    | some (.number ..) => .op "+" (.var ("state_" ++ k)) x
+    | some (.number ..) => .op .add (.var ("state_" ++ k)) x
     | _ => x) (.num 0)
 
 def measure (m : Program) (l : Log) :=
