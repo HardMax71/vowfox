@@ -28,11 +28,8 @@ private theorem reverse_view (sep : separate m)
         intro j hj
         obtain ⟨i,hi,rfl⟩ := List.mem_map.mp hj
         rw [lookup hi,v.same _ hi]
-      obtain ⟨z,edge,w⟩ := rev.advance hq hp step
-      have next : Host.Reachable m n z := by
-        rcases edge with rfl|e
-        · exact hp
-        exact hp.next e
+      obtain ⟨z,edge,w,_⟩ := rev.advance hq hp step
+      have next : Host.Reachable m n z := edge.elim (fun eq => eq.symm ▸ hp) hp.next
       refine ⟨z,edge,next,hq.next step,?_,?_,fun _ _ _ => neutral sep _⟩
       · rw [(invariant free next).1,(invariant free (hq.next step)).1]
         exact compact h bounds fits

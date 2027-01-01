@@ -205,12 +205,13 @@ theorem View.skipped {y} (v : View m xs f p q) (mem : i ∉ xs) (act : Acts m p 
 -- an edge. A path property using next cannot use this simulation.
 theorem View.advance {y} (v : View m xs f p q)
     (hp : Host.Reachable m n p) (hq : Host.Reachable m k q) (step : Host.Step m p y) :
-    ∃ z, (z = q ∨ Host.Step m q z) ∧ View m xs f y z := by
+    ∃ z, (z = q ∨ Host.Step m q z) ∧ View m xs f y z ∧
+      ∀ saved, Outside (xs.map f) saved q → Outside (xs.map f) saved z := by
   obtain ⟨i,act⟩ := step_iff.mp step
   by_cases mem : i ∈ xs
-  · obtain ⟨z,h,w,_⟩ := v.selected hp hq mem act
-    exact ⟨z,.inr h,w⟩
-  exact ⟨q,.inl rfl,v.skipped mem act⟩
+  · obtain ⟨z,h,w,keep⟩ := v.selected hp hq mem act
+    exact ⟨z,.inr h,w,keep⟩
+  exact ⟨q,.inl rfl,v.skipped mem act,fun _ => id⟩
 
 theorem project (free : idle m)
     (sel : Selection n k xs f) (hp : Host.Reachable m n p) :
@@ -219,7 +220,7 @@ theorem project (free : idle m)
   | initial => exact ⟨_,.initial,initial_view free sel⟩
   | @next x y hx step ih =>
     obtain ⟨q,hq,v⟩ := ih
-    obtain ⟨z,rfl|h,w⟩ := v.advance hx hq step
+    obtain ⟨z,rfl|h,w,_⟩ := v.advance hx hq step
     · exact ⟨_,hq,w⟩
     exact ⟨_,hq.next h,w⟩
 

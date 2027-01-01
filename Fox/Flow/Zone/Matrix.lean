@@ -70,7 +70,7 @@ private def pairs (left right : Matrix) : Matrix :=
 
 private theorem pairs_iff (left right : Matrix) (v : Valuation) :
     Sat (pairs left right) v ↔ ∀ a ∈ left, ∀ b ∈ right, v a.i - v b.j ≤ a.k + b.k := by
-  simp [Sat, pairs, Bound.holds]; grind
+  simp only [Sat, pairs, List.forall_mem_flatMap, List.forall_mem_map, Bound.holds]
 
 -- One Floyd-Warshall pivot. Store only the tightest bound for each pair.
 private def via (z : Matrix) (k : Nat) :=
@@ -93,12 +93,10 @@ def close (n : Nat) (z : Matrix) : Matrix :=
 
 theorem close_iff (n : Nat) (z : Matrix) (v : Valuation) :
     Sat (close n z) v ↔ Sat z v := by
-  have step (ks : List Nat) (m : Matrix) : Sat (ks.foldl via m) v ↔ Sat m v := by
-    induction ks generalizing m with
-    | nil => rfl
-    | cons k ks ih => rw [List.foldl_cons, ih, via_iff]
-  rw [close, step, compact_iff]
-  simp [Sat]
+  unfold close
+  apply List.foldlRecOn (motive := fun m => Sat m v ↔ Sat z v)
+  · rw [compact_iff]; simp [Sat]
+  · exact fun m ih k _ => (via_iff m k v).trans ih
 
 def inconsistent (z : Matrix) := z.any fun b => b.i == b.j && b.k < 0
 
@@ -106,9 +104,7 @@ theorem inconsistent_empty {z : Matrix} (h : inconsistent z) (v : Valuation) : �
   obtain ⟨b,mem,hb⟩ := List.any_eq_true.mp h
   simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hb
   intro valid
-  have := valid b mem
-  simp only [Bound.holds, hb.1] at this
-  omega
+  exact Int.not_le.mpr hb.2 (by simpa [Bound.holds, hb.1] using valid b mem)
 
 -- Eliminate a common nonnegative integer delay. An upper bound still
 -- applies at the start. Every lower bound must fit under every upper
@@ -228,9 +224,7 @@ private theorem implied {s : Matrix} {b : Bound} (h : impliesBound s b)
     {v : Valuation} (hs : Sat s v) : b.holds v := by
   obtain ⟨a,ma,ok⟩ := List.any_eq_true.mp h
   simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at ok
-  have ha := hs a ma
-  simp only [Bound.holds, ok.1.1, ok.1.2] at ha ⊢
-  omega
+  exact Int.le_trans (by simpa [Bound.holds, ok.1.1, ok.1.2] using hs a ma) ok.2
 
 -- Split by the first violated bound. Each piece stays convex even when
 -- the complement of the entire matrix is nonconvex.

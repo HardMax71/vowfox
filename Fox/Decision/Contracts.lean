@@ -41,30 +41,13 @@ private theorem fields_iff (a b : Values) (ρ : Assignment) :
     (sameFields a b).Holds ρ ↔
       a.map (fun (k,v) => (k,Expr.num (v.val ρ))) =
       b.map (fun (k,v) => (k,Expr.num (v.val ρ))) := by
-  induction a generalizing b with
-  | nil => cases b <;> simp [sameFields]
-  | cons x a ih =>
-    rcases x with ⟨k,v⟩
-    cases b with
-    | nil => simp [sameFields]
-    | cons y b =>
-      rcases y with ⟨l,w⟩
-      by_cases h : k = l
-      · subst l
-        simp [sameFields, Proof.Normalize.holdsEq, ih]
-      · simp [sameFields,h]
+  induction a generalizing b <;> cases b <;> simp [sameFields]
+  split <;> simp_all [Proof.Normalize.holdsEq]
 
 theorem work_iff (a b : List Record) (ρ : Assignment) :
     (sameWork a b).Holds ρ ↔ a.map (·.evaluate ρ) = b.map (·.evaluate ρ) := by
-  induction a generalizing b with
-  | nil => cases b <;> simp [sameWork]
-  | cons x a ih =>
-    cases b with
-    | nil => simp [sameWork]
-    | cons y b =>
-      by_cases h : x.tag = y.tag
-      · simp [sameWork, h, fields_iff, ih, Record.evaluate]
-      · simp [sameWork, h, Record.evaluate]
+  induction a generalizing b <;> cases b <;> simp [sameWork]
+  split <;> simp_all [fields_iff, Record.evaluate]
 
 -- Step contracts inspect the actual destination and the entire ordered
 -- output list. A postcondition sees the evaluated destination as "next".
