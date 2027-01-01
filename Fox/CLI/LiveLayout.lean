@@ -1,8 +1,7 @@
+import Fox.CLI.LiveFrames
 import Fox.CLI.Counterexample
 import Fox.CLI.LiveTrace
-import Fox.CLI.LiveReview
 import Fox.CLI.Conversion
-import Fox.Migration.Partition
 import Fox.Migration.Branches
 import Fox.Migration
 
@@ -11,70 +10,35 @@ open Lean (toJson Json)
 open Recorded Fox.Migration Fox.Migration.Cohort Fox.Migration.Review Fox.Equivalence
 open FrameMap
 
-structure Stored where
-  frame : Ordinary.State
-  keys : Keys
-  age : Nat
-  deriving DecidableEq
+private inductive Recovery (m n : Program) (f : Map) where
+  | rename
+  | symbolic (inverse : Map)
+  | conversion (rules : Guarded.Rules) (method : Decoded.Method m n rules f)
 
-def read (p : DecisionPolicy) (saved : Json) : Check Stored := do
-  LiveReview.required saved ["state","fields","ageMs","stack"]
-  let (s,k) ← decodeFrame p saved
-  return ⟨s,k,← readAs saved "ageMs"⟩
+private def Recovery.acceptsRoot {m n f} : Recovery m n f → Ordinary.State → Bool
+  | .conversion _ method => method.acceptsRoot
+  | _ => fun _ => true
 
-def move (f : Map) (s : Stored) : Stored := {s with frame := Simulation.frame f s.frame}
-
-private def encode (p : DecisionPolicy) (s : Stored) : Check Json := do
-  let emit := recordOf p.program p.types s.keys p.program.states "state"
-  let current ← emit s.frame.current
-  let stack ← s.frame.stack.mapM emit
-  return (current.setObjVal! "stack" (toJson stack)).setObjVal! "ageMs" (toJson s.age)
-
-def issue (p : DecisionPolicy) (f : Map) (_ : String) (row : Row Stored) :
-    Check Reissue.Snapshot := do
-  let value := move f row.root
-  let saved ← encode p value
-  unless (← read p saved) = value do throw "The mapped frame changed on reload."
-  return ⟨row.revision,saved⟩
-
-theorem reload {p f id row item} (ok : issue p f id row = .ok item) :
-    item.revision = row.revision ∧ read p item.saved = .ok (move f row.root) := by
-  unfold issue at ok
-  cases h : encode p (move f row.root) with
-  | error => simp [h,Bind.bind,Except.bind] at ok
-  | ok raw =>
-    cases e : read p raw with
-    | error => simp [h,e,Bind.bind,Except.bind] at ok
-    | ok x =>
-      by_cases same : x = move f row.root <;>
-        simp [h,e,same,Bind.bind,Except.bind,Pure.pure,Except.pure] at ok
-      cases ok
-      exact ⟨rfl,same ▸ e⟩
-
-theorem complete {K : Type} {r : Roster K} {name : K → String}
-    {prior current : Rows.Batch (Row Stored)} {old target : Edition}
-    {a : Ordinary.Model} {b : DecisionPolicy} {f : Map} {allowed : Ordinary.Event → Prop}
-    {checks : List (Evidence (fun s : Stored => Safe a b.machine f allowed s.frame))}
-    {out : Live K (Row Stored)} {rows : Table Reissue.Snapshot}
-    (approvedAll : Rows.install r name prior current (proposal old target checks) = .installed out)
-    (made : Reissue.traverse (issue b f) current.rows = .ok rows) :
-    (rows.map Prod.fst).Perm (r.keys.map name) ∧
-    ∀ k, ∃ item, rows.lookup (name k) = some item ∧
-      item.revision = (out.records k).revision ∧
-      read b item.saved = .ok (move f (out.records k).root) ∧
-      Safe a b.machine f allowed (out.records k).root.frame := by
-  have matched := (approved approvedAll).2.1
-  obtain ⟨keys,get⟩ := Reissue.traversed made
-  refine ⟨keys ▸ matched.2.1,?_⟩
-  intro k
-  obtain ⟨item,here,issued⟩ := get _ _ (matched.2.2.2 k)
-  exact ⟨item,here,(reload issued).1,(reload issued).2,(approved approvedAll).2.2.2.2 k⟩
+private def templates {m n rows} (rules : Option Guarded.Rules)
+    (ok : Representation.exact m n rows) :
+    Recovery m n (Coordinates.apply (Representation.forward rows)) :=
+  match rules with
+  | none => .symbolic (Coordinates.apply (Representation.backward m rows))
+  | some rs => .conversion rs (.template rows ok)
 
 private def assess (a b : DecisionPolicy) (f : Map) (ids : List String) (target : Edition)
-    (prior current : Rows.Batch (Row Stored)) (allowed : Ordinary.Event → Prop)
+    (prior current : Rows.Batch (Row Stored)) (recovery : Recovery a.program b.program f)
+    (allowed : Ordinary.Event → Prop)
     (inspect : LiveReview.Inspect (fun s : Stored => Safe a.machine b.machine f allowed s.frame)) :
     Check Result :=
-  LiveReview.gate ids target prior current inspect fun _ => do
+  let checked : LiveReview.Inspect (fun s : Stored =>
+      Safe a.machine b.machine f allowed s.frame ∧ recovery.acceptsRoot s.frame) :=
+    fun id row => match inspect id row with
+    | .inl stop => .inl stop
+    | .inr proof =>
+      if ok : recovery.acceptsRoot row.root.frame then .inr ⟨proof.val,proof.property,ok⟩
+      else .inl (LiveReview.held s!"Case {id} has an unverified current or undo conversion." true)
+  LiveReview.gate ids target prior current checked fun _ => do
     let issued ← Reissue.traverse (issue b f) current.rows
     return LiveReview.replacementRows target.number issued
 
@@ -107,38 +71,36 @@ private def scheduled (gap : Gap) (a b : DecisionPolicy) (f : Map) (row : Row St
   if path.length > Accelerate.maxCalls then throw .unknown
   LiveTrace.schedule a b f s.frame s.age r path fun _ => start b f row
 
-private inductive Recovery where
-  | rename
-  | finite (plan : Conversion.Plan)
-  | symbolic (inverse : Map)
-  | guarded (old target : Program) (rules : Guarded.Rules) (proof : Guarded.check old target rules)
-
-private def Recovery.summary (recovery : Recovery) (f : Map) (states : List Ordinary.State) :
+private def Recovery.summary {m n f} (recovery : Recovery m n f) (states : List Ordinary.State) :
     Option (List (String × Json)) := do
   let all := fun (ok : Record → Bool) => states.all fun s => (s.current :: s.stack).all ok
-  match recovery with
-  | .rename => return [("method",toJson "layout closure")]
-  | .finite p =>
-    guard (all fun r => p.domain.any fun old => Decidable.decide (old = r))
-    return [("method",toJson "reversible conversion"),("records",toJson p.domain.length)]
-  | .guarded m _ rules _ =>
-    let g := Coordinates.apply (Guarded.inverse m rules)
-    guard (all fun r => Decidable.decide (Migration.Conversion.select rules r = [f r] ∧ g (f r) = r))
-    return [("method",toJson "layout closure"),("recovery",toJson "guarded"),
-      ("clauses",toJson rules.length)]
-  | .symbolic g =>
+  let symbolic := fun (g : Map) => do
     guard (all fun r => Decidable.decide (g (f r) = r))
     return [("method",toJson "layout closure"),("recovery",toJson "symbolic")]
+  match recovery with
+  | .rename => return [("method",toJson "layout closure")]
+  | .symbolic g => symbolic g
+  | .conversion rules method =>
+    match f,method with
+    | _,.finite domain _ _ =>
+      guard (states.all method.acceptsRoot)
+      return [("method",toJson "reversible conversion"),("records",toJson domain.length)]
+    | _,.template .. => symbolic method.back
+    | _,.guarded _ | _,.partition _ =>
+      guard (all fun r => Decidable.decide
+        (Migration.Conversion.select rules r = [f r] ∧ method.back (f r) = r))
+      return [("method",toJson "layout closure"),("recovery",toJson "guarded"),
+        ("clauses",toJson rules.length)]
 
 private def compareFrames (gap : Gap) (a b : DecisionPolicy) (f : Map) (ids : List String) (target : Edition)
-    (prior current : Rows.Batch (Row Stored)) (recovery : Recovery := .rename)
+    (prior current : Rows.Batch (Row Stored)) (recovery : Recovery a.program b.program f)
     (front : Frontier a.machine b.machine f := .empty) : Check Result := do
   let .ok es := Diff.Exact.alphabet a.program |
     return LiveReview.held "The layout needs a finite public input alphabet." true
-  assess a b f ids target prior current (· ∈ es) fun id row => Id.run do
+  assess a b f ids target prior current recovery (· ∈ es) fun id row => Id.run do
     match explore ((FrameMap.graph a.machine b.machine f es front).rooted row.root.frame) with
     | .checked states edges h =>
-      let some method := recovery.summary f states |
+      let some method := recovery.summary states |
         return .inl (LiveReview.held "A reachable frame is outside the conversion domain." true)
       let covered := states.countP front.covers
       let extra := if covered == 0 then [] else [("symbolicRoots",toJson covered)]
@@ -243,7 +205,8 @@ private def investigate (gap : Gap) (a b : DecisionPolicy) (c : Preimage.Change)
   liftM (explainWide gap a b c current)
 
 private def symbolic (gap : Gap) (left right : DecisionPolicy) (ids : List String) (target : Edition)
-    (prior current : Rows.Batch (Row Stored)) (rows : Representation.Rows) :
+    (prior current : Rows.Batch (Row Stored)) (rows : Representation.Rows)
+    (rules : Option Guarded.Rules) :
     Option (ExceptT String IO Result) := do
   let a := {left with machine := left.program.runtime}
   let b := {right with machine := right.program.runtime}
@@ -252,15 +215,17 @@ private def symbolic (gap : Gap) (left right : DecisionPolicy) (ids : List Strin
       ("templates",toJson rows.length),("routes",toJson a.program.routes.length)]
     let f := Coordinates.apply (Representation.forward rows)
     let law := Representation.agrees ok
-    return liftExcept <| assess a b f ids target prior current (fun _ => True) fun _ row =>
+    let recovery := templates rules (Bool.and_eq_true_iff.mp ok).1
+    return liftExcept <| assess a b f ids target prior current recovery (fun _ => True) fun _ row =>
       .inr ⟨summary,structural law row.root.frame⟩
-  if Representation.exact a.program b.program rows then
+  if exact : Representation.exact a.program b.program rows then
+    let recovery := templates rules exact
     let f := Coordinates.apply (Representation.forward rows)
     -- Retain the union of every current and undo stage. Check both
     -- policies for closure before ignoring any difference beyond it.
     let stages := LiveStages.discover a.program (current.rows.map fun r => r.2.root.frame)
     if ok : LiveStages.verify a.program b.program rows stages then
-      return liftExcept <| assess a b f ids target prior current (fun _ => True) fun _ row =>
+      return liftExcept <| assess a b f ids target prior current recovery (fun _ => True) fun _ row =>
         if root : LiveStages.acceptsRoot rows stages row.root.frame then
           let summary := Json.mkObj [("method",toJson "symbolic live stages"),
             ("stages",toJson stages),("templates",toJson rows.length)]
@@ -268,8 +233,7 @@ private def symbolic (gap : Gap) (left right : DecisionPolicy) (ids : List Strin
         else .inl (LiveReview.held "A saved frame lies outside the checked stages." true)
     -- Cases within the same stage may have different remaining rights.
     if (Diff.Exact.alphabet a.program).isOk then
-      let g := Coordinates.apply (Representation.backward a.program rows)
-      return liftExcept <| compareFrames gap a b f ids target prior current (.symbolic g)
+      return liftExcept <| compareFrames gap a b f ids target prior current recovery
     return investigate gap a b (.templates (Representation.forward rows)) ids target prior current
   none
 
@@ -277,7 +241,7 @@ private def symbolic (gap : Gap) (left right : DecisionPolicy) (ids : List Strin
 -- target routes through the inverse. Each target commit must come back
 -- through the declared forward map and preserve the clock reset test.
 private def branches (gap : Gap) (a b : DecisionPolicy) (rules : Guarded.Rules)
-    (_recovery : Guarded.check a.program b.program rules)
+    (recovery : Guarded.check a.program b.program rules)
     (ids : List String) (target : Edition) (prior current : Rows.Batch (Row Stored)) :
     ExceptT String IO (Option Result) := do
   let f := Guarded.forward rules
@@ -287,7 +251,7 @@ private def branches (gap : Gap) (a b : DecisionPolicy) (rules : Guarded.Rules)
     let report := Json.mkObj [("method",toJson "symbolic branches"),
       ("recovery",toJson "guarded"),("stages",toJson tags)]
     let result ← liftExcept <| assess {a with machine := a.program.runtime} {b with machine := b.program.runtime}
-      f ids target prior current (fun _ => True) fun _ row =>
+      f ids target prior current (.conversion rules (.guarded recovery)) (fun _ => True) fun _ row =>
         if ok : Branches.acceptsRoot a.program rules tags row.root.frame then
           .inr ⟨report,Branches.safe valid ok⟩
         else .inl (LiveReview.held "A saved frame fails the branch check." true)
@@ -304,29 +268,27 @@ private def evaluate (gap : Gap) (left right : Report) (raw : Json) (source : St
     throw "Migration changes nominal type origins."
   let mapping ← Parser.parse source
   let key := fun (s : Snapshot) => toString (hash (s.source,s.libraries))
-  let load := fun data => LiveReview.batch a.program.name (key left.snapshot) ids data fun row => do
-    let saved ← row.getObjVal? "saved"
-    return (saved.compress,← read a saved)
-  let prior ← load (← raw.getObjVal? "reviewed")
-  let current ← load (← raw.getObjVal? "current")
+  let prior ← load a (key left.snapshot) ids (← raw.getObjVal? "reviewed")
+  let current ← load a (key left.snapshot) ids (← raw.getObjVal? "current")
   let target : Edition := ⟨b.program.name,← readAs raw "targetEdition",key right.snapshot⟩
   if mapping.has "conversion" then
     Conversion.compatible a b mapping prior.edition.number target.number
     if let .error why := Conversion.supported a b then return LiveReview.held why true
     let rules ← Conversion.parse a.program b.program mapping
     if let some rows := Conversion.templates a.program rules then
-      if let some result := symbolic gap a b ids target prior current rows then return ← result
+      if let some result := symbolic gap a b ids target prior current rows (some rules) then return ← result
     let schemas := a.program.states.map fun (_,fs) => Ordinary.schema a.program fs
     if let .error why := Diff.Exact.checkAlphabet schemas then
       if let some rows := Conversion.common a.program rules then
-        if let some result := symbolic gap a b ids target prior current rows then
+        if let some result := symbolic gap a b ids target prior current rows (some rules) then
           let r ← result
           return {r with details := r.details.setObjVal! "guardedTemplate" (toJson true)}
       if ok : Guarded.check a.program b.program rules then
         let image := Partition.image a.program rules
         let a := {a with machine := a.program.runtime}
         let b := {b with machine := b.program.runtime}
-        let result ← assess a b image ids target prior current (fun _ => True) fun _ row =>
+        let result ← assess a b image ids target prior current
+            (.conversion rules (.partition ok)) (fun _ => True) fun _ row =>
           let p := Partition.propose a.program rules row.root.frame
           if valid : Partition.verify a.program b.program rules p &&
               Partition.acceptsRoot a.program rules p row.root.frame then
@@ -338,7 +300,7 @@ private def evaluate (gap : Gap) (left right : Report) (raw : Json) (source : St
         if result.code != 3 then return result
         if (Diff.Exact.alphabet a.program).isOk then
           let finite ← compareFrames gap a b image ids target prior current
-            (.guarded a.program b.program rules ok) (Partition.frontier a.program b.program rules)
+            (.conversion rules (.partition ok)) (Partition.frontier a.program b.program rules)
           if finite.code != 3 then return finite
           return (← branches gap a b rules ok ids target prior current).getD finite
         if let some result ← branches gap a b rules ok ids target prior current then return result
@@ -351,7 +313,8 @@ private def evaluate (gap : Gap) (left right : Report) (raw : Json) (source : St
       if ok : Guarded.check a.program b.program rules then
         if let some result ← branches gap a b rules ok ids target prior current then return result
         return ← investigate gap a b (.guarded rules) ids target prior current
-    return ← compareFrames gap a b (Migration.Conversion.forward plan.rows) ids target prior current (.finite plan)
+    return ← compareFrames gap a b (Migration.Conversion.forward plan.rows) ids target prior current
+      (.conversion rules (.finite plan.domain plan.rows plan.verified))
   let layout ← Migration.plan a.root mapping b.root
   let rename := tags layout.states
   if layout.fields.all (fun (_,fs) => fs.all fun (u,v) => u == v) &&
@@ -360,11 +323,11 @@ private def evaluate (gap : Gap) (left right : Report) (raw : Json) (source : St
       let f := RouteMap.retag rename
       let law := RouteMap.agrees (injective layout.states) ok
       let summary := Json.mkObj [("method",toJson "state rename")]
-      return ← assess a b f ids target prior current (fun _ => True) fun _ row =>
+      return ← assess a b f ids target prior current .rename (fun _ => True) fun _ row =>
         .inr ⟨summary,structural law row.root.frame⟩
   let rows := a.program.states.map fun (k,fs) => (k,layout.record (Coordinates.source k fs))
-  if let some result := symbolic gap a b ids target prior current rows then return ← result
-  liftExcept <| compareFrames gap a b layout.record ids target prior current
+  if let some result := symbolic gap a b ids target prior current rows none then return ← result
+  liftExcept <| compareFrames gap a b layout.record ids target prior current .rename
 
 private def withTiming (a b : Report) (raw : Json) (mapping : String) : ExceptT String IO Result := do
   let obj ← raw.getObj?

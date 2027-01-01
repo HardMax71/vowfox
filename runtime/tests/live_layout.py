@@ -139,6 +139,28 @@ def conversion(folder):
     bundle.write_text(call("pack", new))
     undone, = run(bundle, dict(frame, event="undo"))
     assert undone["fields"] == {"available": 3}
+    again, = run(bundle, dict(state=undone["state"], fields=undone["fields"],
+                              stack=undone["stack"], event="undo", ageMs=0))
+    assert again["fields"] == {"available": 4} and again["stack"] == []
+
+    # Only the last undo entry has used=0. Even a second clause producing
+    # the identical target must keep both cases in the current edition.
+    other = case("B", "Draft", used=2)
+    clause = "state Draft(used) -> Draft(available = 4 - used)"
+    zero = clause.replace(" ->", " when used == 0 ->")
+    positive = clause.replace(" ->", " when used > 0 ->")
+    for clauses in (positive, clause + "\n  " + zero):
+        edited.write_text(mapping.read_text().replace(clause, clauses))
+        for order in ([other, prior], [prior, other]):
+            reason = mapped(old, edited, new, population(order), 1)["reason"]
+            assert "exactly one" in reason and '"used":0' in reason, reason
+
+    for value in (5, "0"):
+        last = dict(state="Draft", fields=dict(used=value))
+        broken = dict(prior, saved=dict(prior["saved"], stack=[prior["saved"]["stack"][0], last]))
+        reason = mapped(old, mapping, new, population([other, broken]), 1)["reason"]
+        assert "Case A" in reason and "stack[1].fields.used" in reason, reason
+
     edited.write_text(mapping.read_text().replace("4 - used", "used"))
     assert mapped(old, edited, new, batch, 1)["witness"]["steps"]
     edited.write_text(mapping.read_text().replace("4 - used", "5 - used"))

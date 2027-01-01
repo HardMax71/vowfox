@@ -1,0 +1,63 @@
+import Fox.CLI.LiveFrames
+
+open Fox Fox.Migration Fox.Equivalence
+
+#print axioms CLI.LiveReview.batch_decoded
+#print axioms CLI.LiveLayout.read_valid
+#print axioms Decoded.represented
+#print axioms Decoded.Method.sound
+#print axioms CLI.LiveLayout.converted
+#print axioms CLI.LiveLayout.Converted.origin
+
+private def fields : Fields := [("used","Units"),("limit","Units")]
+private def budget : Program :=
+  { name := "Budget", types := [("Units",.number 0 4)]
+    states := [("fresh",[]),("Draft",fields)]
+    invs := [("Draft",[("Cap",.op "<=" (.var "state_used") (.var "state_limit"))])] }
+
+private def draft (n : Int) (limit := 4) : Record :=
+  ⟨"Draft",[("used",.num n),("limit",.num limit)]⟩
+
+private def history (last : Record) : Ordinary.State := ⟨draft 3,[draft 1,last]⟩
+private def valid (r : Record) := Decoded.accepts budget (history r)
+
+#guard valid (draft 0)
+#guard valid ⟨"fresh",[]⟩
+#guard !valid (draft 2 1)
+#guard !valid (draft 1 5)
+#guard !valid ⟨"Unknown",[]⟩
+#guard !valid ⟨"Draft",[("limit",.num 4)]⟩
+#guard !valid ⟨"Draft",[("limit",.num 4),("used",.num 0)]⟩
+#guard !valid ⟨"Draft",[("used",.num 0),("used",.num 0)]⟩
+#guard !valid ⟨"Draft",[("used",.var "absent"),("limit",.num 4)]⟩
+
+private def copy := Coordinates.source "Draft" fields
+private def zero : Expr := .op "==" (.var "state_used") (.num 0)
+private def positive : Expr := .op ">" (.var "state_used") (.num 0)
+private def rule (g : Expr) (out := copy) : Conversion.Rule := ⟨"Draft",g,out⟩
+private def rows : Representation.Rows := [("fresh",⟨"fresh",[]⟩),("Draft",copy)]
+
+-- The identity map is reversible, even when it contradicts the supplied
+-- conversion. Only the deepest record distinguishes these four plans.
+private def matchesHistory (rs : Guarded.Rules) (s : Ordinary.State) : Bool :=
+  if ok : Representation.exact budget budget rows then
+    (Decoded.Method.template (m := budget) (n := budget) (rs := rs) rows ok).acceptsRoot s
+  else false
+
+#guard matchesHistory [rule positive,rule zero] (history (draft 0))
+#guard matchesHistory [rule positive] (history (draft 1))
+#guard !matchesHistory [rule positive] (history (draft 0))
+#guard !matchesHistory [rule .yes,rule zero] (history (draft 0))
+#guard !matchesHistory [rule positive,rule zero (draft 1)] (history (draft 0))
+
+-- Empty tables fall back to identity on misses. The theorem still needs
+-- membership of each stacked value in the verified finite domain.
+private def finite (s : Ordinary.State) : Bool :=
+  (Decoded.Method.finite (m := budget) (n := budget) (rs := [])
+    [draft 3,draft 1] [] (by decide)).acceptsRoot s
+
+#guard finite (history (draft 1))
+#guard !finite (history (draft 0))
+
+def main : IO Unit := do
+  IO.println "Checked representation, selection and domain membership through the last undo."
