@@ -162,3 +162,11 @@ The observations are the typed input, the keys available to the renderer and the
 * [`Inputs.decoded`](../../Fox/CLI/LiveLayout/Public.lean) applies `finite_of_checkAlphabet` and `alphabet_covers` to the typed values in declaration order. `Option.map_inj_right` recovers the turn from `Ordinary.observe`. `Portable.ordinary_eq` supplies the prepared machine used by the executable. For a correct source program, `OrdinaryProof.decide_iff` supplies the separate source and interval result.
 
 See [the exact scope](boundaries.md#can-the-caller-send-the-same-event-after-migration) and [the axiom audit](../../tests/ProofTests/Decoder.lean).
+
+## From the reply to a later call
+
+[`Restorable.fields`](../../Fox/CLI/Decision/Fields.lean) uses `Std.TreeMap.Raw.size_ofList` and `getElem?_ofList_of_mem` for distinct names, then applies `Codec.read_iff`. The [outer object proof](../../Fox/CLI/JsonObject.lean) shares the lookup argument with live review. `Array.forIn_toList` exposes the actual undo decoder. Its accumulator grows in the order the caller supplied.
+
+For [scalars](../../Fox/CLI/Decision/Scalars.lean), `List.idxOf?_eq_some_iff` identifies the ordinal of a unique choice. The decimal proof uses the standard library's `Nat.ofDigitChars_ten_toDigits` and `Nat.ofDigitChars_replicate_zero` for the unscaled amount. `String.toList_copy_dropEnd` and `String.toList_copy_takeEnd` locate the decimal point and prove the exact scale.
+
+[`Related.step`](../../Fox/CLI/LiveLayout/Resume.lean) reuses `packed_turn` and the successor condition of `FrameMap.Safe`. `EventDecoder.append` isolates the carried keys, which can differ even when the next event is identical. The [reply tests](../../tests/ProofTests/Reply.lean) print the axiom dependencies and exercise the distinction between rendering and recovery.

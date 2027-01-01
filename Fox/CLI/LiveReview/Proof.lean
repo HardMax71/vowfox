@@ -1,3 +1,4 @@
+import Fox.CLI.JsonObject
 import Fox.CLI.ReviewCertificate
 
 namespace Fox.CLI.LiveReview
@@ -16,35 +17,7 @@ def Printed (j : Json) (o : Offer) : Prop :=
 
 variable {P : Offer → Prop}
 
--- Model the outer object by its lookups. A proof about payloads should
--- not have to reduce the balancing operations of the JSON tree.
-private abbrev Lookup := String → Option Json
-
-private def Reads (j : Json) (f : Lookup) : Prop :=
-  ∃ t, j = .obj t ∧ t.WF ∧ ∀ k, t[k]? = f k
-
-private def put (f : Lookup) (name : String) (value : Json) : Lookup :=
-  fun k => if compare name k = .eq then some value else f k
-
-private theorem Reads.set {j f} (h : Reads j f) (name value) :
-    Reads (j.setObjVal! name value) (put f name value) := by
-  obtain ⟨t,rfl,wf,read⟩ := h
-  refine ⟨_,rfl,wf.insert,fun k => ?_⟩
-  rw [Std.TreeMap.Raw.getElem?_insert wf,read]
-  rfl
-
-private theorem Reads.found {j f} (h : Reads j f) {k x} (ok : f k = some x) :
-    j.getObjVal? k = .ok x := by
-  obtain ⟨t,rfl,_,read⟩ := h
-  rw [Json.getObjVal?,Std.TreeMap.Raw.get?_eq_getElem?,read,ok]
-  rfl
-
-private theorem Reads.missing {j f} (h : Reads j f) {k} (absent : f k = none) :
-    (j.getObjVal? k).toOption = none := by
-  obtain ⟨t,rfl,_,read⟩ := h
-  rw [Json.getObjVal?,Std.TreeMap.Raw.get?_eq_getElem?,read,absent]
-  rfl
-
+open JsonObject
 private def flags (f : Lookup) (guarded : Bool) (gap : Option Json) (compared : Bool) :=
   let f := if guarded then put f "guardedTemplate" (toJson true) else f
   let f := gap.elim f (put f "callGapMs")
@@ -108,7 +81,7 @@ theorem Verdict.status (v : Verdict P) (compared : Bool) (file : String) :
     ((v.result compared).command "migrate" file).getObjVal? "status" =
       .ok (toJson (v.result compared).status) := by
   obtain ⟨f,h⟩ := readable v
-  exact ((h.flags compared).command file).found rfl
+  exact (Reads.command (Reads.flags h compared) file).found rfl
 
 theorem Verdict.sent (v : Verdict P) (compared : Bool) (file : String)
     (eligible : (v.result compared).status = "eligible" ∨ (v.result compared).code = 0) :
@@ -124,7 +97,7 @@ theorem Verdict.sent (v : Verdict P) (compared : Bool) (file : String)
          ("expectedEdition",toJson x.val.expected),("replacement",x.val.replacement)] ++
            rights.toList.map fun c => ("entitlements",c)
     have h : Reads v.body.details _ := obj fields
-    have read := (h.flags compared).command file
+    have read := Reads.command (Reads.flags h compared) file
     refine ⟨x.val,x.property,read.found rfl,read.found rfl,
       read.found ?_,read.found ?_,read.found ?_,read.found ?_,read.found rfl⟩
     all_goals
@@ -157,11 +130,11 @@ theorem Verdict.stopped {v : Verdict P} {s : Stop} (stop : v.decision = .inl s)
     cases c with
     | none =>
       let v : Verdict P := ⟨.inl s,g,t,none⟩
-      apply ((Reads.flags (v := v) h compared).command file).missing
+      apply (Reads.command (Reads.flags (v := v) h compared) file).missing
       cases g <;> cases t <;> exact absent
     | some val =>
       let v : Verdict P := ⟨.inl s,g,t,some val⟩
-      apply ((Reads.flags (v := v) (h.set "entitlements" val) compared).command file).missing
+      apply (Reads.command (Reads.flags (v := v) (h.set "entitlements" val) compared) file).missing
       cases g <;> cases t <;> exact absent
 
 theorem Verdict.eligible (v : Verdict P) {compared file}
