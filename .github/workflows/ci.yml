@@ -153,7 +153,8 @@ jobs:
       - *checkout
       - uses: ./.github/actions/lake-build
         with:
-          targets: vowfox cli-tests
+          # The proofs archive includes modules outside the CLI import graph.
+          targets: vowfox cli-tests Fox
           version: ${{ needs.changes.outputs.version }}
       - name: Compare entry points and replay recorded decisions
         if: matrix.package == 'vowfox-linux-x86_64'
