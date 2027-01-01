@@ -179,7 +179,6 @@ private theorem advance : Host.advance a = Host.advance b := by
 private theorem sample : Host.atDelay a = Host.atDelay b := by
   funext c d
   simp only [Host.atDelay,h.advance,plan_eq,h.clocksEq,h.commits,deadlines,h.timers]
-  rfl
 
 private theorem schema (ep : Endpoint) : Host.schema a ep = Host.schema b ep := by
   have eq := (of_decide_eq_true (Bool.and_eq_true_iff.mp (h.member ep.1)).1).2.2.2.1

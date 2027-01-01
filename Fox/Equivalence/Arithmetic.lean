@@ -198,9 +198,7 @@ abbrev Groups := List (Axis × List Row)
 def groups (keys : List Expr) (domain : Test) : Groups :=
   (keys.map axis).eraseDups.map fun k => (k,patterns keys domain k)
 
-def size : Groups → Nat
-  | [] => 1
-  | (_,rows) :: gs => rows.length * size gs
+def size (gs : Groups) : Nat := (gs.map fun g => g.2.length).prod
 
 def product : Groups → List Valuation
   | [] => [fun _ => false]
@@ -212,10 +210,8 @@ def product : Groups → List Valuation
 theorem product_size (gs : Groups) : (product gs).length = size gs := by
   induction gs with
   | nil => rfl
-  | cons pair gs ih =>
-    obtain ⟨k,rs⟩ := pair
-    simp [product,size,List.length_flatMap,ih]
-    induction rs <;> simp_all [Nat.succ_mul,Nat.add_comm]
+  | cons g gs ih =>
+    simp [product,size,List.length_flatMap,ih,List.map_const']
 
 theorem covers (keys : List Expr) (domain : Test) (ρ : Assignment)
     (valid : domain.eval (truth ρ)) :

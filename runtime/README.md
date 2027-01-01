@@ -2,7 +2,9 @@
 
 Start `vowfox run` once and use the [JSON Lines protocol](protocol/). Your application supplies a case and event on stdin and reads a complete decision on stdout. The executable holds the policy in memory between calls. Your service owns case state, credentials, clocks, delivery IDs and external effects.
 
-**Moving from the v0.4.0 library.** Vowfox v0.5.0 retires the native library and language clients. Replace the old open call with a persistent subprocess, pass the same request objects and consume the same replies. The `vowfox.turn/3` bundles and ordinary `--ready` greeting still work. For a previously approved and protected plan, deploy just the executable and plan with the required licence notices. Proof-backed startup also needs the evidence, proof modules and Lean.
+**After v0.5.0.** The worker requires `vowfox.turn/4`. For −3.5 the three results are now −4 (floor), −3 (ceiling) and −3 (nearest, ties towards positive infinity). Check negative intermediate amounts, prove the approved policy again, then repack it and compare it with the proof. A version 3 plan fails before readiness. The request and reply protocol remains `vowfox.jsonl/1`.
+
+**Moving from the v0.4.0 library.** Vowfox v0.5.0 retires the native library and language clients. Replace the old open call with a persistent subprocess, pass the same request objects and consume the same replies. That release continued to accept `vowfox.turn/3` bundles. For a previously approved and protected plan, deploy just the executable and plan with the required licence notices. Proof-backed startup also needs the evidence, proof modules and Lean.
 
 **Upgrading from v0.3.1.** Vowfox v0.4.0 uses `vowfox.turn/3`. All earlier bundles require repacking, including ordinary policies. Version 2 could miss a parenthesised local safety assertion when checking a nested flow. Recheck the approved sources, reprove affected flows, and use [the comparison below](#bind-a-plan-to-a-source-proof) before deployment. An old bundle fails before `--ready`. The format is a compatibility check. It cannot authenticate a hand-edited file. Keep the executable and approved bundle together.
 
@@ -66,7 +68,7 @@ EOF
 
 A failed check stops startup. Never fall back to ordinary mode on failure. With an already approved, protected bundle, plain `run --ready` checks the format and loads the policy without Lean. It prints `{"ready":true}`. Both modes use the same in-memory policy throughout the session. Replacing a file has no effect on a running worker.
 
-Pin the approved certificate and its dependencies, the worker and the toolchain. A different valid certificate and matching plan can pass too. `sourceCertified` establishes the check that ran, without authenticating who approved a policy or the case data. The bundle stays at `vowfox.turn/3`. The new proof template requires a fresh `prove --strict` or `recertify --out fresh FILE.fox OLD.lean` on the same approved inputs.
+Pin the approved certificate and its dependencies, the worker and the toolchain. A different valid certificate and matching plan can pass too. `sourceCertified` establishes the check that ran, without authenticating who approved a policy or the case data. Regenerate the certificate with `prove --strict` before packing the new plan.
 
 The [certificate contract](../Fox/Portable/DecisionProof.lean) covers the policy loaded from the checked syntax. See [the evidence and limits](../scientific-guide/uncertainty/decision-interface.md) for what follows for each reply. In particular a service must preserve the identity and provenance of a checkpoint.
 
@@ -175,7 +177,7 @@ For [timed flows](../docs/content/docs/verification/checks/commands.md#compare-t
 
 For ordinary processes the optional [`--entitlements` contract](../docs/content/docs/verification/checks/commands.md#check-a-promised-change) relates specific integer requests across editions. Archive the independently approved text with the result. A failed comparison identifies the case and, for an amount violation, the two values. Keep the deployed plan until the whole population qualifies. The host call and its wire format stay the same.
 
-Keep v0.3.0 with historical standalone files and version 1 bundles. Repack from reviewed sources for version 3. To reuse older solver evidence run `vowfox recertify --out fresh FILE.fox OLD.lean`, then `verify` the new file. This checks exact inputs and a fresh proof. Only the original verifier can establish that a historical file matched its own proof template. If proof obligations have changed, rerun `prove` and review the result.
+Keep v0.3.0 with historical standalone files and version 1 bundles. Repack from reviewed sources using the current executable as described above. To reuse older solver evidence run `vowfox recertify --out fresh FILE.fox OLD.lean`, then `verify` the new file. This checks exact inputs and a fresh proof. Only the original verifier can establish that a historical file matched its own proof template. If proof obligations have changed, rerun `prove` and review the result.
 
 ## Try a change against recorded inputs
 

@@ -77,9 +77,7 @@ theorem typed_scope (m : SchemaSet) (p : String) (fs : Fields)
     (stored : ∀ f, (f,"Bool") ∉ fs) :
     Typed m (fs.resolved p) (scope p fs) := by
   intro key x t h
-  obtain ⟨_,_,parts,_⟩ := List.lookup_eq_some_iff.mp h
-  have mem : (key,x,t) ∈ scope p fs := by rw [parts]; simp
-  obtain ⟨⟨f,_⟩,member,eq⟩ := List.mem_map.mp mem
+  obtain ⟨⟨f,_⟩,member,eq⟩ := List.mem_map.mp (Table.mem_of_lookup h)
   cases eq
   have nt : t ≠ "Bool" := by rintro rfl; exact stored f member
   rw [kind,ite_eq_right nt]

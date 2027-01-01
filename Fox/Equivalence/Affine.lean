@@ -1,6 +1,6 @@
 import Init.Data.Int.Linear
 import Lean.Data.RArray
-import Fox.Equivalence.Fractions
+import Fox.Decision.Denotation
 
 namespace Fox.Equivalence.Affine
 local instance : BEq Expr := instBEqOfDecidableEq
@@ -10,39 +10,28 @@ private structure Form where
   atoms : List Expr
   build : List Expr → Int.Internal.Linear.Expr
 
--- Keep the original atom when no law applies. One residual can cancel
--- even when the whole multiples occur elsewhere in the expression.
-private def quotient (op : Operator) (orig x : Expr) (k d : Int) (a : Form) : Form :=
-  if op ∈ Operator.rounds ∧ 0 < d ∧ d ∣ k then
-    ⟨a.atoms, fun ts => .mulR (a.build ts) (k/d)⟩
-  else if 0 < d ∧ 0 < k ∧ op = (.round .down) then
-    let r := Fractions.atom x (k%d) d
-    ⟨r :: a.atoms, fun ts => .add (.mulR (a.build ts) (k/d)) (.var (ts.idxOf r))⟩
-  else if 0 < d ∧ 0 < k ∧ (op = (.round .up) ∨ op = (.round .halfUp) ∧ d = 2) then
-    let r := Fractions.atom x (d - k%d) d
-    ⟨r :: a.atoms, fun ts => .sub (.mulR (a.build ts) (k/d+1)) (.var (ts.idxOf r))⟩
-  else if 0 < d ∧ 0 < k ∧ op = (.round .halfUp) then
-    if d % 2 = 1 ∧ 2*(k%d) > d then
-      let r := Expr.op op (.op .mul x (.num (d-k%d))) (.num d)
-      ⟨r :: a.atoms, fun ts => .sub (.mulR (a.build ts) (k/d+1)) (.var (ts.idxOf r))⟩
-    else
-      let r := Expr.op op (.op .mul x (.num (k%d))) (.num d)
-      ⟨r :: a.atoms, fun ts => .add (.mulR (a.build ts) (k/d)) (.var (ts.idxOf r))⟩
-  else
-    let e := Expr.op op orig (.num d)
-    ⟨[e], fun ts => .var (ts.idxOf e)⟩
+-- Mathlib splits the rational coefficient into an integer and a
+-- canonical fractional part. Only the latter needs an opaque slot.
+private def mixed (mode : Core.Rounding) (q : ℚ) (x : Expr) (a : Form) : Form :=
+  let f := Int.fract q
+  let whole := fun ts => Int.Internal.Linear.Expr.mulR (a.build ts) ⌊q⌋
+  if f = 0 then ⟨a.atoms,whole⟩ else
+    let r := Expr.op (.round mode) (.op .mul x (.num f.num)) (.num f.den)
+    ⟨r :: a.atoms,fun ts => .add (whole ts) (.var (ts.idxOf r))⟩
 
-private def reduced (op : Operator) (orig x : Expr) (k d : Int) (a : Form) : Form :=
-  if op = (.round .halfUp) ∧ 0 < d then
-    let g : Int := Int.gcd k d
-    quotient op (.op .mul x (.num (k/g))) x (k/g) (d/g) a
-  else quotient op orig x k d a
+private def Form.neg (a : Form) : Form :=
+  ⟨a.atoms,fun ts => .mulR (a.build ts) (-1)⟩
 
-private def factored (op : Operator) (orig x : Expr) (k d : Int) (a : Form) : Form :=
-  if k < 0 then
-    reduced op orig (.op .mul x (.num (-1))) (-k) d
-      ⟨a.atoms,fun ts => .mulR (a.build ts) (-1)⟩
-  else reduced op orig x k d a
+-- Use a single representative for complementary shares. Reflecting
+-- nearest rounding at an even denominator would reverse the tie rule.
+private def quotient (mode : Core.Rounding) (q : ℚ) (x : Expr) (a : Form) : Form :=
+  match mode with
+  | .down => mixed .down q x a
+  | .up => (mixed .down (-q) x a).neg
+  | .halfUp =>
+    if q.den = 2 then (mixed .down (-q) x a).neg
+    else if q.den % 2 = 1 ∧ 1 / 2 < Int.fract q then (mixed .halfUp (-q) x a).neg
+    else mixed .halfUp q x a
 
 private def reify : Expr → Form
   | .num n => ⟨[], fun _ => .num n⟩
@@ -60,24 +49,13 @@ private def reify : Expr → Form
   | .op .mul x (.num n) =>
     let a := reify x
     ⟨a.atoms, fun ts => .mulR (a.build ts) n⟩
-  | .op op (.op .mul x (.num k)) (.num d) =>
-    factored op (.op .mul x (.num k)) x k d (reify x)
-  | .op op (.op .mul (.num k) x) (.num d) =>
-    factored op (.op .mul (.num k) x) x k d (reify x)
-  | .op op x (.num d) => factored op x x 1 d (reify x)
+  | .op (.round mode) (.op .mul x (.num k)) (.num (.ofNat (d+1))) =>
+    quotient mode ((k : ℚ) / (d+1 : ℕ)) x (reify x)
+  | .op (.round mode) (.op .mul (.num k) x) (.num (.ofNat (d+1))) =>
+    quotient mode ((k : ℚ) / (d+1 : ℕ)) x (reify x)
+  | .op (.round mode) x (.num (.ofNat (d+1))) =>
+    quotient mode (1 / (d+1 : ℕ)) x (reify x)
   | x => ⟨[x], fun ts => .var (ts.idxOf x)⟩
-
-private theorem scaled {op : Operator} {x : Expr} {k d : Int} (ρ : Assignment)
-    (h : op ∈ Operator.rounds ∧ 0 < d ∧ d ∣ k) :
-    x.val ρ * (k/d) = (Expr.op op (.op .mul x (.num k)) (.num d)).val ρ := by
-  obtain ⟨mode,pos,dvd⟩ := h
-  have exactScale := round_exact (x.val ρ * (k/d)) pos
-  rw [Int.mul_assoc,Int.ediv_mul_cancel_of_dvd dvd] at exactScale
-  simp only [Operator.rounds,Core.Rounding.all,List.map,List.mem_cons,List.not_mem_nil,or_false] at mode
-  rcases mode with rfl | rfl | rfl
-  · exact exactScale.1.symm
-  · exact exactScale.2.1.symm
-  · exact exactScale.2.2.symm
 
 -- The extra slot permits a constant expression with no variables.
 private def context (ts : List Expr) (ρ : Assignment) : Int.Internal.Linear.Context :=
@@ -90,91 +68,75 @@ private theorem read {ts : List Expr} {x : Expr} (mem : x ∈ ts) (ρ : Assignme
   rw [Lean.RArray.get_ofFn _ _ ⟨ts.idxOf x,by omega⟩]
   simp [List.getElem?_eq_getElem lt]
 
-private theorem quotient_correct (ts : List Expr) (ρ : Assignment) (op : Operator)
-    (orig x : Expr) (k d : Int) (a : Form) (value : orig.val ρ = x.val ρ * k)
+private theorem mixed_correct (ts : List Expr) (ρ : Assignment) (mode : Core.Rounding)
+    (q : ℚ) (x : Expr) (a : Form)
     (ih : (∀ t ∈ a.atoms, t ∈ ts) → (a.build ts).denote (context ts ρ) = x.val ρ)
-    (mem : ∀ t ∈ (quotient op orig x k d a).atoms, t ∈ ts) :
-    ((quotient op orig x k d a).build ts).denote (context ts ρ) = (Expr.op op orig (.num d)).val ρ := by
-  have asProduct : (Expr.op op orig (.num d)).val ρ =
-      (Expr.op op (.op .mul x (.num k)) (.num d)).val ρ :=
-    Expr.op_val_congr op value rfl
-  unfold quotient at mem ⊢
-  split at mem <;> rename_i exactQ
-  · rw [ite_eq_left exactQ,asProduct]
-    simp only [Int.Internal.Linear.Expr.denote,ih mem]
-    exact scaled ρ exactQ
-  rw [ite_eq_right exactQ]
-  split at mem <;> rename_i down
-  · rw [ite_eq_left down,asProduct]
-    obtain ⟨pos,hk,rfl⟩ := down
-    simp only [List.mem_cons,Int.Internal.Linear.Expr.denote,Int.Internal.Linear.Var.denote] at mem ⊢
-    rw [ih (fun t ht => mem t (.inr ht)),read (mem _ (.inl rfl)) ρ,Fractions.eval _ _ _ pos]
-    exact Fractions.remainder _ pos hk (fun h => exactQ ⟨by decide,pos,h⟩)
-  rw [ite_eq_right down]
-  split at mem <;> rename_i up
-  · rw [ite_eq_left up,asProduct]
-    obtain ⟨pos,hk,mode⟩ := up
-    simp only [List.mem_cons,Int.Internal.Linear.Expr.denote,Int.Internal.Linear.Var.denote] at mem ⊢
-    rw [ih (fun t ht => mem t (.inr ht)),read (mem _ (.inl rfl)) ρ,Fractions.eval _ _ _ pos]
-    have hr : 0 < d - k%d := by have := Int.emod_lt_of_pos k pos; omega
-    have eq : k + (d - k%d) = (k/d + 1)*d := by
-      rw [Int.add_mul,Int.one_mul]
-      have := Int.ediv_mul_add_emod k d
-      omega
-    have law := Fractions.complement (x.val ρ) pos hk hr eq
-    rcases mode with rfl | ⟨rfl,rfl⟩
-    · exact law
-    · exact law.trans (halves _).2.symm
-  rw [ite_eq_right up]
-  split at mem <;> rename_i near
-  · rw [ite_eq_left near,asProduct]
-    obtain ⟨pos,hk,rfl⟩ := near
-    have whole := Fractions.nearestWhole (x.val ρ) pos hk (fun h => exactQ ⟨by decide,pos,h⟩)
-    split at mem <;> rename_i high
-    · rw [ite_eq_left high]
-      simp only [List.mem_cons,Int.Internal.Linear.Expr.denote,Int.Internal.Linear.Var.denote] at mem ⊢
-      rw [ih (fun t ht => mem t (.inr ht)),read (mem _ (.inl rfl)) ρ, Int.mul_add,Int.mul_one]
-      change _ - round_half_up (x.val ρ * (d-k%d)) d = round_half_up (x.val ρ * k) d
-      rw [Int.add_sub_assoc,Fractions.nearest _ pos high.1]
-      exact whole
-    · rw [ite_eq_right high]
-      simp only [List.mem_cons,Int.Internal.Linear.Expr.denote,Int.Internal.Linear.Var.denote] at mem ⊢
-      rw [ih (fun t ht => mem t (.inr ht)),read (mem _ (.inl rfl)) ρ]
-      exact whole
-  · rw [ite_eq_right near]
-    exact read (mem _ (by simp)) ρ
+    (mem : ∀ t ∈ (mixed mode q x a).atoms, t ∈ ts) :
+    ((mixed mode q x a).build ts).denote (context ts ρ) = mode.apply ((x.val ρ : ℚ) * q) := by
+  have splitQ : (x.val ρ : ℚ) * q =
+      ↑(x.val ρ * ⌊q⌋) + (x.val ρ : ℚ) * Int.fract q := by
+    rw [Int.cast_mul,← mul_add,Int.floor_add_fract]
+  rw [splitQ]
+  unfold mixed at mem ⊢
+  dsimp only at mem ⊢
+  split at mem <;> rename_i h
+  · rw [ite_eq_left h]
+    cases mode <;> simp only [Int.Internal.Linear.Expr.denote,ih mem,Core.Rounding.apply,h,
+      mul_zero,add_zero,Int.floor_intCast,Int.ceil_intCast,round_intCast]
+  rw [ite_eq_right h]
+  simp only [List.mem_cons,Int.Internal.Linear.Expr.denote,Int.Internal.Linear.Var.denote] at mem ⊢
+  rw [ih (fun t ht => mem t (.inr ht)),read (mem _ (.inl rfl)) ρ]
+  simp only [Expr.val,Core.Rounding.denote,Int.cast_mul,Int.cast_natCast,mul_div_assoc,Rat.num_div_den]
+  rw [← Int.cast_mul]
+  cases mode <;> simp only [Core.Rounding.apply,Int.floor_intCast_add,Int.ceil_intCast_add,round_intCast_add]
 
-private theorem reduced_correct (ts : List Expr) (ρ : Assignment) (op : Operator)
-    (orig x : Expr) (k d : Int) (a : Form) (value : orig.val ρ = x.val ρ * k)
-    (ih : (∀ t ∈ a.atoms, t ∈ ts) → (a.build ts).denote (context ts ρ) = x.val ρ)
-    (mem : ∀ t ∈ (reduced op orig x k d a).atoms, t ∈ ts) :
-    ((reduced op orig x k d a).build ts).denote (context ts ρ) = (Expr.op op orig (.num d)).val ρ := by
-  by_cases near : op = (.round .halfUp) ∧ 0 < d
-  · obtain ⟨rfl,pos⟩ := near
-    simp only [reduced,true_and,pos,ite_true] at mem ⊢
-    let g : Int := Int.gcd k d
-    refine (quotient_correct ts ρ (.round .halfUp) (.op .mul x (.num (k/g))) x (k/g) (d/g) a
-      rfl ih mem).trans ?_
-    change round_half_up (x.val ρ * (k/g)) (d/g) = round_half_up (orig.val ρ) d
-    rw [value]
-    exact Fractions.reducedNearest _ _ pos
-  · simp only [reduced,ite_eq_right near] at mem ⊢
-    exact quotient_correct _ _ _ _ _ _ _ _ value ih mem
+-- An odd denominator cannot put any integer input exactly on a half.
+private theorem reflect (x : ℤ) (q : ℚ) (odd : q.den % 2 = 1) :
+    -round ((x : ℚ) * -q) = round ((x : ℚ) * q) := by
+  have off : 2 * Int.fract ((x : ℚ) * q) ≠ 1 := by
+    intro tie
+    obtain ⟨n,h⟩ := (Int.mul_fract_eq_one_iff_exists_int one_lt_two).mp tie
+    have eq := congrArg (· * (q.den : ℚ)) h
+    simp only [mul_assoc,Rat.mul_den_eq_num,add_mul,one_mul] at eq
+    have cast : 2 * (x * q.num) = 2 * (n * (q.den : ℤ)) + q.den := by exact_mod_cast eq
+    omega
+  rw [mul_neg,round_eq_half_ceil_two_mul off,round_eq_div,mul_neg,Int.floor_neg]
+  omega
 
-private theorem factored_correct (ts : List Expr) (ρ : Assignment) (op : Operator)
-    (orig x : Expr) (k d : Int) (a : Form) (value : orig.val ρ = x.val ρ * k)
+private theorem halfCeil (x : ℤ) (q : ℚ) (half : q.den = 2) :
+    ⌈(x : ℚ) * q⌉ = round ((x : ℚ) * q) := by
+  have eq : (x : ℚ) * q = (↑(x * q.num) : ℚ) / ↑(2 : ℕ) := by
+    rw [Int.cast_mul,mul_div_assoc,← half,Rat.num_div_den]
+  rw [eq,Rat.ceil_intCast_div_natCast,round_eq_div]
+  rw [Nat.cast_ofNat,Nat.cast_ofNat,mul_div_cancel₀ _ (by norm_num : (2 : ℚ) ≠ 0),Int.floor_intCast]
+  omega
+
+private theorem quotient_correct (ts : List Expr) (ρ : Assignment) (mode : Core.Rounding)
+    (q : ℚ) (x : Expr) (a : Form)
     (ih : (∀ t ∈ a.atoms, t ∈ ts) → (a.build ts).denote (context ts ρ) = x.val ρ)
-    (mem : ∀ t ∈ (factored op orig x k d a).atoms, t ∈ ts) :
-    ((factored op orig x k d a).build ts).denote (context ts ρ) = (Expr.op op orig (.num d)).val ρ := by
-  by_cases neg : k < 0
-  · simp only [factored,ite_eq_left neg] at mem ⊢
-    refine reduced_correct ts ρ _ _ _ _ _ _ ?_ (fun h => ?_) mem
-    · change orig.val ρ = x.val ρ * (-1) * (-k)
-      simp [value,Int.neg_mul,Int.mul_neg]
-    · simp only [Int.Internal.Linear.Expr.denote,ih h]
-      rfl
-  · simp only [factored,ite_eq_right neg] at mem ⊢
-    exact reduced_correct _ _ _ _ _ _ _ _ value ih mem
+    (mem : ∀ t ∈ (quotient mode q x a).atoms, t ∈ ts) :
+    ((quotient mode q x a).build ts).denote (context ts ρ) = mode.apply ((x.val ρ : ℚ) * q) := by
+  cases mode with
+  | down => exact mixed_correct ts ρ .down q x a ih mem
+  | up =>
+    simp only [quotient,Form.neg,Int.Internal.Linear.Expr.denote] at mem ⊢
+    rw [mixed_correct _ _ _ _ _ _ ih mem]
+    simp [Core.Rounding.apply,Int.floor_neg]
+  | halfUp =>
+    simp only [quotient] at mem ⊢
+    split at mem <;> rename_i half
+    · rw [ite_eq_left half]
+      simp only [Form.neg,Int.Internal.Linear.Expr.denote] at mem ⊢
+      rw [mixed_correct _ _ _ _ _ _ ih mem]
+      simpa [Core.Rounding.apply,Int.floor_neg] using halfCeil (x.val ρ) q half
+    rw [ite_eq_right half]
+    split at mem <;> rename_i flip
+    · rw [ite_eq_left flip]
+      simp only [Form.neg,Int.Internal.Linear.Expr.denote] at mem ⊢
+      rw [mixed_correct _ _ _ _ _ _ ih mem,mul_neg_one]
+      exact reflect _ _ flip.1
+    · rw [ite_eq_right flip]
+      exact mixed_correct _ _ _ _ _ _ ih mem
 
 private theorem correct (ts : List Expr) (ρ : Assignment) (e : Expr)
     (mem : ∀ x ∈ (reify e).atoms, x ∈ ts) :
@@ -194,9 +156,12 @@ private theorem correct (ts : List Expr) (ρ : Assignment) (e : Expr)
   · rename_i a
     rw [a mem]
     rfl
-  · exact factored_correct ts ρ _ _ _ _ _ _ rfl (by assumption) mem
-  · exact factored_correct ts ρ _ _ _ _ _ _ (Int.mul_comm _ _) (by assumption) mem
-  · exact factored_correct ts ρ _ _ _ _ _ _ (Int.mul_one _).symm (by assumption) mem
+  · rw [quotient_correct ts ρ _ _ _ _ (by assumption) mem]
+    simp [Expr.val,Core.Rounding.denote,mul_div_assoc]
+  · rw [quotient_correct ts ρ _ _ _ _ (by assumption) mem]
+    simp [Expr.val,Core.Rounding.denote,div_eq_mul_inv,mul_assoc,mul_comm,mul_left_comm]
+  · rw [quotient_correct ts ρ _ _ _ _ (by assumption) mem]
+    simp [Expr.val,Core.Rounding.denote,div_eq_mul_inv]
   · exact read (mem _ rfl) ρ
 
 private def linear (x y : Expr) : Bool :=
@@ -217,49 +182,38 @@ private theorem linear_sound {x y : Expr} (ok : linear x y) (ρ : Assignment) : 
 -- Compare the entire numerator against the proposed exact result.
 private def integral (x y : Expr) : Bool :=
   match x with
-  | .op op a (.num d) => decide (op ∈ Operator.rounds ∧ 0 < d) && linear a (.op .mul y (.num d))
+  | .op (.round _) a (.num d) => decide (0 < d) && linear a (.op .mul y (.num d))
   | _ => false
 
 private theorem integral_sound {x y : Expr} (ok : integral x y) (ρ : Assignment) :
     x.val ρ = y.val ρ := by
   unfold integral at ok
   split at ok
-  · rename_i op a d
-    obtain ⟨mode,eq⟩ := Bool.and_eq_true_iff.mp ok
-    obtain ⟨mem,pos⟩ := of_decide_eq_true mode
-    have same := linear_sound eq ρ
-    have whole := scaled (x := y) (k := d) (op := op) ρ ⟨mem,pos,Int.dvd_refl d⟩
-    rw [Int.ediv_self (Int.ne_of_gt pos),Int.mul_one] at whole
-    simp only [Operator.rounds,Core.Rounding.all,List.map,List.mem_cons,List.not_mem_nil,or_false] at mem
-    rcases mem with rfl | rfl | rfl <;> simp only [Expr.val] at same whole ⊢ <;>
-      rw [same] <;> exact whole.symm
+  · rename_i mode a d
+    obtain ⟨pos,eq⟩ := Bool.and_eq_true_iff.mp ok
+    have nonzero : (d : ℚ) ≠ 0 := by exact_mod_cast (of_decide_eq_true pos).ne'
+    have same : a.val ρ = y.val ρ * d := linear_sound eq ρ
+    cases mode <;> simp [Expr.val,Core.Rounding.denote,Core.Rounding.apply,same,nonzero]
   · contradiction
 
--- Compare ratios before rounding by multiplying each side by a
--- positive integer. No rounding operation is distributed over a sum.
+-- Compare the ratios before applying the same rounding operation.
 private def ratio (x y : Expr) : Bool :=
   match x,y with
-  | .op op a (.num d),.op oq b (.num e) =>
-    decide (op = oq ∧ op ∈ Operator.rounds ∧ 0 < d ∧ 0 < e) &&
-      linear (.op .mul a (.num e)) (.op .mul b (.num d))
+  | .op (.round p) a (.num d),.op (.round q) b (.num e) =>
+    decide (p = q ∧ 0 < d ∧ 0 < e) && linear (.op .mul a (.num e)) (.op .mul b (.num d))
   | _,_ => false
 
 private theorem ratio_sound {x y : Expr} (ok : ratio x y) (ρ : Assignment) :
     x.val ρ = y.val ρ := by
   unfold ratio at ok
   split at ok
-  · rename_i op a d oq b e
+  · rename_i p a d q b e
     obtain ⟨mode,eq⟩ := Bool.and_eq_true_iff.mp ok
-    obtain ⟨rfl,mem,dp,ep⟩ := of_decide_eq_true mode
+    obtain ⟨rfl,dp,ep⟩ := of_decide_eq_true mode
     have same : a.val ρ * e = b.val ρ * d := linear_sound eq ρ
-    simp only [Operator.rounds,Core.Rounding.all,List.map,List.mem_cons,List.not_mem_nil,or_false] at mem
-    rcases mem with rfl | rfl | rfl
-    · change round_down _ d = round_down _ e
-      rw [← Fractions.cancelDown _ dp ep, same, Int.mul_comm d e, Fractions.cancelDown _ ep dp]
-    · change round_up _ d = round_up _ e
-      rw [← Fractions.cancelUp _ dp ep, same, Int.mul_comm d e, Fractions.cancelUp _ ep dp]
-    · change round_half_up _ d = round_half_up _ e
-      rw [← Fractions.cancelNearest _ d ep, same, Int.mul_comm d e, Fractions.cancelNearest _ e dp]
+    apply congrArg (fun r : ℚ => p.apply r)
+    apply (div_eq_div_iff (by exact_mod_cast dp.ne') (by exact_mod_cast ep.ne')).mpr
+    exact_mod_cast same
   · contradiction
 
 def equal (x y : Expr) : Bool :=

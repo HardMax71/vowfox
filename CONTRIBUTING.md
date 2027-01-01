@@ -2,6 +2,8 @@
 
 ## Start a verification change by looking for a theorem
 
+`lean-toolchain` pins Lean and `lakefile.toml` pins Mathlib. Run `lake exe cache get Mathlib.Data.Rat.Floor` to fetch the precompiled rounding module and its imports before the first build. See the [rounding and typing examples](scientific-guide/uncertainty/lean-reuse.md#used-by-the-checker).
+
 Write down the two observations that must agree, the assumptions on the inputs and one example that would refute a weaker claim. For example, two journal editions can agree on the balance while answering a retry differently. Comparing balances would miss the requirement.
 
 1. **Look in Vowfox first.** Find the executable function and search for theorems about its result. Follow its callers to the evidence used by the CLI. A theorem about a single checkpoint might supply the missing step in a population proof.
@@ -36,5 +38,7 @@ The [proof workflow](.github/workflows/proofs.yml) runs [lean-linter](https://gi
 Lean's `leanchecker` replays the compiled `Fox` modules. On pull requests [LeanProofAudit](https://github.com/zianyan233/lean-proof-audit) compares selected public decision, flow and migration contracts with the base commit. It also checks their reachable axioms. The workflow lists the modules that define these contracts. For example, `Fox.Flow.Zone` defines `System.check_iff`. Importing it through `Fox.Flow` alone would leave the theorem out of the comparison.
 
 When adding a public proof contract, include its defining module in `MODULES` once it exists on both sides of the comparison. When adding an independent import tree, include its entry point in the linter's `ROOTS`. The playground and CLI each define `main`, so they load separately.
+
+The Mathlib migration from `5fd480e` has one reviewed exception. The strict comparison reports 64 changes to compiler-generated names, six references to the renamed `fieldVars` function, one local name and the tactic options printed in flow certificates. The workflow accepts only the complete reviewed report for that base commit. Inspect the `proof-interface` artifact to see both expressions for each change. Remove the exception after the migration lands.
 
 See [Running and adding tests](tests/README.md) for test discovery, runtime replay and packaging.

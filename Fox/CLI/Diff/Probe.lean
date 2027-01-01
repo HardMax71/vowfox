@@ -37,7 +37,7 @@ def deadlineProbe (m n : Program) (root : Node) (state : String) (tick : Nat) :
   let #[f] ← solve #[query] | return []
   if !f.sat then return []
   let fs := (m.states.lookup state).getD []
-  let s := (Record.mk state (variables "state" fs)).evaluate f.values
+  let s := (Record.mk state (fieldVars "state" fs)).evaluate f.values
   return probe m n root s {tag := "after"} tick
 
 end Fox.CLI.Diff

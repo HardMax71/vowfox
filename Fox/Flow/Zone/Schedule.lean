@@ -24,7 +24,7 @@ def expiry (ds : Timers) (i : Nat) (d : Int) : Matrix :=
 
 theorem ready_iff (ds : Timers) (v : Valuation) :
     Sat (ready ds) v ↔ ∀ t ∈ ds, v t.1 - v 0 ≤ t.2 := by
-  simp [Sat, ready, Bound.holds]; grind
+  simp [Sat, ready, Bound.holds]
 
 theorem expiry_iff (ds : Timers) (i : Nat) (d : Int) (v : Valuation) :
     Sat (expiry ds i d) v ↔ v i - v 0 > d ∧
@@ -75,7 +75,7 @@ private theorem best (m : Model) (c : Case) :
     have last : (ys ++ [p])[ys.length]! = p := by simp
     have bound (j) (hj : j < ys.length) : lag m ys[j]! ≤ r.2 := by
       rcases ih with ⟨eq,h⟩|⟨i,win,eq⟩
-      · rw [eq,h j hj]; exact Nat.le_refl _
+      · rw [eq,h j hj]
       · rw [eq]; have := win.2.2 j hj; dsimp; omega
     split
     · rename_i larger
@@ -251,7 +251,7 @@ private theorem horizon_iff (xs : List Nat) (d : Nat) (pos : 0 < d) :
     d ≤ Clock.horizon xs ↔ ∃ k ∈ xs, d ≤ k := by
   induction xs with
   | nil => simp [Clock.horizon]; omega
-  | cons x xs ih => simp [Clock.horizon,← ih,or_and_right,exists_or]; omega
+  | cons x xs ih => simp [Clock.horizon,← ih,or_and_right,exists_or]
 
 theorem within (m : Model) (c : Case) (d : Nat) (pos : 0 < d) :
     (∃ b ∈ limits (timers m (strip c)), b.holds (advance (age c) d)) ↔
@@ -296,7 +296,7 @@ theorem sample_le (wide : dense m) (c : Case) (d : Nat) :
     · exact (horizon_iff _ _ h).mpr ⟨_,mem,Nat.le_refl _⟩
     · omega
   · rw [ite_eq_right cond]
-    simp [Clock.representative]; omega
+    simp [Clock.representative]
 
 -- When no ordinary action can commit and only one expiry remains,
 -- the host keeps just zero and that expiry. A positive forced step

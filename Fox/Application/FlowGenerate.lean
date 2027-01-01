@@ -125,11 +125,11 @@ def render (source : String) (deps : List String) : Check String := do
       included := r.program.name :: included
   let mut decls := #[]
   let mut checks := #[]
-  for (alias,use,brought) in doc.uses do
+  for (role,use,brought) in doc.uses do
     if use.has "tags" then
       decls := decls.push (← declaration use)
       continue
-    decls := decls.push (".flow " ++ quoteText (use.one "path").text ++ " " ++ quoteText alias)
+    decls := decls.push (".flow " ++ quoteText (use.one "path").text ++ " " ++ quoteText role)
     for n in brought do
       if n.kind == "assertion" then checks := checks.push ("carried (" ++ (← claim n) ++ ")")
       else decls := decls.push (".inner (" ++ (← declaration n) ++ ")")

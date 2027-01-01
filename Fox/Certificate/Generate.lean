@@ -18,7 +18,7 @@ def value (k : String) (r : Record) :=
   "(" ++ k ++ "." ++ ctor k r.tag ++ String.join (r.fields.map fun (_,v) => " " ++ v.lean) ++ ")"
 
 def pattern (k tag p : String) (fs : Fields) :=
-  value k ⟨tag,variables p fs⟩
+  value k ⟨tag,fieldVars p fs⟩
 
 def work (ws : List Record) :=
   "[" ++ String.intercalate ", " (ws.map (value "W")) ++ "]"
@@ -48,7 +48,7 @@ private def definitions (m : Program) (externalTypes : Bool) : String := Id.run 
   let mut inv := "def valid : S → Prop\n"
   for (s,fs) in m.states do
     let p := pattern "S" s "state" fs
-    let typed := m.bounds fs (variables "state" fs)
+    let typed := m.bounds fs (fieldVars "state" fs)
     inv := inv ++ s!"  | {p} => {(Expr.conj typed (m.inv s)).lean}\n"
   code := code ++ inv
   let mut port := "def port : W → String\n"
@@ -56,7 +56,7 @@ private def definitions (m : Program) (externalTypes : Bool) : String := Id.run 
   for (w,fs) in sinks do
     let p := pattern "W" w "msg" fs
     port := port ++ s!"  | {p} => \"{w}\"\n"
-    wf := wf ++ s!"  | {p} => {(m.bounds fs (variables "msg" fs)).lean}\n"
+    wf := wf ++ s!"  | {p} => {(m.bounds fs (fieldVars "msg" fs)).lean}\n"
   code := code ++ port ++ wf
   let mut domain := "def admitted : S → E → Prop\n"
   let mut rules := "def rules : S → E → List (Arm (Result S W))\n"
@@ -81,7 +81,7 @@ private def definitions (m : Program) (externalTypes : Bool) : String := Id.run 
   code := code ++ domain ++ rules ++ required ++ rev
   code := code ++ "def typed : S → Prop\n"
   for (s,fs) in m.states do
-    code := code ++ s!"  | {pattern "S" s "state" fs} => {(m.bounds fs (variables "state" fs)).lean}\n"
+    code := code ++ s!"  | {pattern "S" s "state" fs} => {(m.bounds fs (fieldVars "state" fs)).lean}\n"
   code := code ++ "def timer : S → Option Nat\n"
   for (s,fs) in m.states do
     code := code ++ s!"  | {pattern "S" s "state" fs} => {reprStr (m.timers.lookup s)}\n"
@@ -138,7 +138,7 @@ theorem checked : Local model := by
       simp [Checks, Missing, Conflict, Bad, Post, Result.after,
         Result.work, required, promises, reversible, valid, safe, typed, port,
         Proof.Normalize.lowerBit, Proof.Normalize.upperBit, Proof.Normalize.idBit, Proof.Normalize.revBit,
-        round_down, round_up, round_half_up] <;> " ++ tactic ++ "
+        round_down_eq, round_up_eq, round_half_up_eq] <;> " ++ tactic ++ "
 
 theorem allHistories {f : Frame S} (h : Reachable model f) : Valid model f :=
   history checked h
@@ -178,7 +178,7 @@ private def obligation (seen : Proved) (i : Nat) (f : Finding) : String × Prove
     (head ++ s!"  exact vc{previous}\n", seen)
   else
     let body := if q.witness then
-      s!"  exact Exists.intro ({(repr f.values).pretty 10000000} : Assignment) (by rfl)\n"
+      s!"  exact Exists.intro ({(repr f.values).pretty 10000000} : Assignment) (by unfold Expr.Holds; decide +kernel)\n"
     else
       "  intro ρ\n  fox_normalize <;> " ++ arithmetic (conditional true q.formula) ++ "\n"
     (head ++ body, seen.insert key i)
@@ -418,6 +418,11 @@ def includeApplication (name text : String) : String :=
     "  let actual ← IO.FS.readBinFile (((System.FilePath.mk (← Lean.getFileName)).parent.getD \".\") / " ++ reprStr (name ++ ".lean") ++ ")\n" ++
     "  unless actual == " ++ reprStr text ++ ".toUTF8 do throwError \"application file changed\"\n"
 
+-- The same tactic sequence serves obligations with zero, one or many subgoals.
+def tacticOptions :=
+  "set_option linter.unusedTactic false\nset_option linter.unreachableTactic false\n" ++
+  "set_option linter.unnecessarySeqFocus false\n"
+
 def generate (snapshot : Snapshot) (m : Program) (findings : Array Finding)
     (application : Option (String × String) := none) (probes : Array Finding := #[]) : String :=
   let input := String.intercalate " " ((snapshot.source :: snapshot.libraries).map reprStr)
@@ -450,7 +455,7 @@ theorem executablePolicy : Portable.Executable parsed :=
   tape (findings ++ probes) ++
     "import Fox.ExtensionProof\n" ++ workerImport ++ (application.map (fun x => includeApplication x.1 x.2)).getD "" ++
     "open Fox\nnamespace Generated\n" ++
-    "set_option linter.unusedVariables false\nset_option linter.unusedSimpArgs false\n" ++
+    "set_option linter.unusedVariables false\nset_option linter.unusedSimpArgs false\n" ++ tacticOptions ++
     "set_option maxHeartbeats 4000000\nset_option maxRecDepth 32768\nset_option synthInstance.maxSize 4096\n" ++
     definitions m application.isSome ++ "fox_source " ++ input ++ " using " ++ reprStr bits ++ "\n" ++
     Embedding.witness (snapshot.source :: snapshot.libraries) ++

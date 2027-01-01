@@ -173,7 +173,7 @@ private def data (k : String) (schema : Schema) :=
 
 private def admission (m : Program) (k side : String) (schema : Schema) : List String :=
   ["def valid" ++ k ++ " : " ++ k ++ " → Bool"] ++ schema.map fun (tag,fs) =>
-    let condition := m.bounds fs (variables side fs)
+    let condition := m.bounds fs (fieldVars side fs)
     "  | " ++ pattern k tag side fs ++ " => decide " ++ condition.lean
 
 private def entryPoint := "def runCase (s : S) (e : E) : Option (Result S W) :=

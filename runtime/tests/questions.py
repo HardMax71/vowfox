@@ -171,7 +171,7 @@ def prompts(tmp):
     assert ask(journal, [dict(request=start)], 3)["status"] == "indistinguishable"
     flow = examples / "review/release.fox"
     legacy = tmp / "old.turn"
-    legacy.write_text(call("pack", flow).replace("vowfox.turn/3", "vowfox.turn/2", 1))
+    legacy.write_text(call("pack", flow).replace("vowfox.turn/4", "vowfox.turn/2", 1))
     refused = subprocess.run([cli, "run", "--ready", legacy], input="", text=True,
                              capture_output=True, timeout=30)
     assert refused.returncode == 2 and not refused.stdout and "repack" in refused.stderr

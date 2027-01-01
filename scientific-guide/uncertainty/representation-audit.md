@@ -26,6 +26,7 @@ In the ranking argument `(ok.region hg).descent ranked a ha inside` supplies the
 
 | Earlier use | Current use |
 |---|---|
+| `Fox.Decision.Rounding` or `Fox.Equivalence.Fractions` | Import `Fox.Decision.Operator` for the operators and `Fox.Certificate.Simplify` for integer solver equations. For arithmetic use Mathlib’s rational numbers, floor, ceiling and `round` directly. |
 | Equality imported indirectly through `Fox.Equivalence.Bound` | Import `Fox.Migration.Population` or take `[DecidableEq Journal.Book]` as a parameter. |
 | `Migration.RouteMap.Row`, `project`, `select`, `execute`, `reverse_flag` | Use the corresponding `Prepared` declarations with `Entry` as the row. `Prepared.findEntry` takes the projected list. `Program.route_toOption` connects the diagnostic lookup to list search. |
 | `Cycle.Proof` constructed as a triple, `Cycle.start ok`, `Cycle.local_ok ok` | Use `Cycle.Proof.ofChecks`, `ok.start`, `ok.region`. Preserve the input queries separately if you need to inspect their syntax. |

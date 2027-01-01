@@ -110,7 +110,7 @@ theorem convert_val (f : Templates) (s : Record) (ρ : Assignment) :
   rw [convert,put_val (empty ρ),List.append_nil]
   rfl
 
-def source (tag : String) (fs : Fields) : Record := ⟨tag,variables "state" fs⟩
+def source (tag : String) (fs : Fields) : Record := ⟨tag,fieldVars "state" fs⟩
 
 def reversible (f g : Templates) (s : Record) :=
   Outputs.record [] (convert g (convert f s)) s

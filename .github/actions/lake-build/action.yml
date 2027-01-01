@@ -29,7 +29,7 @@ runs:
         printf '%s  %s\n' "$sum" z3.whl \
           e617cad2ab9347e3129c2b171e87909332174e17961c5c3412d0799469111337 z3-license | shasum -a 256 -c
         sudo unzip -qj z3.whl '*/bin/z3' -d /usr/local/bin
-    # A release compiles every module itself. It only looks the key up, so it can still seed the cache.
+    # Release builds always compile Vowfox from source.
     - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
       with:
         path: |
@@ -43,7 +43,17 @@ runs:
       env:
         VERSION: ${{ inputs.version }}
       run: sed -i.bak "s/Vowfox development/Vowfox $VERSION/" Fox/CLI.lean
+    - name: Fetch the pinned rounding library and its imports
+      shell: bash
+      run: lake exe cache get Mathlib.Data.Rat.Floor
     - shell: bash
       env:
         TARGETS: ${{ inputs.targets }}
       run: lake build $TARGETS
+    - name: Collect the dependencies for standalone Lean replay
+      shell: bash
+      run: |
+        mkdir -p target/lean-deps
+        rsync -a --exclude='/Cache/' --include='*/' --include='*.olean' \
+          --include='*.olean.private' --include='*.olean.server' --include='*.ir' \
+          --include='*.ir.sig' --exclude='*' .lake/packages/*/.lake/build/lib/lean/ target/lean-deps/

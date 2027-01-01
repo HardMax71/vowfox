@@ -32,4 +32,4 @@ jobs:
       - env:
           SUITE: ${{ matrix.suite }}
         timeout-minutes: ${{ matrix.suite == 'mcp' && 4 || 30 }}
-        run: lake env .lake/build/bin/cli-tests "$SUITE"
+        run: .lake/build/bin/cli-tests "$SUITE"

@@ -93,7 +93,13 @@ The `billing` theorem evaluates the real binder on flattened scalar nodes with `
 
 The [compiler](../../Fox/Decision/Compile.lean) used to represent a route tag by a dummy `true` labelled with a state or event name. Such an environment cannot satisfy `Typed`. Direct Lean callers now pass `routeTags s e` as the last argument to `expression`, `predicate` or `construct` when they need `is`. A tag can decide `state is A` without making `@state` a value. Calls without tags default to an empty table. A malformed multiplication node with a non-numeral factor now returns a line-specific error.
 
-The next composition step is to establish `Typed` for the combined environments built by the compiler, including aliases. A hand-built environment can still give an expression a false label. The judgement covers canonical negation, whose unused second child is `true`. Numerical bounds, printer correctness and the sort of ground expressions after [history compaction](../../Fox/History/Model.lean) are separate obligations.
+[Storage.lean](../../Fox/Decision/Storage.lean) proves `schemas_storage` for the actual schema reader. A successful read reserves the core predicate name `Bool` and excludes unlowered predicates from fixed fields and from every state, input and output row. The proof maintains that invariant during each list traversal using [Lean’s loop rule](../../Fox/Decision/Traversal.lean).
+
+[Environment.lean](../../Fox/Decision/Environment.lean) then proves `Storage.handlerEnv` for the function called by `bindHandler`. Given this schema property and a successful lookup of the current state, every successful call returns a typed local environment and a typed table of fixed fields. The context contains the declared state fields and the fields of the selected event. A missing event contributes an empty row, as it does for a timer. The proof tracks lookup after insertion. An alias changes the name used by a handler while its expression still points to the original qualified field. Fresh handlers take fixed values from the opening event. Later handlers carry them from the saved state. `Typed.common` interprets a shared environment in each contributing route and `Typed.next` extends the context with a stored next row.
+
+The [two-step test](../../tests/ProofTests/Nominal.lean) opens a case with a fixed identifier and a count of two. It then receives a fee of three. Both fields are called `n` and both allow 0 through 4. The saved alias keeps type `Count` and the input alias keeps type `Cost`. Interchanging them must fail, as must shadowing the fixed identifier. The valid case preserves the identifier.
+
+The theorem assumes the current state exists. It does not show that every caller selects a valid route or that an arbitrary hand-built environment is typed. Numerical bounds, printer correctness and the sort of ground expressions after [history compaction](../../Fox/History/Model.lean) remain separate obligations.
 
 ## Evidence and migration
 
@@ -101,7 +107,7 @@ The initial operator migration touched 37 production modules. Most edits replace
 
 Certificates embed `repr` of the checked query. For the billing case, both application files were 2,830 bytes and identical. The proof grew from 58,769 to 70,843 bytes. In [printing](../../docs/examples/printing.fox), the embedded journal program also changed the application file. Its size grew from 17,252 to 19,841 bytes and the proof from 168,582 to 212,742 bytes. This is an intentional break in the representation of generated evidence. [Exact extraction](../../Fox/Application/Original.lean) rejects the old billing certificate. Regenerating from the approved source and extracting from the new certificate returned the original bytes.
 
-The first version using `Rounding.denote` passed the library build but failed the fees and conditional billing proofs. Lean could no longer see that the lower bound held. Making the rounding equations available to simplification restored both the range proof and the correspondence with the emitted application.
+[Rounding](../../Fox/Decision/Operator.lean) evaluates the rational quotient with Mathlib. The [certificate simplifier](../../Fox/Certificate/Simplify.lean) rewrites those operations to the integer expressions used by Z3 on positive divisors. This lets the generated proof check bounds using integer arithmetic. The [signed examples](../../tests/cases/rounding.fox) exercise all three choices below zero.
 
 ### Checks
 

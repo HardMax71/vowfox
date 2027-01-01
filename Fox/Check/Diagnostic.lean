@@ -31,7 +31,7 @@ def answerJson : Answer → Json
 
 def inputJson (m : Program) (r : Route) (env : Assignment) : Json :=
   let record (scope tag : String) (schema : Schema) :=
-    recordJson ((Record.mk tag (variables scope ((schema.lookup tag).getD []))).evaluate env)
+    recordJson ((Record.mk tag (fieldVars scope ((schema.lookup tag).getD []))).evaluate env)
   Json.mkObj [("state",record "state" r.state m.states),("event",record "event" r.event m.events)]
 
 structure Source where
@@ -215,7 +215,7 @@ private def expected (format : Display) (c : Claim) (env : Assignment) : String 
 
 private def input (format : Display) (m : Program) (r : Route) (env : Assignment) : String :=
   let record (scope tag : String) (schema : Schema) :=
-    format.record ((Record.mk tag (variables scope ((schema.lookup tag).getD []))).evaluate env)
+    format.record ((Record.mk tag (fieldVars scope ((schema.lookup tag).getD []))).evaluate env)
   let event := if r.event == "after" then
       let ms := (m.timers.lookup r.state).getD 0
       if ms % 86400000 == 0 then s!"after {ms / 86400000}d"

@@ -61,7 +61,7 @@ theorem ordinaryMayCommit_of_commit {m : Model} {c : Case} {e : Delivery} {t ws}
   have candidate : portMayCommit m c (e.1,e.2.tag) := by
     simp only [portMayCommit,route,List.any_eq_true]
     refine ⟨b,hb,?_⟩
-    cases h : b.result <;> simp [h,VC.commits] <;> simp [Rule.denote,h,evaluateAnswer] at eq
+    cases h : b.result <;> simp [h,VC.commits]; simp [Rule.denote,h,evaluateAnswer] at eq
   simp only [ordinaryMayCommit,Bool.or_eq_true,List.any_eq_true]
   by_cases edits : m.edits.isEmpty = true
   · simp only [Incoming,offered,List.isEmpty_iff.mp edits,List.flatMap_nil,List.append_nil] at incoming
@@ -181,7 +181,7 @@ private theorem attempts_mode {m pop a prune} :
     simp only [List.flatMap_cons,List.flatMap_nil,List.append_nil,List.mem_map,Attempt.mk.injEq]
     by_cases ij : i = j
     · subst j
-      cases hd : firstDue m pop[i]! <;> simp [forced,closedPort] <;> grind
+      cases hd : firstDue m pop[i]! <;> simp [forced,closedPort]; grind
     · grind
   | none =>
     simp only [List.mem_flatMap,List.mem_map,List.mem_range,samples_iff,Attempt.mk.injEq]
@@ -404,7 +404,7 @@ theorem permits_iff {m pop a} : permits m pop (lock m pop) a ↔ Permitted m pop
     cases lock m pop with
     | some j => simp [forced]
     | none =>
-      cases firstDue m (atDelay m pop[i]! (elapsed m pop[i]! t)) <;> simp [forced,inputs_iff,incoming_iff] <;> grind
+      cases firstDue m (atDelay m pop[i]! (elapsed m pop[i]! t)) <;> simp [forced,inputs_iff,incoming_iff]; grind
   · simp [hi]
 
 def dispatch (m : Model) (pop : Population) (a : Attempt) : Check (Option Batch) :=
@@ -629,7 +629,7 @@ theorem successors_spec {m pop ys} (ok : successors m pop = .ok ys) :
     | error => simp [hb] at hz
     | ok => exact ⟨_,rfl⟩
   · intro y
-    simp only [List.mem_map,List.mem_filterMap,mem,explored_iff,id_eq,Step]
+    simp only [List.mem_map,List.mem_filterMap,mem,explored_iff,Step]
     constructor
     · rintro ⟨⟨z,label⟩,⟨_,⟨a,ha,ok⟩,rfl⟩,rfl⟩
       refine ⟨a,ha.1,?_⟩

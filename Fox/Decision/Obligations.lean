@@ -56,7 +56,7 @@ def AllSatisfied (qs : List Query) := ∀ q ∈ qs, q.Valid
 namespace VC
 
 def inhabited (m : Program) (s : String × Fields) : Query :=
-  ⟨"inhabited " ++ s.1, conj (m.bounds s.2 (variables "state" s.2)) (m.inv s.1), true⟩
+  ⟨"inhabited " ++ s.1, conj (m.bounds s.2 (fieldVars "state" s.2)) (m.inv s.1), true⟩
 
 def exclude (r : Route) (label : String) (guard : Expr) : Query :=
   ⟨r.title ++ " " ++ label, conj r.domain guard, false⟩

@@ -46,11 +46,13 @@ A division needs one of three roundings. They round to the last digit of the typ
 
 | Rounding | 3.2 cents | 3.5 cents | -3.5 cents |
 | --- | --- | --- | --- |
-| `round_down` | 3 | 3 | -3 |
-| `round_up` | 4 | 4 | -4 |
-| `round_half_up` | 3 | 4 | -4 |
+| `round_down` | 3 | 3 | -4 |
+| `round_up` | 4 | 4 | -3 |
+| `round_half_up` | 3 | 4 | -3 |
 
-An amount can't be negative, but a step in between can. With `1.00 + round_down((amount - 5.00) * 3 / 100)` a payment of 3.00 costs 0.94. Below zero all three round by the distance from zero, so -3.5 rounds like 3.5.
+An intermediate value can be negative even when the amount and the final fee are positive. In `1.00 + round_down((amount - 5.00) * 3 / 100)`, a payment of 4.50 gives an adjustment of −1.5 cents. Rounding down gives −2 cents and a fee of 0.98. Rounding up gives −1 cent and a fee of 0.99. Nearest rounding breaks ties towards positive infinity, so it also gives 0.99.
+
+These are the rules for the development version after v0.5.0. Earlier versions rounded negative values towards zero for `round_down`, away from zero for `round_up` and away from zero on ties for `round_half_up`. Review policies with discounts, credits or reversals before upgrading.
 
 The division goes last inside the brackets, and the number after `/` is a whole number above zero written in the file. The result has the same type as the amount. A rate can't arrive with the event. If the rate depends on the customer, use a choice type and a policy with `match`, with one rate per choice.
 

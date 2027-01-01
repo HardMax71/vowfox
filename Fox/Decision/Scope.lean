@@ -1,4 +1,4 @@
-import Fox.Decision.Language
+import Fox.Decision.Traversal
 
 namespace Fox
 
@@ -20,8 +20,7 @@ theorem Table.lookup_common {α} [DecidableEq α] {rows : List (Table α)} {k : 
     change (first.filter keep).lookup k = some v ↔ _
     constructor
     · intro h
-      obtain ⟨_,_,eq,_⟩ := List.lookup_eq_some_iff.mp h
-      have mem : (k,v) ∈ first.filter keep := by rw [eq]; simp
+      have mem : (k,v) ∈ first.filter keep := Table.mem_of_lookup h
       exact ⟨by simp, by simpa [keep,rows] using (List.mem_filter.mp mem).2⟩
     · rintro ⟨_,all⟩
       have ok : keep (k,v) := by simpa [keep,rows] using all

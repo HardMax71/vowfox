@@ -1,5 +1,5 @@
 import Std
-import Fox.Decision.Rounding
+import Fox.Decision.Operator
 
 /- The reader knows only the published target syntax. It never imports Fox's
    compiler, invokes Lean on its input, or consults the original specification. -/

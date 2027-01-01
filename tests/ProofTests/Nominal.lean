@@ -1,5 +1,5 @@
 import Fox.Application
-import Fox.Decision.Elaboration
+import Fox.Decision.Environment
 
 open Fox Fox.Nominal
 
@@ -10,6 +10,11 @@ open Fox Fox.Nominal
 #print axioms expression_typed
 #print axioms predicate_read
 #print axioms Form.construct
+#print axioms Check.loop
+#print axioms schemas_storage
+#print axioms Storage.handlerEnv
+#print axioms Typed.common
+#print axioms Typed.next
 
 private def types : SchemaSet :=
   { types := [("Cost",.number 0 4),("Count",.number 0 4),("Time",.instant)] }
@@ -98,6 +103,25 @@ contract Price {
   must commit A(n = base(event.n)) requests exactly []
 }"
 
+private def renamed := "module Rename
+key K
+type Count = Int[0..4]
+type Cost = Int[0..4]
+source Desk = Open(id: K, n: Count) | Adjust(n: Cost)
+process P by K {
+  fixed id: K
+  state A(n: Count) | Full(n: Count, fee: Cost)
+  start Desk.Open(id, n) -> A(n)
+  in A(n as saved) {
+    on Desk.Adjust(n as price) -> Full(n = saved, fee = price)
+  }
+  otherwise reject Bad
+}
+example Carry {
+  Desk.Open(id = \"K1\", n = 2) -> A(id = \"K1\", n = 2)
+  Desk.Adjust(n = 3) -> Full(id = \"K1\", n = 2, fee = 3)
+}"
+
 private def compileSource (src : String) := (Snapshot.mk src []).compile
 
 private def rejects (src why : String) : IO Unit := do
@@ -106,6 +130,11 @@ private def rejects (src why : String) : IO Unit := do
   | .ok _ => throw <| IO.userError s!"expected {why} in {src}"
 
 def main : IO Unit := do
+  -- The two occurrences of n have equal ranges and different types.
+  rejects (renamed.replace "n = saved" "n = price") "expected Count, found Cost"
+  rejects (renamed.replace "n as price" "n as id") "binding shadows fixed field id"
+  rejects (renamed.replace "n as saved" "id as saved") "invalid repeated or fixed binding id"
+  IO.FS.withTempDir fun dir => discard <| Application.write dir renamed
   -- Both policies ignore their first parameter. Check it before substitution.
   rejects shared "line 10: inconsistent type of state.n"
   rejects (shared.replace "in A | B" "in B | A") "inconsistent type of state.n"
@@ -114,10 +143,10 @@ def main : IO Unit := do
   discard <| IO.ofExcept (compileSource unused)
   rejects (unused ++ "\ninvariant Both { in A | B always allow(state.n, 2) }")
     "inconsistent type of state.n"
-  let alias := (shared.replace "in A | B" "in A(n as x) | B(m as x)").replace "state.n" "x"
+  let localName := (shared.replace "in A | B" "in A(n as x) | B(m as x)").replace "state.n" "x"
     |>.replace "B(n: Cost)" "B(m: Count)" |>.replace "B(n = 1)" "B(m = 1)"
-  discard <| IO.ofExcept (compileSource alias)
-  rejects (alias.replace "B(m: Count)" "B(m: Cost)") "inconsistent bindings"
+  discard <| IO.ofExcept (compileSource localName)
+  rejects (localName.replace "B(m: Count)" "B(m: Cost)") "inconsistent bindings"
   rejects wildcard "line 15: inconsistent type of event.n"
   let coverSource := (wildcard.splitOn "contract Price").head! ++
     "cover Both { in fresh on any when base(event.n) == 2 }"

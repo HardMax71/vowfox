@@ -63,6 +63,6 @@ theorem cut_eval (ρ : Assignment) (x y : Expr) :
 theorem correct (ρ : Assignment) (e : Expr) :
     (lower e).eval (truth ρ) = e.holds ρ := by
   fun_induction lower e <;> first | rfl | simp only [Test.eval, *, cut_eval]
-  all_goals apply Bool.eq_iff_iff.mpr <;> simp [truth, ← Bool.not_eq_true, Expr.holds_iff]
+  all_goals apply Bool.eq_iff_iff.mpr; simp [truth, ← Bool.not_eq_true, Expr.holds_iff]
 
 end Fox.Equivalence.Guards

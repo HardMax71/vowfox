@@ -19,13 +19,13 @@ def Finding.describe (f : Finding) : String :=
                 else "counterexample " ++ String.intercalate ", " assignments
   f.query.label ++ "  " ++ detail
 
--- The same three definitions as in Fox/Decision/Rounding.lean.
+-- Integer forms of the Mathlib operations proved in Certificate/Simplify.
 private def rounding := "(define-fun round_down ((x Int) (d Int)) Int
-  (div (ite (< x 0) (+ x (- d 1)) x) d))
+  (div x d))
 (define-fun round_up ((x Int) (d Int)) Int
-  (div (ite (< x 0) x (+ x (- d 1))) d))
+  (- (div (- x) d)))
 (define-fun round_half_up ((x Int) (d Int)) Int
-  (div (ite (< x 0) (+ x (div (- d 1) 2)) (+ x (div d 2))) d))\n"
+  (div (+ (div (* 2 x) d) 1) 2))\n"
 
 def script (qs : Array Query) (models := false) : String := Id.run do
   let mut s := "(set-logic QF_LIA)\n(set-option :timeout 5000)\n" ++ rounding

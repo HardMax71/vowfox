@@ -65,7 +65,7 @@ Since v0.2.0 `round_down`, `round_up` and `round_half_up` are [reserved for roun
 
 Version 0.3.1 replaced standalone Python, Scala and Rust targets and the separate Rust interpreter with [a shared call](commands.md#run-a-checked-process). The old `vowfox.turn/2` bundles include the full source text. The format number identifies the reader a bundle needs. Keep your business edition, proof family, dependencies and verifier together.
 
-Vowfox v0.4.0 requires `vowfox.turn/3`. Version 2 could omit parenthesised child safety assertions during checking. The worker trusts the prior check, so it refuses old bundles before signalling readiness. Recheck all approved sources, reprove affected parent flows, then [pack and compare](commands.md#run-a-checked-process) with the new toolchain. This includes repacking ordinary policies. Editing the format string would skip the check.
+The development build after v0.5.0 requires `vowfox.turn/4`. [Rounding below zero](../../language/values.md) changed. Workers reject earlier plans before signalling readiness, even for policies without division. Review negative intermediate values, recheck and prove the approved sources, then [pack and compare](commands.md#run-a-checked-process). Editing the format string by hand would skip that review.
 
 In v0.5.0, applications integrate through [JSON Lines](commands.md#run-a-checked-process). If you used the v0.4.0 native library, start `vowfox run --ready PLAN.turn` instead and exchange the same request and reply objects over standard streams. Try the paired transcripts under `protocol/` in the archive. Keep the proof distribution and Lean for `--proof` startup.
 
@@ -105,9 +105,10 @@ Set `explain` to `true` on [`decide`](commands.md#find-the-rule-behind-each-answ
 
 ## Build from source
 
-Install [Lean with Elan](https://lean-lang.org/install/) and [Z3](https://github.com/Z3Prover/z3/releases). Put the `z3` executable on your PATH. From the repository root, run the following commands. Elan reads the [pinned Lean version](https://github.com/HardMax71/vowfox/blob/main/lean-toolchain).
+Install [Lean with Elan](https://lean-lang.org/install/) and [Z3](https://github.com/Z3Prover/z3/releases). Put the `z3` executable on your PATH. From the repository root, run the following commands. Elan reads the [pinned Lean version](https://github.com/HardMax71/vowfox/blob/main/lean-toolchain). The first command downloads the prebuilt Mathlib modules for rational rounding. You can omit it to build the dependencies locally.
 
 ```sh
+lake exe cache get Mathlib.Data.Rat.Floor
 lake build
 lake exe vowfox check --out /tmp/refund docs/examples/refund.fox
 ```

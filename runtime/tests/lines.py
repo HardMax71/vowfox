@@ -148,9 +148,9 @@ def main(executable):
     with tempfile.TemporaryDirectory() as tmp:
         plan = Path(tmp) / 'loaded bundle.turn'
         packed = subprocess.check_output([cli, 'pack', ROOT / 'deadline.fox'])
-        assert b'vowfox.turn/3' in packed
-        for version in [b'vowfox.turn/1', b'vowfox.turn/2', b'vowfox.turn/99']:
-            plan.write_bytes(packed.replace(b'vowfox.turn/3', version, 1))
+        assert b'vowfox.turn/4' in packed
+        for version in [b'vowfox.turn/1', b'vowfox.turn/2', b'vowfox.turn/3', b'vowfox.turn/99']:
+            plan.write_bytes(packed.replace(b'vowfox.turn/4', version, 1))
             for command in [['run', '--ready'], ['describe']]:
                 failed = subprocess.run([cli, *command, plan], input=b'{}\n', capture_output=True)
                 assert failed.returncode != 0 and not failed.stdout and failed.stderr, failed

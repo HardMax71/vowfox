@@ -37,7 +37,7 @@ private theorem fill (free : idle m) (blocked : List Nat)
       have lt : j < r.size := by simpa using hj
       rw [set_get _ lt,state _ lt]
       by_cases e : l = j
-      · subst j; simp [skip,Nat.not_succ_le_self]
+      · subst j; simp [skip]
       simp [e,show l ≤ j ↔ l+1 ≤ j by omega]
   obtain ⟨r,hr,state⟩ := aux k (by omega)
   refine ⟨_,hr,fun j hj => ?_⟩
@@ -73,7 +73,7 @@ private theorem spareCase (free : idle m) (hp : Host.Reachable m n p)
   · obtain ⟨size,ok⟩ := invariant free hp
     obtain ⟨xs,_,sz,_,zero⟩ := holders ok
     obtain ⟨j,hj,out⟩ := spare (xs := xs) (k := p.size) (by omega)
-    have s : Selection n 1 [j] (fun _ => 0) := by constructor <;> simp <;> omega
+    have s : Selection n 1 [j] (fun _ => 0) := by constructor <;> simp; omega
     obtain ⟨t,ht,v⟩ := project free s hp
     have same : t[0]! = p[j]! := v.same _ List.mem_cons_self
     refine ⟨t,ht,?_,fun _ => ⟨j,hj,same⟩⟩

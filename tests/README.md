@@ -5,6 +5,7 @@ Run from the repository root with the pinned Lean toolchain and Z3. The compiled
 For a new verification result, follow the [theorem reuse workflow](../CONTRIBUTING.md). The optional [CSLib experiment](../scientific-guide/uncertainty/cslib/) has a separate runner because it uses an external Lean library.
 
 ```sh
+lake exe cache get Mathlib.Data.Rat.Floor
 lake build vowfox tests cli-tests
 lake test -- --list
 lake test -- numeric

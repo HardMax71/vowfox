@@ -509,11 +509,11 @@ structure Verification extends Analysis where
 
 def populationView (pop : Population) (showRecord : Zone.Trace.Labels := fun _ => concreteRecord) :=
   String.intercalate " / " (pop.toList.zipIdx.map fun (c,i) =>
-    let states := c.map fun (alias,slot) =>
+    let states := c.map fun (role,slot) =>
       let age := if slot.age == 0 then "" else s!" at {slot.age} ms"
       let undo := if slot.stack.isEmpty then "" else s!" undo [{String.intercalate ", " (slot.stack.map concreteRecord)}]"
       let credits := if slot.credits.isEmpty then "" else s!" credits {slot.credits}"
-      alias ++ "." ++ showRecord alias slot.state ++ age ++ undo ++ credits
+      role ++ "." ++ showRecord role slot.state ++ age ++ undo ++ credits
     s!"[{i+1}] " ++ String.intercalate ", " states)
 
 def assertionText (n : Node) : String := Id.run do
@@ -673,7 +673,8 @@ def reconstruct (source : String) (files : List String) : Check Analysis := do
 def Verification.files (v : Verification) :=
   (v.flows.map (·.2.2) ++ v.participants.flatMap fun (_,r) => r.snapshot.source :: r.snapshot.libraries).eraseDups
 
-def options := "set_option maxHeartbeats 4000000\nset_option maxRecDepth 32768\nset_option synthInstance.maxSize 65536"
+def options := Proof.tacticOptions ++
+  "set_option maxHeartbeats 4000000\nset_option maxRecDepth 32768\nset_option synthInstance.maxSize 65536"
 
 /-- A library can supply the same elaborated flow model used by the proof. -/
 def Verification.certificate (v : Verification) (application : Option (String × String) := none) : String :=

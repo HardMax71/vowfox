@@ -182,7 +182,7 @@ private def promises (m : SchemaSet) (ds : List Duty) (s e : String) (rev : Bool
   let mut out := "match d with | .reject _ => " ++ check (.reject "")
   for (tag,fs) in m.states do
     let dest := Proof.pattern "S" tag "next" fs
-    let t := Record.mk tag (variables "next" fs)
+    let t := Record.mk tag (fieldVars "next" fs)
     out := out ++ s!" | .commit {dest} _ => {check (.commit t [])}"
   return out
 

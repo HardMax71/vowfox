@@ -126,8 +126,8 @@ private def recoverTests : IO Unit := do
   let reordered := "(W.W_Log_Ack), (W.W_Log_Sent event_n), (W.W_Log_Ack)"
   for change in [reordered, "(W.W_Log_Sent event_n), (W.W_Log_Ack)"] do
     rejects "differ" (Application.extract (tiny.replace ordered change) (some tinySource))
-  let alias := tinySource.replace "value" "alias"
-  discard <| IO.ofExcept (Application.extract tiny (some alias))
+  let localName := tinySource.replace "value" "alias"
+  discard <| IO.ofExcept (Application.extract tiny (some localName))
   expect (!tiny.contains "when value" && !tiny.contains "-- fox start") "duplicated executable handlers"
   let s2 := "module Time key K instant At source Desk = Put(t: At)
     process P by K { state A(t: At) start Desk.Put(t) {

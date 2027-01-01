@@ -62,6 +62,6 @@ $$
 \frac{u}{10^s} < \frac{v}{10^s} \iff u < v
 $$
 
-The [decimal lemmas](../../../../Fox/Decision/Decimal.lean) use Lean's `Rat` library to prove this equivalence and the corresponding equations for addition, subtraction and multiplication by a whole number. A price is a whole number of cents there, so `round_down(price * 3 / 100)` becomes a division of whole numbers. The [rounding theorems](../../../../Fox/Decision/Rounding.lean) say how far each result can be from the exact one. The [type checker](../../../../Fox/Decision/Scalar.lean) checks the declared scale and the names of the types before lowering the rule. Z3 and the generated code use integers throughout.
+The [decimal lemmas](../../../../Fox/Decision/Decimal.lean) relate the stored integers to rational amounts. The [type checker](../../../../Fox/Decision/Scalar.lean) checks the declared scale and the names of the types before lowering the rule. For rounding, the [evaluator](../../../../Fox/Decision/Operator.lean) forms the exact rational quotient and uses Mathlib’s floor, ceiling or [nearest integer](https://leanprover-community.github.io/mathlib4_docs/Mathlib/Algebra/Order/Round.html#round). The [certificate lemmas](../../../../Fox/Certificate/Simplify.lean) prove the integer formulas used by Z3 for every signed numerator and positive divisor.
 
 [See the queries for one decision](decisions.md) or [follow the payment across a whole claim](histories.md).

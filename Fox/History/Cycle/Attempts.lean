@@ -154,8 +154,8 @@ theorem attempt_key {m c a} (found : attempt m c = some a) : a.key ∈ c.keys :=
     obtain ⟨key,hk,eq⟩ := List.exists_of_findSome?_eq_some found
     revert eq
     simp only [Pure.pure]
-    split <;> try simp
-    split <;> try simp
+    split <;> simp
+    split <;> simp
     split <;> simp
     rintro rfl
     exact hk

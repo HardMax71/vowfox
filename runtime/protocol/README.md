@@ -65,6 +65,6 @@ For an ordinary case, the host supplies elapsed age and schedules `wake` from `w
 
 ## Versions
 
-`describe` reports `wireFormat: "vowfox.jsonl/1"` for this conversation and `format: "vowfox.interface/1"` for the inventory itself. The saved plan has its own `vowfox.turn/3` format. None of these identifies the business edition. Check the version on the same executable you deploy. Treat an absent or unfamiliar wire version as unknown.
+`describe` reports `wireFormat: "vowfox.jsonl/1"` for this conversation and `format: "vowfox.interface/1"` for the inventory itself. The saved plan has its own `vowfox.turn/4` format. None of these identifies the business edition. Check the version on the same executable you deploy. Treat an absent or unfamiliar wire version as unknown.
 
 Within v1, readers should tolerate additional optional response members. Changes to required fields, framing, decision meanings or ordering require another wire version. Pin the approved policy separately because changing the business rules can change a decision without changing the protocol.

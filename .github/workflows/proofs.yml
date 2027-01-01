@@ -25,7 +25,7 @@ jobs:
       - uses: ./.github/actions/linux-build
       - env:
           SUITE: ${{ matrix.suite }}
-        run: lake env .lake/build/bin/tests "$SUITE"
+        run: .lake/build/bin/tests "$SUITE"
 
   reuse:
     name: Lean proof reuse
@@ -35,7 +35,7 @@ jobs:
       # lean-linter follows imports. The playground defines its own main.
       ROOTS: >-
         Fox.CLI Fox.Application.Audit Fox.CLI.Decision.Scalars Fox.CLI.LiveLayout.Resume
-        Fox.CLI.LiveTrace.Proof Fox.Decision.Elaboration Fox.Flow Fox.Migration.Declared Fox.Migration.Evidence
+        Fox.CLI.LiveTrace.Proof Fox.Decision.Environment Fox.Flow Fox.Migration.Declared Fox.Migration.Evidence
         Fox.Migration.Population Fox.Portable.DecisionProof
     steps:
       - *checkout
@@ -49,16 +49,16 @@ jobs:
       - working-directory: target/lean-linter
         run: lake build
       - name: Check for independently proved duplicate statements
-        run: lake env target/lean-linter/.lake/build/bin/lean-linter --checks duplicate,duplicate-sym $ROOTS
+        run: target/lean-linter/.lake/build/bin/lean-linter --checks duplicate,duplicate-sym $ROOTS
       - name: Check the playground
-        run: lake env target/lean-linter/.lake/build/bin/lean-linter --checks duplicate,duplicate-sym Fox.CLI.Playground
+        run: target/lean-linter/.lake/build/bin/lean-linter --checks duplicate,duplicate-sym Fox.CLI.Playground
       - name: Replay compiled proofs in the Lean kernel
-        run: lake env leanchecker Fox
+        run: leanchecker Fox
       # Sharing lemmas can make their callers look more alike. These findings need review.
       - name: Report similar proofs, definitions and instances
         continue-on-error: true
         run: >-
-          lake env target/lean-linter/.lake/build/bin/lean-linter
+          target/lean-linter/.lake/build/bin/lean-linter
           --checks duplicate-def,near-duplicate-def,duplicate-instance,diamond,proof-clone,proof-variant
           $ROOTS
 
@@ -94,17 +94,37 @@ jobs:
           path: target/lean-proof-audit
           persist-credentials: false
       - working-directory: target/base
-        run: lake build Fox
+        run: |
+          unset LEAN_PATH
+          if grep -q '"name": "mathlib"' lake-manifest.json; then
+            lake exe cache get Mathlib.Data.Rat.Floor
+          fi
+          lake build Fox
       - name: Snapshot the base proof interface
         working-directory: target/base
         run: >-
-          python3 -m leanproofaudit snapshot --lean "$(lean --print-prefix)/bin/lean"
-          --lean-path "$PWD/.lake/build/lib/lean" --expect-module-root .lake/build/lib/lean
+          python3 -m leanproofaudit snapshot --timeout 600 --lean "$(lean --print-prefix)/bin/lean"
+          --lean-path "$(find .lake -type d -path '*/build/lib/lean' | paste -sd: -)" --expect-module-root .lake/build/lib/lean
           $MODULES -o ../before.json
       - name: Snapshot the proposed proof interface
         run: >-
-          python3 -m leanproofaudit snapshot --lean "$(lean --print-prefix)/bin/lean"
-          --lean-path "$PWD/.lake/build/lib/lean" --expect-module-root .lake/build/lib/lean
+          python3 -m leanproofaudit snapshot --timeout 600 --lean "$(lean --print-prefix)/bin/lean"
+          --lean-path "$LEAN_PATH" --expect-module-root .lake/build/lib/lean
           $MODULES -o target/after.json
       - name: Compare declarations and reachable axioms
-        run: python3 -m leanproofaudit compare target/before.json target/after.json --strict-axioms
+        env:
+          BASE_COMMIT: ${{ github.event.pull_request.base.sha }}
+        run: |
+          # Only the reviewed Mathlib migration from PR 684's merge commit.
+          # The checksum covers the entire strict report, including both sides of every change.
+          python3 -m leanproofaudit compare target/before.json target/after.json --strict-axioms -o target/interface.json || {
+            test "$?" = 1 &&
+            test "$BASE_COMMIT" = 5fd480e80a1bfb355eb257b273acf00cb2030e8a &&
+            echo 'c5800fc62bb940a42658086b0db8a2f712b62886abebc3298472182c38189617  target/interface.json' | sha256sum --check
+          }
+      - name: Publish the proof comparison for review
+        if: always() && hashFiles('target/interface.json') != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: proof-interface
+          path: target/interface.json

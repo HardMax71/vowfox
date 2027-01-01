@@ -7,11 +7,30 @@ namespace Fox.Nominal
 
 variable {m : SchemaSet} {Γ : Fields} {env : Env} {n : Node} {x y : Expr} {a b t : String}
 
-private theorem Typed.lookup (ht : Typed m Γ env) {key} (h : Fox.lookup n env key = .ok (x,t)) :
+theorem Typed.lookup (ht : Typed m Γ env) {key} (h : Fox.lookup n env key = .ok (x,t)) :
     Form m Γ (kind t) x := by
   cases eq : env.lookup key <;> simp [Fox.lookup,eq] at h
   cases h
   exact ht _ _ _ eq
+
+theorem Typed.append {more : Env} (ha : Typed m Γ env) (hb : Typed m Γ more) :
+    Typed m Γ (env ++ more) := by
+  intro f y u h
+  rw [List.lookup_append] at h
+  cases eq : env.lookup f with
+  | none => rw [eq] at h; exact hb _ _ _ h
+  | some v => rw [eq] at h; exact ha _ _ _ (eq.trans h)
+
+theorem Typed.insert {more : Env} {name} (ht : Typed m Γ env)
+    (ok : Fox.insert n env name (x,t) = .ok more) (value : Form m Γ (kind t) x) :
+    Typed m Γ more := by
+  rw [Check.inserted ok]
+  apply ht.append
+  intro f y u h
+  simp only [List.lookup_cons,List.lookup_nil] at h
+  split at h
+  · cases h; exact value
+  · contradiction
 
 private theorem common {msg}
     (ok : Expression.commonType m n a b msg = .ok t) :
@@ -177,18 +196,11 @@ theorem expression_typed {tags : Table String} (reserved : m.types.lookup "Bool"
     obtain ⟨⟨l,u⟩,got,ok⟩ := Check.bind_ok ok
     have left := ih got
     simp only [bind_pure,Std.Legacy.Range.forIn_eq_forIn_range'] at ok
-    generalize List.range' _ _ _ = indices at ok
-    clear got
-    induction indices generalizing l u with
-    | nil =>
-      rw [List.forIn_nil] at ok
-      cases ok; exact left
-    | cons i is next =>
-      rw [List.forIn_cons] at ok
-      obtain ⟨v,item,rest⟩ := Check.bind_ok ok
-      obtain ⟨⟨r,b⟩,op,item⟩ := Check.bind_ok item
-      cases item
-      exact next r b (step reserved ih left op) rest
+    apply Check.loop (fun v => Form m Γ (kind v.2) v.1) left ok
+    intro i v result prior item
+    obtain ⟨⟨r,b⟩,op,item⟩ := Check.bind_ok item
+    cases item
+    exact step reserved ih prior op
 
 -- Once the predicate check has succeeded, reading a guard cannot fail
 -- or change the expression supplied to the certificate generator.
@@ -220,36 +232,16 @@ theorem Form.construct {m : SchemaSet} {schema : Schema} {env fixed : Env} {n : 
   obtain ⟨vs,bound,finished⟩ := Check.bind_ok last
   cases finished
   apply Form.replaceFields bound
-  · generalize (n.one "arguments").all "argument" = parts at loop
-    clear body ok
-    induction parts generalizing fixed with
-    | nil =>
-      rw [List.forIn_nil] at loop
-      cases loop
-      exact base
-    | cons a rest ih =>
-      rw [List.forIn_cons] at loop
-      obtain ⟨step,item,tail⟩ := Check.bind_ok loop
-      dsimp only at item
-      split at item
-      all_goals
-        obtain ⟨⟨x,t⟩,value,item⟩ := Check.bind_ok item
-        obtain ⟨more,added,item⟩ := Check.bind_ok item
-        cases item
-        unfold Fox.insert at added
-        obtain ⟨_,_,added⟩ := Check.bind_ok added
-        cases added
-        apply ih _ tail
-        intro f y u hy
-        simp only [List.lookup_append,List.lookup_cons,List.lookup_nil] at hy
-        cases first : fixed.lookup f with
-        | some v => rw [first] at hy; exact base f y u (first.trans hy)
-        | none =>
-          rw [first] at hy
-          split at hy
-          · cases hy
-            first | exact inputs.lookup value | exact expression_typed reserved inputs value
-          · contradiction
+  · apply Check.loop (Typed m Δ) base loop
+    intro a prior result ht item
+    dsimp only at item
+    split at item
+    all_goals
+      obtain ⟨⟨x,t⟩,value,item⟩ := Check.bind_ok item
+      obtain ⟨more,added,item⟩ := Check.bind_ok item
+      cases item
+      apply ht.insert added
+      first | exact inputs.lookup value | exact expression_typed reserved inputs value
   · apply h
     dsimp only
     cases hs : schema.lookup (n.arg 0).text <;> simp [lookup,hs] at decl

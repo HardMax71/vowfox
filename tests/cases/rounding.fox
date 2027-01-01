@@ -56,3 +56,13 @@ contract WrongShare {
   when event.share != round_down(event.amount / 3) + round_up(event.amount * 2 / 7)
   must reject WrongShare
 }
+
+example FloorBelowZero {
+  Checkout.Charge(amount = 4.50, card = Domestic) -> Posted emit Ledger.Post(amount = 4.50, fee = 0.98)
+}
+example CeilingBelowZero {
+  Checkout.Charge(amount = 4.50, card = Business) -> Posted emit Ledger.Post(amount = 4.50, fee = 0.99)
+}
+example NegativeTie {
+  Checkout.Charge(amount = 0.00, card = Abroad) -> Posted emit Ledger.Post(amount = 0.00, fee = 0.86)
+}

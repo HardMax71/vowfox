@@ -126,11 +126,11 @@ private def edges (m : Program) (side tag : String) (fields : Fields) (base : As
   (fields.filter fun (_,ty) => !isKey m ty).flatMap fun (f,ty) =>
     let (lo,hi) := bounds m ty
     [(lo : Int) - 1, lo, hi, hi + 1].map fun x =>
-      (Record.mk tag (variables side fields)).evaluate ((side ++ "_" ++ f, x) :: base)
+      (Record.mk tag (fieldVars side fields)).evaluate ((side ++ "_" ++ f, x) :: base)
 
 private def ranges (m : Program) (fs : Array Finding) : Check (List Scenario) := do
   let lowest := fun (tag,fields) =>
-    (Record.mk tag (variables "event" fields)).evaluate (endpoint m "event" fields false)
+    (Record.mk tag (fieldVars "event" fields)).evaluate (endpoint m "event" fields false)
   let fresh := Record.mk "fresh" []
   let mut cases := []
   for (tag,fields) in m.events do
@@ -142,13 +142,13 @@ private def ranges (m : Program) (fs : Array Finding) : Check (List Scenario) :=
     let env ← witness fs (VC.inhabited m (tag,fields))
     let probes := (edges m "state" tag fields env).map (probe m · event)
     if probes.isEmpty then continue
-    let state := (Record.mk tag (variables "state" fields)).evaluate env
+    let state := (Record.mk tag (fieldVars "state" fields)).evaluate env
     cases := (← scenario m (tag ++ " range") state [(0,.event event)] [] probes) :: cases
   return cases.reverse
 
 private def request (m : Program) (r : Route) (env : Assignment) : Record × Record :=
-  ((Record.mk r.state (variables "state" (m.states.lookup r.state).get!)).evaluate env,
-    (Record.mk r.event (variables "event" (m.events.lookup r.event).get!)).evaluate env)
+  ((Record.mk r.state (fieldVars "state" (m.states.lookup r.state).get!)).evaluate env,
+    (Record.mk r.event (fieldVars "event" (m.events.lookup r.event).get!)).evaluate env)
 
 private def limits (m : Program) (fs : Array Finding) (r : Route) : Check (Option Scenario) := do
   let state := (m.states.lookup r.state).get!
@@ -180,7 +180,7 @@ def scenarios (m : Program) (fs : Array Finding) : Check (List Scenario) := do
   for (tag,fields) in m.states do
     let some ms := m.timers.lookup tag | continue
     let env ← witness fs (VC.inhabited m (tag,fields))
-    let state := (Record.mk tag (variables "state" fields)).evaluate env
+    let state := (Record.mk tag (fieldVars "state" fields)).evaluate env
     cases := (← scenario m ("deadline " ++ tag) state [(ms,.wake),(ms+1,.wake)]) :: cases
   for r in m.routes do
     if !r.explicit || r.event == "after" then continue

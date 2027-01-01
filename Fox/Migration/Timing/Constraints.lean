@@ -85,7 +85,7 @@ private theorem window_iff (r : Range) (m : Ordinary.Model) (s : Ordinary.State)
   have wait : Sat (if k = 0 then [⟨0,1,0⟩] else between r k) (coords t) ↔
       t k ≤ t (k+1) ∧ (k = 0 ∨ r.low ≤ t (k+1) - t k ∧ t (k+1) - t k ≤ r.high) := by
     by_cases zero : k = 0
-    · simp [zero,Sat,Bound.holds,coords]; omega
+    · simp [zero,Sat,Bound.holds,coords]
     · simp only [zero,ite_false,between_iff,coords,false_or]
       omega
   have side : Sat ((m.delay s.current).toList.map fun d => deadline o (k+1) d hint)

@@ -76,7 +76,7 @@ theorem turn_retime (m : Machine S E W) (f : Frame S) (input : Input E)
     | event e =>
       cases h : m.internal e
       · simpa [guard,h] using step_retime m t e pos n
-      · simp [guard,h]; rfl
+      · simp [guard,h]
     | undo =>
       cases h : m.canUndo
       · rfl

@@ -70,7 +70,7 @@ private theorem Ledger.Adjusted.others {b : Ledger} {high ρ mode next} (h : b.R
 theorem Safe.ledger {m j} (safe : Safe m j) {s b mode ρ next}
     (pending : s ∈ j.duty.pending) (prior : Ledger.Reachable b)
     (bounds : (m.bounds ((m.states.lookup s).getD [])
-      (variables "state" ((m.states.lookup s).getD []))).Holds ρ)
+      (fieldVars "state" ((m.states.lookup s).getD []))).Holds ρ)
     (inv : (m.inv s).Holds ρ)
     (left : (ρ.lookup ("state_" ++ j.qty.left)).getD 0 = b.left)
     (total : (ρ.lookup ("state_" ++ j.qty.total)).getD 0 = b.total)
