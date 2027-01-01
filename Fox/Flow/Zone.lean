@@ -166,15 +166,9 @@ private theorem Adequate.stuck_iff (h : s.Adequate) (hp : Host.Reachable s.model
 private theorem Adequate.some_step (h : s.Adequate) (hp : Host.Reachable s.model s.count p)
     (x : Sets) :
     s.Mem (s.step false x) p ↔ ∃ q, Host.Move s.model p q ∧ s.Mem x q := by
-  simp only [System.step, Bool.false_eq_true, if_false, union_iff, intersection_iff,
+  simp only [System.step, Bool.false_eq_true, ite_false, union_iff, intersection_iff,
     h.step p hp x, h.stuck_iff hp]
-  constructor
-  · rintro (⟨q,e,mem⟩|⟨halt,mem⟩)
-    · exact ⟨q,.inl e,mem⟩
-    · exact ⟨p,.inr ⟨halt,rfl⟩,mem⟩
-  · rintro ⟨q,e|⟨halt,rfl⟩,mem⟩
-    · exact .inl ⟨q,e,mem⟩
-    · exact .inr ⟨halt,mem⟩
+  exact Host.exists_move_iff.symm
 
 theorem Adequate.sound (h : s.Adequate) : s.solver.Sound s.model s.count s.Mem where
   full := h.domain

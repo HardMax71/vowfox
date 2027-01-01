@@ -54,7 +54,7 @@ private theorem expiry {c : Case} {e : Delivery}
     obtain ⟨item,h,inlet⟩ := List.mem_flatMap.mp edits
     obtain ⟨v,hv,rfl⟩ := List.mem_map.mp inlet
     have ne : item.kind ≠ "after" := fun h' => no.2 ⟨item,h,by simp [h']⟩
-    simp only [Edit.inputs,Id.run,pure,bind] at hv
+    simp only [Edit.inputs,Id.run,pure] at hv
     split at hv
     · split at hv <;> simp_all
     · split at hv
@@ -108,7 +108,7 @@ theorem support (covers : Covers m k) (ok : allowed m p) (hi : i < p.size)
   intro j hj out
   have lt : j < p.size := by simpa using hj
   have ne : j ≠ i := fun eq => out (by simp [eq])
-  rw [usage,Independent.set_get _ lt,if_neg (Ne.symm ne)]
+  rw [usage,Independent.set_get _ lt,ite_eq_right (Ne.symm ne)]
   apply Classical.byContradiction
   intro active
   exact out (List.mem_cons_of_mem _ (List.mem_filter.mpr
@@ -142,7 +142,7 @@ theorem total (free : idle m) (covers : Covers m k)
       by_cases need : allowed m (p.set! i (result m c b)) ∨ mayExpire m
       case neg =>
         have closed := not_or.mp need
-        exact ⟨none,by simp only [if_neg closed.1,if_neg (mt (expiry ok) closed.2)]⟩
+        exact ⟨none,by simp only [ite_eq_right closed.1,ite_eq_right (mt (expiry ok) closed.2)]⟩
       specialize same need
       simp only [h,same] at hr
       dsimp only

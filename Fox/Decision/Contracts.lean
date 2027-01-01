@@ -8,15 +8,19 @@ open Expr
 def Record.assignment (p : String) (r : Record) : Assignment :=
   r.fields.map fun (k,v) => (p ++ "_" ++ k, v.val [])
 
+-- Mapping the values retains the first match, even with repeated keys.
+theorem Table.lookup_map {α β} (xs : Table α) (k : String) (f : α → β) :
+    (xs.map fun (name,v) => (name,f v)).lookup k = (xs.lookup k).map f := by
+  rw [List.lookup_eq_findSome?,List.findSome?_map,List.lookup_eq_findSome?,List.map_findSome?]
+  congr 1
+  funext pair
+  simp [apply_ite (Option.map f)]
+
 private theorem lookup_subst (ρ : Assignment) (env : Values) (k : String) :
     ((env.lookup k).getD (.var k)).val ρ =
       ((env.map (fun x : String × Expr => (x.1, x.2.val ρ)) ++ ρ).lookup k).getD 0 := by
-  induction env with
-  | nil => rfl
-  | cons pair env ih =>
-    rcases pair with ⟨n,v⟩
-    simp only [List.map_cons, List.cons_append, List.lookup_cons]
-    cases k == n <;> simp [ih]
+  rw [List.lookup_append,Table.lookup_map]
+  cases env.lookup k <;> rfl
 
 theorem subst_preserves_semantics (e : Expr) (ρ : Assignment) (env : Values) :
     (e.subst env).val ρ = e.val (env.map (fun x : String × Expr => (x.1, x.2.val ρ)) ++ ρ) := by
@@ -49,7 +53,7 @@ private theorem fields_iff (a b : Values) (ρ : Assignment) :
       rcases y with ⟨l,w⟩
       by_cases h : k = l
       · subst l
-        simp only [sameFields, if_true, beq_self_eq_true, conj_holds, ih]
+        simp only [sameFields, ite_true, beq_self_eq_true, conj_holds, ih]
         simp [Holds,val]
       · simp [sameFields,h]
 
@@ -113,13 +117,8 @@ def Program.WellTyped (m : Program) : Answer → Prop
 
 theorem field_lookup (vs : Values) (k : String) (ρ : Assignment) :
     (vs.map (fun x : String × Expr => (x.1,Expr.num (x.2.val ρ)))).lookup k =
-      (vs.lookup k).map (fun v => Expr.num (v.val ρ)) := by
-  induction vs with
-  | nil => rfl
-  | cons pair vs ih =>
-    rcases pair with ⟨f,v⟩
-    simp only [List.map_cons, List.lookup_cons]
-    cases k == f <;> simp [ih]
+      (vs.lookup k).map (fun v => Expr.num (v.val ρ)) :=
+  Table.lookup_map vs k (fun v => Expr.num (v.val ρ))
 
 private theorem safe_record_iff (m : Program) (schema : Schema) (r : Record) (ρ : Assignment) :
     (m.safeRecord schema r).Holds ρ ↔ m.Fits schema (r.evaluate ρ) := by
@@ -128,7 +127,7 @@ private theorem safe_record_iff (m : Program) (schema : Schema) (r : Record) (ρ
   | some fs =>
     by_cases names : fs.map Prod.fst = r.fields.map Prod.fst
     · simp only [Program.safeRecord, Program.Fits, hs, names, Record.evaluate, beq_self_eq_true,
-        if_true, SchemaSet.bounds, every_holds, List.forall_mem_map, field_lookup, List.map_map, Function.comp_def]
+        ite_true, SchemaSet.bounds, every_holds, List.forall_mem_map, field_lookup, List.map_map, Function.comp_def]
       simp only [Option.some.injEq, exists_eq_left', names, eq_self, true_and]
       apply forall_congr'
       intro x

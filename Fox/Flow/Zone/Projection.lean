@@ -27,7 +27,7 @@ private theorem decide_open (openPort : ¬closedPort m p[i]! (e.1,e.2.tag)) :
     decision m p i e = (do
       let some b ← localBatch m p[i]! e | return none
       admitted m p i e b) := by
-  rw [decision,if_neg openPort]
+  rw [decision,ite_eq_right openPort]
   split
   · rename_i h
     cases hb : localBatch m p[i]! e with
@@ -48,11 +48,11 @@ theorem batch_rule
         else .ok (some {b with population := p.set! i (result m c b)})
       else if e.2.tag == "after" then .error "capacity blocks expiry" else .ok none := by
   by_cases closed : closedPort m c (e.1,e.2.tag)
-  · rw [batch,if_pos closed,proposal,if_pos closed]
-  rw [proposal,if_neg closed]
+  · rw [batch,ite_eq_left closed,proposal,ite_eq_left closed]
+  rw [proposal,ite_eq_right closed]
   cases wide : dense m with
   | false =>
-    rw [batch,if_neg closed,if_neg (by simp [wide]),if_neg (by simp)]
+    rw [batch,ite_eq_right closed,ite_eq_right (by simp [wide]),ite_eq_right (by simp)]
     unfold deliverBatch
     cases h : localBatch m c e with
     | error => rfl
@@ -60,7 +60,7 @@ theorem batch_rule
       cases r with
       | none => rfl
       | some b =>
-        simp only [result,wide,Bool.false_eq_true,if_false,Bool.false_and]
+        simp only [result,wide,Bool.false_eq_true,ite_false,Bool.false_and]
         simp only [bind,Except.bind,admitted]
         cases allowed m (p.set! i b.population[0]!) <;> cases e.2.tag == "after" <;> rfl
   | true =>
@@ -71,7 +71,7 @@ theorem batch_rule
     have port : closedPort m (flat p)[i]! (e.1,e.2.tag) ≠ true := by
       rw [flat_get,← strip_advance m p[i]! d]
       simpa only [closedPort,strip_state] using closed
-    rw [batch_eq wide allow,decide_open port,if_pos rfl,
+    rw [batch_eq wide allow,decide_open port,ite_eq_left rfl,
       flat_get,strip_advance]
     cases h : localBatch m (strip p[i]!) e with
     | error => rfl
@@ -79,7 +79,7 @@ theorem batch_rule
       cases r with
       | none => rfl
       | some b =>
-        simp only [result,wide,if_true,Bool.true_and]
+        simp only [result,wide,ite_true,Bool.true_and]
         simp only [bind,Except.bind,admitted]
         rw [capacity m p i (Host.advance m p[i]! d) b]
         unfold applyBatch
@@ -118,7 +118,7 @@ theorem step_iff :
     exact ⟨_,ok,{b with population := p.set! i (result m c b)},by
       dsimp only
       rw [batch_rule ok,hb]
-      simp only [good,safe,if_true,Bool.false_eq_true,if_false],rfl⟩
+      simp only [good,safe,ite_true,Bool.false_eq_true,ite_false],rfl⟩
 
 theorem one_due (hp : Host.Reachable m n p) :
     Exclusive m p := by
@@ -168,20 +168,49 @@ theorem initial_view (free : idle m) (sel : Selection n k xs f) :
     rw [initial_get m (by simpa [initial] using hj)]
     exact neutral_fresh free
 
+def Acts (m : Model) (p q : Population) (i : Nat) :=
+  ∃ c e, Host.Permitted m p ⟨i,c,e⟩ ∧
+    ∃ b, proposal m c e = .ok (some b) ∧ (dense m && !onTime m c b.watch) ≠ true ∧
+      allowed m q ∧ q = p.set! i (result m c b)
+
+def Outside (xs : List Nat) (saved : Nat → Case) (q : Population) :=
+  ∀ j < q.size, j ∉ xs → q[j]! = saved j
+
+-- Even a self-loop at a selected slot must produce a step. Keep this
+-- evidence separate from the case where projection drops the move.
+theorem View.selected {y} (v : View m xs f p q)
+    (hp : Host.Reachable m n p) (hq : Host.Reachable m k q) (mem : i ∈ xs)
+    (act : Acts m p y i) :
+    ∃ z, Host.Step m q z ∧ View m xs f y z ∧
+      ∀ saved, Outside (xs.map f) saved q → Outside (xs.map f) saved z := by
+  obtain ⟨c,e,ok,b,hb,safe,good,rfl⟩ := act
+  have w := v.update mem (result m c b)
+  have edge := step_iff.mpr ⟨_,_,_,v.permit (one_due hp) (one_due hq) mem ok,
+    b,hb,safe,w.admissible good,rfl⟩
+  refine ⟨_,edge,w,?_⟩
+  intro saved rest j hj out
+  have lt : j < q.size := by simpa using hj
+  have ne : f i ≠ j := by rintro rfl; exact out (List.mem_map_of_mem mem)
+  rw [set_get _ lt,ite_eq_right ne,rest _ lt out]
+
+theorem View.skipped {y} (v : View m xs f p q) (mem : i ∉ xs) (act : Acts m p y i) :
+    View m xs f y q := by
+  obtain ⟨_,_,_,_,_,_,_,rfl⟩ := act
+  refine ⟨by simpa using v.sel,?_,v.other⟩
+  intro j hj
+  have ne : i ≠ j := by rintro rfl; contradiction
+  rw [set_get _ (v.sel.src j hj),ite_eq_right ne,v.same _ hj]
+
 -- Dropping an unselected step preserves observations but can remove
 -- an edge. A path property using next cannot use this simulation.
 theorem View.advance {y} (v : View m xs f p q)
     (hp : Host.Reachable m n p) (hq : Host.Reachable m k q) (step : Host.Step m p y) :
     ∃ z, (z = q ∨ Host.Step m q z) ∧ View m xs f y z := by
-  obtain ⟨i,c,e,ok,b,hb,safe,good,rfl⟩ := step_iff.mp step
+  obtain ⟨i,act⟩ := step_iff.mp step
   by_cases mem : i ∈ xs
-  · have view := v.update mem (result m c b)
-    exact ⟨_,.inr (step_iff.mpr ⟨_,_,_,v.permit (one_due hp) (one_due hq) mem ok,
-      b,hb,safe,view.admissible good,rfl⟩),view⟩
-  refine ⟨q,.inl rfl,by simpa using v.sel,?_,v.other⟩
-  intro j hj
-  have ne : i ≠ j := by rintro rfl; contradiction
-  rw [set_get _ (v.sel.src j hj),if_neg ne,v.same _ hj]
+  · obtain ⟨z,h,w,_⟩ := v.selected hp hq mem act
+    exact ⟨z,.inr h,w⟩
+  exact ⟨q,.inl rfl,v.skipped mem act⟩
 
 theorem project (free : idle m)
     (sel : Selection n k xs f) (hp : Host.Reachable m n p) :

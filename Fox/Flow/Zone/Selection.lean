@@ -131,7 +131,7 @@ theorem View.update (v : View m xs f p q) (hi : i ∈ xs) (c : Case) :
   · intro j hj out
     have lt : j < q.size := by simpa using hj
     have ne : f i ≠ j := by rintro rfl; exact out (List.mem_map_of_mem hi)
-    rw [set_get _ lt,if_neg ne]
+    rw [set_get _ lt,ite_eq_right ne]
     exact v.other j lt out
 
 theorem View.usage_eq (v : View m xs f p q) {item} (mem : item ∈ m.capacities) :

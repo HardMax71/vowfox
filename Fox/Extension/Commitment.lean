@@ -1,4 +1,5 @@
 import Fox.Extension.Query
+import Fox.Decision.Normalize
 
 namespace Fox
 
@@ -239,21 +240,17 @@ def Required (m : SchemaSet) (d : Duty) (s : String) (p : Phase)
     | .reject _ => True
     | .commit t _ => t.tag ∉ d.pending ∧ t.tag ∉ d.closings
 
-private theorem eq_iff (a b : Expr) (ρ) : (op "==" a b).Holds ρ ↔ a.val ρ = b.val ρ := by
-  simp [Holds,val]
-
-private theorem lt_iff (a b : Expr) (ρ) : (op "<" a b).Holds ρ ↔ a.val ρ < b.val ρ := by
-  simp [Holds,val]
+open Proof.Normalize (holdsEq holdsLt holdsLe holdsGt holdsGe)
 
 private theorem clock_iff (b : Bool) (x y : Expr) (ρ) :
     (op (if b then ">" else ">=") x y).Holds ρ ↔
       (if b then x.val ρ > y.val ρ else x.val ρ ≥ y.val ρ) := by
-  cases b <;> simp [Holds,val]
+  cases b <;> simp [holdsGt,holdsGe]
 
 private theorem time_iff (b : Bool) (x y : Expr) (ρ) :
     (op (if b then "<=" else "<") x y).Holds ρ ↔
       (if b then x.val ρ ≤ y.val ρ else x.val ρ < y.val ρ) := by
-  cases b <;> simp [Holds,val]
+  cases b <;> simp [holdsLe,holdsLt]
 
 private theorem tag_evaluated (t : Record) (ρ) : (t.evaluate ρ).tag = t.tag := rfl
 private theorem fields_evaluated (t : Record) (ρ) :
@@ -266,7 +263,7 @@ private theorem decision_iff (m d s p a ρ) :
     (decision m d s p a).Holds ρ ↔ Required m d s p ρ (evaluateAnswer ρ a) := by
   cases p <;> cases a <;>
     simp [decision,Required,evaluateAnswer,same_iff,tag_evaluated,fields_evaluated,
-      eq_iff,lt_iff,clock_iff,time_iff,and_assoc] <;> cases d.deadline <;> simp [marker_iff]
+      holdsEq,holdsLt,clock_iff,time_iff,and_assoc] <;> cases d.deadline <;> simp [marker_iff]
 
 -- Undo cannot issue, make partial progress, mark a deadline or close a duty.
 inductive Status where

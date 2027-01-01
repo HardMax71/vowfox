@@ -235,16 +235,17 @@ theorem expiry_at (m : Model) (c : Case) (d i k : Nat) (hi : i < c.length)
     simp only [Nat.succ_ne_zero,↓reduceIte,Nat.add_sub_cancel]
     omega
 
+theorem advance_zero (m : Model) (c : Case) : Host.advance m c 0 = c := by
+  unfold Host.advance
+  conv => rhs; rw [← List.map_id c]
+  apply List.map_congr_left
+  intro p _
+  simp only [Host.tick]; split <;> simp
+
 theorem ready_now (m : Model) (c : Case) :
     Sat (ready (timers m (strip c))) (age c) ↔ firstDue m c = none := by
-  have zero : Host.advance m c 0 = c := by
-    unfold Host.advance
-    conv => rhs; rw [← List.map_id c]
-    apply List.map_congr_left
-    intro p _
-    simp only [Host.tick]; split <;> simp
   have atZero : advance (age c) 0 = age c := by funext i; simp [advance]
-  simpa only [zero,atZero] using ready_at m c 0
+  simpa only [advance_zero,atZero] using ready_at m c 0
 
 private theorem horizon_iff (xs : List Nat) (d : Nat) (pos : 0 < d) :
     d ≤ Clock.horizon xs ↔ ∃ k ∈ xs, d ≤ k := by
@@ -287,14 +288,14 @@ theorem sample_le (wide : dense m) (c : Case) (d : Nat) :
   have mem := Clock.sampled (clockPlan m c) (deadlines m c) d
   rw [plan wide] at mem ⊢
   split at mem <;> rename_i cond
-  · rw [if_pos cond]
+  · rw [ite_eq_left cond]
     simp [Clock.offsets,Clock.cuts] at mem
     rcases mem with zero | mem
     · rw [zero]; omega
     by_cases h : 0 < Clock.representative (some []) (deadlines m c) d
     · exact (horizon_iff _ _ h).mpr ⟨_,mem,Nat.le_refl _⟩
     · omega
-  · rw [if_neg cond]
+  · rw [ite_eq_right cond]
     simp [Clock.representative]; omega
 
 -- When no ordinary action can commit and only one expiry remains,

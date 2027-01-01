@@ -71,10 +71,7 @@ def Status (raw : Json) : Option Answer → Prop
       raw.getObjVal? "reason" = .ok (.str code)
 
 private def decorate (body : Json) (why : Option Json) : Json :=
-  match why with
-  | none => body
-  | some detail => body.setObjVal! "explanations" detail
-
+  why.elim body (body.setObjVal! "explanations")
 
 private theorem fallback_of {j f} (h : Reads j f) {k x} (ok : f k = some x)
     {α} [Lean.FromJson α] (d : α) : fallback j k d = Lean.fromJson? x := by
@@ -98,23 +95,15 @@ private theorem nat_of {j f} (h : Reads j f) {k} {n : Nat}
   unfold readAs
   rw [h.found ok]; rfl
 
-private def extra (f : Lookup) (why : Option Json) :=
-  fun k => if compare "explanations" k = .eq then why.or (f k) else f k
-
-private theorem decorated (xs : List (String × Json)) (why : Option Json) :
-    Reads (decorate (Json.mkObj xs) why) (extra (xs.foldl JsonObject.insert (fun _ => none)) why) := by
-  cases why
-  · have eq (f : Lookup) : extra f none = f := by funext k; simp [extra,Option.or]
-    rw [eq]; exact fromList xs
-  · exact (fromList xs).set _ _
-
 private theorem view (last : Option Answer) (state : String) (fields : Json) (stack rows work : List Json)
     (delay : Option Nat) (age : Nat) (bounds : Option ClockWindow.Range) (why : Option Json) :
     let raw := decorate (Json.mkObj (replyMembers last state fields stack rows work delay age bounds)) why
     frameData raw = .ok ⟨state,fields,stack.toArray⟩ ∧ Status raw last ∧ Clock raw delay age bounds ∧
       raw.getObjVal? "answers" = .ok (.arr rows.toArray) ∧
       raw.getObjVal? "requests" = .ok (.arr work.toArray) := by
-  have h := decorated (replyMembers last state fields stack rows work delay age bounds) why
+  have h := (fromList (replyMembers last state fields stack rows work delay age bounds)).set?
+    "explanations" why
+  change Reads (decorate _ why) _ at h
   dsimp only
   generalize decorate _ why = raw at h ⊢
   unfold replyMembers at h

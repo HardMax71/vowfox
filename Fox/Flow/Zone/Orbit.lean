@@ -75,7 +75,7 @@ theorem some_step (h : valid m cs n (some pins)) (hx : Represents m cs n pins x 
   intro p q a
   have wide := (valid_parts h).1
   obtain ⟨_,perm⟩ := a.named
-  simp only [System.step,Bool.false_eq_true,if_false,System.union_iff,System.intersection_iff,
+  simp only [System.step,Bool.false_eq_true,ite_false,System.union_iff,System.intersection_iff,
     stuck h a.row,perm.stuck wide (Independent.exclusive wide a.reached),hx p q a]
   refine (or_congr (pred h a.row x) Iff.rfl).trans ?_
   constructor

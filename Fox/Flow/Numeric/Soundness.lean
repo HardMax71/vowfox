@@ -223,12 +223,8 @@ private theorem finished_tags (m : Model) (c : Case) :
 
 private theorem lookup_tags (c : Case) (a : String) :
     (c.lookup a).get!.state.tag = ((tags c).lookup a).getD (default : Slot).state.tag := by
-  induction c with
-  | nil => rfl
-  | cons p xs ih =>
-    obtain ⟨name,s⟩ := p
-    simp only [tags,List.map_cons,List.lookup_cons] at ih ⊢
-    split <;> first | rfl | exact ih
+  rw [tags,Table.lookup_map c a (fun s => s.state.tag)]
+  cases c.lookup a <;> rfl
 
 theorem sameView (m : Model) (c d : Case) (eq : tags c = tags d) (b : Bool) (a : Observation) :
     reads m #[c] b a = reads m #[d] b a := by
@@ -264,7 +260,7 @@ theorem run_open {a : Attempt} {result : Result Slot Record}
     (simple : Zone.dense m = false)
     (turn : turnAt m a.sampled a.input = .ok result) :
     run m p a = finish m p a result := by
-  simp only [run,batch,port,simple,Bool.false_and,Bool.false_eq_true,if_false,deliverBatch,
+  simp only [run,batch,port,simple,Bool.false_and,Bool.false_eq_true,ite_false,deliverBatch,
     localBatch,turn,finish]
   rfl
 
@@ -277,7 +273,7 @@ theorem plain {r : Role} {s : Slot} {e : Record} {d : Answer}
     (step : decideStep r.program s.state e = .ok d) :
     s.turn r false e = .ok (slotResult s d) := by
   rw [Slot.turn]
-  simp only [normal,plain,Bool.false_eq_true,if_false,Bind.bind,Except.bind,step]
+  simp only [normal,plain,Bool.false_eq_true,ite_false,Bind.bind,Except.bind,step]
   cases d <;> rfl
 
 theorem selected {p : Program} {s e : Record} {r : Route} {b : Rule}
@@ -285,5 +281,5 @@ theorem selected {p : Program} {s e : Record} {r : Route} {b : Rule}
     (domain : r.domain.holds (s.assignment "state" ++ e.assignment "event") = true)
     (rule : r.rules.filter (·.enabled.holds (s.assignment "state" ++ e.assignment "event")) = [b]) :
     decideStep p s e = .ok (evaluateAnswer (s.assignment "state" ++ e.assignment "event") b.result) := by
-  simp only [decideStep,route,Bind.bind,Except.bind,Pure.pure,Except.pure,domain,rule,if_true]
+  simp only [decideStep,route,Bind.bind,Except.bind,Pure.pure,Except.pure,domain,rule,ite_true]
 end Fox.Flow.Numeric

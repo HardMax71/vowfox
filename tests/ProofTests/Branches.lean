@@ -1,4 +1,5 @@
 import Fox.Migration.Branches
+import Fox.Migration.Population
 import Fox.CLI.LiveLayout
 
 open Fox Fox.Equivalence Fox.Migration
@@ -41,6 +42,17 @@ private def stack := Adjacent.accepts (fun _ => true) split
 #guard !stack ⟨file 1,[file 2]⟩
 #guard !stack ⟨done,[file 1,file 2]⟩
 
+-- A rename can preserve the current stage while losing an older one.
+private def collapse : Layout := ⟨[("Waiting","Done")],[]⟩
+private def keep : Layout := ⟨[],[]⟩
+private def saved (undo : List Record) : Saved :=
+  ⟨{state := done},undo,7,[],[]⟩
+
+#guard (Population.checked collapse keep (saved [])).isSome
+#guard (Population.checked collapse keep (saved [file 1])).isNone
+#guard (Population.checked keep keep (saved [file 1,done,file 1])).isSome
+
+#print axioms restore_records
 #print axioms Relations.fixed_value
 #print axioms Outputs.value_sound
 #print axioms Invariant.committed

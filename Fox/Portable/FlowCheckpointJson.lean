@@ -1,3 +1,4 @@
+import Fox.Decision.Traversal
 import Fox.Portable.FlowCheckpoint
 import Fox.CLI.Decision
 import Fox.Flow.Evidence
@@ -125,18 +126,21 @@ def save (p : Policy) (owner : Scope) (pop : Population) : Check Json := do
     ("edition",toJson owner.edition),("cases",toJson owner.size),("source",toJson p.source),
     ("data",toJson data),("check",toJson (stamp p owner data))])
 
+private theorem load_checked {p owner pop raw out} (made : checked p owner pop raw = .ok out) :
+    load p owner out = .ok pop := by
+  cases restored : load p owner raw with
+  | error => simp [checked,restored] at made
+  | ok copy =>
+    simp [checked,restored,apply_ite (· = Except.ok out)] at made
+    obtain ⟨same,rfl⟩ := made
+    subst copy
+    exact restored
+
 theorem load_save {p owner pop out} (made : save p owner pop = .ok out) :
     load p owner out = .ok pop := by
-  cases h : payload p pop with
-  | error => simp [save,h,Bind.bind,Except.bind] at made
-  | ok data =>
-    simp only [save,h,Bind.bind,Except.bind,checked] at made
-    split at made <;> try contradiction
-    rename_i copy restored
-    split at made <;> try contradiction
-    rename_i same
-    cases made
-    rw [restored,same]
+  unfold save at made
+  obtain ⟨_,_,ok⟩ := Check.bind_ok made
+  exact load_checked ok
 
 /-- Two accepted histories that yield the same saved value under the same
     policy and scope can be interchanged for any future sequence of inputs.

@@ -1,10 +1,12 @@
 import Fox.History.Cycle.Edits
+import Fox.Decision.Normalize
 
 /- An integer component of an exchange key can bound the number of sends
    and separate every pair of requests. The candidate is only a guess.
    Check its value on the actual emitted records of every transition. -/
 namespace Fox.History.Cycle
 open Expr
+open Proof.Normalize (holdsLe holdsLt)
 
 structure Attempt where
   key : String
@@ -57,18 +59,13 @@ private structure Issued (a : Attempt) (c : Correlation) (ws : List Record) (n :
   upper : ∀ w ∈ ws, a.value w ≤ n
   distinct : ws.Pairwise (Different c)
 
-private theorem le_holds (x y : Expr) (ρ) : (op "<=" x y).Holds ρ ↔ x.val ρ ≤ y.val ρ := by
-  simp [Holds,val]
-private theorem lt_holds (x y : Expr) (ρ) : (op "<" x y).Holds ρ ↔ x.val ρ < y.val ρ := by
-  simp [Holds,val]
-
 private theorem append {a : Attempt} {c : Correlation} {ws n next ρ extra}
     (prior : a.Issued c ws n) (key : a.key ∈ c.keys)
     (ok : (a.interval (.num n) next extra).Holds ρ) :
     a.Issued c (ws ++ extra.map (·.evaluate ρ)) (next.val ρ) := by
   cases extra with
   | nil =>
-    simp only [interval,le_holds,val] at ok
+    simp only [interval,holdsLe,val] at ok
     simp only [List.map_nil,List.append_nil]
     exact ⟨Int.le_trans prior.length ok,fun w hw => Int.le_trans (prior.upper w hw) ok,prior.distinct⟩
   | cons w rest =>
@@ -78,8 +75,8 @@ private theorem append {a : Attempt} {c : Correlation} {ws n next ρ extra}
       have eq : a.value (w.evaluate ρ) = (a.number w).val ρ := by
         simp only [value,number,val,field_evaluate]
       simp only [interval,conj_holds] at ok
-      have lo : n < a.value (w.evaluate ρ) := by rw [eq]; simpa [le_holds,lt_holds,val] using ok.1
-      have hi : a.value (w.evaluate ρ) ≤ next.val ρ := by rw [eq]; simpa [le_holds,lt_holds,val] using ok.2
+      have lo : n < a.value (w.evaluate ρ) := by rw [eq]; simpa [holdsLe,holdsLt,val] using ok.1
+      have hi : a.value (w.evaluate ρ) ≤ next.val ρ := by rw [eq]; simpa [holdsLe,holdsLt,val] using ok.2
       simp only [List.map_cons,List.map_nil]
       constructor
       · have := prior.length
@@ -113,12 +110,13 @@ private theorem step {a : Attempt} {m c e ρ}
     simp [replaceFields,subst_preserves_semantics,Record.assignment,Record.evaluate,
       Function.comp_def,val]
   constructor
-  · simpa [le_holds,lt_holds,val,update] using bounded
+  · simpa [holdsLe,holdsLt,val,update] using bounded
   · cases h : sent c.send e.work with
-    | nil => simpa [h,interval,le_holds,val,update] using intervalOk
+    | nil => simpa [h,interval,holdsLe,val,update] using intervalOk
     | cons w ws =>
-      cases ws <;> simp only [h,interval,conj_holds] at intervalOk ⊢ <;>
-        simpa [le_holds,lt_holds,val,update] using intervalOk
+      cases ws with
+      | nil => simpa [h,interval,holdsLe,holdsLt,val,update] using intervalOk
+      | cons => simp [h,interval] at intervalOk
 
 theorem sound {a : Attempt} {m c l}
     (key : a.key ∈ c.keys)

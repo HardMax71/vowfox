@@ -94,7 +94,7 @@ private theorem repeat_correct {f L} (p : Recognizes f L) :
           rw [repeatMatch]
           refine List.mem_cons_of_mem _ (List.mem_flatMap.mpr ⟨b ++ ys,
             (p _ _).mpr ⟨x :: a,ha,List.append_assoc ..⟩,?_⟩)
-          rw [if_pos (by simp only [List.length_append,List.length_cons]; omega)]
+          rw [ite_eq_left (by simp only [List.length_append,List.length_cons]; omega)]
           exact ih k (by omega)
 
 theorem recognizes (p : Pattern) : Recognizes (matchSymbols p) (denotes p) := by

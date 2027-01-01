@@ -1,5 +1,6 @@
 import Fox.Extension.Commitment
 import Fox.Decision.Replay
+import Fox.Decision.Normalize
 
 namespace Fox.Journal
 open Expr
@@ -311,7 +312,7 @@ theorem replaceCredit {α : Type} [DecidableEq α] (id : α) (v old : Int)
         intro eq
         apply unique.1
         exact List.mem_map.mpr ⟨(id,old),h,eq.symm⟩
-      simp only [List.map_cons,List.sum_cons,if_neg ne,ih unique.2 h]
+      simp only [List.map_cons,List.sum_cons,ite_eq_right ne,ih unique.2 h]
       omega
 
 theorem Ledger.accounting {b : Ledger} (h : b.Reachable) :
@@ -397,12 +398,16 @@ def Adjustment.Preserves (m : Program) (j : Spec) (s : String) (mode : Adjustmen
 def Safe (m : Program) (j : Spec) :=
   ∀ s ∈ j.duty.pending, ∀ mode ρ, Adjustment.Preserves m j s mode ρ
 
+-- After normalisation the premises differ only in order. A reversal
+-- also tests receipt ≠ 0, which follows from the positive receipt.
+open Proof.Normalize in
 theorem query_correct (m j s mode) :
     (query m j s mode).Valid ↔ ∀ ρ, Adjustment.Preserves m j s mode ρ := by
   cases mode <;>
-    simp [query,Query.Valid,Adjustment.Preserves] <;>
-    simp [Holds,replaceFields,subst_preserves_semantics,val] <;>
-    grind
+    simp [query,Query.Valid,Adjustment.Preserves,holdsLe,holdsGt,holdsGe,holdsEq,holdsNe] <;>
+    simp [Holds,replaceFields,subst_preserves_semantics,add,sub,Proof.Normalize.var,Proof.Normalize.num] <;>
+    constructor <;> intro h ρ <;> intros <;> apply h ρ <;>
+      first | assumption | apply Int.ne_of_lt; assumption
 
 theorem obligations_iff (m j) : AllSatisfied (obligations m j).toList ↔ Safe m j := by
   simp only [obligations,List.toList_toArray,Extension.all_flatMap,Safe]

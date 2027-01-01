@@ -20,6 +20,11 @@ def Stuck (m : Model) (x : Population) := ¬ ∃ y, Step m x y
 
 def Move (m : Model) (x y : Population) := Step m x y ∨ (Stuck m x ∧ y = x)
 
+-- Only a stuck population can witness the second alternative by staying put.
+theorem exists_move_iff {m : Model} {p : Population} {P : Population → Prop} :
+    (∃ q, Move m p q ∧ P q) ↔ (∃ q, Step m p q ∧ P q) ∨ (Stuck m p ∧ P p) := by
+  simp [Move,or_and_right,exists_or,and_assoc]
+
 def Walk (m : Model) (x : Population) (p : Nat → Population) :=
   p 0 = x ∧ ∀ k, Move m (p k) (p (k+1))
 
@@ -103,7 +108,7 @@ theorem backward (h : Bisimulation m ns g R) (x i y) (hx : R i x) (step : Move m
     ∃ j ∈ CTL.succ g i, R j y := by
   rw [next_row]
   rcases step with real | ⟨halt,rfl⟩
-  · rw [if_neg (fun empty => (h.stuck hx).mp empty ⟨y,real⟩)]
+  · rw [ite_eq_right (fun empty => (h.stuck hx).mp empty ⟨y,real⟩)]
     exact h.project hx real
   · exact ⟨i,by simp [(h.stuck hx).mpr halt],hx⟩
 
@@ -137,7 +142,7 @@ theorem transfer (h : Bisimulation m ns g R) (a : Assertion) {i x} (hx : R i x) 
   | join a b ih il => exact or_congr (ih hx) (il hx)
   | implies a b ih il => exact imp_congr (ih hx) (il hx)
   | next b a ih =>
-    cases b <;> simp only [Assertion.Holds,Holds,CTL.Next,Bool.false_eq_true,if_false,if_true]
+    cases b <;> simp only [Assertion.Holds,Holds,CTL.Next,Bool.false_eq_true,ite_false,ite_true]
     · constructor
       · rintro ⟨j,hj,hp⟩
         obtain ⟨y,hy,eq⟩ := h.forward _ _ _ hx hj

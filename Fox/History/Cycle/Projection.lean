@@ -62,7 +62,7 @@ theorem Transition.restore {m : Program} {l : Log} {prior e : Record} {ws r}
 private theorem adjustment_shape {m j b id kind actor receipt amount t ws cs}
     (ok : Journal.execute m j b id (.adjust kind actor receipt amount) = .ok (.commit t ws,cs)) :
     t.tag = b.state.tag ∧ ws = [] := by
-  simp only [Journal.execute,Bind.bind,Except.bind,Pure.pure,Except.pure] at ok
+  simp only [Journal.execute,Pure.pure,Except.pure] at ok
   repeat' first | contradiction | split at ok
   all_goals cases ok <;> exact ⟨rfl,rfl⟩
 

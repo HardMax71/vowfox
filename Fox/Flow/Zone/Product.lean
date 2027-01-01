@@ -53,7 +53,7 @@ theorem replace_iff (i : Nat) (z : Box) (v : Clocks) (u : Valuation) :
   intro p
   apply forall_congr'
   intro h
-  rw [replaceAt, if_neg (bne_iff_ne.mp (List.mem_filter.mp h).2)]
+  rw [replaceAt, ite_eq_right (bne_iff_ne.mp (List.mem_filter.mp h).2)]
 
 def attach (i : Nat) (z : Box) (r : Region) : World := r.map fun m => (i,m)::z
 
@@ -65,6 +65,28 @@ theorem attach_iff (i : Nat) (z : Box) (r : Region) (v : Clocks) :
     exact ⟨⟨m,hm,((holds_cons ..).mp h).1⟩,((holds_cons ..).mp h).2⟩
   · rintro ⟨⟨m,hm,h⟩,hz⟩
     exact ⟨_,⟨m,hm,rfl⟩,(holds_cons ..).mpr ⟨h,hz⟩⟩
+
+-- A union still has a witness after dropping covered elements. The
+-- inclusion test need only be sound, so either representation may miss
+-- opportunities to prune without losing a reachable state.
+theorem prune_cons_iff {α : Type} (accept : α → Prop) (sub : α → α → Bool)
+    (sound : ∀ {x y}, sub x y → accept x → accept y) (x : α) (ys : List α) :
+    (∃ z ∈ (if ys.any (sub x) then ys else x :: ys.filter (fun y => !sub y x)), accept z) ↔
+      accept x ∨ ∃ z ∈ ys, accept z := by
+  split
+  · rename_i h
+    obtain ⟨y,mem,le⟩ := List.any_eq_true.mp h
+    exact (or_iff_right_of_imp fun hx => ⟨y,mem,sound le hx⟩).symm
+  simp only [List.mem_cons,or_and_right,exists_or,exists_eq_left]
+  constructor
+  · rintro (h|⟨y,mem,hy⟩)
+    · exact .inl h
+    · exact .inr ⟨y,(List.mem_filter.mp mem).1,hy⟩
+  · rintro (h|⟨y,mem,hy⟩)
+    · exact .inl h
+    by_cases le : sub y x
+    · exact .inl (sound le hy)
+    · exact .inr ⟨y,by simp [mem,le],hy⟩
 
 namespace World
 
@@ -147,21 +169,7 @@ theorem prune_iff (xs : World) (v : Clocks) :
   | cons s xs ih =>
     change Member (insertBox s (prune xs)) v ↔ _
     rw [member_cons, ← ih]
-    unfold insertBox
-    split
-    · rename_i h
-      obtain ⟨t,mem,sub⟩ := List.any_eq_true.mp h
-      exact or_iff_right_of_imp (fun hs => ⟨t,mem,included sub hs⟩) |>.symm
-    rw [member_cons]
-    constructor
-    · rintro (h|⟨t,mem,ht⟩)
-      · exact .inl h
-      · exact .inr ⟨t,(List.mem_filter.mp mem).1,ht⟩
-    · rintro (h|⟨t,mem,ht⟩)
-      · exact .inl h
-      by_cases sub : includes t s
-      · exact .inl (included sub ht)
-      · exact .inr ⟨t,by simp [mem,sub],ht⟩
+    exact prune_cons_iff (fun z => Holds z v) includes (fun h => included h) s (prune xs)
 
 end World
 

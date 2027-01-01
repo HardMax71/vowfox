@@ -205,6 +205,31 @@ structure Correct (m : Program) (pol : Policy) : Prop where
   response : ∀ c ∈ pol.progress, ∀ x, Run m {} x → Fair m c x →
     ∀ n, (x n).state.tag ∈ c.sources → ∃ k ≥ n, (x k).state.tag ∈ c.targets
 
+theorem search_from_fresh {m pol rounds}
+    (h : AllSatisfied (search m pol [{}] rounds).queries) :
+    Certified m pol [{}] (search m pol [{}] rounds) := by
+  apply search_sound _ _ h
+  · intro p hp a _
+    obtain rfl := List.mem_singleton.mp hp
+    exact .fresh
+  · intro p hp
+    obtain rfl := List.mem_singleton.mp hp
+    exact ⟨[],rfl⟩
+
+-- A witness-only search can omit progress checks. Its hits certify its
+-- own goals, while completeness asks about every source in the full policy.
+theorem Certified.witnesses {m checked ps s pol} (cert : Certified m checked ps s)
+    (ok : complete pol s) :
+    (∀ name ∈ pol.covers, Covered m checked name) ∧
+    ∀ c ∈ pol.progress, ∀ t ∈ c.sources, ∃ l, Reach m l ∧ l.state.tag = t := by
+  simp only [complete,Bool.and_eq_true,List.all_eq_true,List.contains_iff_mem,
+    List.any_eq_true,beq_iff_eq] at ok
+  refine ⟨fun name hn => cert.hits name (ok.1 name hn),?_⟩
+  intro c hc t ht
+  obtain ⟨p,hp,tag⟩ := ok.2 c hc t ht
+  obtain ⟨a,valid⟩ := cert.live p hp
+  exact ⟨p.read a,⟨a,cert.sound p hp a valid⟩,tag⟩
+
 theorem history_sound (m : Program) (pol : Policy) (rounds : List Round)
     (h : AllSatisfied (generate m pol rounds)) : Correct m pol := by
   unfold generate at h
@@ -212,22 +237,12 @@ theorem history_sound (m : Program) (pol : Policy) (rounds : List Round)
   split at h
   case isFalse => exact (impossible_invalid _ (AllSatisfied.single.mp h)).elim
   rename_i completeSearch
-  have cert := search_sound (by
-      intro p hp a _
-      obtain rfl := List.mem_singleton.mp hp
-      exact .fresh)
-    (by intro p hp; obtain rfl := List.mem_singleton.mp hp; exact ⟨[],rfl⟩) h
-  simp only [complete,Bool.and_eq_true,List.all_eq_true,List.contains_iff_mem,
-    List.any_eq_true,beq_iff_eq] at completeSearch
+  have cert := search_from_fresh h
+  obtain ⟨covers,sources⟩ := cert.witnesses completeSearch
   have progressEx (c) (hc : c ∈ pol.progress) : pol.exhaust := by
     have : pol.progress ≠ [] := List.ne_nil_of_mem hc
     simp [Policy.exhaust,this]
-  constructor
-  · exact fun name hn => cert.hits name (completeSearch.1 name hn)
-  · intro c hc t ht
-    obtain ⟨p,hp,tag⟩ := completeSearch.2 c hc t ht
-    obtain ⟨a,ok⟩ := cert.live p hp
-    exact ⟨p.read a,⟨a,cert.sound p hp a ok⟩,tag⟩
+  refine ⟨covers,sources,?_,?_,?_⟩
   · intro l reach
     by_cases ex : pol.exhaust
     · exact (cert.exhaustive ex).safe l reach

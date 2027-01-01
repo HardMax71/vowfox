@@ -1,6 +1,7 @@
 import Fox.Application.Delivery
 import Fox.Application.Conformance
 import Fox.Certificate.Source
+import Fox.Decision.Traversal
 import Fox.Certificate.Simplify
 import Fox.Extension.JournalProof
 import Lean.Elab.Command
@@ -13,28 +14,30 @@ def Verified (ts : List Node) : Prop :=
   ∃ unit libs resolved m p, ts = unit :: libs ∧ resolveTrees unit libs = .ok resolved ∧
     compile resolved.1 = .ok m ∧ plan m = .ok p ∧ Correct m p
 
+-- Recover the four successful stages once for both certificate consumers.
+private theorem bound_stages {ts c h qs} (bound : (Source.bindTrees ts).toOption = some (c,h,qs)) :
+    ∃ unit libs decls src p, ts = unit :: libs ∧ resolveTrees unit libs = .ok decls ∧
+      compile decls.1 = .ok src ∧ plan src = .ok p ∧
+      Source.executionImage src = c ∧ p.extra.toList = qs := by
+  have ok : Source.bindTrees ts = .ok (c,h,qs) := by
+    generalize Source.bindTrees ts = result at bound ⊢
+    cases result <;> simp [Except.toOption] at bound
+    rw [bound]
+  cases ts with
+  | nil => cases ok
+  | cons unit libs =>
+    rw [Source.bindTrees] at ok
+    obtain ⟨decls,resolved,rest⟩ := Check.bind_ok ok
+    obtain ⟨src,compiled,rest⟩ := Check.bind_ok rest
+    obtain ⟨p,built,rest⟩ := Check.bind_ok rest
+    obtain ⟨policy,_,last⟩ := Check.bind_ok rest
+    cases last
+    exact ⟨unit,libs,decls,src,p,rfl,resolved,compiled,built,rfl,rfl⟩
+
 theorem bound_sound {ts c h qs} (bound : (Source.bindTrees ts).toOption = some (c,h,qs))
     (claims : AllSatisfied qs) : Verified ts := by
-  cases ts with
-  | nil => cases bound
-  | cons unit libs =>
-    simp only [Source.bindTrees,Bind.bind,Except.bind,Pure.pure,Except.pure] at bound
-    cases resolved : resolveTrees unit libs with
-    | error => simp [resolved,Except.toOption] at bound
-    | ok decls =>
-      cases compiled : compile decls.1 with
-      | error => simp [resolved,compiled,Except.toOption] at bound
-      | ok m =>
-        cases built : plan m with
-        | error => simp [resolved,compiled,built,Except.toOption] at bound
-        | ok p =>
-          cases history : historyPolicy m p.exchanges with
-          | error => simp [resolved,compiled,built,history,Except.toOption] at bound
-          | ok policy =>
-            simp [resolved,compiled,built,history,Except.toOption] at bound
-            refine ⟨unit,libs,decls,m,p,rfl,resolved,compiled,built,(correct_iff built).mp ?_⟩
-            rw [bound.2.2]
-            exact claims
+  obtain ⟨unit,libs,decls,m,p,rfl,resolved,compiled,built,_,rfl⟩ := bound_stages bound
+  exact ⟨unit,libs,decls,m,p,rfl,resolved,compiled,built,(correct_iff built).mp claims⟩
 
 private theorem Correct.same_core {m n p} (valid : Correct m p)
     (same : Source.core m = Source.core n) : Correct n p := by
@@ -80,26 +83,9 @@ theorem compiled_correct {ts m h qs}
     ∃ src, Source.exampleProgram ts = .ok src ∧
       Prepared.machine src = Prepared.machine m ∧
       Fox.Correct src := by
-  cases ts with
-  | nil => cases bound
-  | cons unit libs =>
-    simp only [Source.bindTrees,Bind.bind,Except.bind,Pure.pure,Except.pure] at bound
-    cases resolved : resolveTrees unit libs with
-    | error => simp [resolved,Except.toOption] at bound
-    | ok decls =>
-      cases compiled : compile decls.1 with
-      | error => simp [resolved,compiled,Except.toOption] at bound
-      | ok src =>
-        cases built : plan src with
-        | error => simp [resolved,compiled,built,Except.toOption] at bound
-        | ok p =>
-          cases hist : historyPolicy src p.exchanges with
-          | error => simp [resolved,compiled,built,hist,Except.toOption] at bound
-          | ok policy =>
-            simp [resolved,compiled,built,hist,Except.toOption] at bound
-            obtain ⟨eq,ok⟩ := image_eq bound.1 checked
-            refine ⟨src,?_,eq,ok⟩
-            simp [Source.exampleProgram,Bind.bind,Except.bind,resolved,compiled]
+  obtain ⟨unit,libs,decls,src,p,rfl,resolved,compiled,_,same,_⟩ := bound_stages bound
+  refine ⟨src,?_,image_eq same checked⟩
+  simp [Source.exampleProgram,Bind.bind,Except.bind,resolved,compiled]
 
 theorem compiled_execution {ts m h qs}
     (bound : (Source.bindTrees ts).toOption = some (Source.executionImage m,h,qs))

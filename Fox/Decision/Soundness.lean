@@ -157,7 +157,7 @@ private theorem branches_ok {m r bs} (h : AllSatisfied (branches m r bs)) :
     obtain ⟨live,safe,disjoint⟩ := ih tail
     refine ⟨?_,?_,?_⟩
     · intro ex
-      simp only [ex, if_true, AllSatisfied.single] at feas
+      simp only [ex, ite_true, AllSatisfied.single] at feas
       rw [List.forall_mem_cons]
       exact ⟨by simpa [feasible, Query.Valid] using feas, live ex⟩
     · intro ρ dom
@@ -174,7 +174,7 @@ private theorem branches_ok {m r bs} (h : AllSatisfied (branches m r bs)) :
         intro a mem ha
         obtain ⟨x,hx,rfl⟩ := List.mem_map.mp mem
         have nonempty : bs.isEmpty = false := by cases bs <;> simp_all only [List.isEmpty, List.not_mem_nil]
-        simp only [nonempty, Bool.false_eq_true, if_false, AllSatisfied.single] at apart
+        simp only [nonempty, Bool.false_eq_true, ite_false, AllSatisfied.single] at apart
         exact exclude_ok apart dom ((conj_holds ..).mpr ⟨en,(remaining_iff ..).mpr ⟨x,hx,ha⟩⟩)
       · exact disjoint ρ dom rest
 
@@ -184,10 +184,10 @@ theorem route_ok {m r} (h : AllSatisfied (route m r)) : RouteCorrect m r := by
   obtain ⟨feasible,safe,disjoint⟩ := branches_ok branches
   refine ⟨feasible,?_,?_,safe,?_⟩
   · intro rev
-    simp only [rev, if_true, AllSatisfied.single] at reversible
+    simp only [rev, ite_true, AllSatisfied.single] at reversible
     exact (commits_iff r).mp reversible
   · intro full ρ dom
-    simp only [full, if_true, AllSatisfied.single] at coverage
+    simp only [full, ite_true, AllSatisfied.single] at coverage
     have hc : r.coverage.Holds ρ := Classical.byContradiction fun neg =>
       exclude_ok coverage dom ((not_holds ..).mpr neg)
     simpa only [Route.coverage, some_map, List.mem_filter, and_assoc] using hc

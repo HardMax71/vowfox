@@ -19,8 +19,8 @@ variable {P : Offer → Prop}
 
 open JsonObject
 private def flags (f : Lookup) (guarded : Bool) (gap : Option Json) (compared : Bool) :=
-  let f := if guarded then put f "guardedTemplate" (toJson true) else f
-  let f := gap.elim f (put f "callGapMs")
+  let f := put? f "guardedTemplate" (if guarded then some (toJson true) else none)
+  let f := put? f "callGapMs" gap
   let f := put f "certified" (toJson false)
   let f := put f "contractsCompared" (toJson false)
   let f := put f "installed" (toJson false)
@@ -30,20 +30,16 @@ private def flags (f : Lookup) (guarded : Bool) (gap : Option Json) (compared : 
 private theorem Reads.flags {v : Verdict P} {f} (h : Reads v.body.details f) (compared : Bool) :
     Reads (v.result compared).details (flags f v.guarded v.gap compared) := by
   let j := if v.guarded then v.body.details.setObjVal! "guardedTemplate" (toJson true) else v.body.details
-  let g := if v.guarded then put f "guardedTemplate" (toJson true) else f
+  let g := put? f "guardedTemplate" (if v.guarded then some (toJson true) else none)
   have added : Reads j g := by
     unfold j g
     split
     · exact h.set _ _
-    · exact h
-  have more : Reads (v.gap.elim j (j.setObjVal! "callGapMs")) (v.gap.elim g (put g "callGapMs")) := by
-    cases v.gap
-    · exact added
-    · exact added.set _ _
-  obtain ⟨t,eq,wf,read⟩ := more
+    · exact h.set? _ none
+  obtain ⟨t,eq,wf,read⟩ := added.set? "callGapMs" v.gap
   change Reads ((v.gap.elim j (j.setObjVal! "callGapMs")).mergeObj _) _
   rw [eq]
-  have base : Reads (.obj t) (v.gap.elim g (put g "callGapMs")) := ⟨t,rfl,wf,read⟩
+  have base : Reads (.obj t) (put? g "callGapMs" v.gap) := ⟨t,rfl,wf,read⟩
   exact (((((base.set "certified" (toJson false)).set "contractsCompared" (toJson false)).set
     "installed" (toJson false)).set "scope" (toJson "supplied live population")).set
     "sourceCompared" (toJson compared))
@@ -83,26 +79,30 @@ theorem Verdict.status (v : Verdict P) (compared : Bool) (file : String) :
   obtain ⟨f,h⟩ := readable v
   exact (Reads.command (Reads.flags h compared) file).found rfl
 
+private theorem Verdict.ineligible {v : Verdict P} {s : Stop} (stop : v.decision = .inl s)
+    (compared : Bool) :
+    ¬ ((v.result compared).status = "eligible" ∨ (v.result compared).code = 0) := by
+  obtain ⟨d,g,t,c⟩ := v
+  cases stop
+  cases c <;> cases p : s.pending <;> simp [Verdict.result,Verdict.body,Stop.result,Stop.code,p]
+
 theorem Verdict.sent (v : Verdict P) (compared : Bool) (file : String)
     (eligible : (v.result compared).status = "eligible" ∨ (v.result compared).code = 0) :
     ∃ o, P o ∧ Printed ((v.result compared).command "migrate" file) o := by
-  obtain ⟨decision,guarded,gap,rights⟩ := v
-  cases decision with
-  | inl s =>
-    obtain ⟨why,pending,facts⟩ := s
-    cases pending <;> cases rights <;> simp [Verdict.result,Verdict.body,Stop.result,Stop.code] at eligible
+  cases stop : v.decision with
+  | inl s => exact (v.ineligible stop compared eligible).elim
   | inr x =>
+    obtain ⟨decision,guarded,gap,rights⟩ := v
+    cases stop
     let v : Verdict P := ⟨.inr x,guarded,gap,rights⟩
     let fields := [("roster",toJson x.val.ids),("checks",Json.arr x.val.counts),
          ("expectedEdition",toJson x.val.expected),("replacement",x.val.replacement)] ++
            rights.toList.map fun c => ("entitlements",c)
-    have h : Reads v.body.details _ := obj fields
+    have h : Reads v.body.details _ := fromList fields
     have read := Reads.command (Reads.flags h compared) file
     refine ⟨x.val,x.property,read.found rfl,read.found rfl,
       read.found ?_,read.found ?_,read.found ?_,read.found ?_,read.found rfl⟩
-    all_goals
-      change header (flags _ guarded gap compared) _ _ _ = _
-      cases guarded <;> cases gap <;> cases rights <;> rfl
+    all_goals cases rights <;> rfl
 
 def Eligible (j : Json) : Prop := j.getObjVal? "status" = .ok (toJson "eligible")
 
@@ -112,15 +112,15 @@ theorem Verdict.stopped {v : Verdict P} {s : Stop} (stop : v.decision = .inl s)
     (compared : Bool) (file : String) :
     ¬ Eligible ((v.result compared).command "migrate" file) ∧
     (((v.result compared).command "migrate" file).getObjVal? "replacement").toOption = none := by
-  obtain ⟨d,g,t,c⟩ := v
-  cases stop
   constructor
   · unfold Eligible
     rw [Verdict.status]
     intro h
     have eq := Json.str.inj (Except.ok.inj h)
-    cases c <;> cases p : s.pending <;> simp [Verdict.result,Verdict.body,Stop.result,p] at eq
-  · let facts := s.facts.getObj?.toOption.toList.flatMap (·.toList)
+    exact v.ineligible stop compared (.inl eq)
+  · obtain ⟨d,g,t,c⟩ := v
+    cases stop
+    let facts := s.facts.getObj?.toOption.toList.flatMap (·.toList)
     let info := facts.filter fun p => !["replacement","status","exitCode","reason"].contains p.1
     let fields := ("reason",toJson s.reason) :: info
     have absent : (Std.TreeMap.Raw.ofList fields compare)["replacement"]? = none := by
@@ -131,11 +131,11 @@ theorem Verdict.stopped {v : Verdict P} {s : Stop} (stop : v.decision = .inl s)
     | none =>
       let v : Verdict P := ⟨.inl s,g,t,none⟩
       apply (Reads.command (Reads.flags (v := v) h compared) file).missing
-      cases g <;> cases t <;> exact absent
+      exact absent
     | some val =>
       let v : Verdict P := ⟨.inl s,g,t,some val⟩
       apply (Reads.command (Reads.flags (v := v) (h.set "entitlements" val) compared) file).missing
-      cases g <;> cases t <;> exact absent
+      exact absent
 
 theorem Verdict.eligible (v : Verdict P) {compared file}
     (visible : Eligible ((v.result compared).command "migrate" file)) :
@@ -203,7 +203,7 @@ theorem certificate_eligible {a b raw compared file r}
     · cases issued
       refine ⟨x.val,x.property,?_,?_⟩
       all_goals
-        refine Reads.found (Reads.command (obj _) file) ?_
+        refine Reads.found (Reads.command (fromList _) file) ?_
         cases compared <;> rfl
     · contradiction
 

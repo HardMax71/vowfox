@@ -1,14 +1,13 @@
 import Fox.Portable.Call
+import Fox.Decision.Traversal
 
 namespace Fox.Portable
 open Lean (Json)
 
 -- Extract the successful intermediate values of a wire call.
 theorem bind_ok {x : Check α} {k : α → Check β} {y : β}
-    (ok : (x >>= k) = .ok y) : ∃ t, x = .ok t ∧ k t = .ok y := by
-  cases x with
-  | error => contradiction
-  | ok t => exact ⟨t,rfl,ok⟩
+    (ok : (x >>= k) = .ok y) : ∃ t, x = .ok t ∧ k t = .ok y :=
+  Check.bind_ok ok
 
 namespace Prior
 variable {α β : Type}

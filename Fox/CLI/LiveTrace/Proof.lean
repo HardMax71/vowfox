@@ -1,3 +1,4 @@
+import Fox.CLI.JsonObject
 import Fox.CLI.LiveTrace
 import Fox.Portable.OrdinaryProof
 
@@ -23,7 +24,8 @@ theorem fields (x : Input) (l r u v : Json) (why : String) :
     j.getObjVal? "beforeRequest" = .ok l ∧ j.getObjVal? "afterRequest" = .ok r ∧
     j.getObjVal? "beforeReply" = .ok u ∧ j.getObjVal? "afterReply" = .ok v ∧
     j.getObjVal? "difference" = .ok (toJson why) := by
-  exact ⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl⟩
+  have h : JsonObject.Reads (row x l r u v why) _ := JsonObject.fromList _
+  exact ⟨h.found rfl,h.found rfl,h.found rfl,h.found rfl,h.found rfl,h.found rfl,h.found rfl⟩
 
 theorem Trace.separates {a b f s age pos ds rows why}
     (h : Trace a b f s age pos ds rows why) :
@@ -45,12 +47,14 @@ theorem Trace.delays {a b f s age pos ds rows why}
     (h : Trace a b f s age pos ds rows why) :
     rows.map (fun j => (j.getObjValD "afterMs").getNat?) =
       ds.map (fun d => .ok d.1) := by
+  have delay (x l r u v why) :
+      ((row x l r u v why).getObjValD "afterMs").getNat? = .ok x.delay := by
+    rw [Json.getObjValD,(fields x l r u v why).1]
+    rfl
   induction h with
   | deadline => rfl
-  | changed => rfl
-  | step _ _ _ _ _ _ ih =>
-    rw [List.map_cons,List.map_cons,ih]
-    rfl
+  | changed => simp only [List.map_cons,List.map_nil,delay]
+  | step _ _ _ _ _ _ ih => simp only [List.map_cons,delay,ih]
 
 -- Read the printed requests with each real decoder. A malformed entry
 -- stays in place as an error instead of being silently dropped.

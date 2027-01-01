@@ -50,17 +50,10 @@ private theorem names_after {m j b id cmd s ws cs}
       rfl
   | adjust kind actor target input =>
     simp only [execute,Pure.pure,Except.pure] at ok
-    split at ok <;> try solve | cases ok
-    split at ok
-    · split at ok <;> try solve | cases ok
-      split at ok <;> try solve | cases ok
-      split at ok <;> try solve | cases ok
-      split at ok <;> try solve | cases ok
-      cases ok
+    repeat' (split at ok <;> try solve | cases ok)
+    · cases ok
       simp [receipt,Ledger.replace,Function.comp_def]
-    · split at ok <;> try solve | cases ok
-      split at ok <;> try solve | cases ok
-      cases ok
+    · cases ok
       simp [receipt,Ledger.amend]
 
 def Aligned (j : Spec) (b : Book) := b.credits.map Prod.fst = (checkpoint b).receipts j
@@ -68,19 +61,14 @@ def Aligned (j : Spec) (b : Book) := b.credits.map Prod.fst = (checkpoint b).rec
 private theorem aligned_step {m j b id rev cmd s ws t} (prior : Aligned j b)
     (ok : Journal.submit m j b id rev cmd = .ok (.commit s ws,t)) : Aligned j t := by
   unfold Journal.submit at ok
-  split at ok <;> try solve | cases ok
-  split at ok <;> try solve | cases ok
-  split at ok <;> try solve | cases ok
-  split at ok <;> try solve | cases ok
-  next state work cs run =>
-    split at ok <;> try solve | cases ok
-    split at ok <;> try solve | cases ok
-    cases ok
-    have names := names_after run
-    unfold Aligned at prior ⊢
-    rw [names,prior]
-    simp only [checkpoint,Checkpoint.receipts,List.map_cons,List.filterMap_cons]
-    cases receipt j (id,cmd) <;> rfl
+  repeat' (split at ok <;> try solve | cases ok)
+  rename_i state work cs run _ _
+  cases ok
+  have names := names_after run
+  unfold Aligned at prior ⊢
+  rw [names,prior]
+  simp only [checkpoint,Checkpoint.receipts,List.map_cons,List.filterMap_cons]
+  cases receipt j (id,cmd) <;> rfl
 
 theorem aligned {m j xs b} (ok : restore (accept m j) {} xs = .ok b) : Aligned j b := by
   refine restore_preserves (P := fun s => Consistent m j s ∧ Aligned j s) (s := {})

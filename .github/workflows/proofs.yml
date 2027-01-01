@@ -18,10 +18,93 @@ jobs:
       matrix:
         suite: ${{ fromJSON(inputs.suites) }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
       - uses: ./.github/actions/linux-build
       - env:
           SUITE: ${{ matrix.suite }}
         run: lake env .lake/build/bin/tests "$SUITE"
+
+  reuse:
+    name: Lean proof reuse
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      # lean-linter follows imports. The playground defines its own main.
+      ROOTS: >-
+        Fox.CLI Fox.Application.Audit Fox.CLI.Decision.Scalars Fox.CLI.LiveLayout.Resume
+        Fox.CLI.LiveTrace.Proof Fox.Flow Fox.Migration.Declared Fox.Migration.Evidence
+        Fox.Migration.Population Fox.Portable.DecisionProof
+    steps:
+      - *checkout
+      - uses: ./.github/actions/linux-build
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: keithadler/lean-linter
+          ref: 8678312c81dc50003deb2ecefa9f8afee2619891 # 0.9.0
+          path: target/lean-linter
+          persist-credentials: false
+      - working-directory: target/lean-linter
+        run: lake build
+      - name: Check for independently proved duplicate statements
+        run: lake env target/lean-linter/.lake/build/bin/lean-linter --checks duplicate,duplicate-sym $ROOTS
+      - name: Check the playground
+        run: lake env target/lean-linter/.lake/build/bin/lean-linter --checks duplicate,duplicate-sym Fox.CLI.Playground
+      - name: Replay compiled proofs in the Lean kernel
+        run: lake env leanchecker Fox
+      # Sharing lemmas can make their callers look more alike. These findings need review.
+      - name: Report similar proofs, definitions and instances
+        continue-on-error: true
+        run: >-
+          lake env target/lean-linter/.lake/build/bin/lean-linter
+          --checks duplicate-def,near-duplicate-def,duplicate-instance,diamond,proof-clone,proof-variant
+          $ROOTS
+
+  interface:
+    name: Public proof contracts and axioms
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      PYTHONPATH: ${{ github.workspace }}/target/lean-proof-audit/src
+      # Audit the defining modules of decision, flow and migration contracts.
+      # A Lake build root such as Fox.Flow only imports the corresponding proofs.
+      MODULES: >-
+        --module Fox.Application.Audit --module Fox.Decision.Soundness --module Fox.ExtensionProof
+        --module Fox.Portable.DecisionProof --module Fox.Portable.OrdinaryProof
+        --module Fox.Portable.JournalProof --module Fox.Portable.LinkedProof
+        --module Fox.Flow.CTL --module Fox.Flow.Evidence --module Fox.Flow.Zone
+        --module Fox.Migration --module Fox.Migration.Branches --module Fox.Migration.Conversion
+        --module Fox.Migration.Declared --module Fox.Migration.Evidence --module Fox.Migration.Population
+        --module Fox.Migration.Reissue --module Fox.Migration.Rows
+    steps:
+      - *checkout
+      - uses: ./.github/actions/linux-build
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: target/base
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: zianyan233/lean-proof-audit
+          ref: 8df21feebd535927b2ae3c71931e3fb802aec572 # 0.1.0
+          path: target/lean-proof-audit
+          persist-credentials: false
+      - working-directory: target/base
+        run: lake build Fox
+      - name: Snapshot the base proof interface
+        working-directory: target/base
+        run: >-
+          python3 -m leanproofaudit snapshot --lean "$(lean --print-prefix)/bin/lean"
+          --lean-path "$PWD/.lake/build/lib/lean" --expect-module-root .lake/build/lib/lean
+          $MODULES -o ../before.json
+      - name: Snapshot the proposed proof interface
+        run: >-
+          python3 -m leanproofaudit snapshot --lean "$(lean --print-prefix)/bin/lean"
+          --lean-path "$PWD/.lake/build/lib/lean" --expect-module-root .lake/build/lib/lean
+          $MODULES -o target/after.json
+      - name: Compare declarations and reachable axioms
+        run: python3 -m leanproofaudit compare target/before.json target/after.json --strict-axioms

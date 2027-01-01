@@ -33,11 +33,11 @@ theorem total_set (hi : i < p.size) (t : Case) (members : List Endpoint) :
     refine List.map_congr_left ?_
     intro j hj
     obtain ⟨ne,inRange⟩ := List.nodup_range.mem_erase_iff.mp hj
-    rw [usage,set_get _ (List.mem_range.mp inRange),if_neg (Ne.symm ne)]
+    rw [usage,set_get _ (List.mem_range.mp inRange),ite_eq_right (Ne.symm ne)]
     rfl
   unfold totalUsage
   rw [show (p.set! i t).size = p.size by simp,split_sum _ mem,split_sum (usage p members) mem,
-    other,usage,usage,set_get _ hi,if_pos rfl]
+    other,usage,usage,set_get _ hi,ite_eq_left rfl]
   omega
 
 private theorem adjust_eq (m : Model) (hi : i < p.size) (t : Case) :
@@ -59,19 +59,19 @@ private theorem pending_eq (hp : Reachable m n p) (ok : Permitted m p a) (t : Ca
   have clear := (gate hi (one_due hp)).mp active
   have other (j : Nat) (hj : j < p.size) (ne : j ≠ i) :
       firstDue m (p.set! i t)[j]! = none := by
-    rw [set_get _ hj,if_neg (Ne.symm ne)]
+    rw [set_get _ hj,ite_eq_right (Ne.symm ne)]
     exact clear _ hj ne
   dsimp only [pending]
   symm
   split
   · rename_i due
-    exact (locked ..).mpr ⟨by simpa using hi,by rw [set_get _ hi,if_pos rfl]; simpa [Option.isSome_iff_ne_none] using due,
+    exact (locked ..).mpr ⟨by simpa using hi,by rw [set_get _ hi,ite_eq_left rfl]; simpa [Option.isSome_iff_ne_none] using due,
       fun j hj => other j (by omega) (by omega)⟩
   · rename_i none
     apply (unlocked ..).mpr
     intro j hj
     by_cases h : j = i
-    · subst j; rw [set_get _ hi,if_pos rfl]; simpa using none
+    · subst j; rw [set_get _ hi,ite_eq_left rfl]; simpa using none
     exact other _ (by simpa using hj) h
 
 structure Runtime (m : Model) where

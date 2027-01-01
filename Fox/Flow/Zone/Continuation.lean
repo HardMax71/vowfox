@@ -7,28 +7,15 @@ open Independent
 
 variable {m : Model} {p q : Population} {n k i : Nat} {xs : List Nat} {f : Nat → Nat}
 
-def Outside (xs : List Nat) (saved : Nat → Case) (q : Population) :=
-  ∀ j < q.size, j ∉ xs → q[j]! = saved j
-
 theorem framed (saved : Nat → Case) :
     Simulation m (fun p q => Related m n k xs f p q ∧ Outside (xs.map f) saved q) where
   advance := by
     rintro p q y ⟨⟨hp,hq,v⟩,rest⟩ (step|⟨_,rfl⟩)
-    · obtain ⟨i,c,e,ok,b,hb,safe,good,rfl⟩ := step_iff.mp step
-      have hy := hp.next (step_iff.mpr ⟨_,_,_,ok,b,hb,safe,good,rfl⟩)
+    · obtain ⟨i,act⟩ := step_iff.mp step
       by_cases mem : i ∈ xs
-      · have w := v.update mem (result m c b)
-        have h := step_iff.mpr ⟨_,_,_,v.permit (one_due hp) (one_due hq) mem ok,
-          b,hb,safe,w.admissible good,rfl⟩
-        refine ⟨_,.inr h,⟨hy,hq.next h,w⟩,?_⟩
-        intro j hj out
-        have lt : j < q.size := by simpa using hj
-        have ne : f i ≠ j := by rintro rfl; exact out (List.mem_map_of_mem mem)
-        rw [set_get _ lt,if_neg ne,rest _ lt out]
-      refine ⟨q,.inl rfl,⟨hy,hq,by simpa using v.sel,?_,v.other⟩,rest⟩
-      intro j hj
-      have ne : i ≠ j := by rintro rfl; contradiction
-      rw [set_get _ (v.sel.src j hj),if_neg ne,v.same _ hj]
+      · obtain ⟨z,h,w,keep⟩ := v.selected hp hq mem act
+        exact ⟨z,.inr h,⟨hp.next step,hq.next h,w⟩,keep saved rest⟩
+      exact ⟨q,.inl rfl,⟨hp.next step,hq,v.skipped mem act⟩,rest⟩
     exact ⟨q,.inl rfl,⟨hp,hq,v⟩,rest⟩
 
 abbrev Eventually (m : Model) (P : Population → Prop) :=

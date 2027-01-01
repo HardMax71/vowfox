@@ -1,4 +1,5 @@
 import Fox.History.Model
+import Fox.Extension.Query
 
 namespace Fox.History
 open Expr
@@ -179,9 +180,8 @@ theorem sent_evaluate (k : String) (ws : List Record) (ρ : Assignment) :
     split <;> rfl
 
 theorem field_evaluate (r : Record) (k : String) (ρ : Assignment) :
-    (field (r.evaluate ρ) k).val [] = (field r k).val ρ := by
-  simp only [field,Record.evaluate,field_lookup]
-  cases r.fields.lookup k <;> rfl
+    (field (r.evaluate ρ) k).val [] = (field r k).val ρ :=
+  Extension.read_evaluated r ρ k
 
 private theorem pairwise_ok {p c ws ρ} (h : AllSatisfied (pairs p c ws))
     (ok : p.condition.Holds ρ) :
@@ -231,7 +231,7 @@ theorem safety_ok {m pol ρ} {p : Path} (sound : ∀ a, p.condition.Holds a → 
     cases hf : forced m c p.state.tag with
     | true => rfl
     | false =>
-      simp only [silenceChecks,hp,hf,Bool.not_false,Bool.and_self,if_true] at b
+      simp only [silenceChecks,hp,hf,Bool.not_false,Bool.and_self,ite_true] at b
       exact (impossible_invalid _ (AllSatisfied.single.mp b)).elim
 
 end Fox.History

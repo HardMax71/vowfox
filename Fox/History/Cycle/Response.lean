@@ -49,7 +49,7 @@ private theorem leaves {m edits c x g step P} (ok : Proof m edits c) (hg : g ∈
   have assumed := (local_ok ok hg).assumed
   have drive := (local_ok ok hg).drive
   by_cases timer : g.via = "timers"
-  · simp only [drives,timer,if_true,Bool.and_eq_true,beq_iff_eq,List.all_eq_true] at drive
+  · simp only [drives,timer,ite_true,Bool.and_eq_true,beq_iff_eq,List.all_eq_true] at drive
     obtain ⟨k,hk,h⟩ := fair.timers (timer ▸ assumed) i
     rcases h with off | changed | took
     · have armed := drive.2 _ (inside k hk)
@@ -65,7 +65,7 @@ private theorem leaves {m edits c x g step P} (ok : Proof m edits c) (hg : g ∈
     have checks := flat_ok (AllSatisfied.append.mp ok.dynamic).2 hg
     have cert := AllSatisfied.map.mp (AllSatisfied.append.mp checks).1 _ (inside k hk)
     have enabled := sem.enable _ _ (reach k) ok.clean (ok.frame (sem.seen _ (reach k))).valid cert
-    rw [fired,if_neg (by simpa using timer)] at enabled
+    rw [fired,ite_eq_right (by simpa using timer)] at enabled
     exact h.elim (fun off => off enabled)
       (fun took => avoid k hk (by simpa [fired,timer] using took))
 

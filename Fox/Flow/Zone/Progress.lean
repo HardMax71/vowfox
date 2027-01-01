@@ -64,11 +64,6 @@ private theorem often (act : Nat → Nat → Prop)
   obtain ⟨i,hi,on⟩ := moves t
   exact h t (Nat.le_refl _) i hi on
 
-private def Acts (m : Model) (p q : Population) (i : Nat) :=
-  ∃ c e, Host.Permitted m p ⟨i,c,e⟩ ∧
-    ∃ b, proposal m c e = .ok (some b) ∧ (dense m && !onTime m c b.watch) ≠ true ∧
-      allowed m q ∧ q = p.set! i (result m c b)
-
 private def Tracking (m : Model) (n k : Nat) (xs : List Nat) (f : Nat → Nat)
     (p q : Population) :=
   Related m n k xs f p q ∧ Outside (xs.map f) (fun _ => fresh m) q
@@ -82,18 +77,10 @@ private theorem next_kept {w : Nat → Population} {d : Nat} (walk : Host.Walk m
     ∃ z, Host.Step m q z ∧ ∃ e, Tracking m n k xs f (w e) z := by
   induction l generalizing d with
   | zero =>
-    obtain ⟨c,e,ok,b,hb,safe,good,eq⟩ := act
     obtain ⟨⟨hp,hq,v⟩,rest⟩ := track
-    have step := step_iff.mpr ⟨_,_,_,ok,b,hb,safe,good,eq⟩
-    rw [eq] at good
-    have view := v.update mem (result m c b)
-    have edge := step_iff.mpr ⟨_,_,_,v.permit (one_due hp) (one_due hq) mem ok,
-      b,hb,safe,view.admissible good,rfl⟩
-    refine ⟨_,edge,d+1,⟨hp.next step,hq.next edge,by rw [eq]; exact view⟩,?_⟩
-    intro j hj out
-    have lt : j < q.size := by simpa using hj
-    have ne : f i ≠ j := by rintro rfl; exact out (List.mem_map_of_mem mem)
-    rw [set_get _ lt,if_neg ne,rest _ lt out]
+    obtain ⟨z,edge,view,keep⟩ := v.selected hp hq mem act
+    have step := step_iff.mpr ⟨i,act⟩
+    exact ⟨z,edge,d+1,⟨hp.next step,hq.next edge,view⟩,keep _ rest⟩
   | succ l ih =>
     obtain ⟨z,rfl|h,rel⟩ := (framed (fun _ => fresh m)).advance track (walk.2 d)
     · apply ih rel
