@@ -61,7 +61,35 @@ example : Reply.Ready reversible names ⟨owner,[flag 1]⟩ := by
 
 private def expect (ok : Bool) (why : String) : IO Unit := unless ok do throw (IO.userError why)
 
+-- Compare the typed answers and entry time with the fields a caller
+-- actually saves when expiry and a late event share one turn.
+private def expiry : IO Unit := do
+  let .ordinary p ← IO.ofExcept (Portable.prepare
+      (← IO.FS.readFile "scientific-guide/uncertainty/permits/before.fox") [])
+    | throw (IO.userError "expected ordinary process")
+  let initial := json% {state: "Waiting", fields: {round: 1}, ageMs: 300001, event: "Office.Accept"}
+  let expected : List Answer := [.commit ⟨"Done",[]⟩ [⟨"Clerk.Escalate",[("round",.num 1)]⟩],
+    .reject "Closed"]
+  for explain in [false,true] do
+    let (out,t) ← IO.ofExcept (decideTurn p explain initial)
+    let (s,_) ← IO.ofExcept (decodeFrame p out)
+    let work := json% [{port:"Clerk.Escalate", fields:{round:1}}]
+    let age : Nat ← IO.ofExcept (readAs out "ageMs")
+    expect (decide (t.answers = expected) && decide (s = t.frame) && t.entered == 300001)
+      "the typed expiry or final refusal changed"
+    expect (age == 0 && out.getObjValD "requests" == work && out.getObjValD "decision" == toJson "reject")
+      "the last answer hid the expiry work or clock reset"
+    let data ← IO.ofExcept (frameData out)
+    let req := data.request (age + 37) (.str "Office.Accept")
+    let next ← IO.ofExcept ((LiveLayout.packed p).decide req)
+    let (again,_) ← IO.ofExcept (decodeFrame p next)
+    expect (decide (s = again) && next.getObjValD "state" == toJson "Done" &&
+        next.getObjValD "decision" == toJson "reject" && next.getObjValD "reason" == toJson "Closed" &&
+        next.getObjValD "requests" == .arr #[] && next.getObjValD "ageMs" == toJson 37)
+      "unexpected work or age on resume"
+
 def main : IO Unit := do
+  expiry
   let text ← IO.FS.readFile "tests/cases/signing.fox"
   let .ordinary p ← IO.ofExcept (Portable.prepare (text ++ "\nundo { reversible in Waiting on Desk.Sign }\n") [])
     | throw (IO.userError "expected ordinary process")
@@ -79,4 +107,4 @@ def main : IO Unit := do
     let restored ← IO.ofExcept ((LiveLayout.packed p).decide req)
     let (original,_) ← IO.ofExcept (decodeFrame p restored)
     expect (decide (original = input.frame)) "undo lost the saved owner"
-  IO.println "Checked reply rendering, key retention and resumption after a reversible decision."
+  IO.println "Checked expiry before refusal, clock reset, work, key retention and undo."
