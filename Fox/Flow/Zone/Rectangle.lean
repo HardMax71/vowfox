@@ -76,21 +76,7 @@ theorem prune_iff (k : Nat) (xs : Family n) : Mem s (prune k xs) p ↔ Mem s xs 
   | nil => rfl
   | cons x xs ih =>
     rw [prune,mem_cons,← ih]
-    dsimp only
-    split
-    · rename_i h
-      obtain ⟨y,mem,sub⟩ := List.any_eq_true.mp h
-      exact (or_iff_right_of_imp fun hx => ⟨y,mem,included_sound sub hx⟩).symm
-    rw [mem_cons]
-    constructor
-    · rintro (h|⟨y,mem,hy⟩)
-      · exact .inl h
-      · exact .inr ⟨y,(List.mem_filter.mp mem).1,hy⟩
-    · rintro (h|⟨y,mem,hy⟩)
-      · exact .inl h
-      by_cases sub : included k y x
-      · exact .inl (included_sound sub hy)
-      · exact .inr ⟨y,by simp [mem,sub],hy⟩
+    exact prune_cons_iff (fun z => Accept s z p) (included k) (fun h => included_sound h) x (prune k xs)
 
 def meet (k : Nat) (xs ys : Family n) : Family n :=
   prune k <| xs.flatMap fun x => ys.flatMap fun y =>

@@ -79,15 +79,21 @@ theorem Verdict.status (v : Verdict P) (compared : Bool) (file : String) :
   obtain ⟨f,h⟩ := readable v
   exact (Reads.command (Reads.flags h compared) file).found rfl
 
+private theorem Verdict.ineligible {v : Verdict P} {s : Stop} (stop : v.decision = .inl s)
+    (compared : Bool) :
+    ¬ ((v.result compared).status = "eligible" ∨ (v.result compared).code = 0) := by
+  obtain ⟨d,g,t,c⟩ := v
+  cases stop
+  cases c <;> cases p : s.pending <;> simp [Verdict.result,Verdict.body,Stop.result,Stop.code,p]
+
 theorem Verdict.sent (v : Verdict P) (compared : Bool) (file : String)
     (eligible : (v.result compared).status = "eligible" ∨ (v.result compared).code = 0) :
     ∃ o, P o ∧ Printed ((v.result compared).command "migrate" file) o := by
-  obtain ⟨decision,guarded,gap,rights⟩ := v
-  cases decision with
-  | inl s =>
-    obtain ⟨why,pending,facts⟩ := s
-    cases pending <;> cases rights <;> simp [Verdict.result,Verdict.body,Stop.result,Stop.code] at eligible
+  cases stop : v.decision with
+  | inl s => exact (v.ineligible stop compared eligible).elim
   | inr x =>
+    obtain ⟨decision,guarded,gap,rights⟩ := v
+    cases stop
     let v : Verdict P := ⟨.inr x,guarded,gap,rights⟩
     let fields := [("roster",toJson x.val.ids),("checks",Json.arr x.val.counts),
          ("expectedEdition",toJson x.val.expected),("replacement",x.val.replacement)] ++
@@ -106,15 +112,15 @@ theorem Verdict.stopped {v : Verdict P} {s : Stop} (stop : v.decision = .inl s)
     (compared : Bool) (file : String) :
     ¬ Eligible ((v.result compared).command "migrate" file) ∧
     (((v.result compared).command "migrate" file).getObjVal? "replacement").toOption = none := by
-  obtain ⟨d,g,t,c⟩ := v
-  cases stop
   constructor
   · unfold Eligible
     rw [Verdict.status]
     intro h
     have eq := Json.str.inj (Except.ok.inj h)
-    cases c <;> cases p : s.pending <;> simp [Verdict.result,Verdict.body,Stop.result,p] at eq
-  · let facts := s.facts.getObj?.toOption.toList.flatMap (·.toList)
+    exact v.ineligible stop compared (.inl eq)
+  · obtain ⟨d,g,t,c⟩ := v
+    cases stop
+    let facts := s.facts.getObj?.toOption.toList.flatMap (·.toList)
     let info := facts.filter fun p => !["replacement","status","exitCode","reason"].contains p.1
     let fields := ("reason",toJson s.reason) :: info
     have absent : (Std.TreeMap.Raw.ofList fields compare)["replacement"]? = none := by

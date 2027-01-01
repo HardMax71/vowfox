@@ -223,12 +223,8 @@ private theorem finished_tags (m : Model) (c : Case) :
 
 private theorem lookup_tags (c : Case) (a : String) :
     (c.lookup a).get!.state.tag = ((tags c).lookup a).getD (default : Slot).state.tag := by
-  induction c with
-  | nil => rfl
-  | cons p xs ih =>
-    obtain ⟨name,s⟩ := p
-    simp only [tags,List.map_cons,List.lookup_cons] at ih ⊢
-    split <;> first | rfl | exact ih
+  rw [tags,Table.lookup_map c a (fun s => s.state.tag)]
+  cases c.lookup a <;> rfl
 
 theorem sameView (m : Model) (c d : Case) (eq : tags c = tags d) (b : Bool) (a : Observation) :
     reads m #[c] b a = reads m #[d] b a := by

@@ -4,28 +4,19 @@ namespace Fox.Flow.Zone
 
 variable {m : Model} {cs : Array Control} {c : Case}
 
+theorem strip_slot (c : Case) (a : String) :
+    ((strip c).lookup a).get! = { (c.lookup a).get! with age := 0 } := by
+  rw [strip,Table.lookup_map c a (fun s => {s with age := 0 : Slot})]
+  cases c.lookup a <;> rfl
+
 @[simp] theorem strip_state (c : Case) (a : String) :
     ((strip c).lookup a).get!.state = (c.lookup a).get!.state := by
-  induction c with
-  | nil => rfl
-  | cons p xs ih =>
-    obtain ⟨name,s⟩ := p
-    simp only [strip,List.map_cons,List.lookup_cons] at ih ⊢
-    split <;> first | rfl | exact ih
+  rw [strip_slot]
 
 theorem ordinary_strip (m : Model) (c : Case) :
     ordinaryMayCommit m (strip c) = ordinaryMayCommit m c := by
   have eq : portMayCommit m (strip c) = portMayCommit m c := by funext ep; simp [portMayCommit]
   simp [ordinaryMayCommit,eq]
-
-theorem strip_slot (c : Case) (a : String) :
-    ((strip c).lookup a).get! = { (c.lookup a).get! with age := 0 } := by
-  induction c with
-  | nil => rfl
-  | cons p xs ih =>
-    obtain ⟨name,s⟩ := p
-    simp only [strip,List.map_cons,List.lookup_cons] at ih ⊢
-    split <;> first | rfl | exact ih
 
 theorem incoming_strip (m : Model) (c : Case) (e : Delivery) :
     Host.Incoming m (strip c) e ↔ Host.Incoming m c e := by
@@ -38,13 +29,6 @@ theorem incoming_strip (m : Model) (c : Case) (e : Delivery) :
       rfl
     simp [offered,eq]
   simp [Host.Incoming,off,same]
-
-theorem advance_zero (m : Model) (c : Case) : Host.advance m c 0 = c := by
-  unfold Host.advance
-  conv => rhs; rw [← List.map_id c]
-  apply List.map_congr_left
-  intro p _
-  simp only [Host.tick]; split <;> simp
 
 def Allowed (m : Model) (c : Case) (d : Nat) (e : Delivery) : Prop :=
   match firstDue m (Host.advance m c d) with
@@ -150,15 +134,9 @@ theorem locked (m : Model) (p : Population) (i : Nat) :
     Host.lock m p = some i ↔ i < p.size ∧ firstDue m p[i]! ≠ none ∧
       ∀ j < i, firstDue m p[j]! = none := by
   rw [Host.lock,Array.findIdx?_eq_some_iff_getElem]
-  constructor
-  · rintro ⟨hi,due,prior⟩
-    refine ⟨hi,by simpa [getElem!_pos p i hi,Option.isSome_iff_ne_none] using due,?_⟩
-    intro j hj
-    simpa [getElem!_pos p j (by omega)] using prior j hj
-  · rintro ⟨hi,due,prior⟩
-    refine ⟨hi,by simpa [getElem!_pos p i hi,Option.isSome_iff_ne_none] using due,?_⟩
-    intro j hj
-    simpa [getElem!_pos p j (by omega)] using prior j hj
+  constructor <;> rintro ⟨hi,due,prior⟩ <;>
+    refine ⟨hi,by simpa [getElem!_pos p i hi,Option.isSome_iff_ne_none] using due,?_⟩ <;>
+    intro j hj <;> simpa [getElem!_pos p j (by omega)] using prior j hj
 
 theorem access_iff (m : Model) (p : Population) (i n : Nat) (hi : i < p.size) :
     Member (access n ((flat p).map (timers m)) i) (System.ages p) ↔ Access m p i := by

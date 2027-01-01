@@ -20,6 +20,11 @@ def Stuck (m : Model) (x : Population) := ¬ ∃ y, Step m x y
 
 def Move (m : Model) (x y : Population) := Step m x y ∨ (Stuck m x ∧ y = x)
 
+-- Only a stuck population can witness the second alternative by staying put.
+theorem exists_move_iff {m : Model} {p : Population} {P : Population → Prop} :
+    (∃ q, Move m p q ∧ P q) ↔ (∃ q, Step m p q ∧ P q) ∨ (Stuck m p ∧ P p) := by
+  simp [Move,or_and_right,exists_or,and_assoc]
+
 def Walk (m : Model) (x : Population) (p : Nat → Population) :=
   p 0 = x ∧ ∀ k, Move m (p k) (p (k+1))
 

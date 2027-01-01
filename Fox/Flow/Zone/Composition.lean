@@ -159,13 +159,7 @@ theorem some_iff (sep : Local m) (h : valid m cs 1) (hp : Host.Reachable m n p)
     Mem (system m cs) (someStep (system m cs) (stuck (system m cs) n) xs) p ↔
       ∃ q, Host.Move m p q ∧ Mem (system m cs) xs q := by
   rw [someStep,prune_iff,mem_append,pre_iff sep h hp,meet_iff,stuck_iff sep h hp]
-  constructor
-  · rintro (⟨q,e,mem⟩|⟨halt,mem⟩)
-    · exact ⟨q,.inl e,mem⟩
-    · exact ⟨p,.inr ⟨halt,rfl⟩,mem⟩
-  · rintro ⟨q,e|⟨halt,rfl⟩,mem⟩
-    · exact .inl ⟨q,e,mem⟩
-    · exact .inr ⟨halt,mem⟩
+  exact Host.exists_move_iff.symm
 
 def focus (s : System) (n i : Nat) (a : Observation) : Family n :=
   if i < n then

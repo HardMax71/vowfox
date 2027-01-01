@@ -127,19 +127,9 @@ theorem certified_sound (m : Program) (pol : Policy) (t : Transcript)
   rename_i completeSearch
   obtain ⟨qs,h⟩ := AllSatisfied.append.mp h
   have ok := induction_ok (Bool.and_eq_true_iff.mp check).1 qs
-  have cert := search_sound (by
-      intro p hp a _
-      obtain rfl := List.mem_singleton.mp hp
-      exact .fresh)
-    (by intro p hp; obtain rfl := List.mem_singleton.mp hp; exact ⟨[],rfl⟩) h
-  simp only [complete,Bool.and_eq_true,List.all_eq_true,List.contains_iff_mem,
-    List.any_eq_true,beq_iff_eq] at completeSearch
-  constructor
-  · exact fun name hn => cert.hits name (completeSearch.1 name hn)
-  · intro c hc t ht
-    obtain ⟨p,hp,tag⟩ := completeSearch.2 c hc t ht
-    obtain ⟨a,ok⟩ := cert.live p hp
-    exact ⟨p.read a,⟨a,cert.sound p hp a ok⟩,tag⟩
+  have cert := search_from_fresh h
+  obtain ⟨covers,sources⟩ := cert.witnesses completeSearch
+  refine ⟨covers,sources,?_,?_,?_⟩
   · intro l reach
     have seen := Cycle.seen reach pol.edits
     constructor

@@ -27,13 +27,8 @@ theorem replay (sep : Local m) (hp : Host.Reachable m n p)
   induction hq with
   | initial =>
     have same : p.set! i (fresh m) = p := by
-      apply Array.ext
-      · simp
-      intro j hj hj'
-      rw [← getElem!_pos (p.set! i (fresh m)) j hj, set_get _ hj', ← getElem!_pos p j hj']
-      split
-      · subst j; exact new.symm
-      rfl
+      rw [← new,getElem!_pos p i hi]
+      simp [Array.setIfInBounds_def,hi]
     exact ⟨fresh m,rfl,same.symm ▸ hp⟩
   | @next x y _ step ih =>
     obtain ⟨c,rfl,active⟩ := ih
@@ -44,12 +39,7 @@ theorem replay (sep : Local m) (hp : Host.Reachable m n p)
       rw [set_get _ (show j < p.size by simpa using hj),ite_eq_right (Ne.symm ne)]
       exact clear _ (by simpa using hj) ne
     · rwa [set_get _ hi,ite_eq_left rfl]
-    · apply Array.ext
-      · simp
-      intro j hj hk
-      have h : j < p.size := by simpa using hk
-      rw [← getElem!_pos ((p.set! i c).set! i t) j hj,← getElem!_pos (p.set! i t) j hk,set_get _ (by simpa using h),set_get _ h,set_get _ h]
-      split <;> rfl
+    · exact Array.setIfInBounds_setIfInBounds c
 
 def Possible (m : Model) (n : Nat) (P : Population → Prop) := ∃ p, Host.Reachable m n p ∧ P p
 

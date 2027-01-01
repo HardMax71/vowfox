@@ -47,13 +47,8 @@ theorem replay_at (free : idle m) (hp : Host.Reachable m n p)
   induction hq with
   | initial =>
     have same : p.set! i (fresh m) = p := by
-      apply Array.ext
-      · simp
-      intro j hj hj'
-      rw [← getElem!_pos (p.set! i (fresh m)) j hj,set_get _ hj',← getElem!_pos p j hj']
-      split
-      · subst j; exact new.symm
-      rfl
+      rw [← new,getElem!_pos p i hi]
+      simp [Array.setIfInBounds_def,hi]
     exact same.symm ▸ hp
   | @next x y hx step ih =>
     obtain ⟨j,c,e,ok,b,hb,safe,good,rfl⟩ := step_iff.mp step

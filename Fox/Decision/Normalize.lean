@@ -39,8 +39,8 @@ theorem guardTrue (a b : Prop) : (a ∧ True ∨ ¬a ∧ b) ↔ (a ∨ b) := by
 theorem guardFalse (a b : Prop) : (a ∧ False ∨ ¬a ∧ b) ↔ (¬a ∧ b) := by simp
 
 -- Interpret predicates directly without branching on their numeric encoding.
-theorem holdsTrue : (Expr.truth true).Holds ρ := by rfl
-theorem holdsFalse : ¬ Expr.Holds (.truth false) ρ := by change ¬ (0 : Int) = 1; decide
+theorem holdsTrue : (Expr.truth true).Holds ρ := yes_holds ρ
+theorem holdsFalse : ¬ Expr.Holds (.truth false) ρ := no_fails ρ
 theorem holdsLt : Expr.Holds (.op "<" x y) ρ ↔ val ρ x < val ρ y := by
   simp [Expr.Holds, lt]
 theorem holdsLe : Expr.Holds (.op "<=" x y) ρ ↔ val ρ x ≤ val ρ y := by

@@ -235,16 +235,17 @@ theorem expiry_at (m : Model) (c : Case) (d i k : Nat) (hi : i < c.length)
     simp only [Nat.succ_ne_zero,↓reduceIte,Nat.add_sub_cancel]
     omega
 
+theorem advance_zero (m : Model) (c : Case) : Host.advance m c 0 = c := by
+  unfold Host.advance
+  conv => rhs; rw [← List.map_id c]
+  apply List.map_congr_left
+  intro p _
+  simp only [Host.tick]; split <;> simp
+
 theorem ready_now (m : Model) (c : Case) :
     Sat (ready (timers m (strip c))) (age c) ↔ firstDue m c = none := by
-  have zero : Host.advance m c 0 = c := by
-    unfold Host.advance
-    conv => rhs; rw [← List.map_id c]
-    apply List.map_congr_left
-    intro p _
-    simp only [Host.tick]; split <;> simp
   have atZero : advance (age c) 0 = age c := by funext i; simp [advance]
-  simpa only [zero,atZero] using ready_at m c 0
+  simpa only [advance_zero,atZero] using ready_at m c 0
 
 private theorem horizon_iff (xs : List Nat) (d : Nat) (pos : 0 < d) :
     d ≤ Clock.horizon xs ↔ ∃ k ∈ xs, d ≤ k := by

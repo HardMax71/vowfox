@@ -168,20 +168,49 @@ theorem initial_view (free : idle m) (sel : Selection n k xs f) :
     rw [initial_get m (by simpa [initial] using hj)]
     exact neutral_fresh free
 
+def Acts (m : Model) (p q : Population) (i : Nat) :=
+  ∃ c e, Host.Permitted m p ⟨i,c,e⟩ ∧
+    ∃ b, proposal m c e = .ok (some b) ∧ (dense m && !onTime m c b.watch) ≠ true ∧
+      allowed m q ∧ q = p.set! i (result m c b)
+
+def Outside (xs : List Nat) (saved : Nat → Case) (q : Population) :=
+  ∀ j < q.size, j ∉ xs → q[j]! = saved j
+
+-- Even a self-loop at a selected slot must produce a step. Keep this
+-- evidence separate from the case where projection drops the move.
+theorem View.selected {y} (v : View m xs f p q)
+    (hp : Host.Reachable m n p) (hq : Host.Reachable m k q) (mem : i ∈ xs)
+    (act : Acts m p y i) :
+    ∃ z, Host.Step m q z ∧ View m xs f y z ∧
+      ∀ saved, Outside (xs.map f) saved q → Outside (xs.map f) saved z := by
+  obtain ⟨c,e,ok,b,hb,safe,good,rfl⟩ := act
+  have w := v.update mem (result m c b)
+  have edge := step_iff.mpr ⟨_,_,_,v.permit (one_due hp) (one_due hq) mem ok,
+    b,hb,safe,w.admissible good,rfl⟩
+  refine ⟨_,edge,w,?_⟩
+  intro saved rest j hj out
+  have lt : j < q.size := by simpa using hj
+  have ne : f i ≠ j := by rintro rfl; exact out (List.mem_map_of_mem mem)
+  rw [set_get _ lt,ite_eq_right ne,rest _ lt out]
+
+theorem View.skipped {y} (v : View m xs f p q) (mem : i ∉ xs) (act : Acts m p y i) :
+    View m xs f y q := by
+  obtain ⟨_,_,_,_,_,_,_,rfl⟩ := act
+  refine ⟨by simpa using v.sel,?_,v.other⟩
+  intro j hj
+  have ne : i ≠ j := by rintro rfl; contradiction
+  rw [set_get _ (v.sel.src j hj),ite_eq_right ne,v.same _ hj]
+
 -- Dropping an unselected step preserves observations but can remove
 -- an edge. A path property using next cannot use this simulation.
 theorem View.advance {y} (v : View m xs f p q)
     (hp : Host.Reachable m n p) (hq : Host.Reachable m k q) (step : Host.Step m p y) :
     ∃ z, (z = q ∨ Host.Step m q z) ∧ View m xs f y z := by
-  obtain ⟨i,c,e,ok,b,hb,safe,good,rfl⟩ := step_iff.mp step
+  obtain ⟨i,act⟩ := step_iff.mp step
   by_cases mem : i ∈ xs
-  · have view := v.update mem (result m c b)
-    exact ⟨_,.inr (step_iff.mpr ⟨_,_,_,v.permit (one_due hp) (one_due hq) mem ok,
-      b,hb,safe,view.admissible good,rfl⟩),view⟩
-  refine ⟨q,.inl rfl,by simpa using v.sel,?_,v.other⟩
-  intro j hj
-  have ne : i ≠ j := by rintro rfl; contradiction
-  rw [set_get _ (v.sel.src j hj),ite_eq_right ne,v.same _ hj]
+  · obtain ⟨z,h,w,_⟩ := v.selected hp hq mem act
+    exact ⟨z,.inr h,w⟩
+  exact ⟨q,.inl rfl,v.skipped mem act⟩
 
 theorem project (free : idle m)
     (sel : Selection n k xs f) (hp : Host.Reachable m n p) :
