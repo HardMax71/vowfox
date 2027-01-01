@@ -52,6 +52,19 @@ private def verifies (age : Nat) (ds : List Nat) :=
 #guard !verifies 5 [0,1]
 #guard (Timing.verify one (policy 5 "A") (policy 5 "A") id active 4 price [0,1]).isNone
 
+-- A zero gap can hide the sole difference between the two machines.
+-- Keep a positive representative positive even before the deadline.
+private def resets : Ordinary.Model := {policy 5 "A" with sameStage := fun _ _ => false}
+private def tick : Distinguish.Word := [(1,event "Tick")]
+#guard (Timing.verify one (policy 5 "A") resets id active 0 tick [0]).isNone
+#guard (Timing.verify one (policy 5 "A") resets id active 0 tick [1]).isSome
+#guard match Timing.propose one (policy 5 "A") active 0 tick with
+  | .ok [dt] => 0 < dt && dt ≤ 5
+  | _ => false
+
+-- A different refusal reason can instead be visible even at zero.
+#guard (Timing.verify one (policy 5 "A") (policy 5 "B") id active 0 [(1,event "Claim")] [0]).isSome
+
 -- Undo is disabled on both machines. No sequence of arrival times
 -- can make this a valid turn, and there is no matrix to solve.
 #guard (Timing.constraints gap (policy 5 "A") active 0 [(0,.undo)]).isNone

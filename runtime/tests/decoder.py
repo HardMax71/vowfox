@@ -94,6 +94,13 @@ def permits(folder):
                 b, = run(right, dict(moved, ageMs=age, event=event))
                 for key in ("answers", "requests", "decision", "reason", "ageMs", "wakeInMs"):
                     assert a.get(key) == b.get(key)
+                assert a["stack"] == b["stack"] == []
+                if event == "wake" and age <= 300000:
+                    assert (a["state"], a["fields"]) == ("Waiting", prior["fields"])
+                    new_state = "Initial" if prior["fields"]["round"] == 1 else "Appeal"
+                    assert (b["state"], b["fields"]) == (new_state, {})
+                else:
+                    assert (a["state"], a["fields"]) == (b["state"], b["fields"]) == ("Done", {})
                 if age > 300000:
                     assert a["requests"] == [dict(port="Clerk.Escalate", fields=prior["fields"])]
                 else:

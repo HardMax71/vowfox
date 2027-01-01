@@ -120,6 +120,10 @@ def collect (inspect : Inspect P) (rows : Table (Row S)) :
       counts := counts.push proof.val
   return .inr (checks,counts)
 
+-- This generic gate records the exact callback, without imposing one
+-- wire format on ordinary, journal and linked offers. For mapped rows,
+-- LiveLayout.Ready fixes it to reissue and LiveLayout.eligible proves
+-- the target edition, ordered roster and recovery of every undo record.
 def Passed (ids : List String) (target : Edition) (reviewed current : Rows.Batch (Row S))
     (inspect : Inspect P) (replace : Unit → Check Json) (unused : Unit → Check (List String))
     (o : Offer) : Prop :=

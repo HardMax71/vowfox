@@ -142,7 +142,7 @@ private def compareFrames (gap : Gap) (a b : DecisionPolicy) (f : Map) (ids : Li
       let witness ← match scheduled gap a b f row path with
         | .ok witness => pure witness
         | .error .noSchedule => return .inl (LiveReview.held
-            "The proposed history has no schedule within the supplied call gaps." true)
+            "No schedule preserves the proposed expiry choices and positive ages within the supplied call gaps." true)
         | .error _ => return .inl pending
       return .inl (LiveReview.held "Future turns differ after conversion." false
         (Json.mkObj [("rootCaseId",toJson id),("witness",witness)]))

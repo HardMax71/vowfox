@@ -183,6 +183,8 @@ def DecisionPolicy.decoder (p : DecisionPolicy) : EventDecoder :=
 
 -- Compare the data on which decoding depends once per review. A new
 -- source line number leaves a label, a bound and a field order unchanged.
+-- Retain declaration order as required by Migration.plan (source tokens)
+-- and Conversion.compatible (declarations and public port tables).
 structure InputSignature where
   domains : Table Domain
   literals : Table Literal
