@@ -15,6 +15,8 @@ The [dispatch flow](../../../../examples/dispatch/flow.fox) links a sale to a pa
 ./vowfox extract --against examples/dispatch/flow.fox /tmp/dispatch/App_Dispatch_Flow.lean
 ```
 
+If you have an older application built with `fox_flow` or an array-based adapter, regenerate it from the original flow and participant files before extraction. Use `start` to initialise the indexed runtime and `state.population` to read the array.
+
 ## Dispatch a batch
 
 Call `start n` with a population size declared in the file. The result is `some state` for a supported size. The application creates all $$n$$ cases even when the proof used two slots.
@@ -35,7 +37,7 @@ Keep the participant certificates alongside the flow proof. Extraction prints th
 
 ## Recover capacities and links
 
-A generated flow library constructs `boundModel` from [typed declarations](../../../../../Fox/Flow/Builder.lean). The [independent reader](../../../../../Fox/Application/FlowExtract.lean) reads participants, links, restrictions, inputs and `claims` from those declarations. It can recover the flow tokens without any comments. Comments preserve spaces, the author's comments and the exact participant and library files. The [driver](../../../../../Fox/Application/Flow.lean) regenerates the module to check the worker definitions and host adapter. The theorem `flow_roundtrip` covers both the reader and the driver.
+A generated flow library constructs `boundModel` from [typed declarations](../../../../../Fox/Flow/Builder.lean). The [independent reader](../../../../../Fox/Application/FlowExtract.lean) reads participants, links, restrictions, inputs and `claims` from those declarations. The reader recovers the executable declarations directly. Comments preserve the optional version label, spacing, the author's comments and the exact participant and library files. The [driver](../../../../../Fox/Application/Flow.lean) regenerates the module to check the worker definitions and host adapter. The theorem `flow_roundtrip` covers both the reader and the driver.
 
 For a second example, [Shared](../../../../examples/shared.fox) allows only one AI draft at a time across all tickets. Generate the library before trying the edit below.
 

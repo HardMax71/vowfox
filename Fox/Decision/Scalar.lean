@@ -301,7 +301,7 @@ def expand (unit : Node) : Check Node := do
   let fixed := (p.all "field").map fun f => (f.word 0,f.word 2)
   let states := (p.all "variant").map fun v => (v.word 0,fixed ++ fields v)
   let mut c : Context := {fixed,states}
-  let mut parts := unit.parts.extract 0 2
+  let mut parts := unit.parts.extract 0 2 ++ (unit.find? "versionLabel").toArray
   for d in decls do
     let (next,lowered) ← declare c d
     c := next

@@ -111,6 +111,12 @@ private def recoverTests : IO Unit := do
     pure (s,app)
   for name in ["credit","delivery","heartbeat","polling","manufacturing","support","retry","intervention","fees"] do
     discard <| recover name
+  let pricing ← readSource "docs/examples/rates/before.fox"
+  let labelled := pricing.replace "module Shop.Pricing" "module Shop.Pricing version 7"
+  let (_,quoted) ← IO.ofExcept (Application.emit labelled)
+  let recovered ← IO.ofExcept (Application.extract quoted (some labelled))
+  expect (recovered.startsWith "module Shop.Pricing version 7\n") "scalar lowering lost the label"
+  rejects "differ" (Application.extract quoted (some (labelled.replace "version 7" "version 8")))
   let (s,app) ← recover "refund"
   let changed := app.replace "state_amount < state_limit" "state_amount ≤ state_limit"
   let newText ← IO.ofExcept (Application.extract changed)
