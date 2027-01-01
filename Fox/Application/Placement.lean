@@ -149,8 +149,7 @@ def Origin.le (o : Origin) (i k : Nat) : Bound := ⟨i,o.index,(k : Int) - o.ini
 
 theorem Origin.le_iff (o : Origin) (i k : Nat) (v : Valuation) :
     (o.le i k).holds v ↔ o.age i v ≤ k := by
-  simp only [le,Bound.holds,age]
-  omega
+  simp only [le,Bound.holds,age,Int.toNat_le,Int.add_le_iff_le_sub]
 
 -- In a full reply the only time-dependent fields are ageMs and
 -- wakeInMs, the latter determined by ageMs and the resulting frame.

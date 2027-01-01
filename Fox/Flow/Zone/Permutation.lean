@@ -132,13 +132,6 @@ theorem Renaming.stripped (a : Renaming pins p q f) :
   outside := by simpa using a.outside
   slots := by simp [a.slots]
 
-private theorem sum_eq {xs ys : List Nat} (h : xs.Perm ys) : xs.sum = ys.sum := by
-  induction h with
-  | nil => rfl
-  | cons _ _ ih => simp [ih]
-  | swap => simp [Nat.add_left_comm]
-  | trans _ _ ih il => exact ih.trans il
-
 theorem Renaming.capacity (a : Renaming pins p q f) (m : Model) :
     allowed m q = allowed m p := by
   unfold allowed
@@ -146,7 +139,7 @@ theorem Renaming.capacity (a : Renaming pins p q f) (m : Model) :
   funext item
   obtain ⟨_,_,members⟩ := item
   dsimp only
-  rw [sum_eq (a.records.map (fun c => c.countP fun (k,s) => members.contains (k,s.state.tag)))]
+  rw [List.Perm.sum_nat (a.records.map (fun c => c.countP fun (k,s) => members.contains (k,s.state.tag)))]
 
 theorem Renaming.choose (a : Renaming pins p q f) (m : Model) (hi : i < q.size) (e : Delivery) :
     decision m q i e = decision m p (f i) e := by

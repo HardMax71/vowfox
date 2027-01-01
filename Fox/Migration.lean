@@ -1,4 +1,5 @@
 import Fox.Check
+import Fox.Migration.Restore
 
 /- A live rename has no event to dispatch. Preserve all business values,
    journal receipts, clock origins, delivery IDs and pending work. -/
@@ -19,13 +20,10 @@ def transport (f : String → String) (s : Saved) : Saved :=
 theorem roundTrip {f g : String → String} (s : Saved)
     (inv : ∀ r ∈ s.book.state :: s.undo, g (f r.tag) = r.tag) :
     transport g (transport f s) = s := by
-  have undo : (s.undo.map (relabel f)).map (relabel g) = s.undo := by
-    rw [List.map_map]
-    exact List.map_congr_left (g := id) (fun r h => by
-      simp [relabel,inv r (List.mem_cons_of_mem _ h)]) |>.trans (List.map_id _)
-  have current := inv _ (List.mem_cons_self ..)
-  simp only [transport, undo]
-  simp [relabel,current]
+  have each (r) (h : r ∈ s.book.state :: s.undo) : relabel g (relabel f r) = r := by
+    simp [relabel,inv r h]
+  obtain ⟨current,undo⟩ := restore_records each
+  simp only [transport,current,undo]
 
 structure Layout where
   states : Table String
@@ -46,11 +44,8 @@ theorem Layout.values (layout : Layout) (r : Record) :
 theorem Layout.restore (a b : Layout) (s : Saved)
     (inv : ∀ r ∈ s.book.state :: s.undo, b.record (a.record r) = r) :
     b.apply (a.apply s) = s := by
-  have undo : (s.undo.map a.record).map b.record = s.undo := by
-    rw [List.map_map]
-    exact List.map_congr_left (g := id) (fun r h => inv _ (List.mem_cons_of_mem _ h))
-      |>.trans (List.map_id _)
-  simp [apply,undo,inv _ (List.mem_cons_self ..)]
+  obtain ⟨current,undo⟩ := restore_records inv
+  simp only [apply,current,undo]
 
 private def rename (layout : Layout) (n : Node) : Node :=
   let name := fun (t : Node) => Scalar.token t.line ((layout.states.lookup t.kind).getD t.kind)

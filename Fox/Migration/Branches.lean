@@ -126,10 +126,6 @@ theorem recoverAfter (ok : check m n rs tags) {s} (root : acceptsRoot m rs tags 
   have every := Adjacent.members (Adjacent.reached (steps ok) root success)
   have back (r : Record) (h : r ∈ t.current :: t.stack) : G (F r) = r :=
     (of_decide_eq_true (every _ h)).2.1
-  have stack : (t.stack.map F).map G = t.stack := by
-    rw [List.map_map]
-    exact (List.map_congr_left (g := id)
-      (fun r h => back r (List.mem_cons_of_mem _ h))).trans (List.map_id _)
-  simp only [Simulation.frame,stack,back _ List.mem_cons_self]
+  exact Conversion.restore back
 
 end Fox.Migration.Branches

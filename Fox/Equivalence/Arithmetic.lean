@@ -72,9 +72,6 @@ def compare (eq : Bool) (x y : Expr) : Predicate :=
 
 def Predicate.value (p : Predicate) (ρ : Assignment) := p.test.eval (p.axis.value ρ)
 
-private theorem agreeBool {p q : Prop} [Decidable p] [Decidable q] (h : p ↔ q) :
-    decide p = decide q := by simp [h]
-
 private theorem compare_value (ρ : Assignment) (eq : Bool) (x y : Expr) :
     (compare eq x y).value ρ =
       (if eq then decide (x.val ρ = y.val ρ) else decide (x.val ρ < y.val ρ)) := by
@@ -83,7 +80,7 @@ private theorem compare_value (ρ : Assignment) (eq : Bool) (x y : Expr) :
   unfold compare
   dsimp only
   cases eq <;> split <;> simp [Predicate.value,Axis.value,TestAt.eval] <;>
-    first | omega | apply agreeBool; omega
+    first | omega | apply decide_eq_decide.mpr; omega
 
 -- Lowering already eliminated the other order relations. Any opaque
 -- predicate is true exactly when the evaluator returns one.
