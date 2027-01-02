@@ -1,5 +1,5 @@
 import TestSupport.Proof
-import Fox.CLI.Decision.Scalars
+import Fox.Portable.DecisionProof
 import Fox.CLI.LiveLayout.Resume
 
 open Lean (toJson Json)
@@ -17,6 +17,9 @@ open Fox Fox.Recorded Fox.CLI
 #print axioms Reply.render_iff
 #print axioms Reply.render
 #print axioms Reply.printed
+#print axioms Reply.Checked.turn
+#print axioms Reply.Checked.decide
+#print axioms Portable.Implements.ordinary
 #print axioms EventDecoder.append
 #print axioms LiveLayout.resume
 #print axioms LiveLayout.Related.invalid
@@ -45,6 +48,11 @@ private def roundtrip (s : Record) (ks : Keys := []) : Bool := Id.run do
 #guard roundtrip (flag 1)
 #guard (render (flag 2)).isOk && !roundtrip (flag 2)
 
+-- A decision restricted only by the widened domain could return 2.
+-- Reject the policy before the first call, even if it has no history.
+#guard desk.ordinary.isOk
+#guard !({desk with program := {program with types := [(Boolean.storage,.number 0 2)]}}).ordinary.isOk
+
 -- Exhibit a restorable frame with both an active key and an undo record.
 private def names : Keys := [(keyValue "\"A\"","\"A\"")]
 private def reversible := {desk with machine := {desk.machine with canUndo := true}}
@@ -60,6 +68,28 @@ example : Reply.Ready reversible names ⟨owner,[flag 1]⟩ := by
       .cons rfl (.boolean true rfl rfl) .nil,rfl⟩
 
 open TestSupport (expect)
+
+-- The second key is used only by work. Looking up outgoing keys in
+-- the *saved* frame would lose it altogether.
+private def recipients : IO Unit := do
+  let .ordinary p ← IO.ofExcept (Portable.prepare "module Letters
+key Person
+source Desk = Open(owner: Person) | Forward(person: Person)
+sink Post = Deliver(recipient: Person)
+process Letters by Person {
+  state Open(owner: Person) | Sent
+  start Desk.Open(owner) -> Open(owner)
+  in Open {
+    on Desk.Forward -> Sent emit Post.Deliver(recipient = event.person)
+  }
+  otherwise reject Closed
+}" []) | throw (IO.userError "expected ordinary process")
+  let request := json% {state: "Open", fields: {owner: "A"},
+    event: {port: "Desk.Forward", fields: {person: "B"}}}
+  let reply ← IO.ofExcept ((Portable.Policy.ordinary p).decide request)
+  let (_,remaining) ← IO.ofExcept (decodeFrame p reply)
+  let work := json% [{port:"Post.Deliver",fields:{recipient:"B"}}]
+  expect (remaining.isEmpty && reply.getObjValD "requests" == work) "work lost the event-only key"
 
 -- Compare the typed answers and entry time with the fields a caller
 -- actually saves when expiry and a late event share one turn.
@@ -89,6 +119,7 @@ private def expiry : IO Unit := do
       "unexpected work or age on resume"
 
 def main : IO Unit := do
+  recipients
   expiry
   let text ← IO.FS.readFile "tests/cases/signing.fox"
   let .ordinary p ← IO.ofExcept (Portable.prepare (text ++ "\nundo { reversible in Waiting on Desk.Sign }\n") [])

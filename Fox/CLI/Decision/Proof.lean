@@ -1,5 +1,4 @@
-import Fox.Recorded.Fields.Proof
-import Fox.Portable.OrdinaryProof
+import Fox.CLI.Decision.Input
 
 namespace Fox.CLI
 open Lean (Json toJson)
@@ -18,51 +17,8 @@ theorem DecisionPolicy.decoder_eq {a b : DecisionPolicy} (same : a.signature = b
   rw [dom,ports]
   exact congrArg (fun fmt => EventDecoder.mk ⟨_,fmt⟩ _) formats
 
-private theorem state_keys {m types keys name fields path out}
-    (ok : stateOf m types keys name fields path = .ok out)
-    (prior : Codec.Faithful keys) : Codec.Faithful out.2 := by
-  unfold stateOf at ok
-  split at ok
-  · obtain ⟨pair,read,ok⟩ := Check.bind_ok ok
-    split at ok
-    · cases ok
-      unfold decodeFields messageAt at read
-      exact Codec.faithful read prior
-    · contradiction
-  · contradiction
-
-private theorem preserve {α β} {step : α → β → Check (ForInStep β)} {xs : List α}
-    {start finish : β} (ok : forIn xs start step = .ok finish) (P : β → Prop) (h : P start)
-    (next : ∀ a b t, P b → step a b = .ok t → P t.value) : P finish := by
-  induction xs generalizing start with
-  | nil => cases ok; exact h
-  | cons a xs ih =>
-    rw [List.forIn_cons] at ok
-    obtain ⟨t,run,ok⟩ := Check.bind_ok ok
-    have post := next _ _ _ h run
-    cases t with
-    | done b => cases ok; exact post
-    | yield b => exact ih ok post
-
 theorem frame_keys {p data out} (ok : FrameData.decode data p = .ok out) :
-    Codec.Faithful out.2 := by
-  cases p
-  unfold FrameData.decode at ok
-  obtain ⟨⟨s,seen⟩,current,ok⟩ := Check.bind_ok ok
-  obtain ⟨⟨_,_⟩,loop,ok⟩ := Check.bind_ok ok
-  cases ok
-  rw [← Array.forIn_toList] at loop
-  apply preserve loop (fun pair => Codec.Faithful pair.1) (state_keys current (by simp [Codec.Faithful]))
-  intro saved b t prior step
-  dsimp only [FrameData.restore] at step
-  split at step
-  · obtain ⟨_,_,step⟩ := Check.bind_ok step
-    obtain ⟨_,_,step⟩ := Check.bind_ok step
-    obtain ⟨_,_,step⟩ := Check.bind_ok step
-    obtain ⟨⟨_,_⟩,read,step⟩ := Check.bind_ok step
-    cases step
-    exact state_keys read prior
-  · contradiction
+    Codec.Faithful out.2 := (Reply.saved ok).1
 
 -- The same rule covers the two spellings of a zero-field event.
 def Declared (d : EventDecoder) (keys : Keys) (event : Json) (e : DecodedEvent) : Prop :=
@@ -103,6 +59,20 @@ theorem Declared.keys {d keys event e} (h : Declared d keys event e)
   obtain ⟨_,_,_,read,_⟩ := h
   exact Codec.faithful read prior
 
+theorem Reply.input {p : DecisionPolicy} {prior raw e} (ok : p.decoder.read prior raw = .ok e) :
+    prior ⊆ e.keys ∧ ∀ r, e.input = .event r → Reply.Event p.program e.keys r := by
+  obtain ⟨name,_,_,read,kind⟩ := EventDecoder.declared ok
+  obtain ⟨sub,tag,fs,decl,row⟩ := Reply.read_row read
+  refine ⟨sub,?_⟩
+  intro r ev
+  rcases kind with ⟨_,h⟩ | ⟨_,h⟩ | ⟨nw,nu,_,h⟩
+  · rw [h] at ev; contradiction
+  · rw [h] at ev; contradiction
+  cases Runtime.Input.event.inj (h.symm.trans ev)
+  simp only [List.lookup_cons,beq_eq_false_iff_ne.mpr nw,beq_eq_false_iff_ne.mpr nu] at decl
+  unfold Reply.Event
+  rw [tag,show p.program.events.lookup name = some fs from decl]
+  exact row
 
 -- Decompose every successful public call, including age intervals.
 def Decoded (p : DecisionPolicy) (raw : Json) (q : DecodedTurn p) : Prop :=

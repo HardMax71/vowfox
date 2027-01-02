@@ -3,6 +3,7 @@ import Fox.ExtensionProof
 import Fox.Portable.OrdinaryProof
 import Fox.Portable.JournalProof
 import Fox.Portable.LinkedProof
+import Fox.CLI.Decision.Reusable
 
 /- One contract for the policy behind the worker. Source certificates
    supply the program or flow evidence. The two sides share the JSON
@@ -67,6 +68,37 @@ private theorem fromTrees {ts} (checked : OnTrees ts) : Implements ts := by
   cases parsed
   exact ⟨same,checked _ _ _ p inputs loaded⟩
 
+-- The original contract characterises successful calls. Recover the
+-- stronger guarantee from that contract and the actual preparation.
+theorem Conforms.checked {doc deps id p} (proof : Conforms (doc :: deps) (.ordinary p))
+    (made : prepareTrees doc deps id = .ok (.ordinary p)) : Reply.Checked p := by
+  obtain ⟨compiled,correct,_⟩ := proof
+  obtain ⟨_,_,built⟩ := bind_ok compiled
+  unfold prepareTrees at made
+  split at made
+  · obtain ⟨_,_,bad⟩ := bind_ok made
+    cases Except.ok.inj bad
+  obtain ⟨m,_,made⟩ := bind_ok made
+  obtain ⟨_,_,made⟩ := bind_ok made
+  obtain ⟨_,_,made⟩ := bind_ok made
+  obtain ⟨journal,_,made⟩ := bind_ok made
+  cases journal
+  · obtain ⟨_,checked,made⟩ := bind_ok made
+    obtain ⟨rfl,layout⟩ := Reply.ordinary_ok checked
+    cases made
+    exact ⟨Prepared.correct m,correct,Nominal.compiled built,layout⟩
+  · cases Except.ok.inj made
+
+theorem Implements.ordinary {s : Snapshot} {doc deps bytes p}
+    (proof : Implements (doc :: deps)) (trees : s.trees = .ok (doc,deps))
+    (loaded : Pack.against s bytes = .ok (.ordinary p)) : Reply.Checked p := by
+  obtain ⟨_,made⟩ := Pack.against_iff.mp loaded
+  obtain ⟨⟨root,libs⟩,parsed,ready⟩ := bind_ok made
+  change s.trees = _ at parsed
+  rw [trees] at parsed
+  cases parsed
+  exact Conforms.checked (proof.1 _ _ _ _ rfl ready) ready
+
 theorem implementsProcess {ts m h qs}
     (kind : ts.head?.map Node.kind = some "unit")
     (bound : (Source.bindTrees ts).toOption = some (Source.executionImage m,h,qs))
@@ -86,6 +118,8 @@ theorem implementsProcess {ts m h qs}
   obtain ⟨journal,resolved,h⟩ := bind_ok h
   cases journal with
   | none =>
+    obtain ⟨_,checked,h⟩ := bind_ok h
+    cases (Reply.ordinary_ok checked).1
     cases Except.ok.inj h
     exact ⟨compiled,correct,OrdinaryProof.decide_iff correct (Prepared.correct src) false⟩
   | some j =>

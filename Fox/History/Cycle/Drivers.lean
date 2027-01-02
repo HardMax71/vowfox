@@ -1,3 +1,4 @@
+import Fox.Decision.Traversal
 import Fox.History.Tape
 
 namespace Fox.History.Cycle
@@ -61,20 +62,6 @@ def offer (m : Program) (s e : String) :=
 def availability (m : Program) (s e : String) :=
   certify (s ++ " might disable " ++ e) (validity m s) (offer m s e)
 
-private theorem assigned {k v vs} (h : (k,v) ∈ vs) (uniq : (vs.map Prod.fst).Nodup) :
-    (vs : Assignment).lookup k = some v := by
-  induction vs with
-  | nil => contradiction
-  | cons p vs ih =>
-    rcases p with ⟨a,b⟩
-    simp only [List.map_cons,List.nodup_cons] at uniq
-    rcases List.mem_cons.mp h with eq | tail
-    · cases eq; simp
-    · have ne : k ≠ a := by
-        intro same
-        exact uniq.1 (List.mem_map.mpr ⟨(k,v),tail,same⟩)
-      simp [List.lookup_cons,beq_eq_false_iff_ne.mpr ne,ih tail uniq.2]
-
 theorem prefix_swap (s : Record) (vs : Assignment) (ρ : Assignment) :
     Agree ((vs.map (fun x => ("event_" ++ x.1,x.2))) ++ (s.assignment "state" ++ ρ))
       (s.assignment "state" ++ vs.map (fun x => ("event_" ++ x.1,x.2)) ++ ρ) := by
@@ -119,7 +106,7 @@ theorem next_input {m l e vs} (ρ : Assignment) (ok : suitable m e vs) :
     rw [h,← ok.1,← ks,List.map_map]
     apply List.map_congr_left
     rintro ⟨k,v⟩ mem
-    have here := assigned mem (ks ▸ ok.2)
+    have here := Table.lookup_of_mem mem (ks ▸ ok.2)
     simp [f,at_slot _ ρ here]
   unfold input
   rw [payloadEq]

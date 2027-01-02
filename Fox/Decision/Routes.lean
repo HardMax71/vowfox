@@ -121,14 +121,13 @@ private theorem Handler.action {M Γ d pre rule} (typed : Handler M Γ d)
 
 -- Follow the actual route lookup and the unique enabled rule. Numerical
 -- bounds and invariants use Correct, independently of nominal typing.
-theorem selected {input : Snapshot} {s e answer} (ok : input.compile = .ok m)
+theorem Routing.selected {s e answer} (ok : Routing m)
     (run : decideStep m s e = .ok answer) :
     ∃ fs a, m.states.lookup s.tag = some fs ∧
       ((m.events.lookup e.tag).isSome ∨ (e.tag = "after" ∧ (m.timers.lookup s.tag).isSome)) ∧
       ActionTyped m.toSchemaSet
         (fs.resolved "state" ++ ((m.events.lookup e.tag).getD []).resolved "event") a ∧
       denoteAction (s.assignment "state" ++ e.assignment "event") a = answer := by
-  obtain ⟨_,_,made⟩ := Check.bind_ok ok
   unfold decideStep at run
   obtain ⟨r,route,run⟩ := Check.bind_ok run
   dsimp only at run
@@ -139,12 +138,22 @@ theorem selected {input : Snapshot} {s e answer} (ok : input.compile = .ok m)
     cases run
     have mem : b ∈ r.rules := List.mem_of_mem_filter
       (show b ∈ r.rules.filter _ from enabled.symm ▸ List.mem_cons_self)
-    have typed := (compiled made).routes r (route_mem route)
+    have typed := ok.routes r (route_mem route)
     obtain ⟨state,event⟩ := route_labels route
     rw [state,event] at typed
     obtain ⟨fs,decl,port,handler⟩ := typed
     obtain ⟨a,action,eq⟩ := handler.action mem
     exact ⟨fs,a,decl,port,action,by rw [← eq,action_correct]⟩
   contradiction
+
+theorem selected {input : Snapshot} {s e answer} (ok : input.compile = .ok m)
+    (run : decideStep m s e = .ok answer) :
+    ∃ fs a, m.states.lookup s.tag = some fs ∧
+      ((m.events.lookup e.tag).isSome ∨ (e.tag = "after" ∧ (m.timers.lookup s.tag).isSome)) ∧
+      ActionTyped m.toSchemaSet
+        (fs.resolved "state" ++ ((m.events.lookup e.tag).getD []).resolved "event") a ∧
+      denoteAction (s.assignment "state" ++ e.assignment "event") a = answer := by
+  obtain ⟨_,_,made⟩ := Check.bind_ok ok
+  exact (compiled made).selected run
 
 end Fox.Nominal
