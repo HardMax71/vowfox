@@ -39,6 +39,6 @@ Run `lake query -q Fox:modules` to see the modules selected by [Lake](https://le
 
 For each pull request, [LeanProofAudit](https://github.com/zianyan233/lean-proof-audit) checks reachable axioms in every proposed module, including new ones. A module that declares a public theorem in the base revision also gets an interface comparison. CI matches the base compiler's source locations to the exported declarations to identify these modules. This keeps a contract in scope even when a change removes its last theorem.
 
-The comparison covers the whole public interface of each selected module, including the values of public definitions. Each module has its own report in the `proof-interface` artifact because separate modules can generate identically named helper lemmas.
+The audit compiles LeanProofAudit's own exporter once with `leanc`. It loads each module separately because Lean can generate identically named helper lemmas in different modules. The comparison covers the whole public interface of each selected module, including the values of public definitions. Each module has its own report in the `proof-interface` artifact.
 
 See [Running and adding tests](tests/README.md) for test discovery, runtime replay and packaging.

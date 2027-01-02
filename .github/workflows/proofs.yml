@@ -88,25 +88,49 @@ jobs:
           ref: 8df21feebd535927b2ae3c71931e3fb802aec572 # 0.1.0
           path: target/lean-proof-audit
           persist-credentials: false
-      - working-directory: target/base
+      - name: Compile the pinned LeanProofAudit exporter once
+        run: |
+          lean -c target/Export.c "$PYTHONPATH/leanproofaudit/Export.lean"
+          "$(lean --print-prefix)/bin/leanc" -O3 -DNDEBUG -o target/exporter target/Export.c
+      - name: Build the base proof modules
+        working-directory: target/base
+        shell: bash
         run: |
           unset LEAN_PATH
           if grep -q '"name": "mathlib"' lake-manifest.json; then
             lake exe cache get Mathlib.Data.Rat.Floor
           fi
           lake build Fox
-      # Separate exports avoid collisions between Lean-generated declarations.
-      - name: Snapshot the base proof interface
+          lake query -q Fox:modules | LC_ALL=C sort > ../base-modules
+          test -s ../base-modules
+      # Keep imports isolated. Lean generates identically named helpers across modules.
+      - name: Snapshot both proof interfaces
+        id: export
+        shell: bash
+        run: |
+          test "$(lean --version)" = "$(cd target/base && lean --version)"
+          stdlib=$(lean --print-libdir)
+          base=$(find "$PWD/target/base/.lake" -type d -path '*/build/lib/lean' | paste -sd: -)
+          mkdir target/{before,after}
+          LEAN_PATH="$base:$stdlib" parallel -j4 --halt soon,fail=1 --results 'target/before/{}.snapshot' \
+            timeout 600 target/exporter --expect-module-root target/base/.lake/build/lib/lean {} :::: target/base-modules
+          LEAN_PATH="$LEAN_PATH:$stdlib" parallel -j4 --halt soon,fail=1 --results 'target/after/{}.snapshot' \
+            timeout 600 target/exporter --expect-module-root .lake/build/lib/lean {} :::: target/modules
+          jq -er --arg version "$(lean --short-version)+$(lean --githash)" '
+            select(.lean_version == $version and .metadata.module_declaration_counts)
+            | select(.modules == [(input_filename | split("/") | last | rtrimstr(".snapshot"))])
+            | .modules[0]' target/{before,after}/*.snapshot |
+            LC_ALL=C sort | diff -u <(LC_ALL=C sort target/base-modules target/modules) -
+      - name: Check exporter diagnostics
+        if: ${{ !cancelled() && steps.export.outcome != 'skipped' }}
+        run: |
+          cat target/{before,after}/*.snapshot.err > target/diagnostics
+          cat target/diagnostics
+          test ! -s target/diagnostics
+      - name: Select public proof contracts
         working-directory: target/base
         shell: bash
         run: |
-          unset LEAN_PATH
-          lake query -q Fox:modules | LC_ALL=C sort > ../base-modules
-          test -s ../base-modules
-          mkdir ../before
-          xargs -a ../base-modules -d '\n' -P 4 -I % python3 -m leanproofaudit snapshot --timeout 600 \
-            --lean "$(lean --print-prefix)/bin/lean" --lean-path "$(find .lake/build .lake/packages/ -type d -path '*/build/lib/lean' | paste -sd: -)" \
-            --expect-module-root .lake/build/lib/lean --module % -o ../before/%.json
           # Join source locations to compiled kinds so generated lemmas alone
           # do not make a module an API compatibility target.
           jq -Rr '".lake/build/lib/lean/" + (split(".") | join("/")) + ".ilean"' ../base-modules |
@@ -114,24 +138,18 @@ jobs:
           jq -r --slurpfile src ../sources.json '
             select(any(.declarations[];
               .kind == "theorem" and .visibility == "public" and $src[0][.module][.name]))
-            | .modules[]' ../before/*.json | LC_ALL=C sort > ../contracts
+            | .modules[]' ../before/*.snapshot | LC_ALL=C sort > ../contracts
           test -s ../contracts
-      - name: Snapshot the proposed proof interface
-        run: |
-          mkdir target/after
-          xargs -a target/modules -d '\n' -P 4 -I % python3 -m leanproofaudit snapshot --timeout 600 \
-            --lean "$(lean --print-prefix)/bin/lean" --lean-path "$LEAN_PATH" \
-            --expect-module-root .lake/build/lib/lean --module % -o target/after/%.json
       - name: Compare declarations and reachable axioms
         shell: bash
         run: |
           mkdir target/interface
           xargs -a target/contracts -d '\n' -P 4 -I % python3 -m leanproofaudit compare \
-            target/before/%.json target/after/%.json --strict-axioms -o target/interface/%.json
+            target/before/%.snapshot target/after/%.snapshot --strict-axioms -o target/interface/%.json
           # New and non-contract modules have no baseline API to compare. Audit their axioms.
           LC_ALL=C comm -13 target/contracts target/modules |
             xargs -r -d '\n' -P 4 -I % python3 -m leanproofaudit compare \
-              target/after/%.json target/after/%.json --strict-axioms -o target/interface/%.json
+              target/after/%.snapshot target/after/%.snapshot --strict-axioms -o target/interface/%.json
       - name: Publish the proof comparison for review
         if: always() && hashFiles('target/interface/*.json') != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
