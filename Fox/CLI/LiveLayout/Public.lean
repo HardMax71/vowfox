@@ -205,6 +205,13 @@ theorem eligible_calls {left right : Report} {raw source compared file}
 variable {a b : DecisionPolicy} {f : Map} {s : Ordinary.State} {l r : FrameData} {lk rk : Keys}
     {age : Nat} {event : Json} {e : DecodedEvent} {t : Turn}
 
+theorem Related.turns (h : Related a b f s l r lk rk)
+    (read : (runtime a).decoder.read [] event = .ok e) (age : Nat) :
+    Runtime.turn b.program.runtime {frame := Simulation.frame f s} age e.input =
+      (Runtime.turn a.program.runtime {frame := s} age e.input).map (Simulation.batch f) := by
+  obtain ⟨scope,safe⟩ := h.future
+  exact LiveLayout.turns safe (InputSignature.mk.inj h.same).2.2.2 (scope.decoded (p := a) read) age
+
 theorem Related.next (h : Related a b f s l r lk rk)
     (read : (runtime a).decoder.read [] event = .ok e)
     (run : Runtime.turn a.program.runtime {frame := s} age e.input = some t) :
@@ -213,7 +220,7 @@ theorem Related.next (h : Related a b f s l r lk rk)
       ∃ scope : Inputs a.program, Safe a.program.runtime b.program.runtime f scope.allows t.frame := by
   obtain ⟨scope,safe⟩ := h.future
   have allowed := scope.decoded (p := a) read
-  have mapped := turns safe (InputSignature.mk.inj h.same).2.2.2 allowed age
+  have mapped := h.turns read age
   rw [run] at mapped
   refine ⟨mapped,scope,?_⟩
   rcases allowed with ok | ⟨undo,no⟩

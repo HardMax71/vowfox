@@ -1,27 +1,26 @@
-import Fox.CLI.Decision.Reply
+import Fox.CLI.Decision.Reusable
 import Fox.CLI.LiveLayout.Public
 
 namespace Fox.CLI.LiveLayout
 open Lean (toJson Json)
 open Recorded Fox.Migration Fox.Equivalence FrameMap
 
--- The two clauses on the caller's side are the saved frame and the
--- transient outputs. The latter can contain extra keys used only by work.
-def Encodable (p : DecisionPolicy) (keys : Keys) (t : Turn) : Prop :=
-  Reply.Ready (runtime p) keys t.frame ∧ Reply.Outputs (runtime p) keys t.answers
-
 theorem packed_reply {p : DecisionPolicy} {s data keys event e t} {age : Nat}
     (saved : FrameData.decode data (runtime p) = .ok (s,keys))
     (read : (runtime p).decoder.read [] event = .ok e)
     (run : Runtime.turn p.program.runtime {frame := s} age e.input = some t)
-    (enc : Encodable p (e.keys ++ keys) t) :
+    (checked : Reply.Checked (runtime p)) :
     ∃ j, (packed p).decide (data.request age event) false = .ok j ∧
       Reply.Printed (runtime p) (e.keys ++ keys) t age none j := by
   let q := exactTurn (runtime p) s age (e.withKeys keys)
+  have withKeys : (runtime p).decoder.read keys event = .ok (e.withKeys keys) := by
+    rw [EventDecoder.append _ keys,read]
+    rfl
+  have enc := checked.turn saved withKeys (age := age) (t := t) run
   obtain ⟨j,done,ok⟩ := Reply.render (q := q) (t := t) enc.1 enc.2
   refine ⟨j,?_,ok⟩
-  rw [packed_turn saved,EventDecoder.append _ keys,read]
-  simp only [Except.map,Bind.bind,Except.bind,DecodedEvent.withKeys,run,output]
+  rw [packed_turn saved,withKeys]
+  simp only [Bind.bind,Except.bind,DecodedEvent.withKeys,run,output]
   exact done
 
 -- One ordinary reply. The saved age and the next request are connected
@@ -45,8 +44,7 @@ theorem Related.step {a b : DecisionPolicy} {f : Map} {s : Ordinary.State}
     {l r : FrameData} {lk rk : Keys} {age : Nat} {event e t}
     (h : Related a b f s l r lk rk) (read : (runtime a).decoder.read [] event = .ok e)
     (run : Runtime.turn a.program.runtime {frame := s} age e.input = some t)
-    (old : Encodable a (e.keys ++ lk) t)
-    (new : Encodable b (e.keys ++ rk) (Simulation.batch f t)) :
+    (old : Reply.Checked (runtime a)) (new : Reply.Checked (runtime b)) :
     ∃ x y, (packed a).decide (l.request age event) false = .ok x ∧
       (packed b).decide (r.request age event) false = .ok y ∧
       Reply.Printed (runtime a) (e.keys ++ lk) t age none x ∧

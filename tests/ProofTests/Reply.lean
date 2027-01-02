@@ -1,6 +1,6 @@
 import TestSupport.Proof
 import Fox.Portable.DecisionProof
-import Fox.CLI.LiveLayout.Resume
+import Fox.CLI.LiveLayout.Continuation
 
 open Lean (toJson Json)
 open Fox Fox.Recorded Fox.CLI
@@ -24,6 +24,8 @@ open Fox Fox.Recorded Fox.CLI
 #print axioms LiveLayout.resume
 #print axioms LiveLayout.Related.invalid
 #print axioms LiveLayout.Related.step
+#print axioms LiveLayout.Verified.ofCertificate
+#print axioms LiveLayout.eligible_replay
 
 private def program : Program :=
   { name := "Desk", types := [("Person",.key),(Boolean.storage,.number 0 1)]
@@ -118,7 +120,38 @@ private def expiry : IO Unit := do
         next.getObjValD "requests" == .arr #[] && next.getObjValD "ageMs" == toJson 37)
       "unexpected work or age on resume"
 
+-- After the split each policy must resume its own row. Deadline equality
+-- belongs to the event, and a refusal one tick later must reset the age.
+private def migration : IO Unit := do
+  let wake := Json.str "wake"
+  let invalid := Json.str "Office.Missing"
+  let accept := Json.str "Office.Accept"
+  let start := json% {state:"Waiting", fields:{round:2}, ageMs:299999, stack:[]}
+  let moved := json% {state:"Appeal", fields:{}, ageMs:299999, stack:[]}
+  for (edition,row) in [("before",start),("after",moved)] do
+    let path := s!"scientific-guide/uncertainty/permits/{edition}.fox"
+    let .ordinary p ← IO.ofExcept (Portable.prepare (← IO.FS.readFile path) [])
+      | throw (IO.userError "expected ordinary process")
+    let send := LiveLayout.submit p
+    let atLimit ← IO.ofExcept (send (.ok row) (1,wake))
+    expect (atLimit.getObjValD "state" == row.getObjValD "state" &&
+      atLimit.getObjValD "ageMs" == toJson 300000) "lost state or expired at equality"
+    let refused ← IO.ofExcept (send (.ok atLimit) (1,accept))
+    let work := json% [{port:"Clerk.Escalate", fields:{round:2}}]
+    expect (refused.getObjValD "requests" == work &&
+      refused.getObjValD "decision" == toJson "reject") "lost mapped expiry"
+    let next ← IO.ofExcept ([(1,wake),(1,accept),(13,wake)].foldl send (.ok row))
+    expect (next.getObjValD "ageMs" == toJson 13 && next.getObjValD "state" == toJson "Done")
+      "replay stopped at a business refusal or reused the old age"
+    for bad in [invalid,Json.str "undo"] do
+      let .error why := send (.ok atLimit) (1,bad)
+        | throw (IO.userError "expected a failed call")
+      let .error same := [(1,wake),(1,bad),(13,accept)].foldl send (.ok row)
+        | throw (IO.userError "replay continued after a failed call")
+      expect (why == same) "the first failure changed"
+
 def main : IO Unit := do
+  migration
   recipients
   expiry
   let text ← IO.FS.readFile "tests/cases/signing.fox"

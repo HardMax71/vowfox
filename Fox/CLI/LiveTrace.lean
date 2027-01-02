@@ -42,7 +42,16 @@ def inspect (p : DecisionPolicy) (s : Ordinary.State) (now : Nat) (req : Json) :
         | .ok out =>
           return ⟨q.input,out,t,⟨⟨q,read,fit.1,fit.2.1,rfl,Option.isNone_iff_eq_none.mp fit.2.2⟩,
             by simp [Ordinary.call,← fit.1,← fit.2.1,run],
-            by simp [decideTurn,read,run,write,Bind.bind,Except.bind,Pure.pure,Except.pure]⟩⟩
+            -- Rewrite the actual calls in order. Simplifying the whole
+            -- match regenerates the reply proof's congruence theorem.
+            by
+              unfold decideTurn
+              rw [read]
+              dsimp only [Bind.bind,Except.bind]
+              rw [run]
+              dsimp only
+              rw [write]
+              rfl⟩⟩
     else throw "Request changed the expected frame or age."
 
 def row (x : Input) (l r u v : Json) (why : String) : Json :=
