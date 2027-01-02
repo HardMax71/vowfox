@@ -32,12 +32,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
-      # lean-linter follows imports. The playground defines its own main.
-      ROOTS: >-
-        Fox.CLI Fox.Application.Audit Fox.CLI.LiveLayout.Continuation
-        Fox.CLI.LiveTrace.Proof Fox.Decision.Routes Fox.Equivalence.Admission Fox.Flow
-        Fox.Migration.Declared Fox.Migration.Evidence
-        Fox.Migration.Population Fox.Portable.DecisionProof
+      LINTER: target/lean-linter/.lake/build/bin/lean-linter
     steps:
       - *checkout
       - uses: ./.github/actions/linux-build
@@ -49,40 +44,36 @@ jobs:
           persist-credentials: false
       - working-directory: target/lean-linter
         run: lake build
+      # Lean cannot import two definitions of main together.
+      - name: Identify entry points from Lean's declaration index
+        shell: bash
+        run: |
+          jq -Rr '".lake/build/lib/lean/" + (split(".") | join("/")) + ".ilean"' target/modules |
+            xargs -d '\n' jq -c '{module, main: (.decls | has("main"))}' > target/entries
+          jq -r 'select(.main) | .module' target/entries > target/mains
+          jq -r 'select(.main | not) | .module' target/entries > target/library
       - name: Check for independently proved duplicate statements
-        run: target/lean-linter/.lake/build/bin/lean-linter --checks duplicate,duplicate-sym $ROOTS
-      - name: Check the playground
-        run: target/lean-linter/.lake/build/bin/lean-linter --checks duplicate,duplicate-sym Fox.CLI.Playground
+        run: |
+          mapfile -t library < target/library
+          xargs -a target/mains -d '\n' -n 1 "$LINTER" --root Fox --checks duplicate,duplicate-sym "${library[@]}"
       - name: Replay compiled proofs in the Lean kernel
         run: leanchecker Fox
       # Sharing lemmas can make their callers look more alike. These findings need review.
       - name: Report similar proofs, definitions and instances
         continue-on-error: true
-        run: >-
-          target/lean-linter/.lake/build/bin/lean-linter
-          --checks duplicate-def,near-duplicate-def,duplicate-instance,diamond,proof-clone,proof-variant
-          $ROOTS
+        run: |
+          mapfile -t library < target/library
+          xargs -a target/mains -d '\n' -n 1 "$LINTER" --root Fox \
+            --checks duplicate-def,near-duplicate-def,duplicate-instance,diamond,proof-clone,proof-variant \
+            "${library[@]}"
 
   interface:
     name: Public proof contracts and axioms
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 45
     env:
       PYTHONPATH: ${{ github.workspace }}/target/lean-proof-audit/src
-      # Audit the defining modules of decision, flow and migration contracts.
-      # A Lake build root such as Fox.Flow only imports the corresponding proofs.
-      MODULES: >-
-        --module Fox.Application.Audit --module Fox.Decision.Soundness --module Fox.ExtensionProof
-        --module Fox.Decision.Routes --module Fox.Decision.Handler
-        --module Fox.CLI.Decision.Reusable --module Fox.CLI.Decision.Provenance
-        --module Fox.CLI.LiveLayout.Continuation --module Fox.CLI.LiveLayout.Resume
-        --module Fox.Portable.DecisionProof --module Fox.Portable.OrdinaryProof
-        --module Fox.Portable.JournalProof --module Fox.Portable.LinkedProof
-        --module Fox.Flow.CTL --module Fox.Flow.Evidence --module Fox.Flow.Zone
-        --module Fox.Migration --module Fox.Migration.Branches --module Fox.Migration.Conversion
-        --module Fox.Migration.Declared --module Fox.Migration.Evidence --module Fox.Migration.Population
-        --module Fox.Migration.Reissue --module Fox.Migration.Rows
     steps:
       - *checkout
       - uses: ./.github/actions/linux-build
@@ -104,22 +95,46 @@ jobs:
             lake exe cache get Mathlib.Data.Rat.Floor
           fi
           lake build Fox
+      # Separate exports avoid collisions between Lean-generated declarations.
       - name: Snapshot the base proof interface
         working-directory: target/base
-        run: >-
-          python3 -m leanproofaudit snapshot --timeout 600 --lean "$(lean --print-prefix)/bin/lean"
-          --lean-path "$(find .lake -type d -path '*/build/lib/lean' | paste -sd: -)" --expect-module-root .lake/build/lib/lean
-          $MODULES -o ../before.json
+        shell: bash
+        run: |
+          unset LEAN_PATH
+          lake query -q Fox:modules | LC_ALL=C sort > ../base-modules
+          test -s ../base-modules
+          mkdir ../before
+          xargs -a ../base-modules -d '\n' -P 4 -I % python3 -m leanproofaudit snapshot --timeout 600 \
+            --lean "$(lean --print-prefix)/bin/lean" --lean-path "$(find .lake/build .lake/packages/ -type d -path '*/build/lib/lean' | paste -sd: -)" \
+            --expect-module-root .lake/build/lib/lean --module % -o ../before/%.json
+          # Join source locations to compiled kinds so generated lemmas alone
+          # do not make a module an API compatibility target.
+          jq -Rr '".lake/build/lib/lean/" + (split(".") | join("/")) + ".ilean"' ../base-modules |
+            xargs -d '\n' cat | jq -se 'INDEX(.[]; .module) | map_values(.decls)' > ../sources.json
+          jq -r --slurpfile src ../sources.json '
+            select(any(.declarations[];
+              .kind == "theorem" and .visibility == "public" and $src[0][.module][.name]))
+            | .modules[]' ../before/*.json | LC_ALL=C sort > ../contracts
+          test -s ../contracts
       - name: Snapshot the proposed proof interface
-        run: >-
-          python3 -m leanproofaudit snapshot --timeout 600 --lean "$(lean --print-prefix)/bin/lean"
-          --lean-path "$LEAN_PATH" --expect-module-root .lake/build/lib/lean
-          $MODULES -o target/after.json
+        run: |
+          mkdir target/after
+          xargs -a target/modules -d '\n' -P 4 -I % python3 -m leanproofaudit snapshot --timeout 600 \
+            --lean "$(lean --print-prefix)/bin/lean" --lean-path "$LEAN_PATH" \
+            --expect-module-root .lake/build/lib/lean --module % -o target/after/%.json
       - name: Compare declarations and reachable axioms
-        run: python3 -m leanproofaudit compare target/before.json target/after.json --strict-axioms -o target/interface.json
+        shell: bash
+        run: |
+          mkdir target/interface
+          xargs -a target/contracts -d '\n' -P 4 -I % python3 -m leanproofaudit compare \
+            target/before/%.json target/after/%.json --strict-axioms -o target/interface/%.json
+          # New and non-contract modules have no baseline API to compare. Audit their axioms.
+          LC_ALL=C comm -13 target/contracts target/modules |
+            xargs -r -d '\n' -P 4 -I % python3 -m leanproofaudit compare \
+              target/after/%.json target/after/%.json --strict-axioms -o target/interface/%.json
       - name: Publish the proof comparison for review
-        if: always() && hashFiles('target/interface.json') != ''
+        if: always() && hashFiles('target/interface/*.json') != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: proof-interface
-          path: target/interface.json
+          path: target/interface/*.json

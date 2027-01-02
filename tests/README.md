@@ -49,6 +49,8 @@ def main : IO Unit := do
 
 [Binding](CLITests/Binding.lean) checks startup against changed plans, edited certificates and missing dependencies. [The stream tests](../runtime/tests/lines.py) exercise framing, recovery, simultaneous wakes and journal edits through the executable.
 
+For an independent proof module under `Fox/`, use `lake query -q Fox:modules` to check discovery. The [proof workflow](../CONTRIBUTING.md#reviewing-proof-reuse) checks compiled modules independently of the test suite names.
+
 The [runtime commands](../runtime/README.md#build-and-verification) run the Python regression suite. [Package tests](PackageTests/Package.lean) compare the distributed binaries and run the [protocol transcripts](../runtime/protocol/) with an empty search path, including a worker without the supporting tools. Tests that mutate a particular fixture still identify the input and the expected result in their own source.
 
 ## Which repetitions are intentional?
