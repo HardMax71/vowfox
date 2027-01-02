@@ -59,3 +59,10 @@ theorem Fox.Table.mem_of_lookup {α} {xs : Fox.Table α} {k v} (h : xs.lookup k 
   obtain ⟨_,_,parts,_⟩ := List.lookup_eq_some_iff.mp h
   rw [parts]
   simp
+
+theorem Fox.Table.lookup_of_mem {α} {xs : Fox.Table α} {k v} (h : (k,v) ∈ xs)
+    (unique : (xs.map Prod.fst).Nodup) : xs.lookup k = some v := by
+  obtain ⟨before,after,rfl⟩ := List.mem_iff_append.mp h
+  rw [List.map_append] at unique
+  exact List.lookup_eq_some_iff.mpr ⟨_,_,rfl,fun x mem => bne_iff_ne.mpr
+    ((List.nodup_append.mp unique).2.2 _ (List.mem_map_of_mem mem) k (by simp)).symm⟩

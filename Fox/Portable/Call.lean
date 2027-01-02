@@ -227,7 +227,7 @@ def prepareTrees (doc : Node) (deps : List Node) (sourceId : String) : Check Pol
   let p : DecisionPolicy := ⟨m,root,Scalar.literalTypes root,Prepared.machine m⟩
   match ← Journal.resolve m (← Duty.collect m) with
   | some j => return .journal p j sourceId
-  | none => return .ordinary p
+  | none => return .ordinary (← p.ordinary)
 
 def prepare (source : String) (files : List String) : Check Policy := do
   let (doc,deps) ← Snapshot.trees ⟨source,files⟩

@@ -73,6 +73,7 @@ jobs:
       # A Lake build root such as Fox.Flow only imports the corresponding proofs.
       MODULES: >-
         --module Fox.Application.Audit --module Fox.Decision.Soundness --module Fox.ExtensionProof
+        --module Fox.Decision.Routes --module Fox.Decision.Handler
         --module Fox.Portable.DecisionProof --module Fox.Portable.OrdinaryProof
         --module Fox.Portable.JournalProof --module Fox.Portable.LinkedProof
         --module Fox.Flow.CTL --module Fox.Flow.Evidence --module Fox.Flow.Zone

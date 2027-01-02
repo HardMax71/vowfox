@@ -1,6 +1,7 @@
 import Fox.Recorded
 import Fox.Application.Interpret
 import Fox.Application.ClockWindow
+import Fox.Decision.Typing
 
 /- The request describes one turn. Reuse the replay codec and the same
    timer/undo semantics that generated Lean applications call. -/
@@ -65,11 +66,39 @@ structure DecisionPolicy where
   types : Table Node
   machine : Runtime.Machine Record Record Record
 
+-- Check the public representation against the lowered domains once, at
+-- preparation. The worker keeps no extra tables and never replays a reply.
+def Reply.formatAgrees (types : Table Node) (ty : String) (d : Domain) : Bool :=
+  if ty = Boolean.storage then decide (d = .number 0 1) && (types.lookup ty).isNone
+  else match types.lookup ty with
+  | none => true
+  | some node =>
+    if node.has "|" then
+      decide node.names.Nodup && !node.names.isEmpty &&
+        decide (d = .number 0 (node.names.length - 1))
+    else match Decimal.literal (node.word 2), Decimal.literal (node.word 4) with
+      | some lo, some hi => 0 < lo.exponent && lo.exponent == hi.exponent &&
+          decide (d = .number lo.mantissa.toNat hi.mantissa.toNat)
+      | _, _ => false
+
+def Reply.layout (m : Program) (types : Table Node) : Bool :=
+  decide (m.types.lookup "" ≠ some .key) && decide (m.types.lookup "ms" ≠ some .key) &&
+  (m.events.lookup "after").isNone &&
+  (m.runtime.canUndo || m.routes.all fun r => !r.reversible) &&
+  (m.types.all fun (ty,d) => formatAgrees types ty d) &&
+  (m.sinks.all fun (_,fs) => decide (fs.map Prod.fst).Nodup) &&
+  (m.states.all fun (tag,fs) => decide (fs.map Prod.fst).Nodup &&
+    (m.inv tag).names.all fun k => ((fs.resolved "state").lookup k).isSome)
+
+def DecisionPolicy.ordinary (p : DecisionPolicy) : Check DecisionPolicy :=
+  if Reply.layout p.program p.types then .ok p
+  else .error "inconsistent public decision layout"
+
 def prepareDecision (r : Report) : Check DecisionPolicy := do
   let m := r.program
   if journaled m then throw "unsupported journal decision without a receipt history, use replay"
   let root ← r.snapshot.surface
-  return ⟨m,root,Scalar.literalTypes root,m.runtime⟩
+  DecisionPolicy.ordinary ⟨m,root,Scalar.literalTypes root,m.runtime⟩
 
 def rangeJson (r : ClockWindow.Range) :=
   Json.mkObj [("min",toJson r.low),("max",toJson r.high)]

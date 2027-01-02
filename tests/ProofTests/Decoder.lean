@@ -61,6 +61,11 @@ def main : IO Unit := do
   let p ← load text
   let shifted ← load ("\n\n" ++ text)
   let swapped ← load (text.replace "Regular | Express" "Express | Regular")
+  let extra ← load (text.replace "Regular | Express" "Regular | Express | Urgent")
+  let rescaled ← load ((text.replace "0.01..999.99" "0.010..999.990").replace "100.00" "100.000")
+  for other in [extra,rescaled] do
+    if ({p with types := other.types}).ordinary.isOk then
+      throw <| IO.userError "public format accepted the wrong lowered domain"
   unless decide (p.signature = shifted.signature) do
     throw <| IO.userError "source lines changed the public decoder"
   unless p.program.types == swapped.program.types && !decide (p.signature = swapped.signature) do
