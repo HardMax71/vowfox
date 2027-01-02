@@ -83,7 +83,7 @@ The evaluator can assign a number to that tree. Its Lean rendering compares an i
 4. `Form.subst` preserves the test sort or the same named data sort under simultaneous substitution. `Form.replaceFields` supplies the necessary replacements after a successful projection. In the [record test](../../tests/ProofTests/Nominal.lean), replacing `next_n` yields the caller's `next_m`, even though the same record gives `m` the new value 2.
 5. [`Form.construct`](../../Fox/Decision/Elaboration.lean) combines these results for a successful call to `construct`. Given typed fixed values and caller bindings, it derives the type of every computed argument from `expression_typed` and every shorthand argument from lookup. Substituting the resulting fields into a well-typed consumer preserves its type.
 
-`Form.readable` shows that reading a typed tree and recompiling it returns exactly that tree. For a successful call to `predicate`, `predicate_read` obtains this result for the guard directly. The [study](ElaborationStudy.lean) pairs readability with the value theorem in `afterSubst`. It also covers typed replacement tables outside record construction in `Accepts.fits`.
+`Form.readable` shows that reading a typed tree and recompiling it returns exactly that tree. For a successful call to `predicate`, apply it to the result of `predicate_typed`. The [study](ElaborationStudy.lean) pairs readability with the value theorem in `afterSubst`. It also covers typed replacement tables outside record construction in `Accepts.fits`.
 
 A second example supplies the literal 7 labelled `Cost` for a `Count` field. The bare number can be typed as a new literal of either type. `Accepts` rejects the substitution before erasure. This is the information that cannot be reconstructed at the end of the pipeline.
 
@@ -99,7 +99,15 @@ The [compiler](../../Fox/Decision/Compile.lean) used to represent a route tag by
 
 The [two-step test](../../tests/ProofTests/Nominal.lean) opens a case with a fixed identifier and a count of two. It then receives a fee of three. Both fields are called `n` and both allow 0 through 4. The saved alias keeps type `Count` and the input alias keeps type `Cost`. Interchanging them must fail, as must shadowing the fixed identifier. The valid case preserves the identifier.
 
-The theorem assumes the current state exists. It does not show that every caller selects a valid route or that an arbitrary hand-built environment is typed. Numerical bounds, printer correctness and the sort of ground expressions after [history compaction](../../Fox/History/Model.lean) remain separate obligations.
+### Which handler produced the answer?
+
+The same test now emits `Billing.Charge`. The author supplies the count before the fee, while the port declares the fee first. The resulting request has fee three and units two. A second check tries to use the fee for both fields. The compiler rejects the request even though both values would fit the numeric bounds.
+
+[`Storage.handler`](../../Fox/Decision/Handler.lean) follows the binder from the two input rows to the decision tree. A matching clause compares two terms of the same type. Each written condition is a predicate. Every commit uses a declared state and declared sinks. For each template, `List.Forall₂` pairs executable terms with declared fields in order. The proof checks the name and nominal type of each pair. A membership test alone would allow an extra or reordered field.
+
+[`Nominal.compiled`](../../Fox/Decision/Routes.lean) derives the state lookup that the environment proof assumes. Every route belongs to a declared state and either a declared event or a timer for that state. Adding contracts and default claims preserves these facts. Given successful snapshot compilation and a successful `decideStep`, `Nominal.selected` identifies a typed action whose evaluation yields that exact answer, including the ordered work.
+
+These are statements about the resolved program. They do not establish numerical bounds, correct printing or the sort of ground expressions after [history compaction](../../Fox/History/Model.lean).
 
 ## Evidence and migration
 
