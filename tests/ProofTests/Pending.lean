@@ -1,6 +1,9 @@
 import Fox.Migration.Pending
+import Fox.Equivalence.Admission
 
 open Fox Fox.Flow Fox.Portable.Linked Fox.Equivalence.Pending
+
+#print axioms completion
 
 private def tied (period : String) : IO Flow.Model := do
   let flow ← IO.FS.readFile "runtime/tests/tied/flow.fox"
@@ -19,6 +22,21 @@ def main : IO Unit := do
   let last ← IO.ofExcept (accept a root (wake (0,"B")))
   let g := (graph a b 1).rooted root
   unless g.check [last,root] do throw <| IO.userError "overdue agreement lost"
+  -- Two children expire at the same time. A capacity held by A can
+  -- make the only legal wake of B impossible in both editions.
+  let limited (m : Flow.Model) := {m with capacities := [("Agent",1,[("A","Queued"),("B","Queued")])]}
+  for m in [limited a,limited b] do
+    let .error "capacity blocks expiry" := submit m root (wake (0,"B"))
+      | throw (IO.userError "expected capacity to block the second wake")
+  if ((graph (limited a) (limited b) 1).rooted root).check [root,last] then
+    throw (IO.userError "equal errors cannot establish completion")
+  let wrong := wake (0,"A")
+  let (.error _,stuck) := attempt a root wrong | throw (IO.userError "wrong wake accepted")
+  unless stuck == root && pending a stuck == some (0,"B") && !settled a stuck do
+    throw (IO.userError "wrong wake must leave B waiting indefinitely")
+  let other : Input := {openJob with index := 1}
+  unless Equivalence.Composition.together a (initial a 2) openJob other do
+    throw (IO.userError "independent timed starts rejected")
   for bad in [[root],[last],[root,root],[root,before,last]] do
     if g.check bad then throw <| IO.userError "unchecked edge or clock accepted"
   if ((graph a b 1).rooted before).check [before,root,last] then

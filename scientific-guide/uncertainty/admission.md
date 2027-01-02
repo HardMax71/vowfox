@@ -35,3 +35,15 @@ Run from the repository root with the pinned compiler and Z3.
 lake build vowfox
 python3 runtime/tests/composition.py .lake/build/bin/vowfox
 ```
+
+## When can two calls change places?
+
+Two orders each request a place in the same one-slot queue. Run each against the original population and both commit. Run them in sequence and the first wins. Their indices are distinct, yet the reply to each order depends on which one arrived first.
+
+[`Composition.together`](../../Fox/Equivalence/Admission.lean) is an executable Lean check on a linked population and two typed inputs. It requires both calls to commit from that population. In either serial order, each caller must receive its original observation and both orders must reach the same population. The observation includes the returned case, completion flag, ordered work and pending wake. The host still determines the order in which different callers' work reaches the outside world.
+
+For two distinct cases with fixed offers, no edits, no open inlets and no timers, the checker runs each cascade once. Write $c_x$ and $c_y$ for the proposed records. Replace both cases and check all capacities on the resulting population. Each cascade still sees its original case after the other call. [`committed_iff`](../../Fox/Equivalence/Locality.lean) isolates the one remaining dependency, admission to the new population. The two array updates commute. Consequently the capacity check is both necessary and sufficient for this pair.
+
+In other cases the checker runs both continuations. Two participants can update different parts of the same case and leave identical final records in either order. The second caller sees the first update in its own reply. That difference is enough to reject independence.
+
+The [tests](../../tests/ProofTests/Components.lean) also give three orders two slots. All three pairs pass at the initial snapshot. After one order takes a slot the remaining pair fails. A result for one pair at one snapshot cannot authorise an entire group, a database write or a later retry.

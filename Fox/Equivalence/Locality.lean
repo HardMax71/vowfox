@@ -207,6 +207,39 @@ private theorem batch_eq {i : Nat} {e : Delivery} (untimed : plain a) (hi : i < 
           Except.bind,Pure.pure,Except.pure]
         rfl
 
+-- Once a call commits, its entire local cascade can be reused wherever
+-- the selected case is unchanged. The other cases still decide admission.
+theorem committed_iff {x : Input} {o t} (h : plain a) :
+    attempt a p x = (.ok o,t) ∧ o.committed ↔
+      x.index < p.size ∧ x.event ∈ a.offers ∧ ∃ z,
+      candidate a p[x.index]! x.event = .ok (some z) ∧
+      o = ⟨true,z.population[0]!,a.finished z.population[0]!,z.work,none⟩ ∧
+      t = p.set! x.index z.population[0]! ∧ allowed a t := by
+  unfold attempt
+  rw [request h]
+  by_cases bound : x.index < p.size
+  case neg => simp [Nat.le_of_not_gt bound,bound]
+  by_cases offered : x.event ∈ a.offers
+  case neg => simp [Nat.not_le.mpr bound,offered]
+  simp only [Nat.not_le.mpr bound,bound,offered,ite_false,ite_true,true_and,batch_eq h bound]
+  have selected (c : Case) : (p.set! x.index c)[x.index]? = some c := by
+    rw [Array.set!_eq_setIfInBounds,Array.getElem?_setIfInBounds_self_of_lt bound]
+  cases localResult : candidate a p[x.index]! x.event with
+  | error => simp [admitProposal,Bind.bind,Except.bind]
+  | ok r =>
+    cases r with
+    | none =>
+      simp [admitProposal,Portable.Linked.observe,next,unlocked h,Array.getElem?_eq_getElem bound,
+        Bind.bind,Except.bind,Pure.pure,Except.pure]
+      grind
+    | some z =>
+      cases fits : allowed a (p.set! x.index z.population[0]!) <;>
+        simp [admitProposal,Flow.admitted,fits,Portable.Linked.observe,next,unlocked h,selected,
+          work,Bind.bind,Except.bind,Pure.pure,Except.pure,
+          -Array.set!_eq_setIfInBounds]
+      · split <;> simp <;> grind
+      · grind
+
 namespace Stable
 variable (h : Stable a b P)
 include h

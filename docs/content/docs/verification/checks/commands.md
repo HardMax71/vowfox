@@ -392,6 +392,8 @@ For a linked flow add `populationId` at the top level. Give both snapshots a sin
 
 A changed timer can pass [`pending wake closure`](../../../../../Fox/Equivalence/Pending.lean) at a saved checkpoint. For example, shortening five minutes to four leaves an already overdue wake due immediately. Review compares the remaining delays, priority and complete replies across the whole population. Each forced call must reduce the number of overdue participants. When the lock clears, every participant must be finished, with all inlets closed and no active timers. This check requires matching input schemas and offers and excludes linked edits. The replacement keeps the original pending wake. The host still sends it at zero delay.
 
+For this closure, Lean also [proves eventual completion](../../../../../Fox/Equivalence/Pending.lean) if the host eventually delivers every wake that stays at the head of the queue. Retrying the wrong participant can leave the same wake pending indefinitely. The guarantee gives no time limit for the host.
+
 If further work remains, [`wake and offer closure`](../../../../../Fox/Equivalence/AfterWake.lean) checks every fixed offer in every case once the population has no active timers. A filing desk can therefore remain open after an overdue check. The argument covers arbitrary delays in quiet states. It excludes open input domains (`accept`), linked edits and successors that leave an active timer without a pending wake.
 
 Two more checks are in development after v0.5.0.

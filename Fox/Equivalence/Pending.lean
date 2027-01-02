@@ -199,7 +199,8 @@ private theorem forced {root n states} (ok : ((graph a b n).rooted root).check s
 
 private theorem successor {root n states} (ok : ((graph a b n).rooted root).check states)
     {s} (hs : s ∈ states) (x : Input) :
-    attempt a s x = attempt b s x ∧ (attempt a s x).2 ∈ states := by
+    (attempt a s x = attempt b s x ∧ (attempt a s x).2 ∈ states) ∧
+      ((attempt a s x).2 = s ∨ dueCount a (attempt a s x).2 < dueCount a s) := by
   obtain ⟨valid,_⟩ := (Graph.closed ok).2 s hs
   simp only [Graph.rooted,graph,Bool.and_eq_true,decide_eq_true_eq] at valid
   obtain ⟨⟨⟨⟨iface,_⟩,_⟩,same⟩,rest⟩ := valid
@@ -209,20 +210,20 @@ private theorem successor {root n states} (ok : ((graph a b n).rooted root).chec
   | none =>
     have done : settled a s ∧ settled b s := by simpa [h] using rest
     rw [at_rest done.1 edA,at_rest done.2 edB,answers iface]
-    exact ⟨rfl,hs⟩
+    exact ⟨⟨rfl,hs⟩,.inl rfl⟩
   | some y =>
     by_cases fire : x = wake y
     · subst x
-      obtain ⟨_,mem,_,_,left,right⟩ := forced ok hs h
+      obtain ⟨_,mem,less,_,left,right⟩ := forced ok hs h
       rw [left,right]
-      exact ⟨rfl,mem⟩
+      exact ⟨⟨rfl,mem⟩,.inr less⟩
     · have internal : (y.2,"after") ∉ a.accepts := by
         intro mem
         have denied := (List.all_eq_true.mp ports _ mem)
         simp at denied
       obtain ⟨eq,held⟩ := refused internal (by rw [← accepts]; exact internal) h
         (same.symm.trans h) fire
-      exact ⟨eq,held.symm ▸ hs⟩
+      exact ⟨⟨eq,held.symm ▸ hs⟩,.inl held⟩
 
 theorem equalRuns {states : List Population}
     (step : ∀ s ∈ states, ∀ x, attempt a s x = attempt b s x ∧ (attempt a s x).2 ∈ states)
@@ -243,11 +244,57 @@ theorem soundFrom {root n states} (ok : ((graph a b n).rooted root).check states
     let l := turns (attempt a) root xs
     let r := turns (attempt b) root xs
     l = r ∧ readings a l.2 = readings b r.2 ∧ pending a l.2 = pending b r.2 := by
-  obtain ⟨same,mem⟩ := equalRuns (p := root) (fun _ hs => successor ok hs) (Graph.closed ok).1 xs
+  obtain ⟨same,mem⟩ := equalRuns (p := root) (fun _ hs x => (successor ok hs x).1) (Graph.closed ok).1 xs
   have last := ((Graph.closed ok).2 _ mem).1
   simp only [Graph.rooted,graph,Bool.and_eq_true,decide_eq_true_eq] at last
   simp only [← same]
   exact ⟨trivial,last.1.1.2,last.1.2⟩
+
+-- Weak fairness concerns the actual zero-delay wake of the selected
+-- participant. It imposes no upper bound on the number of failed calls.
+def Fair (m : Flow.Model) (p : Nat → Population) (x : Nat → Input) : Prop :=
+  ∀ i y, (∀ j ≥ i, pending m (p j) = some y) → ∃ j ≥ i, x j = wake y
+
+-- A closed pending graph permits retries. Even on an infinite stream of
+-- attempts, every participant finishes if the host serves persistent wakes.
+theorem completion {root n states} (ok : ((graph a b n).rooted root).check states)
+    {p : Nat → Population} {x : Nat → Input} (start : p 0 = root)
+    (run : ∀ i, p (i+1) = (attempt b (p i) (x i)).2) (fair : Fair b p x) :
+    (∀ i, attempt a (p i) (x i) = attempt b (p i) (x i)) ∧
+    ∃ i, settled a (p i) ∧ settled b (p i) ∧ ∀ j ≥ i, p j = p i := by
+  have mem (i : Nat) : p i ∈ states := by
+    induction i with
+    | zero => rw [start]; exact (Graph.closed ok).1
+    | succ i ih =>
+      have step := (successor ok ih (x i)).1
+      rw [run,← step.1]
+      exact step.2
+  have same (i) := (successor ok (mem i) (x i)).1.1
+  refine ⟨same,?_⟩
+  obtain ⟨i,_,least⟩ := (measure fun k => dueCount a (p k)).wf.has_min Set.univ Set.univ_nonempty
+  have minimal (j : Nat) : ¬dueCount a (p j) < dueCount a (p i) := least j (Set.mem_univ _)
+  have fixed (j : Nat) (later : j ≥ i) : p j = p i := by
+    induction j, later using Nat.le_induction with
+    | base => rfl
+    | succ j _ ih =>
+      have step := (successor ok (mem j) (x j)).2
+      rw [same,← run,ih] at step
+      exact step.resolve_right (minimal _)
+  have valid := ((Graph.closed ok).2 _ (mem i)).1
+  have clear : pending a (p i) = none := by
+    cases h : pending a (p i) with
+    | none => rfl
+    | some y =>
+      have both : pending a (p i) = pending b (p i) :=
+        of_decide_eq_true (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp valid).1).2
+      obtain ⟨j,later,delivered⟩ := fair i y (fun k hk => by rw [fixed k hk,← both,h])
+      obtain ⟨_,_,less,_,_,right⟩ := forced ok (mem i) h
+      apply False.elim (minimal (j+1) ?_)
+      rw [run,delivered,fixed j later,right]
+      exact less
+  have done : settled a (p i) ∧ settled b (p i) := by
+    simpa [Graph.rooted,graph,clear] using (Bool.and_eq_true_iff.mp valid).2
+  exact ⟨i,done.1,done.2,fixed⟩
 
 -- A changed population implies a genuine commit. Failed attempts and
 -- business blocks both leave the caller's saved value unchanged.
