@@ -24,10 +24,11 @@ def main : IO Unit := do
   unless g.check [last,root] do throw <| IO.userError "overdue agreement lost"
   -- Two children expire at the same time. A capacity held by A can
   -- make the only legal wake of B impossible in both editions.
-  let blocked := {a with capacities := [("Agent",1,[("A","Queued"),("B","Queued")])]}
-  let .error "capacity blocks expiry" := submit blocked root (wake (0,"B"))
-    | throw (IO.userError "expected capacity to block the second wake")
-  if ((graph blocked blocked 1).rooted root).check [root,last] then
+  let limited (m : Flow.Model) := {m with capacities := [("Agent",1,[("A","Queued"),("B","Queued")])]}
+  for m in [limited a,limited b] do
+    let .error "capacity blocks expiry" := submit m root (wake (0,"B"))
+      | throw (IO.userError "expected capacity to block the second wake")
+  if ((graph (limited a) (limited b) 1).rooted root).check [root,last] then
     throw (IO.userError "equal errors cannot establish completion")
   let wrong := wake (0,"A")
   let (.error _,stuck) := attempt a root wrong | throw (IO.userError "wrong wake accepted")
