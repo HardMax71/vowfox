@@ -130,16 +130,16 @@ private theorem Writable.record (ok : Writable p keys schema r) (kind : String) 
 private theorem Outputs.encode {answers} (h : Outputs p keys answers) :
     ∃ rows work, answers.mapM (answerJson p keys) = .ok rows ∧
       (answers.flatMap Result.work).mapM (request p keys) = .ok work := by
-  obtain ⟨work,printed⟩ := (map_ok_iff (xs := answers.flatMap Result.work) (f := request p keys)).mpr
+  obtain ⟨work,printed⟩ := (List.exists_mapM_eq_ok_iff (l := answers.flatMap Result.work) (f := request p keys)).mpr
     (fun w hw => (h.2 w hw).record "port")
   suffices ∃ rows, answers.mapM (answerJson p keys) = .ok rows by
     obtain ⟨rows,done⟩ := this
     exact ⟨rows,work,done,printed⟩
-  apply map_ok_iff.mpr
+  apply List.exists_mapM_eq_ok_iff.mpr
   rintro (code | ⟨s,ws⟩) mem
   · exact ⟨_,rfl⟩
   · obtain ⟨next,wrote⟩ := (h.1 s ws mem).record "state"
-    obtain ⟨jobs,out⟩ := (map_ok_iff (xs := ws) (f := request p keys)).mpr
+    obtain ⟨jobs,out⟩ := (List.exists_mapM_eq_ok_iff (l := ws) (f := request p keys)).mpr
       (fun w hw => (h.2 w (List.mem_flatMap.mpr ⟨_,mem,hw⟩)).record "port")
     unfold request at out
     simp [answerJson,wrote,out,Bind.bind,Except.bind,Pure.pure,Except.pure]
@@ -221,7 +221,7 @@ theorem render_iff :
   rintro ⟨states,outputs⟩
   obtain ⟨rows,work,answers,requests⟩ := outputs.encode
   obtain ⟨_,current⟩ := writable_iff.mpr (states _ List.mem_cons_self)
-  obtain ⟨_,saved⟩ := (map_ok_iff (xs := t.frame.stack) (f := stored p q.keys)).mpr
+  obtain ⟨_,saved⟩ := (List.exists_mapM_eq_ok_iff (l := t.frame.stack) (f := stored p q.keys)).mpr
     (fun s mem => (states s (List.mem_cons_of_mem _ mem)).record "state")
   unfold stored at saved
   unfold request at requests

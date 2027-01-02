@@ -134,14 +134,11 @@ theorem Fields.bound_substitution {fs : Fields} {m n tag args vs}
     | some t => ∃ f ty, k = p ++ "_" ++ f ∧
         args.lookup f = some (replaceFields p vs (.var k),ty) ∧ ty ≠ "Bool" ∧ compatible m ty t := by
   unfold Fields.bind at ok
-  induction fs generalizing vs with
-  | nil => cases ok; rfl
-  | cons ft fs ih =>
+  rw [List.mapM_eq_ok_iff_forall₂] at ok
+  induction ok with
+  | nil => rfl
+  | @cons ft v fs vs h _ ih =>
     obtain ⟨f,t⟩ := ft
-    rw [List.mapM_cons] at ok
-    obtain ⟨v,h,rest⟩ := Check.bind_ok ok
-    obtain ⟨tail,ht,end'⟩ := Check.bind_ok rest
-    cases end'
     cases ha : args.lookup f with
     | none => simp [lookup,ha,Bind.bind,Except.bind] at h
     | some a =>
@@ -156,7 +153,7 @@ theorem Fields.bound_substitution {fs : Fields} {m n tag args vs}
         simp only [Fields.resolved,List.map_cons,List.lookup_cons_self]
         exact ⟨f,ty,rfl,by simpa [replaceFields,Expr.subst] using ha,valid⟩
       · simp only [Fields.resolved,replaceFields,Expr.subst,List.map_cons,List.lookup_cons,beq_eq_false_iff_ne.mpr eq]
-        exact ih ht
+        exact ih
 
 namespace Nominal
 

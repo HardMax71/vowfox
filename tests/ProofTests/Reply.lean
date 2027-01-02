@@ -62,12 +62,12 @@ private def reversible := {desk with machine := {desk.machine with canUndo := tr
 example : Reply.Ready reversible names ⟨owner,[flag 1]⟩ := by
   constructor
   · exact ⟨[("owner","Person")],rfl,by decide,
-      .cons rfl (.key (text := "A") rfl rfl rfl) .nil,rfl⟩
+      .cons ⟨rfl,_,rfl,.key (text := "A") rfl rfl rfl⟩ .nil,rfl⟩
   · intro r mem
     change r ∈ [flag 1] at mem
     obtain rfl := List.mem_singleton.mp mem
     exact ⟨rfl,[("seen",Boolean.storage)],rfl,by decide,
-      .cons rfl (.boolean true rfl rfl) .nil,rfl⟩
+      .cons ⟨rfl,_,rfl,.boolean true rfl rfl⟩ .nil,rfl⟩
 
 open TestSupport (expect)
 

@@ -84,35 +84,24 @@ private theorem scalar {tag name ty n d} (ok : Checked p) (prior : Codec.Faithfu
       low fmt.1.1
   · contradiction
 
-theorem aligned {tag decl} (ok : Checked p) (prior : Codec.Faithful keys)
-    (state : p.program.states.lookup tag = some decl) (row : Row p.program keys fs vs)
-    (sub : fs ⊆ decl) : Aligned p keys tag decl fs vs := by
+theorem aligned {tag} (ok : Checked p) (prior : Codec.Faithful keys)
+    (state : p.program.states.lookup tag = some fs) (row : Row p.program keys fs vs) :
+    Aligned p keys tag fs fs vs := by
   have unique := (ok.layout.states _ (Table.mem_of_lookup state)).1
-  induction row with
-  | nil => exact .nil
-  | @cons f v fs vs cell _ ih =>
-    obtain ⟨n,d,rfl,dom,valid,key⟩ := cell
-    have field := Table.lookup_of_mem (sub List.mem_cons_self) unique
-    exact .cons field (scalar ok prior state field dom valid key) (ih (List.Subset.trans (List.subset_cons_self ..) sub))
+  refine List.forall₂_iff_zip.mpr ⟨row.length_eq,?_⟩
+  intro f v pair
+  obtain ⟨n,d,rfl,dom,valid,key⟩ := List.forall₂_zip row pair
+  have field := Table.lookup_of_mem (List.of_mem_zip pair).1 unique
+  exact ⟨field,n,rfl,scalar ok prior state field dom valid key⟩
 
 theorem writable {schema r} (decl : schema.lookup r.tag = some fs)
     (unique : (fs.map Prod.fst).Nodup) (row : Row p.program keys fs r.fields) :
     Writable p keys schema r := by
   refine ⟨fs,decl,?_⟩
-  suffices ∀ xs vs, Row p.program keys xs vs → xs ⊆ fs →
-      ∀ x ∈ vs, ∃ ty, fs.lookup x.1 = some ty ∧
-        (p.program.types.lookup ty = some .key → (keys.lookup (x.2.val [])).isSome) from
-    this _ _ row (List.Subset.refl _)
-  intro xs vs rows
-  induction rows with
-  | nil => simp
-  | cons cell _ ih =>
-    intro sub x mem
-    rcases List.mem_cons.mp mem with rfl | tail
-    · obtain ⟨n,d,rfl,dom,_,spell⟩ := cell
-      refine ⟨_,Table.lookup_of_mem (sub List.mem_cons_self) unique,fun key => ?_⟩
-      obtain ⟨_,_,q,_,_,found⟩ := spell (Option.some.inj (dom.symm.trans key))
-      exact List.lookup_isSome_iff.mpr ⟨_,found,by simp [Expr.val]⟩
-    · exact ih (List.Subset.trans (List.subset_cons_self ..) sub) x tail
+  intro x mem
+  obtain ⟨f,here,n,d,rfl,dom,_,spell⟩ := source_of_mem row mem
+  refine ⟨_,Table.lookup_of_mem here unique,fun key => ?_⟩
+  obtain ⟨_,_,q,_,_,found⟩ := spell (Option.some.inj (dom.symm.trans key))
+  exact List.lookup_isSome_iff.mpr ⟨_,found,by simp [Expr.val]⟩
 
 end Fox.CLI.Reply

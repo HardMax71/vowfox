@@ -1,5 +1,13 @@
 import Fox.Decision.Language
 
+-- Recover the declaration paired with a particular value. The relation
+-- need not be injective, even when two values have the same spelling.
+theorem Fox.source_of_mem {α β} {R : α → β → Prop} {xs : List α} {ys : List β} {y}
+    (pairs : List.Forall₂ R xs ys) (mem : y ∈ ys) : ∃ x ∈ xs, R x y := by
+  rw [← List.map_snd_zip pairs.length_eq.ge] at mem
+  obtain ⟨⟨x,_⟩,pair,rfl⟩ := List.mem_map.mp mem
+  exact ⟨x,(List.of_mem_zip pair).1,List.forall₂_zip pairs pair⟩
+
 namespace Fox.Check
 
 -- Read an invariant about successful check results using Lean's list
@@ -38,19 +46,13 @@ theorem inserted {α} {n : Node} {xs ys : Table α} {k v}
 
 theorem traversed {α β} {f : α → Check β} {xs : List α} {ys : List β} (ok : xs.mapM f = .ok ys) :
     (∀ x ∈ xs, ∃ y, f x = .ok y) ∧ (∀ y, y ∈ ys ↔ ∃ x ∈ xs, f x = .ok y) := by
-  induction xs generalizing ys with
-  | nil =>
-    change Except.ok [] = _ at ok
-    cases ok
-    simp
-  | cons a xs ih =>
-    rw [List.mapM_cons] at ok
-    cases ha : f a <;> cases ht : xs.mapM f <;>
-      simp [ha,ht,Bind.bind,Except.bind,Pure.pure,Except.pure] at ok
-    subst ys
-    obtain ⟨total,exactly⟩ := ih ht
-    simp only [List.mem_cons,exactly]
-    grind
+  have pairs := List.mapM_eq_ok_iff_forall₂.mp ok
+  refine ⟨List.exists_mapM_eq_ok_iff.mp ⟨_,ok⟩,fun y => ⟨source_of_mem pairs,?_⟩⟩
+  rintro ⟨x,mem,step⟩
+  rw [← List.map_fst_zip pairs.length_eq.le] at mem
+  obtain ⟨⟨_,z⟩,pair,rfl⟩ := List.mem_map.mp mem
+  rw [Except.ok.inj (step.symm.trans (List.forall₂_zip pairs pair))]
+  exact (List.of_mem_zip pair).2
 
 end Fox.Check
 
@@ -63,6 +65,6 @@ theorem Fox.Table.mem_of_lookup {α} {xs : Fox.Table α} {k v} (h : xs.lookup k 
 theorem Fox.Table.lookup_of_mem {α} {xs : Fox.Table α} {k v} (h : (k,v) ∈ xs)
     (unique : (xs.map Prod.fst).Nodup) : xs.lookup k = some v := by
   obtain ⟨before,after,rfl⟩ := List.mem_iff_append.mp h
-  rw [List.map_append] at unique
+  rw [List.map_append,List.map_cons] at unique
   exact List.lookup_eq_some_iff.mpr ⟨_,_,rfl,fun x mem => bne_iff_ne.mpr
-    ((List.nodup_append.mp unique).2.2 _ (List.mem_map_of_mem mem) k (by simp)).symm⟩
+    ((List.nodup_append.mp unique).2.2 _ (List.mem_map_of_mem mem) k List.mem_cons_self).symm⟩

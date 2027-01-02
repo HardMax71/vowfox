@@ -23,19 +23,14 @@ theorem traversed {f : String → α → Check β} {rows : Table α} {out : Tabl
     out.map Prod.fst = rows.map Prod.fst ∧
     ∀ id row, rows.lookup id = some row →
       ∃ item, out.lookup id = some item ∧ f id row = .ok item := by
-  induction rows generalizing out with
-  | nil =>
-    cases made
-    simp
-  | cons pair rows ih =>
+  simp only [traverse,List.mapM_eq_ok_iff_forall₂] at made
+  induction made with
+  | nil => simp
+  | @cons pair item rows out step _ ih =>
     obtain ⟨key,value⟩ := pair
-    unfold traverse at made
-    rw [List.mapM_cons] at made
-    rw [← traverse] at made
-    cases head : f key value <;> cases tail : traverse f rows <;>
-      rw [tail] at made <;> simp [head,Bind.bind,Except.bind,Pure.pure,Except.pure] at made
-    subst out
-    obtain ⟨keys,get⟩ := ih tail
+    obtain ⟨_,head,last⟩ := Check.bind_ok step
+    cases last
+    obtain ⟨keys,get⟩ := ih
     refine ⟨by simp [keys],?_⟩
     intro id row found
     by_cases same : id = key

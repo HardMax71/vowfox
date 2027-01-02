@@ -81,11 +81,12 @@ private theorem answers (ok : interface a b) (p : Population) (x : Input) :
   obtain ⟨accepts,offers,edA,edB⟩ := of_decide_eq_true data
   have schema (ep) (mem : ep ∈ a.accepts) : Host.schema a ep = Host.schema b ep :=
     of_decide_eq_true (Bool.and_eq_true_iff.mp (List.all_eq_true.mp ports _ mem)).2
+  have keys : fixedKeys a = fixedKeys b := by unfold fixedKeys; rw [offers]
   have same : (representative a p x).input = (representative b p x).input := by
     simp only [representative,← accepts]
     split
     · rename_i mem
-      simp only [Host.message,schema _ (List.contains_iff_mem.mp mem),fixedKeys,offers]
+      simp only [Host.message,schema _ (List.contains_iff_mem.mp mem),keys]
     · rfl
   have incoming (c e) : Host.incoming a c e = Host.incoming b c e := by
     apply Bool.eq_iff_iff.mpr
@@ -96,7 +97,7 @@ private theorem answers (ok : interface a b) (p : Population) (x : Input) :
     intro ep
     apply and_congr_right
     intro mem
-    simp only [Host.message,schema _ mem,fixedKeys,offers]
+    simp only [Host.message,schema _ mem,keys]
   simp only [answer,same,incoming]
 
 abbrev Alarm := Nat × String
