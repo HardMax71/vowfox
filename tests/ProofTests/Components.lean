@@ -1,11 +1,14 @@
 import TestSupport.Proof
 import Fox.Equivalence.Components
+import Fox.Equivalence.Admission
 import Fox.Equivalence.CaseClosure
 import Fox.Flow.Evidence
 
 open Fox Fox.Flow Fox.Equivalence Fox.Portable.Linked
 
 open TestSupport (expect)
+
+#print axioms Composition.together_iff
 
 private def pair : IO (Flow.Model × Flow.Model) := do
   let dir : System.FilePath := "scientific-guide/uncertainty/substitution"
@@ -58,6 +61,34 @@ def main : IO Unit := do
       retry.requests.isEmpty && final.requests == second.requests) "wrong relay work"
   let changed := {b with capacities := [("Desk",1,[("Notice","Sent")])]}
   expect ((Components.prove a changed).isNone) "different shared limits accepted"
+  -- Each call commits in isolation. With one queue slot the first one
+  -- through wins, even though their indices are distinct.
+  let x : Input := ⟨0,0,send⟩
+  let y : Input := ⟨1,0,send⟩
+  let joint := initial changed 2
+  for (first,second) in [(x,y),(y,x)] do
+    let (.ok yes,held) := attempt changed joint first | throw (IO.userError "bad first call")
+    let (.ok no,still) := attempt changed held second | throw (IO.userError "bad second call")
+    expect (yes.committed && !no.committed && no.requests.isEmpty && held == still &&
+      !Composition.together changed joint first second) "a single slot was spent twice"
+  let two := {changed with capacities := [("Desk",2,[("Notice","Sent")])]}
+  expect (Composition.together two joint x y && Composition.together changed joint x ⟨1,0,sale⟩)
+    "independent cases should fit together"
+  -- Pairwise agreement at a single snapshot does not scale to a group.
+  let three := initial two 3
+  let third := {x with index := 2}
+  let (_,held) := attempt two three third
+  expect (Composition.together two three x y && Composition.together two three x third &&
+    Composition.together two three y third && !Composition.together two held x y)
+    "admission must be checked again after another case commits"
+  -- Even separate children expose one another through the returned case.
+  let z : Input := ⟨0,0,sale⟩
+  let (lr,afterLR) := turns (attempt changed) joint [x,z]
+  let (rl,afterRL) := turns (attempt changed) joint [z,x]
+  let [.ok first,.ok _] := lr | throw (IO.userError "bad relay order")
+  let [.ok _,.ok second] := rl | throw (IO.userError "bad notice order")
+  expect (afterLR == afterRL && first.records != second.records &&
+    !Composition.together changed joint x z) "equal final populations hid an intermediate change"
   let mixed : Delivery := ("Sale",⟨sale.2.tag,[("parcel",Build.keyArg "X"),("label",Build.keyArg "Y")]⟩)
   let left := {a with offers := mixed :: a.offers}
   let right := {b with offers := mixed :: b.offers}

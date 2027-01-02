@@ -35,7 +35,8 @@ jobs:
       # lean-linter follows imports. The playground defines its own main.
       ROOTS: >-
         Fox.CLI Fox.Application.Audit Fox.CLI.LiveLayout.Continuation
-        Fox.CLI.LiveTrace.Proof Fox.Decision.Routes Fox.Flow Fox.Migration.Declared Fox.Migration.Evidence
+        Fox.CLI.LiveTrace.Proof Fox.Decision.Routes Fox.Equivalence.Admission Fox.Flow
+        Fox.Migration.Declared Fox.Migration.Evidence
         Fox.Migration.Population Fox.Portable.DecisionProof
     steps:
       - *checkout
@@ -75,6 +76,7 @@ jobs:
         --module Fox.Application.Audit --module Fox.Decision.Soundness --module Fox.ExtensionProof
         --module Fox.Decision.Routes --module Fox.Decision.Handler
         --module Fox.CLI.Decision.Reusable --module Fox.CLI.Decision.Provenance
+        --module Fox.CLI.LiveLayout.Continuation --module Fox.CLI.LiveLayout.Resume
         --module Fox.Portable.DecisionProof --module Fox.Portable.OrdinaryProof
         --module Fox.Portable.JournalProof --module Fox.Portable.LinkedProof
         --module Fox.Flow.CTL --module Fox.Flow.Evidence --module Fox.Flow.Zone
