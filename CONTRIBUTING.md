@@ -37,8 +37,8 @@ The [proof workflow](.github/workflows/proofs.yml) runs [lean-linter](https://gi
 
 Run `lake query -q Fox:modules` to see the modules selected by [Lake](https://lean-lang.org/doc/reference/latest/Build-Tools-and-Distribution/Lake/). The `Fox.+` glob includes new modules even before another file imports them. CI uses this inventory for the linter and audit. Lean's declaration index identifies each executable's `main`, so the linter loads one entry point at a time with the shared library. `leanchecker Fox` replays compiled proofs in Lean's kernel.
 
-For each pull request, [LeanProofAudit](https://github.com/zianyan233/lean-proof-audit) checks reachable axioms in every proposed module. A module that declares a public theorem in the base revision also gets an interface comparison. CI matches the base compiler's source locations to the exported declarations to identify these modules. This keeps a contract in scope even when a change removes its last theorem.
+For each pull request, [LeanProofAudit](https://github.com/zianyan233/lean-proof-audit) checks reachable axioms in every proposed module, including new ones. A module that declares a public theorem in the base revision also gets an interface comparison. CI matches the base compiler's source locations to the exported declarations to identify these modules. This keeps a contract in scope even when a change removes its last theorem.
 
-The comparison covers the whole public interface of each selected module, including the values of public definitions. Each module has its own report in the `proof-interface` artifact because separate modules can generate identically named helper lemmas. New modules have no earlier interface, so CI checks their axioms immediately and compares their public contracts from the next pull request onwards.
+The comparison covers the whole public interface of each selected module, including the values of public definitions. Each module has its own report in the `proof-interface` artifact because separate modules can generate identically named helper lemmas.
 
 See [Running and adding tests](tests/README.md) for test discovery, runtime replay and packaging.
