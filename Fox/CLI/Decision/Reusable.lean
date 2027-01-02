@@ -10,7 +10,7 @@ private theorem restore {s} (ok : Checked p) (faithful : Codec.Faithful keys)
     (state : State p.program keys s) : Restorable p keys s := by
   obtain ⟨_,decl,row,inv⟩ := state
   exact ⟨_,decl,(ok.layout.states _ (Table.mem_of_lookup decl)).1,
-    aligned ok faithful decl row (List.Subset.refl _),inv⟩
+    aligned ok faithful decl row,inv⟩
 
 private theorem append {answers a} (ok : Checked p) (old : Outputs p keys answers)
     (next : ∀ s ws, a = Result.commit s ws → State p.program keys s ∧

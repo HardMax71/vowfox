@@ -36,18 +36,15 @@ theorem read_row {types m tag raw schema path prior r}
   suffices ∀ xs vs, Codec.Reads (codec types m) tag raw path.isSome xs vs → vs ⊆ ws →
       Row m (Codec.added ws ++ prior) xs (Codec.arguments xs vs) from
     this _ _ each (List.Subset.refl _)
-  intro xs
-  induction xs with
-  | nil => intro vs _ _; exact .nil
-  | cons f xs ih =>
-    rintro (_ | ⟨v,vs⟩) input sub
-    · contradiction
-    have one := input.1
-    have rest := input.2
-    refine .cons ?_ (ih vs rest (List.Subset.trans (List.subset_cons_self ..) sub))
-    obtain ⟨_,d,_,dom,_,valid⟩ := one
-    refine ⟨v.number,d,rfl,dom,valid,fun key => ?_⟩
-    obtain ⟨_,s,q,_,_,quoted,rfl⟩ := Codec.AtField.key input.1 (dom.trans (congrArg some key))
+  intro xs vs input
+  induction input with
+  | nil => exact fun _ => .nil
+  | cons one _ ih =>
+    intro sub
+    refine .cons ?_ (ih (List.Subset.trans (List.subset_cons_self ..) sub))
+    have ⟨_,d,_,dom,_,valid⟩ := one
+    refine ⟨_,d,rfl,dom,valid,fun key => ?_⟩
+    obtain ⟨_,s,q,_,_,quoted,rfl⟩ := one.key (dom.trans (congrArg some key))
     exact ⟨_,s,q,quoted,rfl,List.mem_append_left _ (List.mem_reverse.mpr
       (List.mem_filterMap.mpr ⟨_,sub List.mem_cons_self,rfl⟩))⟩
 

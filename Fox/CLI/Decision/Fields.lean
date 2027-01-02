@@ -11,19 +11,6 @@ def Writable (p : DecisionPolicy) (keys : Keys) (schema : Schema) (r : Record) :
   ∃ fs, schema.lookup r.tag = some fs ∧ ∀ x ∈ r.fields, ∃ ty,
     fs.lookup x.1 = some ty ∧ (p.program.types.lookup ty = some .key → (keys.lookup (x.2.val [])).isSome)
 
-theorem map_ok_iff {α β} {xs : List α} {f : α → Check β} :
-    (∃ ys, xs.mapM f = .ok ys) ↔ ∀ x ∈ xs, ∃ y, f x = .ok y := by
-  constructor
-  · rintro ⟨_,ok⟩
-    exact (Check.traversed ok).1
-  · intro total
-    induction xs with
-    | nil => exact ⟨[],rfl⟩
-    | cons x xs ih =>
-      obtain ⟨y,h⟩ := total _ List.mem_cons_self
-      obtain ⟨ys,rest⟩ := ih (fun a ha => total _ (List.mem_cons_of_mem _ ha))
-      exact ⟨y :: ys,by rw [List.mapM_cons,h,rest]; rfl⟩
-
 private theorem field_ok {fs tag} {x : String × Expr} :
     (∃ y, encodeField p.program p.types schema tag (fun v => keys.lookup v) fs x = .ok y) ↔
       ∃ ty, fs.lookup x.1 = some ty ∧
@@ -44,7 +31,7 @@ theorem writable_iff :
   | none => simp
   | some fs =>
     simp only [Option.some.injEq,exists_eq_left']
-    simp only [← field_ok (p := p) (schema := schema) (tag := r.tag),← map_ok_iff]
+    simp only [← field_ok (p := p) (schema := schema) (tag := r.tag),← List.exists_mapM_eq_ok_iff]
     cases r.fields.mapM (encodeField p.program p.types schema r.tag (fun v => keys.lookup v) fs) <;>
       simp [Bind.bind,Except.bind,Pure.pure,Except.pure]
 
@@ -58,12 +45,9 @@ def Scalar (p : DecisionPolicy) (keys : Keys) (tag name ty : String) (n : Int) :
       (publicNumber p.types p.program.states tag name ty n) = .ok n
 
 -- Require the declaration order, even when the JSON object sorts differently.
-inductive Aligned (p : DecisionPolicy) (keys : Keys) (tag : String) (decl : Fields) :
-    Fields → Values → Prop where
-  | nil : Aligned p keys tag decl [] []
-  | cons {name ty n fs vs} (found : decl.lookup name = some ty)
-      (scalar : Scalar p keys tag name ty n) (rest : Aligned p keys tag decl fs vs) :
-      Aligned p keys tag decl ((name,ty) :: fs) ((name,.num n) :: vs)
+abbrev Aligned (p : DecisionPolicy) (keys : Keys) (tag : String) (decl : Fields) :=
+  List.Forall₂ fun (f : String × String) (v : String × Expr) =>
+    decl.lookup f.1 = some f.2 ∧ ∃ n, v = (f.1,.num n) ∧ Scalar p keys tag f.1 f.2 n
 
 def Restorable (p : DecisionPolicy) (keys : Keys) (r : Record) : Prop :=
   ∃ fs, p.program.states.lookup r.tag = some fs ∧ (fs.map Prod.fst).Nodup ∧
@@ -96,13 +80,15 @@ private theorem Aligned.write {tag decl fs vs} (h : Aligned p keys tag decl fs v
       Codec.arguments fs ws = vs ∧ ∀ raw : Json, (∀ x ∈ xs, raw.getObjVal? x.1 = .ok x.2) →
         Codec.Reads (codec p.types p.program) tag raw true fs ws := by
   induction h with
-  | nil => exact ⟨[],[],rfl,rfl,rfl,fun _ _ => trivial⟩
-  | @cons name ty n fs vs found scalar _ ih =>
+  | nil => exact ⟨[],[],rfl,rfl,rfl,fun _ _ => .nil⟩
+  | @cons f v fs vs cell _ ih =>
+    obtain ⟨name,ty⟩ := f
+    obtain ⟨found,n,rfl,scalar⟩ := cell
     obtain ⟨j,v,ok,val,one⟩ := scalar.field found
     obtain ⟨xs,ws,written,names,args,each⟩ := ih
     refine ⟨(name,j) :: xs,v :: ws,by rw [List.mapM_cons,ok,written]; rfl,
-      by simp [names],?_,fun raw all => ⟨one _ (all _ List.mem_cons_self),
-        each _ (fun x mem => all _ (List.mem_cons_of_mem _ mem))⟩⟩
+      by simp [names],?_,fun raw all => .cons (one _ (all _ List.mem_cons_self))
+        (each _ (fun x mem => all _ (List.mem_cons_of_mem _ mem)))⟩
     change (name,Expr.num v.number) :: Codec.arguments fs ws = _
     rw [val,args]
 

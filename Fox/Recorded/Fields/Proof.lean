@@ -14,11 +14,8 @@ def AtField (c : Codec) (port : String) (raw : Json) (text : Bool)
   ∃ x d, raw.getObjVal? f.1 = .ok x ∧ c.domains.lookup f.2 = some d ∧
     scalar port f.1 f.2 d (c.format f.2) text x = .ok v ∧ d.Contains v.number
 
-def Reads (c : Codec) (port : String) (raw : Json) (text : Bool) :
-    Fields → List Value → Prop
-  | [],[] => True
-  | f :: fs,v :: vs => AtField c port raw text f v ∧ Reads c port raw text fs vs
-  | _,_ => False
+abbrev Reads (c : Codec) (port : String) (raw : Json) (text : Bool) :=
+  List.Forall₂ (AtField c port raw text)
 
 variable {c : Codec} {port : String} {raw : Json} {path : Option String} {text : Bool}
     {f : String × String} {v : Value} {fs : Fields} {vs : List Value}
@@ -54,23 +51,7 @@ theorem readField_iff : c.readField port raw path f = .ok v ↔ AtField c port r
 
 theorem fields_iff :
     fs.mapM (c.readField port raw path) = .ok vs ↔ Reads c port raw path.isSome fs vs := by
-  induction fs generalizing vs with
-  | nil => cases vs <;> simp [Reads,Pure.pure,Except.pure]
-  | cons f fs ih =>
-    rw [List.mapM_cons]
-    constructor
-    · intro ok
-      obtain ⟨v,h,rest⟩ := Check.bind_ok ok
-      obtain ⟨us,h',last⟩ := Check.bind_ok rest
-      cases last
-      exact ⟨readField_iff.mp h,ih.mp h'⟩
-    · intro ok
-      cases vs with
-      | nil => contradiction
-      | cons v vs =>
-        obtain ⟨h,h'⟩ := ok
-        rw [readField_iff.mpr h,ih.mpr h']
-        rfl
+  simp only [List.mapM_eq_ok_iff_forall₂,Reads,readField_iff]
 
 theorem read_iff {keys schema out} :
     c.read keys schema port raw path = .ok out ↔
@@ -99,48 +80,36 @@ theorem read_iff {keys schema out} :
 
 theorem Reads.order (h : Reads c port raw text fs vs) :
     (arguments fs vs).map Prod.fst = fs.map Prod.fst := by
-  induction fs generalizing vs with
-  | nil => simp [arguments]
-  | cons f fs ih =>
-    cases vs with
-    | nil => contradiction
-    | cons v vs => exact congrArg (f.1 :: ·) (ih h.2)
+  induction h with
+  | nil => rfl
+  | cons _ _ ih => exact congrArg (_ :: ·) ih
 
 theorem Reads.valid {m : Program} {types}
     (h : Reads (codec types m) port raw text fs vs) (fin : finite (Ordinary.schema m fs)) :
     Flow.Payload.valid (fun _ => true) (Ordinary.schema m fs) (vs.map Value.number) := by
-  induction fs generalizing vs with
-  | nil => cases vs <;> first | rfl | contradiction
-  | cons f fs ih =>
-    cases vs with
-    | nil => contradiction
-    | cons v vs =>
-      obtain ⟨⟨_,d,_,dom,_,inRange⟩,rest⟩ := h
-      change m.types.lookup f.2 = some d at dom
-      simp only [Ordinary.schema,finite,List.map_cons,List.all_cons,dom,
-        Option.get!_some,Bool.and_eq_true] at fin
-      cases d
-      case key => cases fin.1
-      case instant => cases fin.1
-      have tail := ih rest fin.2
-      simp only [Ordinary.schema,List.map_cons,Flow.Payload.valid,dom,
-        Option.get!_some,Bool.and_eq_true,decide_eq_true_eq]
-      exact ⟨inRange,tail⟩
-
+  induction h with
+  | nil => rfl
+  | @cons f v fs vs one _ ih =>
+    obtain ⟨_,d,_,dom,_,inRange⟩ := one
+    change m.types.lookup f.2 = some d at dom
+    simp only [Ordinary.schema,finite,List.map_cons,List.all_cons,dom,
+      Option.get!_some,Bool.and_eq_true] at fin
+    cases d
+    case key => cases fin.1
+    case instant => cases fin.1
+    have tail := ih fin.2
+    simp only [Ordinary.schema,List.map_cons,Flow.Payload.valid,dom,
+      Option.get!_some,Bool.and_eq_true,decide_eq_true_eq]
+    exact ⟨inRange,tail⟩
 
 -- An object can be stored in a differently balanced tree. Equality of
 -- its size and its member lookups is sufficient for the same result.
 theorem Reads.congr {other : Json} (h : Reads c port raw text fs vs)
     (same : ∀ name, raw.getObjVal? name = other.getObjVal? name) :
     Reads c port other text fs vs := by
-  induction fs generalizing vs with
-  | nil => cases vs <;> exact h
-  | cons f fs ih =>
-    cases vs with
-    | nil => contradiction
-    | cons v vs =>
-      obtain ⟨⟨x,d,atName,dom,read,valid⟩,rest⟩ := h
-      exact ⟨⟨x,d,(same _).symm.trans atName,dom,read,valid⟩,ih rest⟩
+  refine h.imp ?_
+  rintro f v ⟨x,d,atName,dom,read,valid⟩
+  exact ⟨x,d,(same _).symm.trans atName,dom,read,valid⟩
 
 theorem reordered {keys schema out other l r}
     (a : raw.getObj? = .ok l) (b : Json.getObj? other = .ok r) (size : l.size = r.size)
@@ -216,24 +185,16 @@ private theorem onlyKey {name ty d form x} (ok : scalar port name ty d form text
   contradiction
 
 theorem Reads.faithful (ok : Reads c port raw text fs vs) : Faithful (added vs) := by
-  induction fs generalizing vs with
-  | nil => cases vs <;> first | contradiction | simp [Faithful,added]
-  | cons f fs ih =>
-    cases vs with
-    | nil => contradiction
-    | cons v vs =>
-      obtain ⟨one,rest⟩ := ok
-      intro p mem
-      simp only [added,List.mem_reverse,List.mem_filterMap,List.mem_cons] at mem
-      obtain ⟨z,rfl | tail,found⟩ := mem
-      · obtain ⟨q,h,rfl⟩ := Option.map_eq_some_iff.mp found
-        have key : c.domains.lookup f.2 = some .key := by
-          obtain ⟨_,_,_,dom,read,_⟩ := one
-          exact dom.trans (congrArg some (onlyKey read (by simp [h])))
-        obtain ⟨_,_,_,_,_,valid,rfl⟩ := one.key key
-        cases h
-        exact Portable.Linked.keyName_quoted valid
-      · exact ih rest p (List.mem_reverse.mpr (List.mem_filterMap.mpr ⟨z,tail,found⟩))
+  intro p mem
+  obtain ⟨v,here,found⟩ := List.mem_filterMap.mp (List.mem_reverse.mp mem)
+  obtain ⟨f,_,one⟩ := source_of_mem ok here
+  obtain ⟨q,h,rfl⟩ := Option.map_eq_some_iff.mp found
+  have key : c.domains.lookup f.2 = some .key := by
+    obtain ⟨_,_,_,dom,read,_⟩ := one
+    exact dom.trans (congrArg some (onlyKey read (by simp [h])))
+  obtain ⟨_,_,_,_,_,valid,rfl⟩ := one.key key
+  cases h
+  exact Portable.Linked.keyName_quoted valid
 
 theorem faithful {keys schema out} (ok : c.read keys schema port raw path = .ok out)
     (prior : Faithful keys) : Faithful out.2 := by
@@ -247,25 +208,21 @@ theorem Reads.lookup {name ty} (h : Reads c port raw text fs vs)
     (member : fs.lookup name = some ty) :
     ∃ v ∈ vs, AtField c port raw text (name,ty) v ∧
       (arguments fs vs).lookup name = some (.num v.number) := by
-  induction fs generalizing vs with
+  induction h with
   | nil => contradiction
-  | cons field fs ih =>
-    cases vs with
-    | nil => contradiction
-    | cons v vs =>
-      obtain ⟨one,rest⟩ := h
-      rw [List.lookup_cons] at member
-      simp only [arguments,List.zipWith_cons_cons,List.lookup_cons]
-      cases eq : name == field.1 with
-      | true =>
-        rw [eq] at member
-        cases member
-        rw [eq_of_beq eq]
-        exact ⟨v,.head _,one,rfl⟩
-      | false =>
-        rw [eq] at member
-        obtain ⟨value,mem,proof,got⟩ := ih rest member
-        exact ⟨value,.tail _ mem,proof,got⟩
+  | @cons field v fs vs one _ ih =>
+    rw [List.lookup_cons] at member
+    simp only [arguments,List.zipWith_cons_cons,List.lookup_cons]
+    cases eq : name == field.1 with
+    | true =>
+      rw [eq] at member
+      cases member
+      rw [eq_of_beq eq]
+      exact ⟨v,.head _,one,rfl⟩
+    | false =>
+      rw [eq] at member
+      obtain ⟨value,mem,proof,got⟩ := ih member
+      exact ⟨value,.tail _ mem,proof,got⟩
 
 theorem read_key {keys schema out name ty} (ok : c.read keys schema port raw path = .ok out)
     (prior : Faithful keys) (declared : schema.lookup port = some fs)
