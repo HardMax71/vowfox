@@ -1,5 +1,5 @@
 import Fox.Application
-import Fox.Decision.Environment
+import Fox.Decision.Routes
 
 open Fox Fox.Nominal
 
@@ -8,13 +8,15 @@ open Fox Fox.Nominal
 #print axioms Fields.bound_substitution
 #print axioms Form.replaceFields
 #print axioms expression_typed
-#print axioms predicate_read
+#print axioms predicate_typed
 #print axioms Form.construct
 #print axioms Check.loop
 #print axioms schemas_storage
 #print axioms Storage.handlerEnv
 #print axioms Typed.common
 #print axioms Typed.next
+#print axioms compiled
+#print axioms selected
 
 private def types : SchemaSet :=
   { types := [("Cost",.number 0 4),("Count",.number 0 4),("Time",.instant)] }
@@ -108,18 +110,20 @@ key K
 type Count = Int[0..4]
 type Cost = Int[0..4]
 source Desk = Open(id: K, n: Count) | Adjust(n: Cost)
+sink Billing = Charge(fee: Cost, units: Count)
 process P by K {
   fixed id: K
   state A(n: Count) | Full(n: Count, fee: Cost)
   start Desk.Open(id, n) -> A(n)
   in A(n as saved) {
     on Desk.Adjust(n as price) -> Full(n = saved, fee = price)
+      emit Billing.Charge(units = saved, fee = price)
   }
   otherwise reject Bad
 }
 example Carry {
   Desk.Open(id = \"K1\", n = 2) -> A(id = \"K1\", n = 2)
-  Desk.Adjust(n = 3) -> Full(id = \"K1\", n = 2, fee = 3)
+  Desk.Adjust(n = 3) -> Full(id = \"K1\", n = 2, fee = 3) emit Billing.Charge(fee = 3, units = 2)
 }"
 
 private def compileSource (src : String) := (Snapshot.mk src []).compile
@@ -132,6 +136,7 @@ private def rejects (src why : String) : IO Unit := do
 def main : IO Unit := do
   -- The two occurrences of n have equal ranges and different types.
   rejects (renamed.replace "n = saved" "n = price") "expected Count, found Cost"
+  rejects (renamed.replace "units = saved" "units = price") "expected Count, found Cost"
   rejects (renamed.replace "n as price" "n as id") "binding shadows fixed field id"
   rejects (renamed.replace "n as saved" "id as saved") "invalid repeated or fixed binding id"
   IO.FS.withTempDir fun dir => discard <| Application.write dir renamed

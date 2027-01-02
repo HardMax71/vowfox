@@ -202,36 +202,36 @@ theorem expression_typed {tags : Table String} (reserved : m.types.lookup "Bool"
     cases item
     exact step reserved ih prior op
 
--- Once the predicate check has succeeded, reading a guard cannot fail
--- or change the expression supplied to the certificate generator.
-theorem predicate_read {tags : Table String} (reserved : m.types.lookup "Bool" = none)
+theorem predicate_typed {tags : Table String} (reserved : m.types.lookup "Bool" = none)
     (ht : Typed m Γ env) (ok : predicate m env n tags = .ok x) :
-    ∃ g, Core.Guard.read x = .ok g ∧ g.compile = x := by
+    Form m Γ .test x := by
   unfold predicate at ok
   obtain ⟨⟨a,u⟩,got,ok⟩ := Check.bind_ok ok
   obtain ⟨_,check,ok⟩ := Check.bind_ok ok
   have ubool : u = "Bool" := beq_iff_eq.mp (Check.ensured check)
   subst u
   cases ok
-  exact (expression_typed reserved ht got).readable
+  exact expression_typed reserved ht got
 
 -- Each right hand side is checked in the caller's environment. A shorthand
 -- argument reads its name there, while a computed argument uses expression.
-theorem Form.construct {m : SchemaSet} {schema : Schema} {env fixed : Env} {n : Node}
-    {r : Record} {Δ : Fields} {p : String} {k e}
+theorem Typed.construct {m : SchemaSet} {schema : Schema} {env fixed : Env} {n : Node}
+    {r : Record} {Δ : Fields}
     {tags : Table String} (ok : Fox.construct m schema env fixed n tags = .ok r)
     (reserved : m.types.lookup "Bool" = none)
-    (inputs : Typed m Δ env) (base : Typed m Δ fixed)
-    (h : ∀ fs, schema.lookup r.tag = some fs →
-      Form m (fs.resolved p ++ Δ) k e) :
-    Form m Δ k (Fox.replaceFields p r.fields e) := by
+    (inputs : Typed m Δ env) (base : Typed m Δ fixed) :
+    ∃ fs args, schema.lookup r.tag = some fs ∧ Typed m Δ args ∧
+        Fields.bind fs m n r.tag args = .ok r.fields := by
   unfold Fox.construct at ok
   obtain ⟨fs,decl,body⟩ := Check.bind_ok ok
   obtain ⟨args,loop,next⟩ := Check.bind_ok body
   obtain ⟨_,_,last⟩ := Check.bind_ok next
   obtain ⟨vs,bound,finished⟩ := Check.bind_ok last
   cases finished
-  apply Form.replaceFields bound
+  refine ⟨fs,args,?_,?_,bound⟩
+  · dsimp only
+    cases hs : schema.lookup (n.arg 0).text <;> simp [Fox.lookup,hs] at decl
+    cases decl; rfl
   · apply Check.loop (Typed m Δ) base loop
     intro a prior result ht item
     dsimp only at item
@@ -242,9 +242,16 @@ theorem Form.construct {m : SchemaSet} {schema : Schema} {env fixed : Env} {n : 
       cases item
       apply ht.insert added
       first | exact inputs.lookup value | exact expression_typed reserved inputs value
-  · apply h
-    dsimp only
-    cases hs : schema.lookup (n.arg 0).text <;> simp [lookup,hs] at decl
-    cases decl; rfl
+
+theorem Form.construct {m : SchemaSet} {schema : Schema} {env fixed : Env} {n : Node}
+    {r : Record} {Δ : Fields} {p : String} {k e}
+    {tags : Table String} (ok : Fox.construct m schema env fixed n tags = .ok r)
+    (reserved : m.types.lookup "Bool" = none)
+    (inputs : Typed m Δ env) (base : Typed m Δ fixed)
+    (h : ∀ fs, schema.lookup r.tag = some fs →
+      Form m (fs.resolved p ++ Δ) k e) :
+    Form m Δ k (Fox.replaceFields p r.fields e) := by
+  obtain ⟨_,_,decl,typed,bound⟩ := Typed.construct ok reserved inputs base
+  exact Form.replaceFields bound typed (h _ decl)
 
 end Fox.Nominal

@@ -95,40 +95,47 @@ def matchingGuard (b : Node) (env : Env) (fields : List String) : Check Core.Gua
     eligible := Core.Guard.matchField eligible x y
   eligible
 
-private def bindHandler (m : Program) (s e : String) (pat src : Node) : Check Core.Decision := do
-  let (env,fixed) ← m.handlerEnv s e pat src
-  let tags := routeTags s e
-  let commit := fun (n : Node) => do
-    let next ← construct m.toSchemaSet m.states env fixed (n.one "record") tags
-    let ws ← (n.all "request").mapM (construct m.toSchemaSet m.sinks env [] · tags)
-    pure (Result.commit (← Core.Template.read next) (← ws.mapM Core.Template.read))
-  if e == "after" then
-    ensure src (((src.one "move").arg 0).word 0 != s) "timer must leave its state"
-    return .direct src.line (← commit (src.one "move"))
-  let b := (src.one "handler").one "body"
-  ensure b (!b.has "match") "match outside local profile"
-  let mut gates := []
-  if let some names := b.find? "names" then
-    ensure b (names.names.eraseDups == names.names) "repeated matching field"
-    gates := [(names.line, ← matchingGuard b env names.names, (b.one "refusal").word 1)]
-  let mut guards ← (b.all "expr").mapM fun n => predicate m.toSchemaSet env n tags >>= Core.Guard.read
-  if b.has "require" then
-    let r := (b.all "refusal").getLast!
-    gates := (r.line, guards.head!, r.word 1) :: gates
-    guards := guards.drop 1
-  let answers := b.all "result"
-  if guards.isEmpty then guards := [.truth true]
+def Program.bindMove (m : Program) (env fixed : Env) (tags : Table String)
+    (n : Node) : Check Core.Action := do
+  let next ← construct m.toSchemaSet m.states env fixed (n.one "record") tags
+  let ws ← (n.all "request").mapM (construct m.toSchemaSet m.sinks env [] · tags)
+  return .commit (← Core.Template.read next) (← ws.mapM Core.Template.read)
+
+def Program.choices (m : Program) (env fixed : Env) (tags : Table String)
+    (guards : List Core.Guard) (answers : List Node) : Check Core.Decision := do
   let mut choices := []
   let mut fallback := none
-  for a in answers, i in [:answers.length] do
+  for (a,i) in answers.zipIdx do
     let d ← if let some r := a.find? "refusal" then pure (.reject (r.word 1))
-            else commit (a.one "move")
+            else m.bindMove env fixed tags (a.one "move")
     match guards[i]? with
     | some g => choices := Core.Branch.mk a.line g d :: choices
     | none => fallback := some (a.line,d)
-  let mut handler := Core.Decision.choose choices.reverse fallback
-  for (line,test,reason) in gates do handler := .gate line test reason handler
-  return handler
+  return .choose choices.reverse fallback
+
+def Program.bindHandler (m : Program) (s e : String) (pat src : Node) : Check Core.Decision := do
+  let (env,fixed) ← m.handlerEnv s e pat src
+  let tags := routeTags s e
+  if e == "after" then
+    ensure src (((src.one "move").arg 0).word 0 != s) "timer must leave its state"
+    return .direct src.line (← m.bindMove env fixed tags (src.one "move"))
+  let b := (src.one "handler").one "body"
+  ensure b (!b.has "match") "match outside local profile"
+  let gate ← (match b.find? "names" with
+    | none => pure none
+    | some names => do
+      ensure b (names.names.eraseDups == names.names) "repeated matching field"
+      pure (some (names.line, ← matchingGuard b env names.names, (b.one "refusal").word 1)))
+  let guards ← (b.all "expr").mapM fun n => predicate m.toSchemaSet env n tags >>= Core.Guard.read
+  let choose := fun (gs : List Core.Guard) =>
+    m.choices env fixed tags (if gs.isEmpty then [.truth true] else gs) (b.all "result")
+  let body ← (if b.has "require" then do
+      let g :: rest := guards | throw s!"line {b.line}: missing required predicate"
+      let r := (b.all "refusal").getLast!
+      pure (Core.Decision.gate r.line g (r.word 1) (← choose rest))
+    else choose guards)
+  if let some (line,test,reason) := gate then return .gate line test reason body
+  return body
 
 def claim (m : Program) (c : Node) (s e : String) (env : Env) : Check Claim := do
   let tags := routeTags s e
@@ -154,7 +161,7 @@ def claim (m : Program) (c : Node) (s e : String) (env : Env) : Check Claim := d
     predicate m.toSchemaSet (scope "next" fs ++ env) expr tags else pure yes
   return {base with target, guarantee, work}
 
-private def attach (m : Program) (c : Node) (reasons : List String) : Check Program := do
+def Program.attach (m : Program) (c : Node) (reasons : List String) : Check Program := do
   let q := c.one "premise"
   let states := if let some tags := q.find? "tags" then tags.names else
     if q.word 1 == "fresh" then ["fresh"] else m.states.map Prod.fst
@@ -179,33 +186,49 @@ private def attach (m : Program) (c : Node) (reasons : List String) : Check Prog
     return {r with claims := r.claims ++ [req]}
   return {m with routes}
 
+def Program.bindRoutes (m : Program) (p : Node) (handlers : Table (Node × Node))
+    (rev : List String) : Check (List Route) := do
+  let refusal := p.word (p.parts.size-2)
+  let rows ← m.states.mapM fun (s,fs) => do
+    let events := if (m.timers.lookup s).isSome then m.events ++ [("after",[])] else m.events
+    events.mapM fun (e,es) => do
+      let k := s ++ "/" ++ e
+      let h := handlers.lookup k
+      let handler ← if let some (pat,n) := h then m.bindHandler s e pat n else
+        pure (Core.Decision.direct p.line (.reject refusal))
+      let domain := conj (m.bounds fs (fieldVars "state" fs)) (m.bounds es (fieldVars "event" es))
+      return Route.mk s e domain handler h.isSome (rev.contains k) []
+  return rows.flatten
+
 def compile (unit : Node) : Check Program := do
   let schemas ← schemas unit
   let p := unit.one "process"
   let annotations := (unit.all "annotation").map (·.arg 0)
-  let mut m : Program := {toSchemaSet := schemas, name := (unit.arg 1).text, annotations}
+  let mut timers := []
   let mut handlers : Table (Node × Node) := []
   for src in p.all "start" do
     let e := ((src.one "input").one "port").text
-    let _ ← lookup src m.events e
+    let _ ← lookup src schemas.events e
     handlers ← insert src handlers ("fresh/" ++ e) (default,src)
   for b in p.all "block" do
-    if (b.all "pattern").length > 1 then discard <| Schema.blockScope m.states b
+    if (b.all "pattern").length > 1 then discard <| Schema.blockScope schemas.states b
     for pat in b.all "pattern" do
       let s := pat.word 0
-      let _ ← lookup pat m.states s
+      let _ ← lookup pat schemas.states s
       for r in b.all "route" do
         let mut e := "after"
         if r.word 0 == "after" then
           let delay := duration (r.arg 1)
           ensure r (delay > 0) "invalid timer"
-          m := {m with timers := ← insert r m.timers s delay}
+          timers ← insert r timers s delay
         else
           e := ((r.one "input").one "port").text
-          let _ ← lookup r m.events e
+          let _ ← lookup r schemas.events e
         handlers ← insert r handlers (s ++ "/" ++ e) (pat,r)
-  for (e,_) in m.events do
+  for (e,_) in schemas.events do
     ensure p (handlers.any fun x => x.1.endsWith ("/" ++ e)) s!"no explicit handler for {e}"
+  let mut invs : Table (Table Expr) := []
+  let mut complete := false
   let mut rev := []
   let mut names := []
   let mut fallback := ""
@@ -218,16 +241,16 @@ def compile (unit : Node) : Check Program := do
         names ← insert cancel names (cancel.word (i+1)) ()
     match n.kind with
     | "invariant" =>
-      discard <| Schema.sharedState m.states n (n.one "tags").names
+      discard <| Schema.sharedState schemas.states n (n.one "tags").names
       for s in (n.one "tags").names do
-        let fs ← lookup n m.states s
+        let fs ← lookup n schemas.states s
         let test ← predicate schemas (scope "state" fs) (n.one "expr") [("state",s)]
-        let xs := (m.invs.lookup s).getD []
-        m := {m with invs := (s, (n.word 1,test) :: xs) :: m.invs}
+        let xs := (invs.lookup s).getD []
+        invs := (s, (n.word 1,test) :: xs) :: invs
     | "contract" => if n.has "premise" then contracts := contracts ++ [n]
     | "completeness" =>
-      ensure n (!m.complete) "duplicate contracts complete"
-      m := {m with complete := true}
+      ensure n (!complete) "duplicate contracts complete"
+      complete := true
       if let some r := n.find? "refusal" then fallback := r.word 1
     | "undo" =>
       ensure n (rev.isEmpty && !annotations.any
@@ -238,25 +261,17 @@ def compile (unit : Node) : Check Program := do
           ensure n (!rev.contains k && (handlers.lookup k).isSome) s!"invalid reversible route {k}"
           rev := k :: rev
     | _ => pure ()
-  let refusal := p.word (p.parts.size-2)
-  let mut reasons := [refusal]
-  let mut routes := []
-  for (s,fs) in m.states do
-    let events := if (m.timers.lookup s).isSome then m.events ++ [("after",[])] else m.events
-    for (e,es) in events do
-      let k := s ++ "/" ++ e
-      let h := handlers.lookup k
-      let handler ← if let some (pat,n) := h then bindHandler m s e pat n else
-        pure (Core.Decision.direct p.line (.reject refusal))
-      for b in handler.compile yes do
-        if let .reject code := b.result then reasons := code :: reasons
-      let domain := conj (m.bounds fs (fieldVars "state" fs)) (m.bounds es (fieldVars "event" es))
-      routes := routes ++ [Route.mk s e domain handler h.isSome (rev.contains k) []]
-  m := {m with routes}
-  for c in contracts do m ← attach m c reasons
+  let prog : Program := {toSchemaSet := schemas, name := (unit.arg 1).text, annotations, timers, invs, complete}
+  let routes ← prog.bindRoutes p handlers rev
+  let mut reasons := [p.word (p.parts.size-2)]
+  for route in routes do
+    for b in route.rules do
+      if let .reject code := b.result then reasons := code :: reasons
+  let mut m := {prog with routes}
+  for c in contracts do m ← m.attach c reasons
   -- Check every selector and the common expression scope before the history
   -- search. Covers are observations, so never add them as requirements.
-  for c in annotations.filter (·.kind == "cover") do discard <| attach m c reasons
+  for c in annotations.filter (·.kind == "cover") do discard <| m.attach c reasons
   if fallback != "" then
     ensure unit (reasons.contains fallback) "unknown contract fallback"
     m := {m with routes := m.routes.map fun r =>
